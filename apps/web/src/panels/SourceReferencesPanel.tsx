@@ -9,6 +9,7 @@ import type { DocumentStatus } from '@platform/types'
 import { useEditorStore } from '../store'
 import { normalizeSpan, spansOverlap } from '../screens/clinical-writing/referenceHighlights'
 import { dateLocale } from '../utils/formatDate'
+import { ProtectedPdfViewer } from '../components/library/ProtectedPdfViewer'
 
 // Source references panel (FR-A-022). Two views in the right-hand panel:
 //   list   — reference links for the active section + "add a reference" from selected text
@@ -70,7 +71,7 @@ export function SourceViewer({ projectId, documentId, source, page, quote, onBac
   backLabel?: string
   /** true: a left arrow before the Back label (the editor's Sources panel) */
   backIcon?: boolean
-  /** false: view only, no Download button (the editor's Sources panel) */
+  /** false: view only, no Download button, and PDFs without the browser's toolbar (the editor's Sources panel) */
   allowDownload?: boolean
 }) {
   const { t } = useTranslation()
@@ -166,7 +167,11 @@ export function SourceViewer({ projectId, documentId, source, page, quote, onBac
         {source && previewable && file.isError && (
           <p className="p-4 text-sm text-red-700" role="alert" data-viewer-state="error">{reason(file.error, t)}</p>
         )}
-        {url && isPdf && (
+        {/* View-only: pages drawn by our own viewer, so no browser's PDF toolbar (print, save, draw, download) appears. */}
+        {file.data && isPdf && !allowDownload && (
+          <ProtectedPdfViewer file={file.data.blob} title={source?.fileName ?? fallbackName} page={pageJump} blockShortcuts={false} />
+        )}
+        {url && isPdf && allowDownload && (
           <iframe key={`${url}#${pageJump ?? ''}`} title={source?.fileName ?? fallbackName} src={pageJump ? `${url}#page=${pageJump}` : url}
             className="h-full w-full border-0 bg-white" data-viewer-frame />
         )}

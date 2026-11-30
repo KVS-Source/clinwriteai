@@ -161,9 +161,6 @@ export function ClinicalWritingHome() {
   // Set after "Save to library" in the upload drawer: we stay on the Source Documents
   // tab and offer to write a document from the file that was just saved.
   const [justAdded, setJustAdded] = useState<{ count: number } | null>(null)
-  // Source saved from the upload drawer while the New document wizard was open.
-  const [wizardUploadIds, setWizardUploadIds] = useState<readonly string[]>(NO_UPLOADS)
-  useEffect(() => { if (newDocOpen === false) setWizardUploadIds(NO_UPLOADS) }, [newDocOpen])
 
   useEffect(() => { if (view !== 'documents') { setDetailDoc(null); setCommentsDocId(null); setRaciDoc(null) } }, [view])
 
@@ -783,12 +780,6 @@ export function ClinicalWritingHome() {
             initialSourceIds={newDocOpen.sourceIds}
             projectTherapeuticArea={project?.therapeuticArea}
             projectShortTitle={project?.shortTitle}
-            // "+ Upload source" in step 2 opens the upload drawer stacked
-            // over this wizard. The wizard stays mounted so the user's
-            // picks + chosen type survive; after upload closes they're
-            // back in step 2 with the new source available.
-            onRequestUpload={() => setUploadOpen(true)}
-            uploadedSourceIds={wizardUploadIds}
             onCancel={() => setNewDocOpen(false)}
             onCreated={id => {
               setNewDocOpen(false)
@@ -839,9 +830,6 @@ export function ClinicalWritingHome() {
             onPendingChange={ids => { pendingUploadRef.current = ids }}
             onSaved={uploadIds => {
               closeUpload()
-              // Opened from the New document wizard: hand the source(s) back to it (selected),
-              // and leave the page behind the wizard as it was.
-              if (newDocOpen !== false) { setWizardUploadIds(uploadIds); return }
               // Stay on the project's source-document list: the new row(s) appear here as "Saved".
               showSources()
               setJustAdded({ count: uploadIds.length })
@@ -854,9 +842,6 @@ export function ClinicalWritingHome() {
 }
 
 // --- Small helpers ---
-
-// A stable "none", so the wizard's effect doesn't run on every render.
-const NO_UPLOADS: readonly string[] = []
 
 // Initials skip honorifics, so "Dr Elena Vasquez" → "EV", not "DE".
 const initialsOf = (name: string) =>

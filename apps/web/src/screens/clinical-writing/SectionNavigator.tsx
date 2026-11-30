@@ -7,6 +7,7 @@ import { AiSectionConfidenceBadge } from '../../components/ai-drafter/AiSectionC
 import { TbdsPanel } from './TbdsPanel'
 import { SearchPanel } from './SearchPanel'
 import { scanDocumentForTbds, countAllTbds } from './tbd-scanner'
+import { useResizableSidebar } from '../../hooks/useResizableSidebar'
 
 interface AiSectionStatus {
   confidence: number | null
@@ -147,6 +148,7 @@ export function SectionNavigator({
   }
   const activeSection    = useDocumentStore(s => s.activeSection)
   const setActiveSection = useDocumentStore(s => s.setActiveSection)
+  const nav = useResizableSidebar({ defaultWidth: 220, minWidth: 180, maxWidth: 560 })
 
   // Tab switcher — "Sections" (default) or "TBDs". The TBD tab is only
   // offered when the panel is mounted with a documentId (author view;
@@ -195,7 +197,19 @@ export function SectionNavigator({
   const pct = sections.length > 0 ? Math.round((completeCount / sections.length) * 100) : 0
 
   return (
-    <div className="flex w-[220px] flex-none flex-col border-r border-slate-200" style={{ backgroundColor: '#F8FAFC', minHeight: 0 }} data-section-nav>
+    <div className="relative flex flex-none flex-col border-r border-slate-200" style={{ width: nav.width, backgroundColor: '#F8FAFC', minHeight: 0 }} data-section-nav>
+      {/* Drag the right edge to resize (same handle as the right-hand panels); double-click to reset. */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t('page.section_navigator.resize_aria')}
+        title={t('page.section_navigator.resize_tooltip')}
+        onMouseDown={e => { e.preventDefault(); nav.startDrag(e.clientX) }}
+        onDoubleClick={nav.reset}
+        className="absolute inset-y-0 -right-1 z-10 w-2 cursor-ew-resize transition-colors hover:bg-blue-300/60"
+        style={nav.dragging ? { backgroundColor: 'rgba(147,197,253,0.7)' } : undefined}
+        data-section-nav-resize
+      />
 
       {/* Tab bar — Sections / TBDs / Search. Author view only;
           reviewer view mounts without documentId and keeps the legacy

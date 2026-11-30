@@ -97,6 +97,8 @@
     },
 
     "section_navigator": {
+      "resize_aria": "セクション一覧のサイズを変更",
+      "resize_tooltip": "ドラッグでサイズ変更 · ダブルクリックで元に戻す",
       "no_sections": "このドキュメントにはまだセクションがありません。",
       "header": "セクション",
       "filter_count": "{{total}} 件中 {{visible}} 件",

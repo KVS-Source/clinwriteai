@@ -90,6 +90,8 @@
       "registered_notice": "Your account is ready. Sign in with your email and new password."
     },
     "section_navigator": {
+      "resize_aria": "Resize the section list",
+      "resize_tooltip": "Drag to resize · double-click to reset",
       "no_sections": "This document has no sections yet.",
       "header": "Sections",
       "filter_count": "{{visible}} of {{total}}",

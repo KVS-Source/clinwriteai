@@ -9,6 +9,7 @@ import type { DocumentStatus } from '@platform/types'
 import { useEditorStore } from '../store'
 import { normalizeSpan, spansOverlap } from '../screens/clinical-writing/referenceHighlights'
 import { dateLocale } from '../utils/formatDate'
+import { ProtectedPdfViewer } from '../components/library/ProtectedPdfViewer'
 
 // Source references panel (FR-A-022). Two views in the right-hand panel:
 //   list   — reference links for the active section + "add a reference" from selected text
@@ -59,7 +60,7 @@ function reason(err: unknown, t: TFunction): string {
 
 // ---------------------------------------------------------------- viewer
 
-export function SourceViewer({ projectId, documentId, source, page, quote, onBack, backLabel, allowDownload = true }: {
+export function SourceViewer({ projectId, documentId, source, page, quote, onBack, backLabel, backIcon = false, allowDownload = true }: {
   projectId: string
   /** opened from this document — the view/download is logged on its audit trail */
   documentId?: string
@@ -68,7 +69,9 @@ export function SourceViewer({ projectId, documentId, source, page, quote, onBac
   quote?: string
   onBack: () => void
   backLabel?: string
-  /** false: view only, no Download button (the editor's Sources panel) */
+  /** true: a left arrow before the Back label (the editor's Sources panel) */
+  backIcon?: boolean
+  /** false: view only, no Download button, and PDFs without the browser's toolbar (the editor's Sources panel) */
   allowDownload?: boolean
 }) {
   const { t } = useTranslation()
@@ -121,7 +124,12 @@ export function SourceViewer({ projectId, documentId, source, page, quote, onBac
     <div className="flex min-h-0 flex-1 flex-col" data-source-viewer>
       <div className="flex flex-none items-center gap-2 border-b border-slate-200 px-4 py-2">
         <button type="button" onClick={onBack} data-action="viewer-back"
-          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+          className="inline-flex flex-none items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+          {backIcon && (
+            <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 7H2.5M6.5 3l-4 4 4 4" />
+            </svg>
+          )}
           {resolvedBackLabel}
         </button>
         <p className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800" title={source?.fileName}>{source?.fileName ?? fallbackName}</p>
@@ -159,7 +167,11 @@ export function SourceViewer({ projectId, documentId, source, page, quote, onBac
         {source && previewable && file.isError && (
           <p className="p-4 text-sm text-red-700" role="alert" data-viewer-state="error">{reason(file.error, t)}</p>
         )}
-        {url && isPdf && (
+        {/* View-only: pages drawn by our own viewer, so no browser's PDF toolbar (print, save, draw, download) appears. */}
+        {file.data && isPdf && !allowDownload && (
+          <ProtectedPdfViewer file={file.data.blob} title={source?.fileName ?? fallbackName} page={pageJump} blockShortcuts={false} />
+        )}
+        {url && isPdf && allowDownload && (
           <iframe key={`${url}#${pageJump ?? ''}`} title={source?.fileName ?? fallbackName} src={pageJump ? `${url}#page=${pageJump}` : url}
             className="h-full w-full border-0 bg-white" data-viewer-frame />
         )}

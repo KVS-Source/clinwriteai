@@ -1,4 +1,5 @@
-// Read-only PDF viewer for Master Library documents: the in-app View and the page behind a share link.
+// Read-only PDF viewer for Master Library documents (the in-app View and the page behind a share link) and for the
+// editor's Sources panel (blockShortcuts={false} there, so the editor's keys and printing are left alone).
 //
 // The pages are drawn onto canvases with PDF.js inside our own page, so the browser's PDF viewer never opens and
 // no browser (Safari included, which ignores "#toolbar=0") shows its download / print buttons. Right-click,
@@ -34,7 +35,13 @@ const PAD = 16           // px around the pages
 
 interface Size { width: number; height: number }
 
-export function ProtectedPdfViewer({ file, title }: { file: Blob; title: string }) {
+export function ProtectedPdfViewer({ file, title, page = null, blockShortcuts = true }: {
+  file: Blob
+  title: string
+  /** scroll to this page */
+  page?: number | null
+  blockShortcuts?: boolean
+}) {
   const { t } = useTranslation()
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [sizes, setSizes] = useState<Size[]>([])
@@ -75,6 +82,7 @@ export function ProtectedPdfViewer({ file, title }: { file: Blob; title: string 
 
   // While open: no save, no print shortcut, and a printed page comes out blank.
   useEffect(() => {
+    if (!blockShortcuts) return
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && ['s', 'p'].includes(e.key.toLowerCase())) { e.preventDefault(); e.stopPropagation() }
     }
@@ -84,7 +92,7 @@ export function ProtectedPdfViewer({ file, title }: { file: Blob; title: string 
     style.textContent = '@media print { html, body { display: none !important; } }'
     document.head.appendChild(style)
     return () => { window.removeEventListener('keydown', onKey, { capture: true }); style.remove() }
-  }, [])
+  }, [blockShortcuts])
 
   const widest = useMemo(() => sizes.reduce((m, s) => Math.max(m, s.width), 0), [sizes])
   const fit = widest && width ? Math.max(0.2, (width - PAD * 2) / widest) : 1
@@ -103,6 +111,13 @@ export function ProtectedPdfViewer({ file, title }: { file: Blob; title: string 
     for (let i = 0; i < tops.length; i++) if (tops[i]! <= mid) page = i + 1
     setCurrent(page)
   }, [tops])
+
+  // Jump when a page is asked for (once the file and the width are known), not again on every zoom.
+  const ready = !!doc && width > 0
+  useEffect(() => {
+    if (!ready || !page || !scroller.current || tops.length === 0) return
+    scroller.current.scrollTop = tops[Math.min(page, tops.length) - 1]! - PAD
+  }, [page, ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const block = (e: React.SyntheticEvent) => e.preventDefault()
 

@@ -117,6 +117,8 @@ export function AiDraftingReportPanel({ status, loading, documentId }: Props) {
                                         { bg: '#FFF1F2', fg: '#BE123C' }
 
   const flaggedCount = status.sections.filter(s => (s.flags?.length ?? 0) > 0).length
+  // Why each section was flagged: the latest validation pass's own words (its snapshot keeps them per section).
+  const reasonsBySection = latestReasons(status.passes)
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -262,6 +264,11 @@ export function AiDraftingReportPanel({ status, loading, documentId }: Props) {
                       })}
                     </div>
                   )}
+                  {s.flags.length > 0 && (reasonsBySection.get(s.sectionId)?.length ?? 0) > 0 && (
+                    <ul className="mt-1 flex flex-col gap-0.5 text-[11px] leading-snug text-slate-600" data-flag-reasons>
+                      {reasonsBySection.get(s.sectionId)!.map((r, i) => <li key={i}>{r}</li>)}
+                    </ul>
+                  )}
                 </div>
               </div>
             )
@@ -290,4 +297,16 @@ function ConfPill({ n }: { n: number }) {
       {n}
     </span>
   )
+}
+
+/** sectionId → the reasons the most recent pass gave for its flags. */
+function latestReasons(passes: Array<{ passNumber: number; flagsJson: unknown }>): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  const latest = [...passes].filter(p => Array.isArray(p.flagsJson)).sort((a, b) => b.passNumber - a.passNumber)[0]
+  for (const row of (latest?.flagsJson as Array<{ sectionId?: unknown; reasons?: unknown }> | undefined) ?? []) {
+    if (typeof row?.sectionId !== 'string' || !Array.isArray(row.reasons)) continue
+    const reasons = row.reasons.filter((r): r is string => typeof r === 'string' && r.trim() !== '')
+    if (reasons.length) out.set(row.sectionId, reasons)
+  }
+  return out
 }

@@ -100,7 +100,8 @@
       "no_matches": "No sections match \"{{query}}\".",
       "locked_by": "Locked by {{owner}}",
       "another_user": "another user",
-      "progress_complete": "{{complete}} of {{total}} sections · {{pct}}%",
+      "progress_complete": "{{complete}} of {{total}} sections marked complete · {{pct}}%",
+      "progress_complete_tooltip": "Sections whose status is Complete. This is not the AI drafting count at the top, which counts the sections the AI has written (main headings and sections built by code, such as References, are not drafted by AI).",
       "progress_reviewed": "{{complete}} of {{total}} sections reviewed · {{pct}}%",
       "heading_flag_missing": "No introduction yet — click to redraft it from its sub-sections",
       "heading_flag_stale": "Sub-sections changed after this introduction — click to review"
@@ -4530,7 +4531,9 @@
       "line_validating_pass": "Pass {{current}} of 5",
       "line_validating_pass_running": "Running checks",
       "line_validating_all_clean": "all sections clean so far",
-      "line_validating_flagged": "{{count}} flagged",
+      "line_validating_flagged_one": "{{count}} section to check",
+      "line_validating_flagged_other": "{{count}} sections to check",
+      "flagged_tooltip": "The AI review raised a concern about these sections. Open the report to see each one and why.",
       "line_validating_combined": "{{pass}} · {{flagged}}"
     },
     "ai_section_confidence_badge": {

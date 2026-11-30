@@ -107,7 +107,8 @@
       "no_matches": "「{{query}}」に一致するセクションはありません。",
       "locked_by": "{{owner}} がロック中",
       "another_user": "他のユーザー",
-      "progress_complete": "{{total}} 件中 {{complete}} 件のセクション · {{pct}}%",
+      "progress_complete": "{{total}} 件中 {{complete}} 件のセクションが完了 · {{pct}}%",
+      "progress_complete_tooltip": "ステータスが「完了」のセクション数です。上部の AI ドラフト件数（AI が書いたセクション数）とは別です。大見出しや、参考文献などコードで作成されるセクションは AI ドラフトの対象外です。",
       "progress_reviewed": "{{total}} 件中 {{complete}} 件のセクションをレビュー済み · {{pct}}%",
       "heading_flag_missing": "導入文がまだありません — クリックしてサブセクションから作成",
       "heading_flag_stale": "導入文の作成後にサブセクションが変更されました — クリックして確認"
@@ -4737,7 +4738,9 @@
       "line_validating_pass": "パス {{current}}/5",
       "line_validating_pass_running": "チェックを実行中",
       "line_validating_all_clean": "ここまでのセクションに問題なし",
-      "line_validating_flagged": "{{count}} 件のフラグ",
+      "line_validating_flagged_one": "確認が必要なセクション {{count}} 件",
+      "line_validating_flagged_other": "確認が必要なセクション {{count}} 件",
+      "flagged_tooltip": "AI レビューがこれらのセクションに懸念を示しました。レポートを開くと、各セクションと理由を確認できます。",
       "line_validating_combined": "{{pass}} · {{flagged}}"
     },
 

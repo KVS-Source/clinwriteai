@@ -429,7 +429,7 @@ export function SectionNavigator({
 
       {/* Footer — progress */}
       <div className="flex flex-none flex-col gap-2 border-t border-slate-200 px-4 py-3.5">
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[11px] text-slate-500" title={progressLabelSuffix === 'reviewed' ? undefined : t('page.section_navigator.progress_complete_tooltip')}>
           {progressLabelSuffix === 'reviewed'
             ? t('page.section_navigator.progress_reviewed', { complete: completeCount, total: sections.length, pct })
             : t('page.section_navigator.progress_complete', { complete: completeCount, total: sections.length, pct })}

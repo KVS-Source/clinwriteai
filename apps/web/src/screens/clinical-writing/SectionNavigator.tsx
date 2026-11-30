@@ -30,6 +30,10 @@ interface Props {
   // flag; clicking it opens the "Section introductions" panel on that heading.
   headingFlags?: Map<string, 'missing' | 'stale'>
   onHeadingFlag?: (sectionId: string) => void
+  // TBDs tab: whether the user may auto-fill / replace now (the document's authors, while it isn't locked),
+  // and why not. The API refuses everyone else.
+  canEditTbds?: boolean
+  tbdLockNote?: string
 }
 
 // (Sources moved to the editor toolbar's "Sources" button and its right-hand panel.)
@@ -131,6 +135,8 @@ export function SectionNavigator({
   aiConfidenceBySectionId,
   headingFlags,
   onHeadingFlag,
+  canEditTbds = false,
+  tbdLockNote,
 }: Props) {
   const { t } = useTranslation()
   // The active-section avatar is the signed-in user (initials from their real name), not a fixed persona.
@@ -213,7 +219,7 @@ export function SectionNavigator({
       )}
 
       {tab === 'tbds' && documentId ? (
-        <TbdsPanel documentId={documentId} sections={sections} />
+        <TbdsPanel documentId={documentId} sections={sections} canEdit={canEditTbds} lockNote={tbdLockNote} />
       ) : tab === 'search' && documentId ? (
         <SearchPanel documentId={documentId} sections={sections} />
       ) : (

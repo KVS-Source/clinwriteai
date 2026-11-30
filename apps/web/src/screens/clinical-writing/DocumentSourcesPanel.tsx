@@ -2,8 +2,8 @@
 // sidebar's Sources tab).
 //
 // Lists the source documents linked to THIS document (GET /documents/:id/sources) as cards: name, category,
-// version and how many sections cite it, with search and a category filter. "View" opens a source read-only
-// in the panel, in the same SourceViewer the Source References panel uses (PDF, converted Word, text,
+// version and how many sections cite it, with search and a category filter. Clicking a card opens the source
+// read-only in the panel, in the same SourceViewer the Source References panel uses (PDF, converted Word, text,
 // images), with Back to the list. Display only: how sources are stored or used for AI drafting is untouched.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -70,6 +70,7 @@ export function DocumentSourcesPanel({ documentId, projectId }: { documentId: st
           source={{ id: viewing.uploadId, fileName: viewing.fileName, contentType: viewing.contentType, previewable: viewing.previewable }}
           page={null}
           backLabel={t('page.document_sources_panel.back')}
+          backIcon
           onBack={back}
           allowDownload={false}
         />
@@ -151,36 +152,36 @@ function SourceCard({ item, onView }: { item: DocumentSourceLink; onView: () => 
   const usedIn = item.sections.length
   const name = item.title || item.fileName
   return (
-    <li className="flex items-start gap-2.5 rounded-md border border-slate-200 bg-white p-3" data-source-card={item.uploadId}>
-      <span
-        className="mt-0.5 flex h-5 min-w-[22px] flex-none items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold"
-        style={{ backgroundColor: usedIn > 0 ? '#DBEAFE' : '#F1F5F9', color: usedIn > 0 ? '#1D4ED8' : '#64748B' }}
-        title={usedIn > 0 ? t('page.document_sources_panel.used_in', { count: usedIn }) : t('page.document_sources_panel.not_cited')}
-        data-source-usage={usedIn}
-      >
-        {usedIn}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-semibold leading-snug text-slate-800" style={wrapAnywhere} data-source-name>{name}</p>
-        {item.fileName && item.fileName !== name && (
-          <p className="mt-0.5 font-mono text-[11px] leading-snug text-slate-500" style={wrapAnywhere}>{item.fileName}</p>
-        )}
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {item.category && (
-            <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-600" data-source-category>{item.category}</span>
-          )}
-          {item.version && (
-            <span className="font-mono text-[10px] text-slate-500" data-source-version>v{item.version.replace(/^v/i, '')}</span>
-          )}
-        </div>
-      </div>
+    <li data-source-card={item.uploadId}>
+      {/* The whole card is the button, so it also opens with the keyboard. */}
       <button
         type="button"
         onClick={onView}
         data-action="view-source"
-        className="flex-none rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        className="flex w-full cursor-pointer items-start gap-2.5 rounded-md border border-slate-200 bg-white p-3 text-left hover:border-blue-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
       >
-        {t('page.document_sources_panel.view')}
+        <span
+          className="mt-0.5 flex h-5 min-w-[22px] flex-none items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold"
+          style={{ backgroundColor: usedIn > 0 ? '#DBEAFE' : '#F1F5F9', color: usedIn > 0 ? '#1D4ED8' : '#64748B' }}
+          title={usedIn > 0 ? t('page.document_sources_panel.used_in', { count: usedIn }) : t('page.document_sources_panel.not_cited')}
+          data-source-usage={usedIn}
+        >
+          {usedIn}
+        </span>
+        <span className="block min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold leading-snug text-slate-800" style={wrapAnywhere} data-source-name>{name}</span>
+          {item.fileName && item.fileName !== name && (
+            <span className="mt-0.5 block font-mono text-[11px] leading-snug text-slate-500" style={wrapAnywhere}>{item.fileName}</span>
+          )}
+          <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {item.category && (
+              <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-600" data-source-category>{item.category}</span>
+            )}
+            {item.version && (
+              <span className="font-mono text-[10px] text-slate-500" data-source-version>v{item.version.replace(/^v/i, '')}</span>
+            )}
+          </span>
+        </span>
       </button>
     </li>
   )

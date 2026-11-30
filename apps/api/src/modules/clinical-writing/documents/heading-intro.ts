@@ -10,7 +10,7 @@
 //
 //   GET  /documents/:documentId/heading-flags
 //   POST /documents/:documentId/headings/:sectionId/redraft   → { html, aiCallRecordId, model } (not saved)
-//   POST /documents/:documentId/headings/:sectionId/accept    { html, aiCallRecordId?, model? } or { html, manual: true }
+//   POST /documents/:documentId/headings/:sectionId/accept    { html, aiCallRecordId?, model? }
 //   POST /documents/:documentId/headings/:sectionId/keep
 //
 // Only the document's authors (R) and its creator may redraft, accept or keep.
@@ -105,11 +105,17 @@ const SUBSECTIONS_BUDGET_CHARS = 40_000
 
 interface FactLike { label: string; value: string; status: string; source?: { title: string; page: number | null } }
 
-export function headingIntroPrompt(args: {
-  docType:      string
-  heading:      { number: string; title: string; html: string; instructions?: string | null; guidance?: string | null }
+/**
+ * What the AI is given to write a main heading's introduction: the fact sheet, the sub-sections as they stand, and
+ * the introduction rules. Shared by the flag's Redraft (headingIntroPrompt) and the editor's AI prompt on a heading
+ * (documents/routes.ts ai-suggest), so both write from the same material under the same rules.
+ */
+export function headingContextBlock(args: {
+  heading:      { number: string; html?: string }
   subSections:  Array<{ number: string; title: string; html: string }>
   facts?:       FactLike[] | null
+  /** Include the heading's current text (the editor's prompt already carries it). */
+  withCurrent?: boolean
 }): string {
   const { heading } = args
   let budget = SUBSECTIONS_BUDGET_CHARS
@@ -119,9 +125,32 @@ export function headingIntroPrompt(args: {
     budget -= take.length
     return `### ${s.number} ${s.title}\n${take || '(no text yet)'}${take.length < text.length ? ' …' : ''}`
   })
+  const facts = (args.facts ?? []).filter(f => f && typeof f.label === 'string')
+  const current = textOf(heading.html ?? '')
+  return [
+    facts.length
+      ? [
+          'STUDY FACT SHEET (checked against the evidence). Wherever the introduction states one of these facts, use exactly this value. A value of [TBD] is not stated in the evidence: write [TBD: <the fact>].',
+          ...facts.map(f => `- ${f.label}: ${f.status === 'verified' ? f.value : '[TBD]'}`),
+        ].join('\n')
+      : '',
+    `SUB-SECTIONS of ${heading.number} (as they stand in the document):\n\n${subs.join('\n\n')}`,
+    args.withCurrent && current ? `THE CURRENT INTRODUCTION (replace it):\n${current}` : '',
+    SECTION_INTRO_RULE,
+    `- Refer to a sub-section as "Section ${args.subSections[0]?.number ?? `${heading.number}.1`}", using only the numbers listed above.`,
+    '- Write the introduction only: no heading, no sub-section text.',
+  ].filter(Boolean).join('\n\n')
+}
+
+export function headingIntroPrompt(args: {
+  docType:      string
+  heading:      { number: string; title: string; html: string; instructions?: string | null; guidance?: string | null }
+  subSections:  Array<{ number: string; title: string; html: string }>
+  facts?:       FactLike[] | null
+}): string {
+  const { heading } = args
   const instructions = (heading.instructions ?? '').trim()
   const guidance = (heading.guidance ?? '').trim()
-  const facts = (args.facts ?? []).filter(f => f && typeof f.label === 'string')
   return [
     `You are writing part of a ${args.docType.replace(/_/g, ' ')} document.`,
     `SECTION: ${heading.number} ${heading.title}`,
@@ -132,19 +161,23 @@ export function headingIntroPrompt(args: {
           guidance ? `  Writing guidance:\n    ${guidance.replace(/\n/g, '\n    ')}` : '',
         ].filter(Boolean).join('\n')
       : 'The template gives no guidance for this section: write a short introduction that leads into its sub-sections.',
-    facts.length
-      ? [
-          'STUDY FACT SHEET (checked against the evidence). Wherever the introduction states one of these facts, use exactly this value. A value of [TBD] is not stated in the evidence: write [TBD: <the fact>].',
-          ...facts.map(f => `- ${f.label}: ${f.status === 'verified' ? f.value : '[TBD]'}`),
-        ].join('\n')
-      : '',
-    `SUB-SECTIONS of ${heading.number} (as they stand in the document):\n\n${subs.join('\n\n')}`,
-    textOf(heading.html) ? `THE CURRENT INTRODUCTION (replace it):\n${textOf(heading.html)}` : '',
-    SECTION_INTRO_RULE,
-    `- Refer to a sub-section as "Section ${args.subSections[0]?.number ?? `${heading.number}.1`}", using only the numbers listed above.`,
-    '- Write the introduction only: no heading, no sub-section text.',
+    headingContextBlock({ heading, subSections: args.subSections, facts: args.facts, withCurrent: true }),
     'Return clean HTML with <p>, <ul>/<li> as appropriate — no Markdown, no code fences, no commentary before or after the HTML.',
   ].filter(Boolean).join('\n\n')
+}
+
+/** A main heading's sub-sections in the current version (sorted by number), or null when the section has none. */
+export async function loadHeadingSubSections(prisma: PrismaClient, args: { versionId: string; sectionNumber: string }) {
+  const n = args.sectionNumber.trim().replace(/^§/, '')
+  if (!n) return null
+  const rows = await prisma.sectionContent.findMany({
+    where:  { documentVersionId: args.versionId, sectionNumber: { startsWith: `${n}.` } },
+    select: { sectionNumber: true, sectionTitle: true, contentHtml: true },
+  })
+  if (!Array.isArray(rows) || rows.length === 0) return null
+  return rows
+    .sort((a, b) => a.sectionNumber.localeCompare(b.sectionNumber, undefined, { numeric: true }))
+    .map(r => ({ number: r.sectionNumber.trim(), title: r.sectionTitle, html: r.contentHtml ?? '' }))
 }
 
 /** "Section 9.9" to a number that is not one of the sub-sections → a [TBD] so nobody is pointed at nothing. */
@@ -163,8 +196,6 @@ const acceptSchema = z.object({
   html:           z.string().trim().min(1).max(200_000),
   aiCallRecordId: z.string().trim().min(1).max(200).optional(),
   model:          z.string().trim().min(1).max(200).optional(),
-  /** Text the writer typed in the panel instead of the AI's: saved as a manual edit. */
-  manual:         z.boolean().optional(),
 })
 
 export const HEADING_ACTION_FORBIDDEN = {
@@ -328,9 +359,8 @@ export const documentsHeadingIntroRoutes: FastifyPluginAsync = async (app) => {
     if (!(await canActOnHeadings(app.prisma, request.user!, doc))) return reply.code(403).send(HEADING_ACTION_FORBIDDEN)
     const locked = await authoringLock(doc)
     if (locked) return reply.code(409).send(locked)
-    const manual = parsed.data.manual === true
-    if (!manual && containsAiPlaceholder(parsed.data.html)) return reply.code(422).send(AI_PLACEHOLDER_REFUSAL)
-    if (!textOf(parsed.data.html)) return reply.code(400).send({ error: 'validation', message: 'Write the introduction first.' })
+    if (containsAiPlaceholder(parsed.data.html)) return reply.code(422).send(AI_PLACEHOLDER_REFUSAL)
+    if (!textOf(parsed.data.html)) return reply.code(400).send({ error: 'validation', message: 'The introduction is empty.' })
     const found = headingOf(rows, sectionId)
     if (!found) return reply.code(422).send({ error: 'not_a_heading', message: 'This section has no sub-sections, so it has no introduction to draft.' })
     const holder = await requireLockHeldBy(app.prisma, { documentId, sectionId, userId: request.user!.id })
@@ -340,17 +370,17 @@ export const documentsHeadingIntroRoutes: FastifyPluginAsync = async (app) => {
     const result = await svc.updateSection({
       documentId, sectionId, sectionNumber: found.h.sectionNumber, sectionTitle: found.h.sectionTitle,
       contentHtml: parsed.data.html, editorUserId: request.user!.id,
-      ...(manual ? {} : { aiDrafted: true, aiModel: parsed.data.model, aiCallRecordId: parsed.data.aiCallRecordId }),
+      aiDrafted: true, aiModel: parsed.data.model, aiCallRecordId: parsed.data.aiCallRecordId,
     })
-    if (!manual && parsed.data.aiCallRecordId) {
+    if (parsed.data.aiCallRecordId) {
       await app.prisma.aiCallRecord.updateMany({ where: { id: parsed.data.aiCallRecordId }, data: { postCallDocumentVersionId: result.version.id } })
     }
     await app.audit.append({
-      timestamp: new Date().toISOString(), actorId: request.user!.id, action: manual ? 'section_edited' : 'ai_draft_accepted',
+      timestamp: new Date().toISOString(), actorId: request.user!.id, action: 'ai_draft_accepted',
       entityType: 'document', entityId: documentId,
       details: {
-        sectionId, kind: manual ? 'heading_intro_manual' : 'heading_intro', versionCreated: result.created, versionNumber: result.version.versionNumber,
-        aiCallRecordId: manual ? null : parsed.data.aiCallRecordId ?? null, aiModel: manual ? null : parsed.data.model ?? null,
+        sectionId, kind: 'heading_intro', versionCreated: result.created, versionNumber: result.version.versionNumber,
+        aiCallRecordId: parsed.data.aiCallRecordId ?? null, aiModel: parsed.data.model ?? null,
         before: textOf(beforeHtml).slice(0, 2000), after: textOf(parsed.data.html).slice(0, 2000),
       },
       ipAddress: request.ip ?? null,

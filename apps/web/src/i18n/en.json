@@ -4925,15 +4925,8 @@
       "err_ai_busy_body": "The AI provider is overloaded at the moment. Try again in a few minutes.",
       "err_ai_failed_title": "The AI request didn’t go through",
       "err_ai_failed_body": "Something went wrong while drafting. Try again; if it keeps failing, ask an admin to check AI Debug.",
-      "err_admin_hint": "Ask an admin to top up the AI account (Plans & Billing) or paste a working key under Admin → AI engine. Meanwhile you can write the introduction yourself, keep it as it is, or come back later.",
-      "err_try_again": "Try again",
-      "write_own": "Write it myself",
-      "write_label": "Your introduction",
-      "write_placeholder": "Introduce this section and lead into its sub-sections…",
-      "write_hint": "Leave a blank line between paragraphs. Start lines with \"- \" for a list. Saved as your own edit, not AI-drafted.",
-      "save": "Save",
-      "cancel": "Cancel",
-      "edit": "Edit"
+      "err_admin_hint": "Ask an admin to top up the AI account (Plans & Billing) or paste a working key under Admin → AI engine. You can choose “Keep as it is” or “Not now” meanwhile.",
+      "err_try_again": "Try again"
     }
   }
 }

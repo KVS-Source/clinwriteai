@@ -155,17 +155,6 @@ describe('heading routes', () => {
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'ai_draft_accepted', details: expect.objectContaining({ kind: 'heading_intro' }) }))
   })
 
-  it('written by hand in the panel: saved as a manual edit (not AI-drafted); empty text refused', async () => {
-    const { app, audit } = await build()
-    const r = await app.inject({ method: 'POST', url: '/documents/d/headings/s-5/accept', payload: { html: '<p>Our own introduction.</p>', manual: true, aiCallRecordId: 'ignored' } })
-    expect(r.statusCode).toBe(200)
-    const call = (updateSection.mock.calls[0] as unknown as [Record<string, unknown>])[0]
-    expect(call).toMatchObject({ sectionId: 's-5', contentHtml: '<p>Our own introduction.</p>' })
-    expect(call).not.toHaveProperty('aiDrafted')
-    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'section_edited', details: expect.objectContaining({ kind: 'heading_intro_manual', aiCallRecordId: null }) }))
-    expect((await app.inject({ method: 'POST', url: '/documents/d/headings/s-5/accept', payload: { html: '<p> </p>', manual: true } })).statusCode).toBe(400)
-  })
-
   it('only authors and the creator: anyone else gets 403 on redraft, accept and keep', async () => {
     const { app, chat, docUpdates } = await build({ userId: 'someone' })
     for (const path of ['redraft', 'accept', 'keep']) {

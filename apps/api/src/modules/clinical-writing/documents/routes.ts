@@ -49,6 +49,7 @@ import {
   type TbdAutofillItem,
 } from './ai-tbd-autofill.js'
 import { containsAiPlaceholder, AI_PLACEHOLDER_REFUSAL } from './ai-placeholder.js'
+import { checkSectionRefs, headingContextBlock, loadHeadingSubSections } from './heading-intro.js'
 import { stubAllowed } from '../../platform/ai-gateway/service.js'
 import { getActiveRateCard, computeCostUsdWithCard } from '../../platform/ai-gateway/rate-card.js'
 import { assignReviewOrder, reviewersWhoseTurnItIs } from '../../platform/document-raci/review-order.js'
@@ -3668,13 +3669,29 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // model to single-section rewriting, and preserves reference
     // markers. Admins see this in the AI Prompts preview panel.
     const scaffold = SECTION_GROUNDING_RULES
+
+    // A main heading (a number with sub-sections): the AI gets its sub-sections, the fact sheet and the introduction
+    // rules, the same material the heading flag's Redraft uses (heading-intro.ts headingContextBlock), so both
+    // buttons write the introduction from the sub-sections instead of inventing one. Not for Explain or a selection.
+    const writesWholeSection = parsed.data.intent !== 'explain' && !(parsed.data.selectionText ?? '').trim()
+    const headingSubs = writesWholeSection && doc.currentVersionId
+      ? await loadHeadingSubSections(app.prisma, { versionId: doc.currentVersionId, sectionNumber: section.sectionNumber }).catch(() => null)
+      : null
+    const headingBlock = headingSubs
+      ? headingContextBlock({
+          heading:     { number: section.sectionNumber.trim().replace(/^§/, '') },
+          subSections: headingSubs,
+          facts:       ((doc as { factSheet?: unknown }).factSheet as { facts?: Array<{ label: string; value: string; status: string }> } | null)?.facts ?? null,
+        })
+      : ''
     // Prompt assembly order (oldest → newest):
     //   scaffold (SECTION_GROUNDING_RULES)
     //   policyBlock               — doc-type / AI prompt sectionRules + templateFormatRules
     //   templateGuidanceBlock     — new (Package 7): template instructions + guidance
+    //   headingBlock              — main headings only: sub-sections + fact sheet + introduction rules
     //   mustPreserveBlock         — new (Package 7): extracted markers / refs / numbers that MUST survive
     //   legacyPromptWithScope     — intent-templated prompt + current content + attachments context
-    const promptLayers = [scaffold, policyBlock, templateGuidanceBlock, mustPreserveBlock, legacyPromptWithScope]
+    const promptLayers = [scaffold, policyBlock, templateGuidanceBlock, headingBlock, mustPreserveBlock, legacyPromptWithScope]
       .map(s => s?.trim())
       .filter((s): s is string => !!s && s.length > 0)
     let promptWithScope = promptLayers.join('\n\n')
@@ -3704,7 +3721,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         // Carry-prompt path (Package 7): same migration-104 blocks layered
         // into the system prompt so the model gets the full template
         // guidance + must-preserve manifest even when carry mode is on.
-        const carrySystemLayers = [scaffold, carry.systemPrompt, policyBlock, templateGuidanceBlock, mustPreserveBlock]
+        const carrySystemLayers = [scaffold, carry.systemPrompt, policyBlock, templateGuidanceBlock, headingBlock, mustPreserveBlock]
           .map(s => s?.trim())
           .filter((s): s is string => !!s && s.length > 0)
         const systemWithPolicy = carrySystemLayers.join('\n\n')
@@ -3854,7 +3871,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       const kind = parsed.data.intent === 'explain' ? 'explain' : 'suggest'
       // validation.html already has stripCodeFence applied inside the wrapper
       // call for 'edit' intent; everything else matches r.responseText verbatim.
-      const responseText = validation.html
+      // On a heading, a reference to a section that isn't one of its sub-sections becomes a TBD (as in Redraft).
+      const responseText = headingSubs ? checkSectionRefs(validation.html, new Set(headingSubs.map(s => s.number))) : validation.html
       try {
         await app.prisma.aiConversationMessage.create({
           data: {
@@ -3941,7 +3959,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
           flags: flagTokens,
         }
       }
-      return { ...result, flags: flagTokens }
+      return { ...result, ...(headingSubs ? { responseText } : {}), flags: flagTokens }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'RateLimitedError') {
         await auditAiRequest('quota_reached')

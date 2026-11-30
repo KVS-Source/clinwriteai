@@ -5,7 +5,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useDocumentStore } from '../../store/documentStore'
 import { useAuthStore } from '../../store/authStore'
 import { authApi, documentsApi, projectsApi } from '../../api'
-import { usePlatformStore, hasPersonaOverride, clearPersonaOverride, PLATFORM_DEMO_USERS } from '../../platform/store'
+import { usePlatformStore, hasPersonaOverride, clearPersonaOverride } from '../../platform/store'
 import { platformApi } from '../../platform/api/platformApi'
 import { MASTER_LIBRARY_TABS } from '../../platform/screens/MasterLibraryShell'
 import { ApiError } from '../../api/client'
@@ -271,11 +271,9 @@ export function TopNav() {
   const heldKey = heldRoles.join(',')
   useEffect(() => watchActiveRole(currentUser.id, currentUser.role, heldKey.split(',')), [currentUser.id, currentUser.role, heldKey])
 
-  // Persona list for the switcher — the real users, via /auth/demo-personas,
-  // so every persona (admin or contributor) sees the same names. Lazy: only
-  // fetch when the dropdown is actually opened. If that fails (e.g. an older
-  // API without the route), fall back to the hardcoded PLATFORM_DEMO_USERS
-  // fixture so the user still has a way to switch back to an admin persona.
+  // Account list for the switcher — the active real users, via /auth/demo-personas, so every account sees the
+  // same names. Lazy: only fetched when the dropdown opens. A 404 means the API's AUTH_BYPASS_EMAIL is unset, so
+  // switching can't work; the menu says so instead of offering sample users that no longer exist.
   // Unread count of real notifications (e.g. @mentions); the dot shows only when there are some.
   const { data: unread } = useQuery({
     queryKey: ['notifications-unread'],
@@ -293,7 +291,7 @@ export function TopNav() {
     retry: false,
   })
   const forbidden = usersError instanceof ApiError
-  const effectiveUsers = liveUsers ?? (forbidden ? PLATFORM_DEMO_USERS : null)
+  const effectiveUsers = liveUsers ?? null
   const groups = effectiveUsers ? groupPersonas(effectiveUsers) : []
 
   const switchTo = (u: PlatformUser) => {

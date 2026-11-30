@@ -759,7 +759,6 @@
 
     "ai_drafting_report_panel": {
       "resume_title_failed": "AI ドラフト作成がエラーで停止しました",
-      "resume_title_cancelled": "AI ドラフト作成は停止されました",
       "resume_kept": "{{total}} セクション中 {{drafted}} セクションはドラフト済みで、そのまま保持されます。",
       "resume_body": "「ドラフト作成を再開」すると、テキストのない最初のセクションから再開します。ドラフト済みのセクションはそのまま保持され、それに依存するセクションに渡されます。ソースが同じであれば試験ファクトシートも再利用されます。",
       "resume_reason": "直近の問題: {{reason}}",

@@ -120,7 +120,7 @@ export function AiDraftingReportPanel({ status, loading, documentId }: Props) {
 
   return (
     <div className="flex-1 overflow-y-auto">
-      {documentId && (status.state === 'failed' || status.state === 'cancelled') && (
+      {documentId && status.state === 'failed' && (
         <div className="border-b border-slate-200 px-5 py-4">
           <ResumeDraftCard documentId={documentId} status={status} />
         </div>

@@ -667,7 +667,6 @@
     },
     "ai_drafting_report_panel": {
       "resume_title_failed": "The AI draft stopped with an error",
-      "resume_title_cancelled": "The AI draft was stopped",
       "resume_kept": "{{drafted}} of {{total}} sections are drafted and kept.",
       "resume_body": "Resume drafting picks up from the first section without text. Sections already drafted stay as they are and are given to the sections that depend on them; the study fact sheet is reused while the sources are the same.",
       "resume_reason": "Last problem: {{reason}}",

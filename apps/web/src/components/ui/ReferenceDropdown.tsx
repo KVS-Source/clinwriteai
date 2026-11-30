@@ -69,7 +69,7 @@ function CaretDownIcon() {
 
 const REFERENCE_MODES: ReferenceMode[] = ['traceability', 'ich-e3', 'meddra', 'tlf']
 
-export function ReferenceDropdown({ showIch = true, showSources = true }: { showIch?: boolean; showSources?: boolean } = {}) {
+export function ReferenceDropdown({ showIch = true, showSources = true, iconOnly = false }: { showIch?: boolean; showSources?: boolean; iconOnly?: boolean } = {}) {
   const activePanel    = useDocumentStore(s => s.activePanel)
   const setActivePanel = useDocumentStore(s => s.setActivePanel)
   const [open, setOpen] = useState(false)
@@ -100,6 +100,7 @@ export function ReferenceDropdown({ showIch = true, showSources = true }: { show
         type="button"
         onClick={() => setOpen(v => !v)}
         title="Reference sources"
+        aria-label={iconOnly ? 'Reference' : undefined}
         data-reference-toggle
         data-active={isReferenceActive || undefined}
         className="flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors hover:bg-slate-100"
@@ -110,7 +111,7 @@ export function ReferenceDropdown({ showIch = true, showSources = true }: { show
         }}
       >
         <BookIcon />
-        Reference
+        {!iconOnly && 'Reference'}
         <CaretDownIcon />
       </button>
 

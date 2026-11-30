@@ -838,11 +838,12 @@ function DocumentEditorInner() {
             section content. */}
 
         {/* Title row */}
-        <div className="flex h-14 items-center justify-between gap-6">
+        {/* Both groups wrap, so nothing overlaps when a docked panel (AI Debug) narrows the editor. */}
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2">
 
           {/* Left: title + status + version chip */}
-          <div className="flex min-w-0 items-center gap-3">
-            <h1 className="truncate text-base font-bold tracking-tight text-slate-900">{document.title}</h1>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="min-w-0 max-w-full truncate text-base font-bold tracking-tight text-slate-900">{document.title}</h1>
             <span className="flex-none"><StatusPill status={document.status} size="sm" /></span>
             <AiConfidenceChip
               state={aiState}
@@ -997,8 +998,8 @@ function DocumentEditorInner() {
           </div>
 
           {/* Right: autosave + presence + Save + Submit */}
-          <div className="flex flex-none items-center gap-3.5">
-            <div className="flex items-center gap-1.5 text-xs text-slate-500" title={t('page.document_editor.sync_status_tooltip')}>
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-3.5 gap-y-2">
+            <div className="flex items-center gap-1.5 whitespace-nowrap text-xs text-slate-500" title={t('page.document_editor.sync_status_tooltip')}>
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: isRefetching ? '#F59E0B' : '#16A34A' }} />
               {isRefetching
                 ? t('page.document_editor.syncing')

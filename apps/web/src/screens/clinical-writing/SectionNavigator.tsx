@@ -314,18 +314,8 @@ export function SectionNavigator({
                 />
               )}
 
-              {/* Lock icon (locked sections only) OR status dot */}
-              {isLocked ? (
-                <span className="flex flex-none text-slate-400"><LockIcon /></span>
-              ) : (
-                <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: dotColour }} />
-              )}
-
-              <span className="flex-1 truncate">
-                {section.number} {section.title}
-              </span>
-
-              {hasChildren && (
+              {/* Open/close arrow; rows without subsections keep its space so titles line up */}
+              {hasChildren ? (
                 <svg
                   width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"
                   strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
@@ -334,6 +324,19 @@ export function SectionNavigator({
                 >
                   <path d="M4.5 2.5 8 6l-3.5 3.5" />
                 </svg>
+              ) : (
+                <span aria-hidden="true" className="w-2.5 flex-none" />
+              )}
+
+              <span className="flex-1 truncate">
+                {section.number} {section.title}
+              </span>
+
+              {/* Lock icon (locked sections only) OR status dot */}
+              {isLocked ? (
+                <span className="flex flex-none text-slate-400"><LockIcon /></span>
+              ) : (
+                <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: dotColour }} />
               )}
 
               {/* AI confidence badge (per-section). Renders only when this

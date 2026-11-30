@@ -60,12 +60,8 @@ export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex flex-none items-center justify-between border-b border-slate-200 bg-white px-3 py-2">
-        <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">
-          {groups.length === 0 ? 'No TBDs' : `${groups.length} TBD group${groups.length === 1 ? '' : 's'}`}
-        </span>
-        {/* Stacked, both as wide as the wider one. */}
-        <div className="flex flex-none flex-col items-stretch gap-1.5">
+      <div className="flex flex-none flex-col gap-1.5 border-b border-slate-200 bg-white px-3 py-2">
+        <div className="flex items-stretch justify-end gap-1.5">
           {groups.length > 0 && (
             <button
               type="button"
@@ -73,7 +69,7 @@ export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
               disabled={!canEdit || autofillMut.isPending}
               title={canEdit ? 'Ask the AI to resolve every TBD from the attached sources' : lockNote}
               data-tbd-autofill
-              className="flex items-center justify-center gap-1 whitespace-nowrap rounded border border-blue-600 bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded border border-blue-600 bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {autofillMut.isPending ? 'Auto-filling…' : 'Auto-fill from sources'}
             </button>
@@ -83,17 +79,20 @@ export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
             onClick={handleRefresh}
             disabled={isFetchingDoc}
             title="Re-scan the document for new TBD placeholders"
+            aria-label={isFetchingDoc ? 'Refreshing…' : 'Refresh'}
             data-tbd-refresh
-            className="flex items-center justify-center gap-1 whitespace-nowrap rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="flex w-7 flex-none items-center justify-center rounded border border-slate-300 bg-white py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
                  className={isFetchingDoc ? 'animate-spin' : undefined}>
               <path d="M10.5 6a4.5 4.5 0 1 1-1.3-3.2" />
               <polyline points="10.5,1.5 10.5,3.5 8.5,3.5" />
             </svg>
-            {isFetchingDoc ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
+        <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">
+          {groups.length === 0 ? 'No TBDs' : `${groups.length} TBD group${groups.length === 1 ? '' : 's'}`}
+        </span>
       </div>
 
       {lockNote && groups.length > 0 && (

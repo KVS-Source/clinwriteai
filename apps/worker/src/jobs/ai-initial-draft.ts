@@ -42,6 +42,7 @@ import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { onlyPages } from './source-blocks.js'
 import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks } from './source-blocks.js'
 import { extractSourceUsage, sourceUsageInstruction } from './source-usage.js'
+import { stripOwnHeading } from './strip-own-heading.js'
 import { resolveForDocument, renderPolicyPromptBlock, SECTION_GROUNDING_RULES, type PolicyRowForAi } from './policy-prompt.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
@@ -374,7 +375,8 @@ async function draftWithClaude(args: {
   const outputTokens = typeof (message.usage?.output_tokens) === 'number' ? message.usage.output_tokens : 0
   // The marker may sit before, inside or after a code fence, so it comes out first.
   const { html: withoutMarker, used } = extractSourceUsage(text, args.sourcePdfs.length)
-  const html = stripCodeFence(withoutMarker)
+  // The screen and exports print the section's number and title, so the draft's own copy of them comes out.
+  const html = stripOwnHeading(stripCodeFence(withoutMarker), args.section.number, args.section.title)
   if (!html) throw new Error('Claude returned no section text')
   return {
     html, inputTokens, cachedTokens, outputTokens,

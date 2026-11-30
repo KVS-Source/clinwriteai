@@ -7,13 +7,15 @@
 //   POST /documents/:documentId/references              create
 //   POST /documents/:documentId/references/:referenceId/remove   withdraw a link
 //   GET  /documents/:documentId/sources                 source documents the document is based on,
-//                                                       with the sections that cite each one
+//                                                       with the sections that cite each one (links an author
+//                                                       made, plus numbered citations in the text: ai-citations.ts)
 
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { requireAuth } from '../../../auth/rbac.js'
 import { isPreviewable, stripExt } from './source-routes.js'
 import { suggestSourceCategory } from './source-categories.js'
+import { countNumberedCitations } from './ai-citations.js'
 import { referencesLocked } from '../document-status.js'
 import { actorCanEditDocumentContent, actorCanViewSources, DOCUMENT_EDIT_FORBIDDEN, SOURCE_VIEW_FORBIDDEN } from '../../platform/document-raci/access.js'
 import { canSeeDocument } from '../../projects/visibility.js'
@@ -158,7 +160,7 @@ export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
     if (!(await canSeeDocument(app.prisma, request.user!, documentId))) return reply.code(404).send({ error: 'not_found' })
     const doc = await app.prisma.document.findUnique({
       where: { id: documentId },
-      select: { id: true, projectId: true, deletedAt: true, currentVersion: { select: { sections: { select: { sectionId: true, sectionNumber: true, sectionTitle: true } } } } },
+      select: { id: true, projectId: true, deletedAt: true, currentVersion: { select: { sections: { select: { sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true } } } } },
     })
     if (!doc || doc.deletedAt) return reply.code(404).send({ error: 'not_found' })
     if (!(await actorCanViewSources(app.prisma, request.user!, doc.projectId))) return reply.code(403).send(SOURCE_VIEW_FORBIDDEN)
@@ -177,10 +179,17 @@ export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
     const sectionByKey = new Map((doc.currentVersion?.sections ?? []).map(s => [s.sectionId, s]))
     const linkedAt = new Map(links.map(l => [l.uploadId, l.createdAt]))
 
+    // Citations drafting wrote into the text. Example sources are never citable.
+    const examples = new Set(links.filter(l => l.role === 'example').map(l => l.uploadId))
+    const inText = countNumberedCitations(
+      doc.currentVersion?.sections ?? [],
+      uploads.filter(u => !examples.has(u.id)).map(u => ({ uploadId: u.id, names: [u.title, u.fileName] })),
+    )
+
     const items = uploadIds.flatMap(uploadId => {
       const u = uploadById.get(uploadId)
       if (!u) return []
-      const counts = new Map<string, number>()
+      const counts = new Map<string, number>(inText.get(uploadId))
       for (const r of refs) if (r.uploadId === uploadId) counts.set(r.sectionId, (counts.get(r.sectionId) ?? 0) + 1)
       const sections = [...counts].map(([sectionId, references]) => {
         const s = sectionByKey.get(sectionId)

@@ -2,7 +2,7 @@
 // sidebar's Sources tab).
 //
 // Lists the source documents linked to THIS document (GET /documents/:id/sources) as cards: name, category,
-// version and how many sections cite it, with search and a category filter. Clicking a card opens the source
+// version and how many sections cite it (author links and the text's numbered citations), with search and a category filter. Clicking a card opens the source
 // read-only in the panel, in the same SourceViewer the Source References panel uses (PDF, converted Word, text,
 // images), with Back to the list. Display only: how sources are stored or used for AI drafting is untouched.
 

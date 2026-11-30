@@ -1536,8 +1536,8 @@
       "empty": "No sources linked to this document",
       "no_match": "No sources match",
       "back": "Back to sources",
-      "used_in": "Cited in {{count}} section",
-      "used_in_plural": "Cited in {{count}} sections",
+      "used_in_one": "Cited in {{count}} section",
+      "used_in_other": "Cited in {{count}} sections",
       "not_cited": "Linked, not cited by any section yet"
     },
     "editor_toolbar": {

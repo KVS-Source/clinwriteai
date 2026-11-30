@@ -18,12 +18,17 @@ import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock } from '.
 const MANIFEST = fileURLToPath(new URL('../../../../../../policy-packages/protocol-build-plan/package.json', import.meta.url))
 const PLAN = JSON.parse(readFileSync(new URL('../../../../../../policy-packages/protocol-build-plan/build-plan.json', import.meta.url), 'utf8')) as BuildPlan
 
-/** The Protocol template as it is today: the plan's sections, the References section and main headings 1–11. */
-const TEMPLATE = [
+/** The Protocol template as it is today (67 sections): front sections i–v, main headings 1–11 and every other section. */
+const FRONT = ['i', 'ii', 'iii', 'iv', 'v']
+const ALL = [
   ...Array.from({ length: 11 }, (_, i) => ({ number: String(i + 1), title: `Heading ${i + 1}` })),
   ...PLAN.stages.flatMap(s => s.sections),
-  { number: '12', title: 'References' },
-].sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true }))
+  ...PLAN.builtByCode.map(({ number, title }) => ({ number, title })),
+]
+const TEMPLATE = [
+  ...FRONT.map(n => ALL.find(s => s.number === n)!),
+  ...ALL.filter(s => !FRONT.includes(s.number)).sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true })),
+]
 
 const VERSION = (JSON.parse(readFileSync(MANIFEST, 'utf8')) as { packageVersion: number }).packageVersion
 
@@ -33,13 +38,19 @@ describe('the Protocol build plan file', () => {
   it('is a valid plan', () => {
     expect(parseBuildPlan(PLAN)).toMatchObject({ ok: true })
   })
-  it('fits the current template: only the sections a protocol is expected to have are missing', () => {
-    expect(checkPlanAgainstTemplate(PLAN, TEMPLATE)).toEqual([
+  it('fits the current 67-section template with no warnings: front sections i–v placed, no signature page expected', () => {
+    expect(checkPlanAgainstTemplate(PLAN, TEMPLATE)).toEqual([])
+    expect(PLAN.builtByCode).toEqual(expect.arrayContaining([
+      { number: 'iii', title: 'Table of Contents', kind: 'toc' },
+      { number: 'v', title: 'Abbreviations and Definitions', kind: 'abbreviations' },
+    ]))
+    expect(PLAN.expectedSections?.map(e => e.label)).not.toContain('signature page')
+    // Without front sections the expected ones are still reported (the signature page no longer is: the PDF adds it).
+    expect(checkPlanAgainstTemplate(PLAN, TEMPLATE.filter(s => !['i', 'iii', 'v'].includes(s.number)))).toEqual(expect.arrayContaining([
       'The template has no title page section.',
-      'The template has no signature page section.',
       'The template has no list of abbreviations section.',
       'The template has no table of contents section.',
-    ])
+    ]))
   })
   it('reports a template section the plan does not place, a renamed one and one that is gone', () => {
     const changed = TEMPLATE.filter(s => s.number !== '4.4').map(s => (s.number === '3.3' ? { ...s, title: 'Estimand Framework' } : s))
@@ -69,10 +80,10 @@ describe('build plan rules', () => {
   })
   it('drafting progress leaves out what the plan never drafts: main headings and References', () => {
     const numbers = TEMPLATE.map(s => s.number)
-    expect(numbersNotDraftedByAi({ ...PLAN, headings: 'template_only' }, numbers).size).toBe(12)
+    expect(numbersNotDraftedByAi({ ...PLAN, headings: 'template_only' }, numbers).size).toBe(14)     // 11 headings + iii, v, 12
     expect(numbersNotDraftedByAi({ ...PLAN, headings: 'template_only' }, numbers).has('12')).toBe(true)
-    // With introductions (plan v4) only References is left out.
-    expect([...numbersNotDraftedByAi(PLAN, numbers)]).toEqual(['12'])
+    // With introductions (plan v4) only the code-built sections are left out.
+    expect([...numbersNotDraftedByAi(PLAN, numbers)].sort()).toEqual(['12', 'iii', 'v'])
     expect(numbersNotDraftedByAi(null, numbers).size).toBe(0)
   })
 })
@@ -133,9 +144,9 @@ describe('previewing and importing', () => {
     const r = await service(prisma).preview(signed())
     expect(r.ok && r.value).toMatchObject({
       ok: true, packageId: 'protocol-build-plan', packageVersion: VERSION,
-      items: [{ docType: 'protocol', currentVersion: 1, newVersion: 2, template: { id: 'tpl' }, errors: [], stages: expect.arrayContaining([{ label: 'Summary (last)', sections: 2 }]) }],
+      items: [{ docType: 'protocol', currentVersion: 1, newVersion: 2, template: { id: 'tpl' }, errors: [], stages: expect.arrayContaining([{ label: 'Summary (last)', sections: 3 }]) }],
     })
-    expect(r.ok && r.value.items[0]!.warnings).toHaveLength(4)
+    expect(r.ok && r.value.items[0]!.warnings).toEqual([])
     expect(prisma.documentTypePolicy.create).not.toHaveBeenCalled()
   })
 
@@ -237,23 +248,23 @@ describe('drafting follows the plan', () => {
   it('objectives first, the synopsis last; headings and References are not drafted', () => {
     const drafted = planned.filter(p => p.mode === 'draft').map(p => p.section.number)
     expect(drafted.slice(0, 4)).toEqual(['3.1', '3.2', '3.3', '4.1'])
-    expect(drafted.slice(-2)).toEqual(['1.1', '1.2'])
+    expect(drafted.slice(-3)).toEqual(['1.1', '1.2', 'iv'])
     expect(drafted.indexOf('1.3')).toBeGreaterThan(drafted.indexOf('7.5'))
-    expect(drafted).toHaveLength(50)
+    expect(drafted).toHaveLength(53)
     expect(planned.filter(p => p.mode === 'heading').map(p => p.section.number)).toHaveLength(11)
-    expect(planned.filter(p => p.mode === 'code').map(p => p.section.number)).toEqual(['12'])
+    expect(planned.filter(p => p.mode === 'code').map(p => p.section.number)).toEqual(['iii', 'v', '12'])
   })
 
   it('a template section the plan does not place is drafted before the summary', () => {
     const order = orderByPlan([...sections, { id: 's9.5', number: '9.5', title: 'Audits' }], plan).filter(p => p.mode === 'draft').map(p => p.section.number)
-    expect(order.slice(-3)).toEqual(['9.5', '1.1', '1.2'])
+    expect(order.slice(-4)).toEqual(['9.5', '1.1', '1.2', 'iv'])
   })
 
   it('each section is given the drafted sections it depends on; the synopsis gets all, and adds no new facts', () => {
     const text = new Map(sections.map(s => [s.id, `<p>Text of ${s.number}</p>`]))
     const at = (n: string) => planned.findIndex(p => p.section.number === n)
     expect(earlierSectionsFor(planned, at('6.4'), id => text.get(id)).map(s => s.number)).toEqual(['5.4', '6.1'])
-    expect(earlierSectionsFor(planned, at('1.1'), id => text.get(id))).toHaveLength(48)
+    expect(earlierSectionsFor(planned, at('1.1'), id => text.get(id))).toHaveLength(50)
     const block = planPromptBlock({ earlier: earlierSectionsFor(planned, at('1.1'), id => text.get(id)), rules: planned[at('1.1')]!.rules })
     expect(block).toContain('--- 3.1 Primary Objective and Endpoint ---\n<p>Text of 3.1</p>')
     expect(block).toContain('THIS SECTION SUMMARISES THE DOCUMENT')
@@ -268,7 +279,7 @@ describe('main headings as introductions (plan v4)', () => {
   const planned = orderByPlan(sections, plan)
   it('each heading right after the last of its own sub-sections, given those, adding no new facts', () => {
     const drafted = planned.filter(p => p.mode === 'draft').map(p => p.section.number)
-    expect(drafted).toHaveLength(61)
+    expect(drafted).toHaveLength(64)
     for (const h of ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11']) {
       const children = drafted.filter(n => n.startsWith(`${h}.`))
       expect(drafted.indexOf(h)).toBeGreaterThan(Math.max(...children.map(c => drafted.indexOf(c))))
@@ -283,7 +294,7 @@ describe('main headings as introductions (plan v4)', () => {
     expect(deep.indexOf('7')).toBeGreaterThan(deep.indexOf('7.1'))
   })
   it('the template check no longer says headings keep the heading only', () => {
-    expect(checkPlanAgainstTemplate(PLAN, TEMPLATE)).toHaveLength(4)
+    expect(checkPlanAgainstTemplate(PLAN, TEMPLATE)).toEqual([])
     expect(PLAN.headings).toBe('lead_in')
   })
 })

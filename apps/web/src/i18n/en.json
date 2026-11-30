@@ -1535,7 +1535,6 @@
       "error": "Couldn't load the sources. Close the panel and try again.",
       "empty": "No sources linked to this document",
       "no_match": "No sources match",
-      "view": "View",
       "back": "Back to sources",
       "used_in": "Cited in {{count}} section",
       "used_in_plural": "Cited in {{count}} sections",

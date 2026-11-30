@@ -286,7 +286,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // Elsewhere the route answers 404. Display fields only.
   app.get('/auth/demo-personas', { preHandler: requireAuth() }, async (_request, reply) => {
     if (!(process.env.AUTH_BYPASS_EMAIL ?? '').trim()) return reply.code(404).send({ error: 'not_found' })
+    // Only accounts the switcher can act as: the auth plugin refuses an inactive persona.
     const users = await app.prisma.user.findMany({
+      where: { status: 'active' },
       orderBy: { createdAt: 'desc' },
       select: { id: true, name: true, email: true, role: true, additionalRoles: true, modules: true, status: true, lastActiveAt: true, tenantId: true },
     })

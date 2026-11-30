@@ -739,7 +739,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* STUDY FACT SHEET — the checked facts every section was drafted with */}
               {data.factSheet && data.factSheet.facts.length > 0 && (
-                <Section title={`Study fact sheet (${data.factSheet.facts.filter(f => f.status === 'verified').length} of ${data.factSheet.facts.length} checked)`}>
+                <Section collapsible title={`Study fact sheet (${data.factSheet.facts.filter(f => f.status === 'verified').length} of ${data.factSheet.facts.length} checked)`}>
                   <FactSheetList sheet={data.factSheet} />
                 </Section>
               )}
@@ -751,7 +751,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* WORKER ACTIVITY — fine-grained play-by-play (migration 103) */}
               {(data.draftSteps?.length ?? 0) > 0 && (
-                <Section title={`Worker activity (${data.draftSteps!.length} step${data.draftSteps!.length === 1 ? '' : 's'})`}>
+                <Section collapsible title={`Worker activity (${data.draftSteps!.length} step${data.draftSteps!.length === 1 ? '' : 's'})`}>
                   <p className="mb-2 text-[11px] text-slate-500">
                     Every step the drafter took, oldest first — use this to see where a hung draft got stuck or why a section came out wrong.
                   </p>
@@ -789,7 +789,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* SECTIONS BELOW TARGET */}
               {sectionsBelow.length > 0 && (
-                <Section title={`Sections below 85% confidence (${sectionsBelow.length})`}>
+                <Section collapsible title={`Sections below 85% confidence (${sectionsBelow.length})`}>
                   <ul className="flex flex-col gap-1.5">
                     {sectionsBelow.map(s => (
                       <li key={s.sectionId} className="rounded border border-amber-200 bg-amber-50/60 px-3 py-1.5 text-[12px]">
@@ -810,7 +810,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* PER-SECTION DRAFTING TRACE */}
               {(data.sectionDraftTraces?.length ?? 0) > 0 && (
-                <Section title={`Per-section drafting trace (${data.sectionDraftTraces!.length} commits)`}>
+                <Section collapsible title={`Per-section drafting trace (${data.sectionDraftTraces!.length} commits)`}>
                   <p className="mb-3 text-[11px] text-slate-500">
                     What the drafter was looking at each time it committed a section. Expand a section to see every commit, which source documents that section used, and how big the prompt + output were.
                   </p>
@@ -1141,10 +1141,20 @@ function FactSheetList({ sheet }: { sheet: DebugFactSheet }) {
   )
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** `collapsible`: starts closed and opens from its title. */
+function Section({ title, collapsible, children }: { title: string; collapsible?: boolean; children: React.ReactNode }) {
+  const heading = 'font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500'
+  if (collapsible) {
+    return (
+      <details className="rounded-lg border border-slate-200 bg-white p-4">
+        <summary className={`cursor-pointer select-none ${heading}`}>{title}</summary>
+        <div className="mt-2">{children}</div>
+      </details>
+    )
+  }
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4">
-      <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">{title}</h3>
+      <h3 className={`mb-2 ${heading}`}>{title}</h3>
       {children}
     </section>
   )
@@ -1278,18 +1288,17 @@ function BuildSummaryCard({ summary }: { summary: DebugBuildSummary }) {
       </div>
 
       {summary.sources && summary.sources.attached > 0 && (
-        <div className="mt-3 border-t border-indigo-200 pt-2">
-          <div className="mb-1 flex items-center justify-between">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-indigo-900">
-              Source documents
-            </p>
+        <details className="mt-3 border-t border-indigo-200 pt-2" data-debug-sources>
+          {/* Closed at first; the skipped-source warning stays visible on the title line. */}
+          <summary className="cursor-pointer select-none font-mono text-[10px] font-semibold uppercase tracking-widest text-indigo-900">
+            Source documents ({summary.sources.attached})
             {summary.sources.skipped > 0 && (
-              <span className="text-[11px] text-amber-800">
+              <span className="ml-2 font-sans text-[11px] font-normal normal-case tracking-normal text-amber-800">
                 {summary.sources.skippedByReason.map(r => `${r.count} ${r.reason}`).join(' · ')}
               </span>
             )}
-          </div>
-          <ul className="flex flex-col divide-y divide-indigo-100 overflow-hidden rounded border border-indigo-100 bg-white">
+          </summary>
+          <ul className="mt-1 flex flex-col divide-y divide-indigo-100 overflow-hidden rounded border border-indigo-100 bg-white">
             {summary.sources.items.map((s, i) => (
               <li key={s.sourceId ?? `src-${i}`} className="flex items-center gap-2 px-2 py-1 text-[11px]" data-source-item={s.sourceId ?? ''}>
                 <span
@@ -1320,7 +1329,7 @@ function BuildSummaryCard({ summary }: { summary: DebugBuildSummary }) {
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
 
       {summary.perModel.length > 0 && (

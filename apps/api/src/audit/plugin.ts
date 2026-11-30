@@ -36,6 +36,8 @@ interface RequestAuditContext {
   method: string
   path: string
   namedWritten: boolean
+  /** Set when the caller was resolved from the dev/demo account switcher (X-Demo-Persona), not a sign-in. */
+  viaAccountSwitcher?: boolean
 }
 const currentRequest = new AsyncLocalStorage<RequestAuditContext>()
 const contextByRequest = new WeakMap<object, RequestAuditContext>()
@@ -51,6 +53,16 @@ const COLLAPSE_ACTIONS = new Set([
   'audit_log_exported',
 ])
 const COLLAPSE_WINDOW_MS = 2000
+
+/**
+ * Called by the auth plugin when a request acts as a user picked in the dev/demo account switcher (no password).
+ * Every audit row the request writes then carries `viaAccountSwitcher: true`, so the trail shows the action was
+ * not made under that user's own sign-in.
+ */
+export function markViaAccountSwitcher(request: { raw: object }): void {
+  const ctx = contextByRequest.get(request.raw)
+  if (ctx) ctx.viaAccountSwitcher = true
+}
 
 // Presence pings: one audit row per user+document viewing session, refreshed
 // every PRESENCE_INTERVAL_MS while the screen keeps pinging.
@@ -105,7 +117,7 @@ const auditPlugin: FastifyPluginAsync = async (app) => {
       let toWrite = event
       if (ctx) {
         ctx.namedWritten = true
-        toWrite = { ...event, details: { requestId: ctx.requestId, method: ctx.method, path: ctx.path, ...event.details } }
+        toWrite = { ...event, details: { requestId: ctx.requestId, method: ctx.method, path: ctx.path, ...event.details, ...(ctx.viaAccountSwitcher && { viaAccountSwitcher: true }) } }
       }
       const result = await appendWithMetrics(toWrite)
       if (key) recent.set(key, { at: Date.now(), result })
@@ -218,6 +230,7 @@ const auditPlugin: FastifyPluginAsync = async (app) => {
           // FR-A-061: who (role) and under which authenticated session.
           actorRole: (request as unknown as { user?: { role?: string } }).user?.role ?? null,
           sessionId: (request as unknown as { authClaims?: { jti?: string } }).authClaims?.jti ?? null,
+          ...(ctx?.viaAccountSwitcher && { viaAccountSwitcher: true }),
         },
         ipAddress: request.ip ?? null,
       })

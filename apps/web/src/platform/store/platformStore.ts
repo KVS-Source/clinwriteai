@@ -53,10 +53,14 @@ function loadPersistedUser(): PlatformUser {
   return PLATFORM_DEMO_USERS.find(u => u.id === DEFAULT_USER_ID) ?? PLATFORM_DEMO_USERS[0]
 }
 
-/** True when the user deliberately picked a demo persona from the top-bar menu. */
+/** The user picked in the top-bar account switcher, if any (any real user id, not only the sample ones). */
+export function personaOverrideId(): string | null {
+  return readPersonaId()
+}
+
+/** True when the user deliberately picked an account from the top-bar switcher. */
 export function hasPersonaOverride(): boolean {
-  const id = readPersonaId()
-  return !!id && PLATFORM_DEMO_USERS.some(u => u.id === id)
+  return !!readPersonaId()
 }
 
 /** Forget the demo persona so the real signed-in user is used again. */

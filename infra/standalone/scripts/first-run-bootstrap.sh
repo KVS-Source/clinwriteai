@@ -152,6 +152,8 @@ SECRETS_PROVIDER=env
 FEATURE_MODULES_ENABLED=A,B,C,D,E
 FEATURE_OPENAPI_DOCS=false
 # Server-side auth bypass — mirrors VITE_BYPASS_AUTH in apps/web/.env.demo.
+# The API refuses AUTH_BYPASS_EMAIL under NODE_ENV=production unless this demo install opts in.
+ALLOW_AUTH_BYPASS_IN_PRODUCTION=true
 # Any request without a session cookie is served as this user. Unset once
 # WorkOS lands + the SSO E2E runbook is complete.
 AUTH_BYPASS_EMAIL=admin@clinwrite.ai

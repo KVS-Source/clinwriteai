@@ -42,6 +42,7 @@ import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { onlyPages } from './source-blocks.js'
 import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks } from './source-blocks.js'
 import { extractSourceUsage, sourceUsageInstruction } from './source-usage.js'
+import { stripOwnHeading } from './strip-own-heading.js'
 import { resolveForDocument, renderPolicyPromptBlock, SECTION_GROUNDING_RULES, type PolicyRowForAi } from './policy-prompt.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
@@ -63,6 +64,10 @@ interface AiInitialDraftPayload {
   targetSectionIds?: string[]
   // Set with targetSectionIds by the validation loop: the pass to queue once this re-draft has written its sections.
   nextIteration?: number
+  // One start or resume of the draft, carried down its validation chain. The chain's job ids include it: the queue
+  // keeps finished jobs for a day and silently drops a job whose id it already has, so a resumed draft reusing
+  // "ai-validation-<doc>-1" was never run and the document sat in "Validating" for good.
+  run?: string
 }
 
 interface SectionTemplate {
@@ -374,7 +379,8 @@ async function draftWithClaude(args: {
   const outputTokens = typeof (message.usage?.output_tokens) === 'number' ? message.usage.output_tokens : 0
   // The marker may sit before, inside or after a code fence, so it comes out first.
   const { html: withoutMarker, used } = extractSourceUsage(text, args.sourcePdfs.length)
-  const html = stripCodeFence(withoutMarker)
+  // The screen and exports print the section's number and title, so the draft's own copy of them comes out.
+  const html = stripOwnHeading(stripCodeFence(withoutMarker), args.section.number, args.section.title)
   if (!html) throw new Error('Claude returned no section text')
   return {
     html, inputTokens, cachedTokens, outputTokens,
@@ -397,6 +403,7 @@ interface Report {
 
 export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (job, { prisma, log, enqueue }) => {
   const { documentId, versionId, type, sourceUploadIds, targetSectionIds } = job.data
+  const run = job.data.run ?? String((job as { timestamp?: number }).timestamp ?? Date.now())
 
   // Fine-grained step log for the AI Debug panel's "Worker activity"
   // play-by-play. Every meaningful milestone the worker reaches writes
@@ -426,7 +433,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         assigneeId:      job.data.assigneeId,
         actorId:         job.data.actorId,
         iteration,
-      }, { delayMs: 2_000, jobId: `ai-validation-${documentId}-${iteration}` })
+        run,
+      }, { delayMs: 2_000, jobId: `ai-validation-${documentId}-${run}-${iteration}` })
     } catch (err) {
       log.error({ err, documentId, iteration }, 'ai_initial_draft: failed to enqueue the next validation pass — chain breaks')
       await finishSafely({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, steps })
@@ -702,11 +710,18 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // --- AI cost limit (set by the PM at New Document) --------------------------
   // Before each AI call: would what has been spent plus a call like the last one pass the limit? Then pause.
   const costGuard = await loadCostGuard(prisma, documentId)
+  // Where Resume picks up (read by the API's resume route): a re-draft from the validation loop continues with the
+  // sections it had not yet written, then that loop's next pass. A full draft simply runs again (it keeps every
+  // section that has text).
+  const redraftedIds = new Set<string>()
+  const resumeAt = () => targetSectionIds?.length && job.data.nextIteration
+    ? { targetSectionIds: targetSectionIds.filter(id => !redraftedIds.has(id)), nextIteration: job.data.nextIteration }
+    : null
   const pauseForCost = async (drafted: number) => {
     await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'paused' } }).catch(() => undefined)
     log.info({ documentId, spentUsd: costGuard!.spentUsd, limitUsd: costGuard!.limitUsd }, 'ai_initial_draft: cost limit reached — paused')
     await steps.emit('job_paused', costGuard!.describe(), {
-      details: { reason: 'cost_limit', spentUsd: costGuard!.spentUsd, limitUsd: costGuard!.limitUsd, drafted },
+      details: { reason: 'cost_limit', spentUsd: costGuard!.spentUsd, limitUsd: costGuard!.limitUsd, drafted, resume: resumeAt() },
     })
     await notifyCostLimitReached(prisma, documentId, costGuard!).catch((err: unknown) => {
       log.warn({ documentId, err: err instanceof Error ? err.message : String(err) }, 'ai_initial_draft: cost-limit notification failed')
@@ -858,7 +873,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       log.info({ documentId, draftedBeforePause: report.drafted }, 'ai_initial_draft: paused by writer — exiting loop; Resume re-enqueues from here')
       await steps.emit('job_paused',
         `Writer paused the draft — exited cleanly after ${report.drafted} section${report.drafted === 1 ? '' : 's'}. Resume picks up where it left off.`, {
-          details: { drafted: report.drafted, skipped: report.skipped },
+          details: { drafted: report.drafted, skipped: report.skipped, resume: resumeAt() },
         })
       return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
     }
@@ -1006,6 +1021,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       })
 
       report.drafted++
+      redraftedIds.add(sec.id)
       contentById.set(sec.id, contentHtml)
       if (engine !== 'stub') costGuard?.add({ model: resolvedModel, inputTokens, cachedTokens, outputTokens })
       const missing = extractMissingItems(contentHtml)
@@ -1088,7 +1104,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         assigneeId:      job.data.assigneeId,
         actorId:         job.data.actorId,
         iteration:       1,
-      }, { delayMs: 2_000, jobId: `ai-validation-${documentId}-1` })
+        run,
+      }, { delayMs: 2_000, jobId: `ai-validation-${documentId}-${run}-1` })
     } catch (err) {
       log.warn({ err, documentId }, 'ai_initial_draft: failed to enqueue validation pass — draft stands')
       // If we can't enqueue the validator, mark the chain as complete so

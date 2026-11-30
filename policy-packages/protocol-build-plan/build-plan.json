@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "docType": "protocol",
-  "label": "Protocol build plan v4",
+  "label": "Protocol build plan v5",
   "rules": { "temperature": 0 },
   "headings": "lead_in",
   "factSheet": {
@@ -182,6 +182,8 @@
       "label": "Standard sections",
       "rules": { "exampleWording": true },
       "sections": [
+        { "number": "i", "title": "Title page" },
+        { "number": "ii", "title": "Document approval and version history" },
         { "number": "9.1", "title": "Data Capture and Source Records" },
         { "number": "9.2", "title": "Data Quality and Validation" },
         { "number": "9.3", "title": "Monitoring and Oversight" },
@@ -200,11 +202,14 @@
       "rules": { "noNewFacts": true },
       "sections": [
         { "number": "1.1", "title": "Protocol Synopsis" },
-        { "number": "1.2", "title": "Schema" }
+        { "number": "1.2", "title": "Schema" },
+        { "number": "iv", "title": "List of Tables, Figures and Appendices" }
       ]
     }
   ],
   "builtByCode": [
+    { "number": "iii", "title": "Table of Contents", "kind": "toc" },
+    { "number": "v", "title": "Abbreviations and Definitions", "kind": "abbreviations" },
     { "number": "12", "title": "References", "kind": "references" }
   ],
   "dependsOn": {
@@ -243,6 +248,7 @@
     "10.6": ["3.1", "3.2", "3.3", "4.1", "6.2"],
     "2.4": ["4.1", "4.2", "3.1"],
     "2.3": ["2.2", "6.1", "7.2", "8.5"],
+    "i": ["3.1", "4.1", "6.1"],
     "9.1": ["4.1"],
     "9.2": ["4.1"],
     "9.3": ["4.1"],
@@ -254,11 +260,11 @@
     "11.5": ["4.1"],
     "13": ["5.1", "5.2", "7.2", "8.4"],
     "1.1": "*",
-    "1.2": ["4.1", "1.3"]
+    "1.2": ["4.1", "1.3"],
+    "iv": "*"
   },
   "expectedSections": [
     { "label": "title page", "matchAny": ["title page"] },
-    { "label": "signature page", "matchAny": ["signature"] },
     { "label": "list of abbreviations", "matchAny": ["abbreviation"] },
     { "label": "table of contents", "matchAny": ["table of contents"] }
   ]

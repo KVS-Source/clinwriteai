@@ -1,18 +1,16 @@
 // Auth mode for the SPA.
 //
 // AUTH_BYPASS — no sign-in: the API's AUTH_BYPASS_EMAIL resolves every
-// request and the top bar offers the demo persona switcher. Env-driven so
-// each deployment flips it without a code change: VITE_BYPASS_AUTH=true /
-// false wins; unset means bypass in dev and real sign-in in production.
+// request and the top bar offers the account switcher (act as any active
+// user, no password). Only when VITE_BYPASS_AUTH=true is set explicitly;
+// unset or anything else means real sign-in, in dev too, so nobody gets the
+// switcher by accident.
 //
 // With bypass off, AuthGuard sends anyone without a session to /sign-in
 // (password login) and anyone on a temporary password to /set-password.
 const bypassFlag = (import.meta.env.VITE_BYPASS_AUTH as string | undefined)?.toLowerCase()
 
-export const AUTH_BYPASS =
-  bypassFlag === 'false' ? false
-    : bypassFlag === 'true' ? true
-      : import.meta.env.MODE !== 'production'
+export const AUTH_BYPASS = bypassFlag === 'true'
 
 // Screens reachable without a session. API 401s on these never bounce to the
 // login URL (that would loop on the sign-in page itself).

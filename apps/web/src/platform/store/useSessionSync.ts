@@ -15,7 +15,7 @@ import type { PlatformUser, PlatformUserRole } from '@platform/types'
 import { api, ApiError } from '../../api/client'
 import { AUTH_BYPASS } from '../../config/auth'
 import { applyActiveRole } from '../../config/activeRole'
-import { hasPersonaOverride, usePlatformStore } from './platformStore'
+import { clearPersonaOverride, personaOverrideId, usePlatformStore } from './platformStore'
 
 interface MeResponse {
   id: string
@@ -66,11 +66,13 @@ function syncOnce(): Promise<void> {
   // The persona is still looked up: the API answers as it (X-Demo-Persona) with every role it holds, which
   // the role switcher needs. If the API answers as someone else (persona not in the database), keep the
   // persona on screen.
-  const pinnedPersona = AUTH_BYPASS && hasPersonaOverride() ? usePlatformStore.getState().currentUser.id : null
+  const pinnedPersona = AUTH_BYPASS ? personaOverrideId() : null
   inflight ??= api
     .get<MeResponse>('/auth/me', { on401: 'throw' })
     .then(me => {
-      if (pinnedPersona && me?.id !== pinnedPersona) { status = 'signed-in'; return }
+      // The API answered as someone else: it isn't honouring the switch (AUTH_BYPASS_EMAIL unset, or the account
+      // is no longer active). Forget the switch and show who the API really says this is, never a stale name.
+      if (pinnedPersona && me?.id && me.id !== pinnedPersona) clearPersonaOverride()
       // Ignore anything that isn't a real user payload (e.g. a mock handler).
       if (me?.id && me?.role && Array.isArray(me.modules)) {
         usePlatformStore.getState().setSessionUser(toPlatformUser(me))

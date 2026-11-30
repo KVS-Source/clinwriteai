@@ -68,10 +68,11 @@ describe('GET /auth/demo-personas', () => {
     process.env.AUTH_BYPASS_EMAIL = 'demo@clinwrite.ai'
     try {
       const app = Fastify()
-      app.decorate('prisma', { user: { findMany: vi.fn(async () => [
+      const findMany = vi.fn(async (_args: unknown) => [
         { id: 'u-abh', name: 'Abhishek', email: 'a@x', role: 'contributor', additionalRoles: ['pm'], modules: ['A'], status: 'active', lastActiveAt: null, tenantId: 't1' },
         { id: 'u-alex', name: 'Alex Thornton', email: 'b@x', role: 'pm', additionalRoles: [], modules: ['A'], status: 'active', lastActiveAt: null, tenantId: 't1' },
-      ]) } } as never)
+      ])
+      app.decorate('prisma', { user: { findMany } } as never)
       app.decorateRequest('user', null)
       app.addHook('onRequest', async (r) => { Object.assign(r, { user: { id: 'u1', email: 'x@x', role: 'contributor', modules: ['A'], tenantId: 't1' } }) })
       await app.register(authRoutes)
@@ -83,6 +84,8 @@ describe('GET /auth/demo-personas', () => {
         expect.objectContaining({ id: 'u-alex', role: 'pm', roles: ['pm'] }),
       ])
       expect(res.json()[0]).not.toHaveProperty('additionalRoles')
+      // Only accounts the switcher can act as.
+      expect(findMany.mock.calls[0]![0]).toMatchObject({ where: { status: 'active' } })
     } finally {
       if (prev === undefined) delete process.env.AUTH_BYPASS_EMAIL; else process.env.AUTH_BYPASS_EMAIL = prev
     }

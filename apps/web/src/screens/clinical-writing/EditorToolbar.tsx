@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useDocumentStore, useEditorStore } from '../../store'
 import { ReferenceDropdown } from '../../components/ui'
 import { documentsApi } from '../../api'
+import { useAiDebugLayoutOptional } from '../../components/ai-drafter/AiDebugLayoutContext'
 
 // --- Icons ---
 
@@ -173,6 +174,10 @@ const PROTOCOL_DOC_TYPES: ReadonlySet<DocumentType> = new Set(['protocol', 'prot
 
 export function EditorToolbar({ editor, ichApplicable = true, documentType, canViewChecklist, aiChatAllowed = false, voiceNotesAllowed = false, canViewSources, editable, documentId }: EditorToolbarProps = {}) {
   const { t } = useTranslation()
+  // The expanded AI Debug panel takes much of the width: the labelled buttons show their icon only
+  // (the tooltip and aria-label still name them).
+  const aiDebug  = useAiDebugLayoutOptional()
+  const iconOnly = !!aiDebug?.isOpen && !aiDebug.collapsed
   const activePanel    = useDocumentStore(s => s.activePanel)
   const setActivePanel = useDocumentStore(s => s.setActivePanel)
 
@@ -246,7 +251,7 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
 
   return (
     <div
-      className="flex h-10 flex-none items-center gap-2 border-b border-slate-200 px-5"
+      className="flex min-h-10 flex-none flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-200 px-5 py-1.5"
       style={{ backgroundColor: '#F8FAFC' }}
     >
 
@@ -288,7 +293,7 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
 
       <Divider />
 
-      <ReferenceDropdown showIch={ichApplicable} showSources={canViewSources !== false} />
+      <ReferenceDropdown showIch={ichApplicable} showSources={canViewSources !== false} iconOnly={iconOnly} />
 
       <Divider />
 
@@ -319,6 +324,7 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
         onClick={() => toggle('comments')}
         data-panel-trigger
         data-action="toggle-comments"
+        aria-label={iconOnly ? t('page.editor_toolbar.comments_label') : undefined}
         className="flex h-7 flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors hover:bg-slate-50"
         style={activePanel === 'comments'
           ? { borderColor: '#93C5FD', backgroundColor: '#EFF6FF', color: '#1D4ED8' }
@@ -327,7 +333,7 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
         <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true">
           <path d="M2 2.5h10v7H7.2L4.4 12V9.5H2z" />
         </svg>
-        {t('page.editor_toolbar.comments_label')}
+        {!iconOnly && t('page.editor_toolbar.comments_label')}
         <span className="rounded-full bg-slate-200 px-1.5 text-[10px] font-bold text-slate-700" data-comment-count>{openCommentCount}</span>
       </button>
 
@@ -354,7 +360,7 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
             <line x1="5" y1="9.5" x2="9" y2="9.5" strokeLinecap="round" />
           </svg>
           {/* The toolbar row is full below ~1600px: there the button is icon + count (the tooltip names it). */}
-          <span className="hidden min-[1600px]:inline">{t('page.editor_toolbar.sources_label')}</span>
+          {!iconOnly && <span className="hidden min-[1600px]:inline">{t('page.editor_toolbar.sources_label')}</span>}
           {/* Shown once known, so a slow load doesn't read as "no sources". */}
           {sourcesQ.data && (
             <span className="rounded-full bg-slate-200 px-1.5 text-[10px] font-bold text-slate-700" data-source-count>{sourceCount}</span>
@@ -376,6 +382,7 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
         disabled={!aiChatAllowed}
         data-panel-trigger
         data-action="toggle-ai-chat"
+        aria-label={iconOnly ? t('page.editor_toolbar.ai_chat_label') : undefined}
         className="flex h-7 flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
         style={{
           borderColor:     activePanel === 'ai' ? '#93C5FD' : '#BFDBFE',
@@ -384,7 +391,7 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
         }}
       >
         <SparkleIcon />
-        {t('page.editor_toolbar.ai_chat_label')}
+        {!iconOnly && t('page.editor_toolbar.ai_chat_label')}
         {openFlagCount > 0 && (
           <span
             className="flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[9px] font-bold"
@@ -395,9 +402,11 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
             {openFlagCount}
           </span>
         )}
-        <span className="rounded-[3px] px-1 py-0.5 font-mono text-[9px] font-medium" style={{ backgroundColor: '#DBEAFE', color: '#1D4ED8' }}>
-          ⌘J
-        </span>
+        {!iconOnly && (
+          <span className="rounded-[3px] px-1 py-0.5 font-mono text-[9px] font-medium" style={{ backgroundColor: '#DBEAFE', color: '#1D4ED8' }}>
+            ⌘J
+          </span>
+        )}
       </button>
 
       {/* Insert citation (FR-A-022) — opens the Source References panel with the citation form:
@@ -417,13 +426,14 @@ export function EditorToolbar({ editor, ichApplicable = true, documentType, canV
         }}
         data-panel-trigger
         data-action="insert-citation"
+        aria-label={iconOnly ? t('page.editor_toolbar.insert_citation') : undefined}
         className="flex h-7 flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
         style={citationOpen
           ? { borderColor: '#93C5FD', backgroundColor: '#EFF6FF', color: '#1D4ED8' }
           : { borderColor: '#CBD5E1', backgroundColor: '#FFFFFF', color: '#334155' }}
       >
         <CiteIcon />
-        {t('page.editor_toolbar.insert_citation')}
+        {!iconOnly && t('page.editor_toolbar.insert_citation')}
       </button>
       )}
     </div>

@@ -15,6 +15,7 @@ import { mailerPlugin } from '../mailer/mailer.js'
 import { SESSION_COOKIE_NAME, type SessionClaims } from './jwt.js'
 import type { AuthenticatedUser, Capability, ModuleKey, Role } from './rbac.js'
 import { ACTIVE_ROLE_HEADER, withActiveRole } from './active-role.js'
+import { markViaAccountSwitcher } from '../audit/plugin.js'
 
 // The signed-in identity from a User row: every role the user holds (primary first, then any
 // additional one — rights are the union, see rbac.ts), capabilities, modules and tenant.
@@ -60,6 +61,10 @@ const authPlugin: FastifyPluginAsync = async (app) => {
   // without the SSO roundtrip (which requires an IdP that we don't have
   // provisioned yet). MUST be unset once WorkOS lands.
   const BYPASS_EMAIL = (process.env.AUTH_BYPASS_EMAIL ?? '').trim().toLowerCase() || null
+  // A production server never runs without real sign-in by accident: the demo install opts in explicitly.
+  if (BYPASS_EMAIL && process.env.NODE_ENV === 'production' && process.env.ALLOW_AUTH_BYPASS_IN_PRODUCTION !== 'true') {
+    throw new Error('AUTH_BYPASS_EMAIL is set on a production server. Unset it, or set ALLOW_AUTH_BYPASS_IN_PRODUCTION=true on a demo install only.')
+  }
   if (BYPASS_EMAIL) {
     app.log.warn(
       { bypassEmail: BYPASS_EMAIL },
@@ -126,6 +131,7 @@ const authPlugin: FastifyPluginAsync = async (app) => {
           const persona = await app.prisma.user.findUnique({ where: { id: personaId } })
           if (persona && persona.status === 'active') {
             request.user = toAuthUser(persona)
+            markViaAccountSwitcher(request)
             return
           }
         }

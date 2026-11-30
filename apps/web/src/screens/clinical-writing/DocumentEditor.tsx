@@ -1148,6 +1148,8 @@ function DocumentEditorInner() {
         <SectionNavigator
           sections={document.sections}
           documentId={documentId ?? undefined}
+          canEditTbds={canEditDocument === true && !authoringLock}
+          tbdLockNote={authoringLock?.note}
           aiConfidenceBySectionId={aiSectionsByKey}
           headingFlags={headingFlagMap}
           onHeadingFlag={(id) => { setHeadingPanelSection(id); setActiveSection(id); setActivePanel('heading-redraft') }}

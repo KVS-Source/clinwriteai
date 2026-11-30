@@ -21,9 +21,12 @@ import { scanDocumentForTbds, type TbdGroup } from './tbd-scanner'
 interface Props {
   documentId: string
   sections:   Section[]
+  /** false: read-only for this user or document — Auto-fill is disabled and Replace is not offered. */
+  canEdit:    boolean
+  lockNote?:  string
 }
 
-export function TbdsPanel({ documentId, sections }: Props) {
+export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
   const groups = useMemo(() => scanDocumentForTbds(sections), [sections])
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const [autofillResult, setAutofillResult] = useState<Awaited<ReturnType<typeof documentsApi.tbdAutofill>> | null>(null)
@@ -61,15 +64,16 @@ export function TbdsPanel({ documentId, sections }: Props) {
         <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">
           {groups.length === 0 ? 'No TBDs' : `${groups.length} TBD group${groups.length === 1 ? '' : 's'}`}
         </span>
-        <div className="flex items-center gap-1.5">
+        {/* Stacked, both as wide as the wider one. */}
+        <div className="flex flex-none flex-col items-stretch gap-1.5">
           {groups.length > 0 && (
             <button
               type="button"
               onClick={() => autofillMut.mutate()}
-              disabled={autofillMut.isPending}
-              title="Ask the AI to resolve every TBD from the attached sources"
+              disabled={!canEdit || autofillMut.isPending}
+              title={canEdit ? 'Ask the AI to resolve every TBD from the attached sources' : lockNote}
               data-tbd-autofill
-              className="flex items-center gap-1 rounded border border-blue-600 bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              className="flex items-center justify-center gap-1 whitespace-nowrap rounded border border-blue-600 bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {autofillMut.isPending ? 'Auto-filling…' : 'Auto-fill from sources'}
             </button>
@@ -80,7 +84,7 @@ export function TbdsPanel({ documentId, sections }: Props) {
             disabled={isFetchingDoc}
             title="Re-scan the document for new TBD placeholders"
             data-tbd-refresh
-            className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="flex items-center justify-center gap-1 whitespace-nowrap rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
                  className={isFetchingDoc ? 'animate-spin' : undefined}>
@@ -91,6 +95,12 @@ export function TbdsPanel({ documentId, sections }: Props) {
           </button>
         </div>
       </div>
+
+      {lockNote && groups.length > 0 && (
+        <div className="flex-none border-b border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900" data-tbd-lock-note>
+          {lockNote}
+        </div>
+      )}
 
       {autofillError && (
         <div className="flex-none border-b border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800">
@@ -121,6 +131,7 @@ export function TbdsPanel({ documentId, sections }: Props) {
                 key={key}
                 group={group}
                 documentId={documentId}
+                canEdit={canEdit}
                 isExpanded={isExpanded}
                 onToggle={() => setExpandedKey(isExpanded ? null : key)}
               />
@@ -135,11 +146,12 @@ export function TbdsPanel({ documentId, sections }: Props) {
 interface RowProps {
   group:       TbdGroup
   documentId:  string
+  canEdit:     boolean
   isExpanded:  boolean
   onToggle:    () => void
 }
 
-function TbdRow({ group, documentId, isExpanded, onToggle }: RowProps) {
+function TbdRow({ group, documentId, canEdit, isExpanded, onToggle }: RowProps) {
   const focusTbd         = useDocumentStore(s => s.focusTbd)
   const setActiveSection = useDocumentStore(s => s.setActiveSection)
   const qc = useQueryClient()
@@ -228,39 +240,41 @@ function TbdRow({ group, documentId, isExpanded, onToggle }: RowProps) {
             ))}
           </div>
 
-          <div className="mt-1 flex flex-col gap-1">
-            <label className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
-              Replace with
-            </label>
-            <input
-              type="text"
-              value={replacement}
-              onChange={e => { setReplacement(e.target.value); setErrorMessage(null) }}
-              placeholder="e.g. ONC-2024-NOV-001"
-              disabled={replace.isPending}
-              onKeyDown={e => { if (e.key === 'Enter') handleReplace() }}
-              className="h-7 w-full rounded border border-slate-200 bg-white px-2 text-[12px] outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 disabled:opacity-50"
-            />
-            <button
-              type="button"
-              onClick={handleReplace}
-              disabled={replace.isPending || !replacement.trim()}
-              className="h-7 rounded bg-blue-600 px-2 text-[11px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {replace.isPending
-                ? 'Replacing…'
-                : `Replace in ${group.occurrences.length} section${group.occurrences.length === 1 ? '' : 's'}`}
-            </button>
-            {errorMessage && (
-              <p className="text-[11px] text-red-600">{errorMessage}</p>
-            )}
-            {replace.isSuccess && !errorMessage && (
-              <p className="text-[11px] text-green-700">
-                Replaced {replace.data?.totalOccurrences} across {replace.data?.sectionsAffected} section
-                {(replace.data?.sectionsAffected ?? 0) === 1 ? '' : 's'}.
-              </p>
-            )}
-          </div>
+          {canEdit && (
+            <div className="mt-1 flex flex-col gap-1">
+              <label className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                Replace with
+              </label>
+              <input
+                type="text"
+                value={replacement}
+                onChange={e => { setReplacement(e.target.value); setErrorMessage(null) }}
+                placeholder="e.g. ONC-2024-NOV-001"
+                disabled={replace.isPending}
+                onKeyDown={e => { if (e.key === 'Enter') handleReplace() }}
+                className="h-7 w-full rounded border border-slate-200 bg-white px-2 text-[12px] outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 disabled:opacity-50"
+              />
+              <button
+                type="button"
+                onClick={handleReplace}
+                disabled={replace.isPending || !replacement.trim()}
+                className="h-7 rounded bg-blue-600 px-2 text-[11px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {replace.isPending
+                  ? 'Replacing…'
+                  : `Replace in ${group.occurrences.length} section${group.occurrences.length === 1 ? '' : 's'}`}
+              </button>
+              {errorMessage && (
+                <p className="text-[11px] text-red-600">{errorMessage}</p>
+              )}
+              {replace.isSuccess && !errorMessage && (
+                <p className="text-[11px] text-green-700">
+                  Replaced {replace.data?.totalOccurrences} across {replace.data?.sectionsAffected} section
+                  {(replace.data?.sectionsAffected ?? 0) === 1 ? '' : 's'}.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

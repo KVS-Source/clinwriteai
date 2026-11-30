@@ -195,7 +195,7 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
           <div className="mt-1 flex items-center gap-2">
             <button
               type="button"
-              onClick={() => resumeMut.mutate()}
+              onClick={() => { setStopError(null); resumeMut.mutate() }}
               disabled={resumeMut.isPending}
               className="rounded-md border border-emerald-600 bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               data-action="resume-ai-draft"
@@ -211,9 +211,10 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
             >
               {stopMut.isPending ? 'Discarding…' : 'Discard'}
             </button>
-            {stopError && <span className="text-[10px] text-rose-700">{stopError}</span>}
           </div>
         )}
+        {/* On its own line, readable: e.g. Resume refused because the AI cost limit is still reached. */}
+        {canResume && stopError && <p className="mt-1 max-w-xs text-[11px] leading-snug text-rose-700" role="alert" data-resume-error>{stopError}</p>}
       </div>
       {/* X is hidden while paused so the writer can't lose the Resume
           affordance by closing the toast. In-flight + not_configured

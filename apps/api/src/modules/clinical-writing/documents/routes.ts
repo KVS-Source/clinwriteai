@@ -99,6 +99,7 @@ import { intentToAsk, type CarrySuggestIntent } from '../carry-prompt/intent-to-
 import { parseFlagTokens, summariseFlagTokens } from '../carry-prompt/parse.js'
 import { draftProgress } from './ai-draft-progress.js'
 import { draftRollup } from './ai-draft-rollup.js'
+import { findResumePoint } from './ai-draft-resume-point.js'
 
 const createSchema = z.object({
   type: z.string().min(1),
@@ -1861,10 +1862,10 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
 
   // --- POST /:documentId/ai-draft/resume ---------------------------------
   //
-  // Resume a paused draft. Re-runs preflight (inputs may have changed)
-  // and re-enqueues the ai_initial_draft worker. The existing-content
-  // filter in the worker skips sections that already have content, so
-  // drafting picks up where the pause left off.
+  // Resume a paused draft. Re-runs preflight (inputs may have changed), then picks up where the pause left off
+  // (ai-draft-resume-point.ts): a pause during drafting runs the drafter again (it skips sections that already have
+  // content); a pause during validation continues that pass, or the re-draft of its flagged sections. Each resume
+  // is a new run, so its chained jobs get new ids the queue won't drop as duplicates.
   app.post('/:documentId/ai-draft/resume', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
     const { documentId } = request.params as { documentId: string }
     const doc = await app.prisma.document.findUnique({
@@ -1916,20 +1917,33 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     })
     const sourceUploadIds = sourceLinks.map(l => l.uploadId)
 
+    const point = await findResumePoint(app.prisma, documentId)
+    const run = String(Date.now())
+    const base = {
+      documentId,
+      versionId:       doc.currentVersionId ?? '',
+      projectId:       doc.projectId,
+      type:            doc.type,
+      sourceUploadIds,
+      assigneeId:      doc.assigneeId,
+      actorId:         request.user!.id,
+      run,
+    }
+    const resumedState = point.kind === 'draft' ? 'pending' : 'validating'
     await app.prisma.document.update({
       where: { id: documentId },
-      data:  { aiDraftState: 'pending' },
+      data:  { aiDraftState: resumedState },
     })
     try {
-      await app.queue.enqueue('clinical.ai_initial_draft', {
-        documentId,
-        versionId:       doc.currentVersionId ?? '',
-        projectId:       doc.projectId,
-        type:            doc.type,
-        sourceUploadIds,
-        assigneeId:      doc.assigneeId,
-        actorId:         request.user!.id,
-      }, { jobId: `ai-initial-draft-${documentId}-resume-${Date.now()}` })
+      if (point.kind === 'validation') {
+        await app.queue.enqueue('clinical.ai_validation_pass', { ...base, iteration: point.iteration },
+          { jobId: `ai-validation-${documentId}-${run}-${point.iteration}` })
+      } else if (point.kind === 'redraft') {
+        await app.queue.enqueue('clinical.ai_initial_draft', { ...base, targetSectionIds: point.targetSectionIds, nextIteration: point.nextIteration },
+          { jobId: `ai-redraft-${documentId}-${run}-${point.nextIteration - 1}` })
+      } else {
+        await app.queue.enqueue('clinical.ai_initial_draft', base, { jobId: `ai-initial-draft-${documentId}-resume-${run}` })
+      }
     } catch (err) {
       app.log.warn({ err, documentId }, 'ai_initial_draft enqueue failed on resume')
       await app.prisma.document.update({
@@ -1945,10 +1959,10 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       action:     'ai_initial_draft_resumed',
       entityType: 'document',
       entityId:   documentId,
-      details:    { sourcesTarget: sourceUploadIds.length },
+      details:    { sourcesTarget: sourceUploadIds.length, resumedAt: point.kind, ...(point.kind !== 'draft' && { iteration: point.kind === 'validation' ? point.iteration : point.nextIteration }) },
       ipAddress:  request.ip ?? null,
     })
-    return { state: 'pending', resumed: true }
+    return { state: resumedState, resumed: true }
   })
 
   // --- GET /:documentId/ai-debug ------------------------------------------

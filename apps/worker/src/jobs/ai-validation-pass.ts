@@ -55,6 +55,9 @@ interface AiValidationPassPayload {
   assigneeId:      string
   actorId:         string
   iteration:       number
+  // The draft run this pass belongs to (ai-initial-draft.ts): part of the chain's job ids, so a resumed run's jobs
+  // are never dropped as duplicates of an earlier run's.
+  run?:            string
 }
 
 // ────────────────────────────────────────────────────────────────────────
@@ -129,6 +132,7 @@ function stripTags(html: string): string {
 
 export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async (job, { prisma, log, enqueue }) => {
   const { documentId, versionId, iteration } = job.data
+  const run = job.data.run ?? String((job as { timestamp?: number }).timestamp ?? Date.now())
   const passStartedAt = new Date()
   const steps = createStepLogger(prisma, log, { documentId, versionId })
   await steps.emit('validation_pass_start',
@@ -189,7 +193,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   const costGuard = apiKey && hasDraftedContent ? await loadCostGuard(prisma, documentId) : null
   if (costGuard?.reached) {
     await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'paused' } }).catch(() => undefined)
-    await steps.emit('job_paused', costGuard.describe(), { details: { reason: 'cost_limit', spentUsd: costGuard.spentUsd, limitUsd: costGuard.limitUsd, iteration } })
+    await steps.emit('job_paused', costGuard.describe(), { details: { reason: 'cost_limit', spentUsd: costGuard.spentUsd, limitUsd: costGuard.limitUsd, iteration, resume: { iteration } } })
     await notifyCostLimitReached(prisma, documentId, costGuard).catch((err: unknown) => {
       log.warn({ documentId, err: err instanceof Error ? err.message : String(err) }, 'ai_validation_pass: cost-limit notification failed')
     })
@@ -308,13 +312,17 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   if (stop) await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, steps })
 
   // --- Persist document roll-up + log this pass -------------------------
+  // Paused or stopped while this pass ran: keep that state, and don't queue the re-draft. Resume re-drafts the
+  // flagged sections and carries on with the next pass.
+  const heldState = stop ? null : (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+  const held = heldState === 'paused' || heldState === 'cancelled'
   const nextState: 'validating' | 'complete' = stop ? 'complete' : 'validating'
   const passFinishedAt = new Date()
   await prisma.$transaction([
     prisma.document.update({
       where: { id: documentId },
       data: {
-        aiDraftState:        nextState,
+        ...(!held && { aiDraftState: nextState }),
         aiConfidenceOverall: confidenceOverall,
         aiLastPassAt:        passFinishedAt,
         aiLastPassNumber:    iteration,
@@ -356,6 +364,15 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
     }
   }
 
+  if (held) {
+    if (heldState === 'paused') {
+      await steps.emit('job_paused', `Paused after validation pass ${iteration}. Resume re-drafts the ${failingIds.length} flagged section${failingIds.length === 1 ? '' : 's'}, then runs pass ${iteration + 1}.`, {
+        details: { iteration, resume: { targetSectionIds: failingIds, nextIteration: iteration + 1 } },
+      })
+    }
+    return { documentId, iteration, held: heldState }
+  }
+
   // Still below target + under the cap. Enqueue a targeted re-draft of the failing sections; it queues the next
   // validation pass when it ends (nextIteration), so that pass checks the new text and finishing runs after it.
   try {
@@ -369,7 +386,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
       actorId:          job.data.actorId,
       targetSectionIds: failingIds,
       nextIteration:    iteration + 1,
-    }, { delayMs: 1_000, jobId: `ai-redraft-${documentId}-${iteration}` })
+      run,
+    }, { delayMs: 1_000, jobId: `ai-redraft-${documentId}-${run}-${iteration}` })
   } catch (err) {
     log.error({ err, documentId, iteration }, 'ai_validation_pass: failed to enqueue re-draft — chain breaks')
     // Chain broke mid-loop; mark complete so the SPA stops polling.

@@ -27,12 +27,14 @@ describe('targeted re-draft → next validation pass', () => {
   it('queues the next pass when the re-draft ends', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', '')
     vi.stubEnv('AI_ALLOW_STUB', '')
-    const h = harness('validating', { targetSectionIds: ['s3_1'], nextIteration: 3 })
+    const h = harness('validating', { targetSectionIds: ['s3_1'], nextIteration: 3, run: 'R1' })
     await h.run()
+    // The run is in the job id: the queue keeps finished jobs a day and drops a job whose id it already has, so a
+    // resumed run reusing "ai-validation-D1-3" would never run.
     expect(h.enqueued).toEqual([{
       name: 'clinical.ai_validation_pass',
-      data: expect.objectContaining({ documentId: 'D1', versionId: 'V1', iteration: 3 }),
-      opts: { delayMs: 2_000, jobId: 'ai-validation-D1-3' },
+      data: expect.objectContaining({ documentId: 'D1', versionId: 'V1', iteration: 3, run: 'R1' }),
+      opts: { delayMs: 2_000, jobId: 'ai-validation-D1-R1-3' },
     }])
     expect(h.docUpdates).toEqual([])                       // the state stays "validating"
   })

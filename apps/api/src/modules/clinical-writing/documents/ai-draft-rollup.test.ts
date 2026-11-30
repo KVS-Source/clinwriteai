@@ -22,6 +22,14 @@ describe('draftRollup', () => {
     expect(r.startedAt).toEqual(at(0))
     expect(r.elapsedMs).toBe(41 * 60_000)
   })
+  it('leaves out the time a draft sat paused (e.g. at its cost limit) or stopped before it was resumed', () => {
+    const r = draftRollup([
+      step('job_started', 0), step('section_committed', 5, 's1'), step('job_paused', 6),
+      step('job_started', 40), step('section_committed', 44, 's2'), step('job_cancelled', 45), step('job_paused', 46),
+      step('validation_pass_start', 50), step('validation_pass_end', 52),
+    ])
+    expect(r.elapsedMs).toBe((52 - 34 - 5) * 60_000)                                          // 6→40 and 45→50 held
+  })
   it('is empty without steps', () => {
     expect(draftRollup([])).toEqual({ sectionsDrafted: 0, sectionsErrored: 0, sectionsSkipped: 0, runs: 0, startedAt: null, elapsedMs: null })
   })

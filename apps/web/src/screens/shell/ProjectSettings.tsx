@@ -85,9 +85,22 @@ export function ProjectSettings({ projectId: projectIdProp, renderMode = 'route'
     queryFn:  () => projectsApi.get(projectId!),
     enabled:  !!projectId,
   })
+  // Everyone who works on the project, not only the team roster: project members, document creators and
+  // assignees, and anyone holding a RACI letter on one of its documents (GET /projects/:id/people). The count
+  // matches the project overview's.
+  const { data: people } = useQuery({
+    queryKey: ['project-people', projectId],
+    queryFn:  () => projectsApi.people(projectId!),
+    enabled:  !!projectId,
+    retry:    false,
+  })
 
   // Author-only access — a non-Author landing here (deep link / stale tab)
   // bounces to the project dashboard, not /home, so they stay oriented.
+  const otherPeople = useMemo(
+    () => (people?.people ?? []).filter(p => !project?.team.some(m => m.userId === p.userId)),
+    [people, project],
+  )
   const isAuthor = useMemo(
     () => Boolean(project?.team.some(t => t.raci === 'R' && t.userId === currentUser.id)),
     [project, currentUser.id],
@@ -102,7 +115,11 @@ export function ProjectSettings({ projectId: projectIdProp, renderMode = 'route'
     }
   }, [renderMode, project, isAuthor, isPm, projectId, navigate])
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['project', projectId] })
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['project', projectId] })
+    qc.invalidateQueries({ queryKey: ['project-people', projectId] })
+    qc.invalidateQueries({ queryKey: ['project-people-count', projectId] })
+  }
 
   const extractErr = (err: unknown): string => {
     if (err instanceof ApiError) {
@@ -224,7 +241,7 @@ export function ProjectSettings({ projectId: projectIdProp, renderMode = 'route'
         {/* Team — editable in v2 */}
         <section className="rounded-lg border border-slate-200 bg-white" data-section="team">
           <h2 className="flex items-baseline justify-between border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-900">
-            <span>{t('page.project_settings.team_header', { count: project.team.length })}</span>
+            <span>{t('page.project_settings.team_header', { count: Math.max(people?.count ?? 0, project.team.length) })}</span>
             {isAuthor && (
               <button
                 type="button"
@@ -236,7 +253,7 @@ export function ProjectSettings({ projectId: projectIdProp, renderMode = 'route'
               </button>
             )}
           </h2>
-          {project.team.length === 0 ? (
+          {project.team.length === 0 && otherPeople.length === 0 ? (
             <p className="px-4 py-4 text-[13px] text-slate-500">{t('page.project_settings.team_empty')}</p>
           ) : (
             <div className="divide-y divide-slate-100">
@@ -258,6 +275,16 @@ export function ProjectSettings({ projectId: projectIdProp, renderMode = 'route'
                     removeMut.mutate(member.userId)
                   }}
                 />
+              ))}
+              {/* Not on the roster, but working on the project's documents (or a project member). Read-only here:
+                  their part is set on each document's RACI. */}
+              {otherPeople.map(p => (
+                <div key={p.userId} className="flex items-center gap-3 px-4 py-2.5 text-[13px]" data-project-person={p.userId}>
+                  <span className="min-w-0 flex-1 truncate font-semibold text-slate-900">{p.name}</span>
+                  <span className="truncate text-right text-[12px] text-slate-500">
+                    {p.involvement.map(k => t(`page.project_settings.involvement_${k}`, { defaultValue: k })).join(' · ')}
+                  </span>
+                </div>
               ))}
             </div>
           )}

@@ -8,7 +8,7 @@ import { projectRoutes } from './routes.js'
 async function build(role = 'admin') {
   const accounts = ['u-pm', 'u-member', 'u-team', 'u-assignee', 'u-creator', 'u-raci', 'u-raci2']   // real accounts
   const userFindMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-    where.id.in.filter(id => accounts.includes(id)).map(id => ({ id })))
+    where.id.in.filter(id => accounts.includes(id)).map(id => ({ id, name: `Name ${id}`, initials: null })))
   const app = Fastify()
   app.decorate('prisma', {
     project: { findUnique: vi.fn(async () => ({ id: 'p1' })) },
@@ -20,7 +20,7 @@ async function build(role = 'admin') {
       { assigneeId: 'u-assignee', createdBy: 'u-creator' },
       { assigneeId: 'u-assignee', createdBy: 'u-pm' },
     ]) },
-    documentRaci: { findMany: vi.fn(async () => [{ userId: 'u-raci' }, { userId: 'u-raci2' }, { userId: 'u-raci' }, { userId: 'u-member' }]) },
+    documentRaci: { findMany: vi.fn(async () => [{ userId: 'u-raci', letter: 'R' }, { userId: 'u-raci2', letter: 'C' }, { userId: 'u-raci', letter: 'A' }, { userId: 'u-member', letter: 'R' }]) },
     user: { findMany: userFindMany },
   } as never)
   app.decorateRequest('user', null)
@@ -40,6 +40,17 @@ describe('GET /:id/people', () => {
     expect(res.statusCode).toBe(200)
     expect(res.json().count).toBe(7)
     expect(res.json().userIds.sort()).toEqual(['u-assignee', 'u-creator', 'u-member', 'u-pm', 'u-raci', 'u-raci2', 'u-team'])
+  })
+
+  it('names each person and says how they are involved (for the Team list in Project Settings)', async () => {
+    const { app } = await build()
+    const people = (await app.inject({ method: 'GET', url: '/p1/people' })).json().people as Array<{ userId: string; name: string; involvement: string[] }>
+    const by = Object.fromEntries(people.map(p => [p.userId, p]))
+    expect(by['u-member']).toMatchObject({ name: 'Name u-member', involvement: ['member', 'team', 'raci_R'] })
+    expect(by['u-raci']!.involvement).toEqual(['raci_R', 'raci_A'])
+    expect(by['u-pm']!.involvement).toEqual(['member', 'creator'])
+    expect(by['u-assignee']!.involvement).toEqual(['assignee'])
+    expect(people).toHaveLength(7)
   })
 
   it('leaves out roster placeholders that have no account, and asks only for people who are not deprovisioned', async () => {

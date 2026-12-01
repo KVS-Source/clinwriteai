@@ -18,10 +18,24 @@ export const projectManagersApi = {
     api.delete<{ managers: ProjectManagerRow[] }>(`/projects/${projectId}/managers/${encodeURIComponent(userId)}`),
 }
 
+/** How a person works on a project: 'member' | 'team' | 'creator' | 'assignee' | 'raci_R' | 'raci_A' | 'raci_C' | 'raci_I'. */
+export interface ProjectPerson {
+  userId:      string
+  name:        string
+  initials:    string | null
+  involvement: string[]
+}
+export interface ProjectPeople {
+  count:   number
+  userIds: string[]
+  /** Older API builds don't send it. */
+  people?: ProjectPerson[]
+}
+
 export const projectsApi = {
   /** Everyone working on the project (members, PMs, RACI holders, assignees), each once. */
   people: (projectId: string) =>
-    api.get<{ count: number; userIds: string[] }>(`/projects/${encodeURIComponent(projectId)}/people`),
+    api.get<ProjectPeople>(`/projects/${encodeURIComponent(projectId)}/people`),
   list: (params?: { status?: string; ta?: string; search?: string }) => {
     const qs = new URLSearchParams(
       Object.entries(params ?? {}).filter(([, v]) => v) as [string, string][],

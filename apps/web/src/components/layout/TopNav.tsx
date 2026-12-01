@@ -5,7 +5,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useDocumentStore } from '../../store/documentStore'
 import { useAuthStore } from '../../store/authStore'
 import { authApi, documentsApi, projectsApi } from '../../api'
-import { usePlatformStore, hasPersonaOverride, clearPersonaOverride } from '../../platform/store'
+import { usePlatformStore, hasPersonaOverride, clearPersonaOverride, endClientSession } from '../../platform/store'
 import { platformApi } from '../../platform/api/platformApi'
 import { MASTER_LIBRARY_TABS } from '../../platform/screens/MasterLibraryShell'
 import { ApiError } from '../../api/client'
@@ -16,7 +16,7 @@ import { MODULE_KEY_TO_LABEL, type ModuleKey } from '../../config/modules'
 import { useTranslation } from 'react-i18next'
 import { useAppLanguage } from '../../i18n/useAppLanguage'
 import { SUPPORTED_LANGUAGES, LANGUAGE_LABELS } from '../../i18n'
-import { chooseActiveRole, forgetSignedInUser, watchActiveRole } from '../../config/activeRole'
+import { chooseActiveRole, watchActiveRole } from '../../config/activeRole'
 import { useTopNavSectionFor } from './topNavSection'
 
 // Module slug → i18n key for the breadcrumb crumb between the project and
@@ -315,8 +315,7 @@ export function TopNav() {
   const logOut = async () => {
     setLoggingOut(true)
     try { await authApi.logout() } catch { /* still sign out locally */ }
-    clearPersonaOverride()
-    forgetSignedInUser()
+    endClientSession()
     logoutLocal()
     window.location.assign('/sign-in')
   }
@@ -326,7 +325,8 @@ export function TopNav() {
   const signOut = async () => {
     setSigningOut(true)
     await authApi.logout().catch(() => undefined)
-    forgetSignedInUser()
+    endClientSession()
+    logoutLocal()
     window.location.assign('/sign-in')
   }
 

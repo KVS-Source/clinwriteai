@@ -89,6 +89,12 @@ export function forgetSignedInUser() {
   currentUserId = null
 }
 
+/** A new sign-in: forget which user signed in last, so their role choice isn't sent for the new one. */
+export function forgetLastUser() {
+  try { window.sessionStorage.removeItem(LAST_USER_KEY); window.localStorage.removeItem(LAST_USER_KEY) } catch { /* ignore */ }
+  currentUserId = null
+}
+
 /** The role stored for `userId`, if any. */
 export function storedActiveRole(userId: string): string | null {
   return typeof window === 'undefined' ? null : read()[userId] ?? null

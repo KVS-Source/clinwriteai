@@ -2,3 +2,4 @@ export { usePlatformStore, PLATFORM_DEMO_USERS, hasPersonaOverride, clearPersona
 export { useAdminStore }                          from './adminStore'
 export { useSuperAdminStore }                     from './superAdminStore'
 export { useSessionSync, useSession }             from './useSessionSync'
+export { endClientSession, startClientSession, watchSessionChanges } from './sessionChange'

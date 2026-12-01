@@ -56,6 +56,11 @@ describe('GET /auth/me', () => {
     expect((await normal.app.inject({ method: 'GET', url: '/auth/me' })).json()).toMatchObject({ mustChangePassword: false })
   })
 
+  it('is never answered from a cache: who is signed in changes with sign-in, sign-out and the account switcher', async () => {
+    const { app } = await setup()
+    expect((await app.inject({ method: 'GET', url: '/auth/me' })).headers['cache-control']).toBe('private, no-store')
+  })
+
   it('requires a signed-in user', async () => {
     const { app } = await setup({ user: null })
     expect((await app.inject({ method: 'GET', url: '/auth/me' })).statusCode).toBe(401)

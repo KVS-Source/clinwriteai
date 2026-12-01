@@ -56,7 +56,8 @@ const MEANING_KEY: Record<ChainRecord['meaning'], string> = {
 // signs every Approver first, then Authors, Reviewers and Informed together (one group, shown by role).
 const GROUP_ORDER: Array<ChainRecord['meaning']> = ['authored', 'reviewed', 'approved', 'acknowledged']
 const APPROVERS_FIRST_ORDER: Array<ChainRecord['meaning']> = ['approved', 'authored', 'reviewed', 'acknowledged']
-const isGroupChain = (chainType: SignatureChain['chainType']) => chainType === 'grouped' || chainType === 'approvers_first'
+// as_work_finishes signs as each person's work finishes: Authors at submit, Reviewers at review done, Approvers last.
+const isGroupChain = (chainType: SignatureChain['chainType']) => chainType === 'grouped' || chainType === 'approvers_first' || chainType === 'as_work_finishes'
 const displayOrder = (chainType: SignatureChain['chainType']) => (chainType === 'approvers_first' ? APPROVERS_FIRST_ORDER : GROUP_ORDER)
 // The signing group of a meaning (0 = first to sign).
 const signingGroupOf = (chainType: SignatureChain['chainType'], meaning: ChainRecord['meaning']) =>
@@ -70,6 +71,7 @@ const GROUP_NAME_KEY: Record<ChainRecord['meaning'], string> = {
 const CHAIN_LABEL_KEY: Record<SignatureChain['chainType'], string> = {
   grouped: 'page.e_signature.chain_grouped',
   approvers_first: 'page.e_signature.chain_approvers_first',
+  as_work_finishes: 'page.e_signature.chain_as_work_finishes',
   sequential: 'page.e_signature.chain_sequential',
   parallel: 'page.e_signature.chain_parallel',
 }
@@ -370,13 +372,27 @@ export function ESignature() {
   // newest completed/cancelled one for its record.
   const chain: SignatureChain | undefined =
     chains.find(c => c.status === 'initiated' || c.status === 'in_progress') ?? chains[0]
-  const records = useMemo(() => [...(chain?.records ?? [])].sort((a, b) => a.step - b.step), [chain])
   const chainActive = chain?.status === 'initiated' || chain?.status === 'in_progress'
+  // Signed as work finishes: a record exists only once someone has signed, so the people still to sign (from the
+  // API's pendingSigners) are shown as rows still awaiting. Authors sign with Submit for review and Reviewers
+  // with Mark review done, never from this page; an Approver's own row points to Approve & E-sign.
+  const workflow = chain?.chainType === 'as_work_finishes'
+  const records = useMemo(() => {
+    const signed = [...(chain?.records ?? [])].sort((a, b) => a.step - b.step)
+    if (!workflow || !chainActive) return signed
+    const pending: ChainRecord[] = (chain?.pendingSigners ?? []).map((p, i) => ({
+      id: `pending-${p.userId}-${p.meaning}`, chainId: chain!.id, signerId: p.userId, signerName: p.name,
+      signerRole: p.meaning === 'authored' ? 'Author' : p.meaning === 'reviewed' ? 'Reviewer' : 'Approver',
+      step: signed.length + i + 1, meaning: p.meaning, status: 'awaiting', scopeSections: [],
+      documentHash: null, versionAtSigning: null, timestampUtc: null, localTime: null, timeSource: null, authMethod: null,
+    }))
+    return [...signed, ...pending]
+  }, [chain, workflow, chainActive])
 
   const states: RowState[] = useMemo(() => records.map(r =>
     r.status === 'signed' ? 'signed'
-    : r.status === 'awaiting' ? (r.signerId === me?.id && chainActive ? 'you' : 'awaiting')
-    : 'queued'), [records, me?.id, chainActive])
+    : r.status === 'awaiting' ? (r.signerId === me?.id && chainActive && (!workflow || r.meaning === 'approved') ? 'you' : 'awaiting')
+    : 'queued'), [records, me?.id, chainActive, workflow])
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [switchRoleOpen, setSwitchRoleOpen] = useState(false)   // "switch to Contributor" before the Approver View
@@ -563,7 +579,7 @@ export function ESignature() {
   const selectedState = selectedIndex !== null ? states[selectedIndex] : null
   // In an approvers-first chain an Approver approves and signs in one step, "Approve & E-sign" in the Approver
   // View — they cannot sign their step from this page. (The server records the same signature either way.)
-  const approveInApproverView = selected?.meaning === 'approved' && chain.chainType === 'approvers_first'
+  const approveInApproverView = selected?.meaning === 'approved' && (chain.chainType === 'approvers_first' || chain.chainType === 'as_work_finishes')
   // A PM takes part in a document only through their other role (normally Contributor), so someone working as
   // Project Manager switches before signing: Approvers (who also never get the Approver View as PM), Authors and
   // Reviewers alike; the API refuses a signature sent as PM. The page reloads as that role, like the top-bar switcher.

@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { raciApi, type DocumentRaciRow } from '../../api/raci'
+import { runningWorkflowChain, signaturesApi } from '../../api/signatures'
 import { ApiError } from '../../api/client'
 import { useCurrentUser } from '../../hooks'
 import { isReadOnlyUser, rolesOf } from '../../config/roles'
@@ -20,6 +21,7 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
   const qc = useQueryClient()
   const { data: me } = useCurrentUser()
   const [confirming, setConfirming] = useState(false)
+  const [password, setPassword] = useState('')
 
   const { data: rows = [] } = useQuery({
     queryKey: documentRaciKey(documentId),
@@ -41,6 +43,15 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
   const canAct = myOpen.length > 0 && !isReadOnlyUser(me) && !workingAsPm
   const needsSignature = myOpen.some(r => r.signatureRequired)
   const isQc = myOpen.length > 0 && myOpen.every(r => r.letter === 'Q')
+  // Signed as work finishes: marking the review done signs the document as Reviewer, so it asks for the
+  // password. A document submitted before that flow doesn't (its Approvers sign first once review is over).
+  const { data: chains } = useQuery({
+    queryKey: ['signature-chains-list', documentId],
+    queryFn:  () => signaturesApi.listChains(documentId),
+    retry:    false,
+    enabled:  myOpen.length > 0,
+  })
+  const signsOnDone = !isQc && !!runningWorkflowChain(chains)
 
   // My part is in (every row of mine is done) while others are still reviewing: say so in the
   // button's place. The document moves on only when the whole cohort has finished.
@@ -52,17 +63,27 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
   const complete = useMutation({
     mutationFn: async () => {
       let last: Awaited<ReturnType<typeof raciApi.complete>> | null = null
-      for (const row of myOpen) last = await raciApi.complete(documentId, row.id)
+      const signing = signsOnDone
+        ? {
+            password,
+            localTime:  new Date().toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
+            deviceInfo: navigator.userAgent.slice(0, 200),
+          }
+        : {}
+      for (const row of myOpen) last = await raciApi.complete(documentId, row.id, row.letter === 'C' ? signing : {})
       return last
     },
     onSuccess: () => {
       setConfirming(false)
+      setPassword('')
     },
     onSettled: () => {
       // The last person finishing can move the document on, so status and tabs refresh too.
       qc.invalidateQueries({ queryKey: documentRaciKey(documentId) })
       qc.invalidateQueries({ queryKey: ['document', documentId] })
       qc.invalidateQueries({ queryKey: ['document-audit', documentId] })
+      qc.invalidateQueries({ queryKey: ['signature-chains-list', documentId] })
+      qc.invalidateQueries({ queryKey: ['signature-chain', documentId] })
       if (projectId) qc.invalidateQueries({ queryKey: ['documents', projectId] })
     },
   })
@@ -113,11 +134,25 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
         )}
         {canAct && confirming && (
           <span className="flex items-center gap-2" data-review-confirm>
-            <span className="text-[12px] text-slate-600">{t('page.reviewer_view.complete_confirm')}</span>
+            <span className="text-[12px] text-slate-600">{t(signsOnDone ? 'page.reviewer_view.complete_confirm_sign' : 'page.reviewer_view.complete_confirm')}</span>
+            {signsOnDone && (
+              <input
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && password && !complete.isPending) complete.mutate() }}
+                placeholder={t('page.e_signature.password_placeholder')}
+                aria-label={t('page.e_signature.password_label')}
+                className="w-48 rounded-md border border-slate-300 px-2 py-1 text-[12px] focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                data-review-sign-password
+              />
+            )}
             <button
               type="button"
               onClick={() => complete.mutate()}
-              disabled={complete.isPending}
+              disabled={complete.isPending || (signsOnDone && !password)}
               className="rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               data-action="confirm-complete-review"
             >

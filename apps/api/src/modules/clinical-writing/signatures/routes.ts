@@ -43,6 +43,10 @@ import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.j
 import { autoPushSignedDocument } from '../../platform/library/auto-push.js'
 import { nextCommentId } from '../comments/routes.js'
 import { APPROVE_DOCUMENT_REF } from './auto-start.js'
+import {
+  activeWorkflowChain, checkSignerCredential, hasSigned, openCrmMeeting, recordWorkflowSignature, signatureAuditEntry,
+  workflowSigningState, SIGNING_AUTH_METHOD, SIGNING_TIME_SOURCE, WORKFLOW_CHAIN_TYPE,
+} from './workflow-chain.js'
 
 const initiateSchema = z.object({
   // approvers_first (the default since 2026-11-17): Approvers sign first, then Authors and
@@ -68,8 +72,14 @@ const signSchema = z.object({
 })
 
 
-export const SIGNING_AUTH_METHOD = 'Login session + password re-entered at signing'
-export const SIGNING_TIME_SOURCE = 'Server clock (UTC)'
+export { SIGNING_AUTH_METHOD, SIGNING_TIME_SOURCE } from './workflow-chain.js'
+
+const approveSignSchema = z.object({
+  password:        z.string().min(1, 'Enter your password to confirm the signature').max(PASSWORD_MAX_LENGTH),
+  localTime:       z.string().min(1),
+  deviceInfo:      z.string().optional(),
+  approvalComment: z.string().trim().max(2000).optional(),
+})
 
 const cancelSchema = z.object({
   cancelReason: z.string().min(1, 'cancel reason required for Part 11 audit'),
@@ -193,8 +203,13 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
       select: { id: true, title: true, department: true },
     })
     const profileOf = new Map(profiles.map(u => [u.id, u]))
+    // Signed as work finishes: records are added as people sign, so the running chain also lists who is still
+    // to sign, from the document's RACI as it is now.
+    const running = chains.find(c => c.chainType === WORKFLOW_CHAIN_TYPE && (c.status === 'in_progress' || c.status === 'initiated'))
+    const pendingSigners = running ? (await workflowSigningState(app.prisma, doc, running.records)).pending : []
     return chains.map(c => ({
       ...c,
+      ...(c === running ? { pendingSigners } : {}),
       records: c.records.map(r => ({
         ...r,
         credentialHash:   undefined,
@@ -521,6 +536,149 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
     return { ...result.signed, credentialHash: undefined, auditEntryId: auditEntry ? String(auditEntry.id) : null, ...(returnedToAuthoring && { returnedToAuthoring: true }) }
   })
 
+  // --- Approve & E-sign (signed as work finishes) --------------------------
+  // An Approver approves and signs in one step once every Author and Reviewer on the document has signed, the
+  // document awaits signature and no CRM meeting is open. The last required signature makes it signed.
+  app.post('/documents/:documentId/approve-and-sign', { preHandler: requireAuth({ modules: ['A'] }), config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const { documentId } = request.params as { documentId: string }
+    const parsed = approveSignSchema.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
+    if (await documentProjectIsClosed(app.prisma, documentId)) return reply.code(423).send(PROJECT_CLOSED)
+    const actor = request.user!
+
+    const doc = await app.prisma.document.findUnique({ where: { id: documentId } })
+    if (!doc) return reply.code(404).send({ error: 'not_found' })
+    const approverRow = await app.prisma.documentRaci.findFirst({
+      where:  { documentId, userId: actor.id, letter: 'A', removedAt: null },
+      select: { id: true, rejectedAt: true },
+    })
+    if (!approverRow) return reply.code(403).send({ error: 'not_an_approver', message: 'Only an Approver on this document can approve and sign it.' })
+    if (approverRow.rejectedAt) {
+      return reply.code(409).send({ error: 'returned_document', message: 'You returned this document, so you cannot sign it.' })
+    }
+    if (doc.status !== 'pending_signature') {
+      return reply.code(409).send({
+        error:   'document_not_pending_signature',
+        message: `The document isn't awaiting signature (status: ${doc.status}). Approvers sign once every Author and Reviewer has signed.`,
+      })
+    }
+    const chain = await activeWorkflowChain(app.prisma, documentId)
+    if (!chain) {
+      return reply.code(409).send({ error: 'no_workflow_chain', message: 'This document signs Approvers first. Use Approve & E-sign on your signing step.' })
+    }
+    if (hasSigned(chain.records, actor.id, 'approved')) return reply.code(409).send({ error: 'already_signed' })
+    const meeting = await openCrmMeeting(app.prisma, documentId)
+    if (meeting) {
+      return reply.code(409).send({
+        error:   'crm_open',
+        message: `CRM meeting ${meeting.meetingRef} is ${meeting.status === 'in_progress' ? 'under way' : 'scheduled'}. Approvers sign once it is completed or cancelled.`,
+      })
+    }
+    const before = await workflowSigningState(app.prisma, doc, chain.records)
+    if (!before.authorsAndReviewersDone) {
+      const waiting = before.pending.filter(p => p.meaning !== 'approved')
+      return reply.code(409).send({
+        error:   'signatures_pending',
+        message: `Approvers sign once every Author and Reviewer has signed. Still to sign: ${waiting.map(p => p.name).join(', ')}.`,
+        pending: waiting,
+      })
+    }
+
+    const credential = await checkSignerCredential(app, { actor, documentId, password: parsed.data.password, ipAddress: request.ip ?? null })
+    if (!credential.ok) return reply.code(credential.status).send(credential.body)
+
+    const signed = await recordWorkflowSignature(app, {
+      documentId, actorId: actor.id, meaning: 'approved', passwordHash: credential.passwordHash,
+      input: { password: parsed.data.password, localTime: parsed.data.localTime, deviceInfo: parsed.data.deviceInfo },
+      ipAddress: request.ip ?? null,
+    })
+    const now = signed.timestamp
+    // The signature is the Approver's approval.
+    await app.prisma.documentRaci.updateMany({
+      where: { documentId, userId: actor.id, letter: 'A', removedAt: null, documentApprovedAt: null },
+      data:  { documentApprovedAt: now },
+    })
+
+    // The last required signature: the chain is complete and the document signed.
+    const after = await workflowSigningState(app.prisma, doc, [...chain.records, signed.record])
+    let complete = false
+    if (after.complete) {
+      complete = await app.prisma.$transaction(async (tx) => {
+        const closed = await tx.signatureChain.updateMany({
+          where: { id: chain.id, status: { in: ['initiated', 'in_progress'] } },
+          data:  { status: 'complete', completedAt: now },
+        })
+        if (closed.count === 0) return false
+        await tx.document.updateMany({
+          where: { id: documentId, status: 'pending_signature' },
+          data:  { status: 'signed', signedAt: now, watermarked: false },
+        })
+        return true
+      })
+    }
+
+    // The approval shows in Comments like any approval, with the comment if one was written. Never fails it.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        await app.prisma.comment.create({
+          data: {
+            id: await nextCommentId(app.prisma), documentId, sectionRef: APPROVE_DOCUMENT_REF,
+            text: parsed.data.approvalComment ?? '', severity: 'query', verdict: 'approve', reviewerId: actor.id,
+          },
+        })
+        break
+      } catch (err) {
+        if ((err as { code?: string }).code === 'P2002') continue
+        app.log.warn({ err, documentId }, 'approval comment after signing failed')
+        break
+      }
+    }
+
+    let finalVersionNumber: string | null = null
+    let finalSnapshotFailed = false
+    let autoCompletedCount = 0
+    if (complete) {
+      const final = await ensureFinalVersion(documentId, actor.id, chain.id)
+      finalVersionNumber = final.created ? final.versionNumber : null
+      finalSnapshotFailed = final.versionNumber === null
+      const autoReport = await fireAutoComplete(app.prisma, app.audit, {
+        trigger: 'document_signed', documentId, actorId: actor.id, ipAddress: request.ip ?? null,
+      }).catch(err => {
+        app.log.warn({ err, documentId }, 'auto_complete document_signed failed — items left pending')
+        return null
+      })
+      autoCompletedCount = autoReport?.completedCount ?? 0
+    }
+
+    // The signature is already committed, so a failed audit write must not make it look like the signing failed.
+    const entry = signatureAuditEntry({
+      documentId, actorId: actor.id, ipAddress: request.ip ?? null, complete, record: signed.record,
+      documentHash: signed.documentHash, versionAtSigning: signed.versionAtSigning,
+      extra: { approved: true, approvalComment: parsed.data.approvalComment ?? null, finalVersionNumber, finalSnapshotFailed, autoCompletedCount },
+    })
+    let auditEntry: { id: unknown } | null | undefined = null
+    for (let attempt = 1; attempt <= 3 && !auditEntry; attempt++) {
+      try {
+        auditEntry = await app.audit.append(entry)
+      } catch (err) {
+        app.log.error({ err, attempt, recordId: signed.record.id, entry }, 'signature audit entry failed')
+        if (attempt < 3) await new Promise(r => setTimeout(r, 150 * attempt))
+      }
+    }
+
+    if (complete) {
+      await autoPushSignedDocument(app, documentId, { trigger: 'signing', signedBy: actor.id, ipAddress: request.ip ?? null })
+      await notifyInformedSigned(app, doc, chain.id)
+    }
+
+    return {
+      ...signed.record, credentialHash: undefined,
+      auditEntryId:   auditEntry ? String(auditEntry.id) : null,
+      documentSigned: complete,
+      pendingSigners: after.pending,
+    }
+  })
+
   // --- Cancellation -------------------------------------------------------
 
   app.post('/signature-chains/:chainId/cancel', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
@@ -533,6 +691,14 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
     if (await documentProjectIsClosed(app.prisma, chain.documentId)) return reply.code(423).send(PROJECT_CLOSED)
     if (chain.status === 'complete' || chain.status === 'cancelled') {
       return reply.code(409).send({ error: 'chain_closed' })
+    }
+    // Signed as work finishes, a chain ends only with the last signature or a return to authoring
+    // (SME decision, 2026-12-01): there is no separate cancel.
+    if (chain.chainType === WORKFLOW_CHAIN_TYPE) {
+      return reply.code(409).send({
+        error:   'cancel_not_available',
+        message: 'This signature chain ends when the last person signs, or when a Reviewer or Approver returns the document to authoring.',
+      })
     }
     // Only the document's Author (R) or the person who started the chain cancels (AC-A-045).
     // Admins and PMs no longer can.

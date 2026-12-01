@@ -470,6 +470,10 @@ export interface SubmitForReviewBody {
   reviewType: 'parallel' | 'sequential'
   reviewers: Array<{ userId: string; raci: RACIRole }>
   dueDate: string
+  /** Submitting signs the document as Author: the Author's login password, local time and device. */
+  password?: string
+  localTime?: string
+  deviceInfo?: string
 }
 
 export interface AddCommentBody {

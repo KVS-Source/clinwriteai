@@ -50,6 +50,8 @@ async function build(status: string, me = 'u-rev') {
       }),
     },
     signatureChain: {
+      findFirst:  vi.fn(async ({ where }: { where: { documentId: string; chainType?: string; status: { in: string[] } } }) =>
+        chains.find(c => c.documentId === where.documentId && (where.chainType === undefined || c.chainType === where.chainType) && where.status.in.includes(c.status as string)) ?? null),
       updateMany: vi.fn(async ({ where, data }: { where: { documentId: string; status: { in: string[] } }; data: Row }) => {
         const hit = chains.filter(c => c.documentId === where.documentId && where.status.in.includes(c.status as string))
         hit.forEach(c => Object.assign(c, data))
@@ -195,6 +197,17 @@ describe('several Approvers: the document moves only when all have finished', ()
     expect(snapshot).not.toHaveBeenCalled()
     expect(t.chains.find(c => c.id === 'ch-open')).toMatchObject({ status: 'in_progress' })
     expect(t.rows.find(r => r.id === 'a-1')).toMatchObject({ rejectedAt: expect.any(Date), rejectionNote: 'Wrong signatory.' })
+  })
+
+  it('signed as work finishes: one Approver return sends it back at once and cancels the chain (2026-12-01)', async () => {
+    const t = await twoApprovers()
+    Object.assign(t.chains.find(c => c.id === 'ch-open')!, { chainType: 'as_work_finishes' })
+    const res = await t.reject('a-1', { note: 'Wrong signatory.' }, 'u-app')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ document: { status: 'in_authoring' } })
+    expect(res.json().deferred).toBeUndefined()
+    expect(t.doc.status).toBe('in_authoring')
+    expect(t.chains.find(c => c.id === 'ch-open')).toMatchObject({ status: 'cancelled' })
   })
 
   it('the other Approver returns it too: goes back to authoring, signing is cancelled, with a signature-bounce snapshot', async () => {

@@ -88,3 +88,27 @@ export function authoringLockReason(docStatus: string, projectStatus?: string | 
   if (!authoringLocked(docStatus)) return null
   return { error: 'document_locked', status: docStatus, message: AUTHORING_LOCKED_MESSAGE[docStatus] ?? 'The document is locked for authoring.' }
 }
+
+/**
+ * A CRM meeting held while the document is in review locks it for authoring, like review itself: the
+ * Reviewers have signed the content, so any change goes back through a return to authoring, which cancels
+ * the signature chain (SME decision, 2026-12-01). A meeting held during authoring leaves it editable.
+ * Null when that doesn't apply.
+ */
+export async function crmReviewLockReason(
+  prisma: { crmMeeting: { findFirst(args: unknown): Promise<unknown> } },
+  documentId: string,
+  docStatus: string,
+): Promise<{ error: 'document_locked'; status: string; message: string } | null> {
+  if (docStatus !== 'crm_in_progress') return null
+  const heldInAuthoring = await prisma.crmMeeting.findFirst({
+    where:  { documentId, status: 'in_progress', returnToStatus: 'in_authoring' },
+    select: { id: true },
+  })
+  if (heldInAuthoring) return null
+  return {
+    error: 'document_locked',
+    status: docStatus,
+    message: 'A CRM meeting is under way while the document is in review, so it is locked for authoring. Return it to authoring to make changes.',
+  }
+}

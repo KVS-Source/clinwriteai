@@ -76,7 +76,8 @@ export const raciApi = {
   remove: (documentId: string, raciId: string) =>
     api.delete<void>(`/documents/${documentId}/raci/${raciId}`),
 
-  complete: (documentId: string, raciId: string, body: { signatureId?: string | null } = {}) =>
+  // A Reviewer marking their review done on a document signed as work finishes also signs it: password etc.
+  complete: (documentId: string, raciId: string, body: { signatureId?: string | null; password?: string; localTime?: string; deviceInfo?: string } = {}) =>
     api.post<{
       row: DocumentRaciRow
       transition: RaciTransitionEvaluation

@@ -31,7 +31,7 @@ export interface SignatureAccess {
   /** Their only part on the document is Informed (I): they read it and sign it if named, and change nothing else. */
   isInformedOnly: boolean
   /** The Author (R) may always cancel; anyone else only the chain they started. */
-  canCancelChain: (chain: { initiatedBy: string } | undefined) => boolean
+  canCancelChain: (chain: { initiatedBy: string; chainType?: string } | undefined) => boolean
 }
 
 export function useSignatureAccess(documentId: string | undefined): SignatureAccess {
@@ -82,7 +82,8 @@ export function useSignatureAccess(documentId: string | undefined): SignatureAcc
     canViewFinal,
     canExportAudit: isPm || isAuditor,
     canGiveVerdict: !cannotAct && ['C', 'Q', 'A'].some(l => letters.has(l)),
-    canCancelChain: chain => !!chain && !!me && (chain.initiatedBy === me.id || isAuthor),
+    // A chain signed as work finishes ends with the last signature or a return to authoring: no cancel.
+    canCancelChain: chain => !!chain && !!me && chain.chainType !== 'as_work_finishes' && (chain.initiatedBy === me.id || isAuthor),
     isInformedOnly: !cannotAuthor && !isAssignee && letters.size > 0 && [...letters].every(l => l === 'I'),
   }
 }

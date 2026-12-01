@@ -17,13 +17,15 @@ vi.mock('../../platform/document-raci/access.js', async (importOriginal) => ({
 const DOC = 'DOC-1'
 const SEC = 'sec-a'
 
-async function build(opts: { lock?: { userId: string; lastHeartbeatAt: Date }; callerId?: string; docStatus?: string; projectStatus?: string } = {}) {
+async function build(opts: { lock?: { userId: string; lastHeartbeatAt: Date }; callerId?: string; docStatus?: string; projectStatus?: string; crmHeldInAuthoring?: boolean } = {}) {
   const updates: Array<Record<string, unknown>> = []
   const chat = vi.fn()
   const projectUpdateMany = vi.fn(async () => ({ count: 0 }))
   const app = Fastify()
   app.decorate('prisma', {
     project: { findUnique: vi.fn(async () => ({ status: opts.projectStatus ?? 'ongoing' })), updateMany: projectUpdateMany },
+    // A CRM meeting under way: held during authoring (editable) or in review (locked).
+    crmMeeting: { findFirst: vi.fn(async () => (opts.crmHeldInAuthoring ? { id: 'm-1' } : null)) },
     document: {
       findUnique: vi.fn(async () => ({
         id: DOC, projectId: 'proj-1', type: 'dsur', status: opts.docStatus ?? 'in_authoring',
@@ -153,9 +155,22 @@ describe('PATCH /documents/:docId/sections/:secId — document locked for author
     expect(append).not.toHaveBeenCalled()
   })
 
-  it.each(['not_started', 'in_authoring', 'crm_in_progress'])('saves when the document is %s', async (docStatus) => {
+  it.each(['not_started', 'in_authoring'])('saves when the document is %s', async (docStatus) => {
     const { app } = await build({ docStatus })
     expect((await patch(app)).statusCode).toBeLessThan(400)
+  })
+
+  it('saves during a CRM meeting held in authoring', async () => {
+    const { app } = await build({ docStatus: 'crm_in_progress', crmHeldInAuthoring: true })
+    expect((await patch(app)).statusCode).toBeLessThan(400)
+  })
+
+  it('409 document_locked during a CRM meeting held in review: the Reviewers have signed (2026-12-01)', async () => {
+    const { app, append } = await build({ docStatus: 'crm_in_progress' })
+    const res = await patch(app)
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toMatchObject({ error: 'document_locked', status: 'crm_in_progress' })
+    expect(append).not.toHaveBeenCalled()
   })
 
   it('409 document_locked when the project is closed, whatever the document status', async () => {

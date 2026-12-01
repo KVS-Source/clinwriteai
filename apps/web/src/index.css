@@ -95,9 +95,13 @@
   text-underline-offset: 3px;
 }
 
-/* TBD placeholder jump target — brief amber flash when the writer clicks a
-   TBD occurrence in the left-side TBDs panel. See DocumentEditor's
-   pendingTbdFocus effect + TbdsPanel. */
+/* TBD placeholder jump target — every matching placeholder in the section is marked amber when
+   the writer clicks a TBD occurrence in the left-side TBDs panel (or a Search hit). See
+   DocumentEditor's pendingTbdFocus effect + TbdsPanel. */
+::highlight(tbd-focus) {
+  background-color: rgba(251, 191, 36, 0.55);
+}
+/* Fallback for browsers without the highlight API: flash the containing element. */
 @keyframes tbdFlash {
   0%   { background-color: rgba(251, 191, 36, 0); }
   30%  { background-color: rgba(251, 191, 36, 0.55); }

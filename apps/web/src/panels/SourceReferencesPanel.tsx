@@ -71,7 +71,7 @@ export function SourceViewer({ projectId, documentId, source, page, quote, onBac
   backLabel?: string
   /** true: a left arrow before the Back label (the editor's Sources panel) */
   backIcon?: boolean
-  /** false: view only, no Download button, and PDFs without the browser's toolbar (the editor's Sources panel) */
+  /** false: view only, no Download button, and PDFs without the browser's toolbar (the editor's Sources panel, the Source Documents side panel) */
   allowDownload?: boolean
 }) {
   const { t } = useTranslation()

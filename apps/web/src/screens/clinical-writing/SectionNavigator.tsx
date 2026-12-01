@@ -4,7 +4,7 @@ import type { Section } from '@platform/types'
 import { useDocumentStore } from '../../store'
 import { usePlatformStore } from '../../platform/store/platformStore'
 import { SectionCompletenessBadge } from '../../components/ai-drafter/SectionCompletenessBadge'
-import { sectionCompleteness, combineCompleteness, type SectionCompleteness } from './section-completeness'
+import { completenessBySectionId, sectionAncestors, type SectionCompleteness } from './section-completeness'
 import { TbdsPanel } from './TbdsPanel'
 import { SearchPanel } from './SearchPanel'
 import { scanDocumentForTbds, countAllTbds } from './tbd-scanner'
@@ -112,22 +112,6 @@ const TEAM_INITIALS: Record<string, string> = {
   'user-PN': 'PN', 'user-AH': 'AH', 'user-RT': 'RT', 'user-LP': 'LP',
 }
 
-// Each section's ancestors by its number (1.2.1 → 1.2 → 1), nearest first. A number whose parent isn't in
-// the list (or with no number) stays at the top level. "1.0" and "1." count as "1".
-function sectionAncestors(sections: Section[]): Map<string, string[]> {
-  const norm = (n: string) => n.trim().replace(/(\.0)?\.?$/, '')
-  const idByNumber = new Map(sections.map(s => [norm(s.number), s.id]))
-  return new Map(sections.map(s => {
-    const parts = norm(s.number).split('.')
-    const ids: string[] = []
-    for (let i = parts.length - 1; i > 0; i--) {
-      const id = idByNumber.get(parts.slice(0, i).join('.'))
-      if (id && id !== s.id) ids.push(id)
-    }
-    return [s.id, ids]
-  }))
-}
-
 export function SectionNavigator({
   sections,
   documentId,
@@ -186,10 +170,7 @@ export function SectionNavigator({
   const showCompleteness = !!documentId || !!aiConfidenceBySectionId
   const completenessBySection = useMemo(() => {
     if (!showCompleteness) return new Map<string, SectionCompleteness>()
-    const own = new Map(sections.map(s => [s.id, sectionCompleteness(s.contentHtml)] as const))
-    const parts = new Map<string, SectionCompleteness[]>(sections.map(s => [s.id, [own.get(s.id)!]]))
-    for (const s of sections) for (const a of ancestors.get(s.id) ?? []) parts.get(a)?.push(own.get(s.id)!)
-    return new Map(sections.map(s => [s.id, combineCompleteness(parts.get(s.id)!)] as const))
+    return completenessBySectionId(sections, ancestors)
   }, [sections, ancestors, showCompleteness])
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const activeAncestors = (activeSection ? ancestors.get(activeSection) ?? [] : []).join('|')

@@ -116,7 +116,7 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
   const canResume      = state === 'paused'
   // The drafting progress bar: while sections are being written, and on a pause that came before the last one.
   // Once every section is written the bar gives way to the confidence bar (validation).
-  const showDraftedBar = summary.totalSections > 0 && (state === 'drafting' || (state === 'paused' && summary.draftedSections < summary.totalSections))
+  const showDraftedBar = summary.totalSections > 0 && (state === 'drafting' || (state === 'paused' && !summary.aiDraftingDone))
 
   return (
     <div
@@ -292,16 +292,26 @@ function NotConfiguredToast({ onDismiss, t }: { onDismiss: () => void; t: TFunct
   )
 }
 
+// "· 3 built by code": the sections of the total that code builds (table of contents, abbreviations, references)
+// rather than the AI. They count as done once built: the table of contents as soon as drafting ends, the others when
+// the checking passes end.
+function codeBuiltNote(summary: AiDraftSummary, t: TFunction): string {
+  return summary.builtByCodeSections > 0
+    ? t('component.ai_drafting_progress_toast.line_built_by_code', { count: summary.builtByCodeSections })
+    : ''
+}
+
 function buildStatusLine(state: AiDraftState, summary: AiDraftSummary, t: TFunction): string {
   if (state === 'pending') return t('component.ai_drafting_progress_toast.line_pending')
   if (state === 'drafting') {
     return summary.totalSections > 0
       ? t('component.ai_drafting_progress_toast.line_drafting_progress', { count: summary.totalSections, done: summary.draftedSections, pct: summary.draftedPercent })
+        + codeBuiltNote(summary, t)
       : t('component.ai_drafting_progress_toast.line_drafting_no_count')
   }
   if (state === 'paused' && summary.totalSections > 0) {
     // What was kept, and where Resume picks up (the sections already written are skipped).
-    return summary.draftedSections >= summary.totalSections
+    return summary.aiDraftingDone
       ? t('component.ai_drafting_progress_toast.line_paused_all_drafted', { count: summary.totalSections })
       : t('component.ai_drafting_progress_toast.line_paused_progress', { count: summary.totalSections, done: summary.draftedSections })
   }

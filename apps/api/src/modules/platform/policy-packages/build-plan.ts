@@ -177,6 +177,13 @@ export function parseBuildPlan(raw: unknown): { ok: true; plan: BuildPlan } | { 
   return errors.length ? { ok: false, errors: errors.map(e => e.message) } : { ok: true, plan: parsed.data }
 }
 
+/** Section numbers a plan builds by code (table of contents, abbreviations, references). Empty without a plan. */
+export function numbersBuiltByCode(rawPlan: unknown): Set<string> {
+  if (rawPlan == null || typeof rawPlan !== 'object') return new Set()
+  const built = (rawPlan as { builtByCode?: unknown }).builtByCode
+  return new Set(Array.isArray(built) ? built.flatMap(b => (b && typeof (b as { number?: unknown }).number === 'string' ? [(b as { number: string }).number.trim()] : [])) : [])
+}
+
 /** Section numbers a plan keeps out of AI drafting: main headings and code-built sections. Empty without a plan. */
 export function numbersNotDraftedByAi(rawPlan: unknown, numbers: string[]): Set<string> {
   if (rawPlan == null || typeof rawPlan !== 'object') return new Set()

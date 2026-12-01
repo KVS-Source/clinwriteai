@@ -99,18 +99,48 @@ export function findTextRange(root: Node, text: string): Range | null {
   return span ? rangeFromSpan(index, span) : null
 }
 
+// Elements whose text never runs into the text beside them.
+const BLOCK_SELECTOR = 'p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre,div,ul,ol,table,tr'
+
 /**
- * Every place `text` appears inside `root`, ignoring case and extra whitespace. A TBD group
- * carries the casing of its first section, so other sections may write it differently.
+ * Every place `text` appears inside `root`, ignoring case and extra whitespace. Used to mark TBD
+ * placeholders and search hits. Text split by inline formatting still matches, and a range never
+ * runs from one paragraph / list item / cell into another, so only the matched characters are marked.
+ * `text` may be taken from the section's HTML, so tags and entities in it are read as plain text.
  */
 export function findTextRangesAnyCase(root: Node, text: string): Range[] {
-  const needle = normalizeSpan(text)
+  const plain = /[<&]/.test(text) ? new DOMParser().parseFromString(text, 'text/html').body.textContent ?? '' : text
+  const needle = normalizeSpan(plain)
   if (!needle) return []
-  const index = buildTextIndex(root)
+
+  let flat = ''
+  const origin: Array<{ node: Text; offset: number } | null> = []   // null: a block boundary
+  let block: Element | null = null
+  const walker = window.document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    const parentBlock = n.parentElement?.closest(BLOCK_SELECTOR) ?? null
+    const lineBreak = n.previousSibling?.nodeName === 'BR'
+    if (flat && (parentBlock !== block || lineBreak)) { flat += '\u0000'; origin.push(null) }
+    block = parentBlock
+    const value = n.data
+    for (let i = 0; i < value.length; i++) {
+      const isSpace = /\s/.test(value[i]!)
+      if (isSpace && flat.endsWith(' ')) continue
+      flat += isSpace ? ' ' : value[i]
+      origin.push({ node: n, offset: i })
+    }
+  }
+
   const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
-  return Array.from(index.text.matchAll(pattern))
-    .map(m => rangeFromSpan(index, { start: m.index, end: m.index + m[0].length }))
-    .filter((r): r is Range => !!r)
+  return Array.from(flat.matchAll(pattern)).flatMap(m => {
+    const first = origin[m.index]
+    const last = origin[m.index + m[0].length - 1]
+    if (!first || !last) return []
+    const range = window.document.createRange()
+    range.setStart(first.node, first.offset)
+    range.setEnd(last.node, last.offset + 1)
+    return [range]
+  })
 }
 
 type HighlightRegistry = { set(name: string, h: unknown): void; delete(name: string): void }
@@ -135,17 +165,21 @@ export function applyReferenceHighlights(root: Node, refs: Array<{ id: string; s
   return found
 }
 
-/** Mark just these ranges as the jump target (`::highlight(tbd-focus)`). False when the browser lacks the API. */
-export function showFocusHighlight(ranges: Range[]): boolean {
+/** Mark just these ranges as the jump target (`::highlight(tbd-focus)`). */
+export function showFocusHighlight(ranges: Range[]) {
   const reg = registry()
   const HighlightCtor = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
-  if (!reg || !HighlightCtor) return false
-  reg.set(FOCUS_HIGHLIGHT_NAME, new HighlightCtor(...ranges))
-  return true
+  if (reg && HighlightCtor) reg.set(FOCUS_HIGHLIGHT_NAME, new HighlightCtor(...ranges))
 }
 
-export function clearFocusHighlight() {
+/**
+ * Remove the jump-target marks. Safari can leave a removed highlight painted until something else
+ * redraws that text, so `container` (the element holding the text) is made to repaint.
+ */
+export function clearFocusHighlight(container: HTMLElement) {
   registry()?.delete(FOCUS_HIGHLIGHT_NAME)
+  container.style.opacity = '0.99'
+  requestAnimationFrame(() => requestAnimationFrame(() => { container.style.opacity = '' }))
 }
 
 export function clearReferenceHighlights() {

@@ -201,14 +201,6 @@ export interface HeadingFlag {
 }
 export interface HeadingFlagsResult { flags: HeadingFlag[]; drafting: boolean; canAct: boolean; locked: string | null }
 
-export interface RebuildByCodeInfo {
-  available: boolean
-  plan:      { policyVersion: number; label: string | null; builtByCode: Array<{ number: string; title: string; kind: string }> } | null
-  canAct:    boolean
-  running:   boolean
-  locked:    string | null
-}
-
 export const documentsApi = {
   // Sources a document is based on
   listDocumentSources: (documentId: string) =>
@@ -272,12 +264,6 @@ export const documentsApi = {
   /** Keep the heading as it is; it is flagged again only when a sub-section changes. */
   keepHeading: (documentId: string, sectionId: string) =>
     api.post<{ ok: true }>(`/documents/${documentId}/headings/${encodeURIComponent(sectionId)}/keep`, {}),
-  /** Rebuild by code: what the current build plan builds by code, and whether this user may run it now. */
-  rebuildByCodeInfo: (documentId: string) =>
-    api.get<RebuildByCodeInfo>(`/documents/${documentId}/rebuild-by-code`),
-  /** Queue the code finishing again with the current build plan (table of contents, abbreviations, references…). */
-  rebuildByCode: (documentId: string) =>
-    api.post<{ queued: true; requestedAt: string }>(`/documents/${documentId}/rebuild-by-code`, {}),
   /** Can these sources be drafted from, and what will be missing (shown before Create). */
   sourceCheck: (projectId: string, body: { type: string; sources: Array<{ uploadId: string; role: SourceRole }> }) =>
     api.post<SourceCheckResult>(`/projects/${projectId}/documents/source-check`, body),

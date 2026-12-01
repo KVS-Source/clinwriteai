@@ -74,6 +74,33 @@
     "language": "Language"
   },
   "page": {
+    "tbds_panel": {
+      "replace_with": "Replace with",
+      "value_placeholder": "Type the value",
+      "scope_one": "This one",
+      "scope_section": "This section",
+      "scope_all": "Everywhere",
+      "pick_section": "Click a section above to limit the replace.",
+      "position": "{{index}} of {{count}} in {{section}}",
+      "previous": "Previous occurrence",
+      "next": "Next occurrence",
+      "replace_one": "Replace this one",
+      "replace_section": "Replace {{count}} in {{section}}",
+      "replace_all": "Replace all {{count}}",
+      "replacing": "Replacing…",
+      "confirm_one": "Replace occurrence {{index}} in section {{section}} with “{{value}}”?",
+      "confirm_section": "Replace {{count}} in section {{section}} with “{{value}}”?",
+      "confirm_all": "Replace {{count}} across {{sections}} section(s) with “{{value}}”?",
+      "confirm": "Yes, replace",
+      "enter_value": "Enter a replacement value first.",
+      "replaced": "Replaced {{occurrences}} across {{sections}} section(s).",
+      "replace_failed": "Replace failed",
+      "undo": "Undo last replace ({{occurrences}} in {{sections}} section(s))",
+      "undoing": "Undoing…",
+      "undone": "Replace undone.",
+      "undo_failed": "Undo failed",
+      "dismiss_undo": "Hide undo"
+    },
     "sign_in": {
       "title": "Sign in to your account",
       "subtitle": "Clinical Writing Module",

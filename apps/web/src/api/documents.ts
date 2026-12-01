@@ -279,15 +279,17 @@ export const documentsApi = {
     api.post<Document>(`/projects/${projectId}/documents/confirm-classification`, body),
   updateSection: (documentId: string, sectionId: string, body: UpdateSectionBody) =>
     api.patch<Document>(`/documents/${documentId}/sections/${sectionId}`, body),
-  // Batched search-and-replace of a TBD placeholder across every section of
-  // the current version. One tx, one audit entry. Returns the affected
-  // sections + per-section occurrence count.
-  replaceTbd: (documentId: string, body: { find: string; replace: string }) =>
+  // Search-and-replace of a TBD placeholder: every section of the current version, one section
+  // (`sectionId`), or one occurrence in it (`occurrence`, from 0). One tx, one audit entry.
+  // `historyId`s undo it.
+  replaceTbd: (documentId: string, body: { find: string; replace: string; sectionId?: string; occurrence?: number; expected?: number }) =>
     api.post<{
       sectionsAffected: number
       totalOccurrences: number
-      updated:          Array<{ sectionId: string; occurrences: number }>
+      updated:          Array<{ sectionId: string; occurrences: number; historyId?: string }>
     }>(`/documents/${documentId}/tbd-replace`, body),
+  undoTbdReplace: (documentId: string, historyIds: string[]) =>
+    api.post<{ sectionsAffected: number }>(`/documents/${documentId}/tbd-replace/undo`, { historyIds }),
   // AI auto-fill TBDs from attached sources — Claude reads the source
   // PDFs and returns answers per TBD. Answerable items are applied
   // server-side via the same replaceAcrossSections; unanswerable items

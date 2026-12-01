@@ -24,7 +24,7 @@ import { SectionAIPrompt } from './SectionAIPrompt'
 import { SourceReferencesPanel } from '../../panels/SourceReferencesPanel'
 import {
   applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, referenceAtPoint, spanOfRange, type LinkedRange,
-  clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
+  clearFocusHighlight, findReplaceableRanges, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
@@ -275,25 +275,30 @@ function DocumentEditorInner() {
     // Bring the first mark into view while the section is still settling, unless the reader scrolls.
     const settleUntil = Date.now() + 3000
     let readerScrolled = false
-    let first: Range | undefined
+    let target: Range | undefined   // what to bring into view
     let timer: number | undefined
     const reveal = () => {
-      const el = first?.startContainer.parentElement
-      if (!el || !first || readerScrolled || Date.now() > settleUntil) return
-      const mark = first.getBoundingClientRect()
+      const el = target?.startContainer.parentElement
+      if (!el || !target || readerScrolled || Date.now() > settleUntil) return
+      const mark = target.getBoundingClientRect()
       const view = root.getBoundingClientRect()
       if (mark.top < view.top || mark.bottom > view.bottom) el.scrollIntoView({ block: 'center' })
     }
     const apply = () => {
       const ranges = findTextRangesAnyCase(root, pendingTbdFocus.placeholder)
-      showFocusHighlight(ranges)
-      first = ranges[0]
+      const { placeholder, current } = pendingTbdFocus
+      const exact = current === undefined ? undefined : findReplaceableRanges(root, placeholder)[current]
+      const marked = exact && ranges.find(r => r.compareBoundaryPoints(Range.START_TO_START, exact) === 0)
+      showFocusHighlight(ranges, marked)
+      target = marked ?? ranges[0]
       window.clearTimeout(timer)
       timer = window.setTimeout(reveal, 100)
     }
     const onScrollIntent = () => { readerScrolled = true }
-    // Capture phase, so nothing on the page can swallow the click. Dragging the section's scrollbar keeps the marks.
+    // Capture phase, so nothing on the page can swallow the click. Dragging the section's scrollbar keeps the marks,
+    // and so do the TBD panel's replace controls (the writer is choosing what to replace).
     const dismiss = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-tbd-controls]')) return
       if (e.target === root && e.offsetX >= root.clientWidth) return
       clearTbdFocus()
     }

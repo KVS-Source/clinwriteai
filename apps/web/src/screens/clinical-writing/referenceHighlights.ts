@@ -5,8 +5,11 @@
 // (`::highlight(source-ref)` in index.css). Nothing is wrapped or mutated, so TipTap / React are
 // unaffected. Browsers without the API simply don't show the marks; the panel list still works.
 
+import { placeholderPattern } from './tbd-scanner'
+
 export const HIGHLIGHT_NAME = 'source-ref'
 export const FOCUS_HIGHLIGHT_NAME = 'tbd-focus'
+export const CURRENT_HIGHLIGHT_NAME = 'tbd-current'
 
 export interface LinkedRange { id: string; range: Range; start: number; end: number }
 
@@ -99,6 +102,17 @@ export function findTextRange(root: Node, text: string): Range | null {
   return span ? rangeFromSpan(index, span) : null
 }
 
+const plainText = (html: string) =>
+  /[<&]/.test(html) ? new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '' : html
+
+/**
+ * Of the places `text` appears, those a replace changes, in the order the server counts them:
+ * all but the ones broken up by formatting (the server matches the section's HTML).
+ */
+export function findReplaceableRanges(root: Node, text: string): Range[] {
+  return findTextRangesAnyCase(root, text).filter(r => r.startContainer === r.endContainer)
+}
+
 // Elements whose text never runs into the text beside them.
 const BLOCK_SELECTOR = 'p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre,div,ul,ol,table,tr'
 
@@ -109,7 +123,7 @@ const BLOCK_SELECTOR = 'p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre,div,ul,ol,ta
  * `text` may be taken from the section's HTML, so tags and entities in it are read as plain text.
  */
 export function findTextRangesAnyCase(root: Node, text: string): Range[] {
-  const plain = /[<&]/.test(text) ? new DOMParser().parseFromString(text, 'text/html').body.textContent ?? '' : text
+  const plain = plainText(text)
   const needle = normalizeSpan(plain)
   if (!needle) return []
 
@@ -131,7 +145,8 @@ export function findTextRangesAnyCase(root: Node, text: string): Range[] {
     }
   }
 
-  const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+  // TBD placeholders follow the same rule as a replace; other text ignores case here.
+  const pattern = new RegExp(placeholderPattern(needle).source, 'gi')
   return Array.from(flat.matchAll(pattern)).flatMap(m => {
     const first = origin[m.index]
     const last = origin[m.index + m[0].length - 1]
@@ -165,11 +180,17 @@ export function applyReferenceHighlights(root: Node, refs: Array<{ id: string; s
   return found
 }
 
-/** Mark just these ranges as the jump target (`::highlight(tbd-focus)`). */
-export function showFocusHighlight(ranges: Range[]) {
+/**
+ * Mark these ranges as the jump target (`::highlight(tbd-focus)`), and `current` — the one a
+ * single replace would change — more strongly (`::highlight(tbd-current)`).
+ */
+export function showFocusHighlight(ranges: Range[], current?: Range) {
   const reg = registry()
   const HighlightCtor = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
-  if (reg && HighlightCtor) reg.set(FOCUS_HIGHLIGHT_NAME, new HighlightCtor(...ranges))
+  if (!reg || !HighlightCtor) return
+  reg.set(FOCUS_HIGHLIGHT_NAME, new HighlightCtor(...ranges.filter(r => r !== current)))
+  if (current) reg.set(CURRENT_HIGHLIGHT_NAME, new HighlightCtor(current))
+  else reg.delete(CURRENT_HIGHLIGHT_NAME)
 }
 
 /**
@@ -178,6 +199,7 @@ export function showFocusHighlight(ranges: Range[]) {
  */
 export function clearFocusHighlight(container: HTMLElement) {
   registry()?.delete(FOCUS_HIGHLIGHT_NAME)
+  registry()?.delete(CURRENT_HIGHLIGHT_NAME)
   container.style.opacity = '0.99'
   requestAnimationFrame(() => requestAnimationFrame(() => { container.style.opacity = '' }))
 }

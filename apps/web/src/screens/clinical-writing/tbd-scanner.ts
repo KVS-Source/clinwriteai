@@ -15,6 +15,22 @@ import type { Section } from '@platform/types'
 
 const TBD_RE = /\[tbd:\s*([^\]]+?)\s*\]/gi
 
+const GAP = '(?:\\s|&nbsp;)'
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * What counts as "the same placeholder". A TBD placeholder matches however it is capitalised and
+ * spaced (including non-breaking spaces); any other text matches only exactly.
+ * The server replaces by the same rule: apps/api/src/modules/clinical-writing/documents/placeholder-pattern.ts.
+ */
+export function placeholderPattern(find: string): RegExp {
+  const message = /^\[tbd:([^\]]*)\]$/i.exec(find)?.[1]
+  const words = message?.split(new RegExp(`${GAP}+`)).filter(Boolean) ?? []
+  return words.length === 0
+    ? new RegExp(escapeRegExp(find), 'g')
+    : new RegExp(`\\[tbd:${GAP}*${words.map(escapeRegExp).join(`${GAP}+`)}${GAP}*\\]`, 'gi')
+}
+
 export interface TbdOccurrence {
   sectionId:     string
   sectionNumber: string
@@ -46,7 +62,8 @@ export function scanDocumentForTbds(sections: Section[]): TbdGroup[] {
     let m: RegExpExecArray | null
     while ((m = TBD_RE.exec(html)) !== null) {
       const placeholder = m[0]!
-      const message     = m[1]!.trim()
+      // Spelled with different spacing (or &nbsp;) it is still the same placeholder.
+      const message     = m[1]!.replace(/(?:\s|&nbsp;)+/g, ' ').trim()
       if (!message) continue
       const key = `tbd:${message.toLowerCase()}`
       const existing = perSection.get(key)

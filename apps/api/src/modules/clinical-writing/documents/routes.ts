@@ -32,7 +32,7 @@ import { actorCanEditDocumentContent, actorCanViewChecklist, actorHoldsLetter, a
 import { findActiveTaLabel, invalidTaBody, sameTa } from '../../platform/taxonomy/validate.js'
 import { addTemplateSections, resolveTemplateSections, SIGNATURE_BOUND_STATUSES } from './template-sections.js'
 import { actorManagesProject } from '../../projects/project-managers.js'
-import { DocumentService, hashSections } from './service.js'
+import { DocumentService, SectionsBeingEditedError, hashSections } from './service.js'
 import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
 import { extractManifest, renderForPrompt as renderMustPreserve } from './must-preserve.js'
 import { callWithValidation, type StepEmitter } from './ai-suggest-retry.js'
@@ -156,9 +156,17 @@ const sectionUpdateSchema = z.object({
 // (including the brackets, e.g. "[TBD: protocol number]") so the server
 // doesn't guess format; `replace` is the user's chosen value. Length caps
 // match the section-edit protection against pathological payloads.
+// `sectionId` limits the replace to one section; `occurrence` (from 0) to one match in it.
 const tbdReplaceSchema = z.object({
-  find:    z.string().min(1).max(500),
-  replace: z.string().max(2_000),
+  find:       z.string().min(1).max(500),
+  replace:    z.string().max(2_000),
+  sectionId:  z.string().min(1).optional(),
+  occurrence: z.number().int().min(0).optional(),
+  expected:   z.number().int().min(0).optional(),
+}).refine(v => v.occurrence === undefined || !!v.sectionId, { message: 'occurrence needs a sectionId' })
+
+const tbdReplaceUndoSchema = z.object({
+  historyIds: z.array(z.string().min(1)).min(1).max(500),
 })
 
 // Shape doc rows for the UI's packages/types `Document` interface.
@@ -785,6 +793,13 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     return authoringLockReason(doc.status, project?.status) ?? crmReviewLockReason(app.prisma, documentId, doc.status)
   }
 
+  // "Section 8.3 is being edited by Alex" — for a replace or undo that would be overwritten.
+  async function beingEditedMessage(err: SectionsBeingEditedError) {
+    const users = await app.prisma.user.findMany({ where: { id: { in: err.sections.map(s => s.userId) } }, select: { id: true, name: true } })
+    const names = new Map(users.map(u => [u.id, u.name]))
+    return err.sections.map(s => `Section ${s.sectionNumber} is being edited by ${names.get(s.userId) ?? 'another user'}`).join('; ')
+  }
+
   // Changing a section — by hand or through AI (suggest, accept, undo, revert) —
   // follows one rule, the same as a section save: the actor's editing rights
   // (an active R row on the document, or its assignee), the document's status
@@ -1192,9 +1207,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
   })
 
   // POST /:documentId/tbd-replace — swap an exact placeholder (e.g.
-  // "[TBD: protocol number]") with a user-chosen value everywhere it
-  // appears in the current version. One transaction, one hash recompute,
-  // one audit line. Powers the TBD panel's Replace-all button.
+  // "[TBD: protocol number]") with a user-chosen value in the current
+  // version: everywhere, in one section, or one occurrence. One transaction,
+  // one hash recompute, one audit line. Powers the TBD panel's Replace.
   app.post('/:documentId/tbd-replace', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
     const { documentId } = request.params as { documentId: string }
     const parsed = tbdReplaceSchema.safeParse(request.body)
@@ -1209,14 +1224,23 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       find:         parsed.data.find,
       replace:      parsed.data.replace,
       editorUserId: request.user!.id,
+      sectionId:    parsed.data.sectionId,
+      occurrence:   parsed.data.occurrence,
+      expected:     parsed.data.expected,
     }).catch((err: Error) => {
+      if (err instanceof SectionsBeingEditedError) return err
+      if (err.message === 'content_changed') return 'changed' as const
       if (err.message === 'version_sealed') return 'sealed' as const
       if (err.message.includes('not found')) return 'notfound' as const
       throw err
     })
 
+    if (result instanceof SectionsBeingEditedError) {
+      return reply.code(423).send({ error: 'locked', message: `Nothing was replaced. ${await beingEditedMessage(result)}. Try again when they have left it.` })
+    }
     if (result === 'notfound') return reply.code(404).send({ error: 'not_found' })
     if (result === 'sealed')   return reply.code(409).send({ error: 'version_sealed', message: 'The current version is signed and cannot be edited.' })
+    if (result === 'changed')  return reply.code(409).send({ error: 'content_changed', message: 'The section changed since you looked at it. Refresh and try again.' })
 
     const totalOccurrences = result.updated.reduce((n, u) => n + u.occurrences, 0)
     await app.audit.append({
@@ -1252,6 +1276,53 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       totalOccurrences,
       updated:          result.updated,
     }
+  })
+
+  // POST /:documentId/tbd-replace/undo — put back what one replace changed.
+  app.post('/:documentId/tbd-replace/undo', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
+    const { documentId } = request.params as { documentId: string }
+    const parsed = tbdReplaceUndoSchema.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
+    if (!(await actorCanEditDocumentContent(app.prisma, request.user!, documentId))) return reply.code(403).send(DOCUMENT_EDIT_FORBIDDEN)
+
+    const locked = await authoringLock(documentId)
+    if (locked) return reply.code(409).send(locked)
+
+    let sectionIds: string[]
+    try {
+      ({ sectionIds } = await svc.undoReplace({ documentId, historyIds: parsed.data.historyIds, editorUserId: request.user!.id }))
+    } catch (err) {
+      if (err instanceof SectionsBeingEditedError) {
+        return reply.code(423).send({ error: 'locked', message: `Nothing was undone. ${await beingEditedMessage(err)}. Try again when they have left it.` })
+      }
+      const message = (err as Error).message
+      if (message === 'version_sealed') return reply.code(409).send({ error: 'version_sealed', message: 'The current version is signed and cannot be edited.' })
+      if (message === 'undo_unavailable') return reply.code(409).send({ error: 'undo_unavailable', message: 'This replace can no longer be undone.' })
+      if (message.startsWith('sections_changed:')) {
+        return reply.code(409).send({ error: 'sections_changed', message: `Nothing was undone: section ${message.slice('sections_changed:'.length)} was edited after the replace. Revert from its section history instead.` })
+      }
+      if (message.includes('not found')) return reply.code(404).send({ error: 'not_found' })
+      throw err
+    }
+
+    await app.audit.append({
+      timestamp:  new Date().toISOString(),
+      actorId:    request.user!.id,
+      action:     'section_tbd_replace_undone',
+      entityType: 'document',
+      entityId:   documentId,
+      details:    { sectionsAffected: sectionIds.length, sectionIds },
+      ipAddress:  request.ip ?? null,
+    })
+    void runAutocheckForDocument(app.prisma, {
+      documentId,
+      triggeredBy: `system:autocheck-tbd-undo:${request.user!.id}`,
+      audit:       app.audit,
+    }).catch((err: unknown) => {
+      app.log.warn({ err, documentId }, 'autocheck after tbd undo failed')
+    })
+
+    return { sectionsAffected: sectionIds.length }
   })
 
   // POST /:documentId/tbd-autofill — ask Claude to resolve every [TBD: X]
@@ -1362,6 +1433,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // service — one pass per marker so a bad individual answer doesn't
     // wreck the whole batch. Accumulate counts for the audit line.
     const appliedUpdates: Array<{ tbd: string; occurrences: number; sectionIds: string[] }> = []
+    const blocked: Array<{ tbd: string; marker: string; reason: string }> = []
     for (const ans of parsed.filled) {
       if (!ans.value) continue
       try {
@@ -1374,6 +1446,10 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         const occ = result.updated.reduce((n, u) => n + u.occurrences, 0)
         appliedUpdates.push({ tbd: ans.tbd, occurrences: occ, sectionIds: result.updated.map(u => u.sectionId) })
       } catch (err) {
+        if (err instanceof SectionsBeingEditedError) {
+          blocked.push({ tbd: ans.tbd, marker: ans.marker, reason: `Not filled: ${await beingEditedMessage(err)}.` })
+          continue
+        }
         app.log.warn({ err, documentId, tbd: ans.tbd }, 'tbd_autofill: apply failed for a filled item')
       }
     }
@@ -1430,12 +1506,12 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
 
     return {
       scanned:          items.length,
-      filled:           parsed.filled.map(f => ({
+      filled:           parsed.filled.filter(f => !blocked.some(b => b.marker === f.marker)).map(f => ({
         ...f,
         occurrences: appliedUpdates.find(u => u.tbd === f.tbd)?.occurrences ?? 0,
       })),
       unresolvable:     parsed.unresolvable,
-      missed:           parsed.missed,
+      missed:           [...parsed.missed, ...blocked],
       sectionsAffected: new Set(appliedUpdates.flatMap(u => u.sectionIds)).size,
     }
   })

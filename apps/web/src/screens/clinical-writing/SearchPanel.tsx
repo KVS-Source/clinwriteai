@@ -14,6 +14,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Section } from '@platform/types'
 import { documentsApi } from '../../api/documents'
+import { ApiError } from '../../api/client'
 import { useDocumentStore } from '../../store'
 
 interface Props {
@@ -59,7 +60,7 @@ export function SearchPanel({ documentId, sections }: Props) {
   const totalMatches = hits.reduce((n, h) => n + h.count, 0)
 
   const replace = useMutation({
-    mutationFn: (args: { find: string; replace: string }) =>
+    mutationFn: (args: { find: string; replace: string; sectionId?: string }) =>
       documentsApi.replaceTbd(documentId, args),
     onSuccess: () => {
       setReplacement('')
@@ -69,7 +70,9 @@ export function SearchPanel({ documentId, sections }: Props) {
       void qc.invalidateQueries({ queryKey: ['document-audit', documentId] })
     },
     onError: (err: unknown) => {
-      setErrorMessage(err instanceof Error ? err.message : 'Replace failed')
+      // The server's own explanation (e.g. who is editing the section), when it gave one.
+      const reason = err instanceof ApiError ? (err.body as { message?: string } | null)?.message : undefined
+      setErrorMessage(reason ?? (err instanceof Error ? err.message : 'Replace failed'))
     },
   })
 
@@ -86,7 +89,8 @@ export function SearchPanel({ documentId, sections }: Props) {
     if (!trimmedFind) { setErrorMessage('Enter a search term first.'); return }
     if (!replacement) { setErrorMessage('Enter a replacement value (or leave blank — but confirm first).'); return }
     setErrorMessage(null)
-    replace.mutate({ find: trimmedFind, replace: replacement })
+    // "Active section" limits the replace, not just the list of results.
+    replace.mutate({ find: trimmedFind, replace: replacement, ...(scope === 'section' && activeSectionId && { sectionId: activeSectionId }) })
   }
 
   return (

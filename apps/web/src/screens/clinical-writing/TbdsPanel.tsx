@@ -4,19 +4,23 @@
 // by placeholder text, with per-group:
 //   - total occurrence badge
 //   - expandable list of sections it appears in (click a chip → jump + focus)
-//   - "Replace in all N" inline input + button that fires one batched
-//     server-side search-and-replace via POST /documents/:id/tbd-replace
+//   - "Replace with": this one occurrence, this section, or everywhere, after a
+//     confirmation — POST /documents/:id/tbd-replace
+//   - undo of the last replace as a whole
 //
 // Shows only the message text ("protocol number") not the full
 // "[TBD: ...]" syntax — the writer's goal is to fill the placeholder, not
 // re-type the brackets.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient, useIsFetching } from '@tanstack/react-query'
 import type { Section } from '@platform/types'
 import { documentsApi } from '../../api/documents'
+import { ApiError } from '../../api/client'
+import { findReplaceableRanges } from './referenceHighlights'
 import { useDocumentStore } from '../../store'
-import { scanDocumentForTbds, type TbdGroup } from './tbd-scanner'
+import { placeholderPattern, scanDocumentForTbds, type TbdGroup } from './tbd-scanner'
 
 interface Props {
   documentId: string
@@ -26,12 +30,50 @@ interface Props {
   lockNote?:  string
 }
 
+/** The server's own explanation of a refusal, when it gave one. */
+const failureText = (err: unknown, fallback: string) =>
+  (err instanceof ApiError ? (err.body as { message?: string } | null)?.message : undefined)
+  ?? (err instanceof Error ? err.message : fallback)
+
+function useRefreshAfterEdit(documentId: string) {
+  const qc = useQueryClient()
+  return () => {
+    void qc.invalidateQueries({ queryKey: ['document', documentId] })
+    void qc.invalidateQueries({ queryKey: ['versions', documentId] })
+    void qc.invalidateQueries({ queryKey: ['document-audit', documentId] })
+  }
+}
+
 export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
+  const { t } = useTranslation()
   const groups = useMemo(() => scanDocumentForTbds(sections), [sections])
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const [autofillResult, setAutofillResult] = useState<Awaited<ReturnType<typeof documentsApi.tbdAutofill>> | null>(null)
   const [autofillError, setAutofillError]   = useState<string | null>(null)
   const qc = useQueryClient()
+  const refreshAfterEdit = useRefreshAfterEdit(documentId)
+
+  // The result of a replace or undo. Held here, not in the row: replacing a group's last
+  // occurrence removes the row. Goes away by itself after 5 seconds.
+  const [notice, setNotice] = useState<{ text: string; failed?: boolean } | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  const lastReplace    = useDocumentStore(s => s.lastTbdReplace)
+  const setLastReplace = useDocumentStore(s => s.setLastTbdReplace)
+  const undoable = lastReplace?.documentId === documentId ? lastReplace : null
+  const undoMut = useMutation({
+    mutationFn: (historyIds: string[]) => documentsApi.undoTbdReplace(documentId, historyIds),
+    onSuccess: () => {
+      setLastReplace(null)
+      setNotice({ text: t('page.tbds_panel.undone') })
+      refreshAfterEdit()
+    },
+    onError: (err: unknown) => setNotice({ text: failureText(err, t('page.tbds_panel.undo_failed')), failed: true }),
+  })
 
   // "Document is being refetched" — covers initial drafter streaming, manual
   // refresh, and post-replace invalidation. Shown as a spinner on the
@@ -113,6 +155,38 @@ export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
         />
       )}
 
+      {notice && (
+        <div
+          role="status"
+          data-tbd-notice
+          className={`flex-none border-b px-3 py-2 text-[11px] ${notice.failed ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-green-200 bg-green-50 text-green-800'}`}
+        >
+          {notice.text}
+        </div>
+      )}
+      {undoable && canEdit && (
+        <div className="flex flex-none items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5" data-tbd-controls>
+          <button
+            type="button"
+            onClick={() => undoMut.mutate(undoable.historyIds)}
+            disabled={undoMut.isPending}
+            data-tbd-undo
+            className="flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-700 disabled:opacity-50"
+          >
+            {undoMut.isPending
+              ? t('page.tbds_panel.undoing')
+              : t('page.tbds_panel.undo', { occurrences: undoable.occurrences, sections: undoable.sections })}
+          </button>
+          <button
+            type="button"
+            onClick={() => setLastReplace(null)}
+            aria-label={t('page.tbds_panel.dismiss_undo')}
+            title={t('page.tbds_panel.dismiss_undo')}
+            className="rounded px-1 text-[11px] text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+          >✕</button>
+        </div>
+      )}
+
       {groups.length === 0 ? (
         <div className="flex flex-1 items-center justify-center px-5 py-6">
           <p className="text-center text-[12px] italic text-slate-400">
@@ -129,7 +203,9 @@ export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
               <TbdRow
                 key={key}
                 group={group}
+                sections={sections}
                 documentId={documentId}
+                onNotice={setNotice}
                 canEdit={canEdit}
                 isExpanded={isExpanded}
                 onToggle={() => setExpandedKey(isExpanded ? null : key)}
@@ -144,49 +220,122 @@ export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
 
 interface RowProps {
   group:       TbdGroup
+  sections:    Section[]
+  onNotice:    (notice: { text: string; failed?: boolean }) => void
   documentId:  string
   canEdit:     boolean
   isExpanded:  boolean
   onToggle:    () => void
 }
 
-function TbdRow({ group, documentId, canEdit, isExpanded, onToggle }: RowProps) {
+type Scope = 'one' | 'section' | 'all'
+
+/** How many times a replace would change the placeholder in this HTML. */
+const countIn = (html: string, placeholder: string) => html.match(placeholderPattern(placeholder))?.length ?? 0
+
+function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, onNotice }: RowProps) {
+  const { t } = useTranslation()
   const focusTbd         = useDocumentStore(s => s.focusTbd)
+  const clearTbdFocus    = useDocumentStore(s => s.clearTbdFocus)
   const setActiveSection = useDocumentStore(s => s.setActiveSection)
-  const qc = useQueryClient()
+  const setLastReplace   = useDocumentStore(s => s.setLastTbdReplace)
+  const refreshAfterEdit = useRefreshAfterEdit(documentId)
 
   const [replacement,  setReplacement]  = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [scope,        setScope]        = useState<Scope>('all')
+  const [pickedId,     setPickedId]     = useState<string | null>(null)   // the section chip last clicked
+  const [index,        setIndex]        = useState(0)                     // which occurrence in it, from 0
+  const [confirming,   setConfirming]   = useState(false)
+
+  const picked = group.occurrences.find(o => o.sectionId === pickedId)
+  const pickedHtml = sections.find(s => s.id === picked?.sectionId)?.contentHtml ?? ''
+  const inSection = picked ? countIn(pickedHtml, group.placeholder) : 0
+  const current = Math.min(index, Math.max(0, inSection - 1))
+  // "This one" needs the occurrences on screen to line up with the ones the server counts.
+  const canPickOne = useMemo(
+    () => inSection > 0 && findReplaceableRanges(new DOMParser().parseFromString(pickedHtml, 'text/html').body, group.placeholder).length === inSection,
+    [pickedHtml, inSection, group.placeholder],
+  )
+  const matchesPerSection = sections.map(s => countIn(s.contentHtml || '', group.placeholder))
+  const everywhere = matchesPerSection.reduce((a, b) => a + b, 0)
+
+  // What the chosen scope would change.
+  const target = scope === 'all'
+    ? { count: everywhere, sectionCount: matchesPerSection.filter(Boolean).length }
+    : { count: scope === 'one' ? Number(canPickOne) : inSection, sectionCount: 1 }
 
   const replace = useMutation({
     mutationFn: async (next: string) =>
-      documentsApi.replaceTbd(documentId, { find: group.placeholder, replace: next }),
-    onSuccess: () => {
+      documentsApi.replaceTbd(documentId, {
+        find: group.placeholder,
+        replace: next,
+        ...(scope !== 'all' && picked && { sectionId: picked.sectionId, expected: inSection }),
+        ...(scope === 'one' && { occurrence: current }),
+      }),
+    onSuccess: (res) => {
       setReplacement('')
       setErrorMessage(null)
-      void qc.invalidateQueries({ queryKey: ['document', documentId] })
-      void qc.invalidateQueries({ queryKey: ['versions', documentId] })
-      void qc.invalidateQueries({ queryKey: ['document-audit', documentId] })
+      const historyIds = res.updated.flatMap(u => (u.historyId ? [u.historyId] : []))
+      if (historyIds.length > 0) {
+        setLastReplace({ documentId, historyIds, occurrences: res.totalOccurrences, sections: res.sectionsAffected })
+      }
+      onNotice({ text: t('page.tbds_panel.replaced', { occurrences: res.totalOccurrences, sections: res.sectionsAffected }) })
+      // After replacing one, stay on the section: the mark moves to the next one.
+      if (scope !== 'one') clearTbdFocus()
+      refreshAfterEdit()
     },
     onError: (err: unknown) => {
-      setErrorMessage(err instanceof Error ? err.message : 'Replace failed')
+      setErrorMessage(failureText(err, t('page.tbds_panel.replace_failed')))
+      refreshAfterEdit()
     },
   })
 
-  function handleSectionClick(sectionId: string) {
+  function show(sectionId: string, nextScope: Scope, nextIndex: number) {
     setActiveSection(sectionId)
-    focusTbd(sectionId, group.placeholder)
+    focusTbd(sectionId, group.placeholder, nextScope === 'one' ? nextIndex : undefined)
   }
 
-  function handleReplace() {
-    const trimmed = replacement.trim()
-    if (!trimmed) {
-      setErrorMessage('Enter a replacement value first.')
+  function handleSectionClick(sectionId: string) {
+    setPickedId(sectionId)
+    setIndex(0)
+    setConfirming(false)
+    show(sectionId, scope, 0)
+  }
+
+  function handleScope(next: Scope) {
+    setScope(next)
+    setConfirming(false)
+    if (picked) show(picked.sectionId, next, current)
+  }
+
+  function step(by: number) {
+    if (!picked || inSection === 0) return
+    const next = (current + by + inSection) % inSection
+    setIndex(next)
+    setConfirming(false)
+    show(picked.sectionId, 'one', next)
+  }
+
+  function askToReplace() {
+    if (!replacement.trim()) {
+      setErrorMessage(t('page.tbds_panel.enter_value'))
       return
     }
+    if (target.count === 0 || replace.isPending) return
     setErrorMessage(null)
-    replace.mutate(trimmed)
+    setConfirming(true)
   }
+
+  function handleConfirm() {
+    setConfirming(false)
+    replace.mutate(replacement.trim())
+  }
+
+  const where = picked?.sectionNumber ?? ''
+  const buttonLabel = scope === 'one' ? t('page.tbds_panel.replace_one')
+    : scope === 'section' ? t('page.tbds_panel.replace_section', { count: target.count, section: where })
+    : t('page.tbds_panel.replace_all', { count: target.count })
 
   return (
     <div className="border-b border-slate-200">
@@ -229,7 +378,8 @@ function TbdRow({ group, documentId, canEdit, isExpanded, onToggle }: RowProps) 
                 type="button"
                 onClick={() => handleSectionClick(occ.sectionId)}
                 title={occ.sectionTitle}
-                className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 hover:border-blue-400 hover:text-blue-700"
+                aria-pressed={occ.sectionId === picked?.sectionId}
+                className={`rounded border bg-white px-1.5 py-0.5 text-[11px] hover:border-blue-400 hover:text-blue-700 ${occ.sectionId === picked?.sectionId ? 'border-blue-500 text-blue-700' : 'border-slate-200 text-slate-700'}`}
               >
                 {occ.sectionNumber}
                 {occ.count > 1 && (
@@ -240,37 +390,79 @@ function TbdRow({ group, documentId, canEdit, isExpanded, onToggle }: RowProps) 
           </div>
 
           {canEdit && (
-            <div className="mt-1 flex flex-col gap-1">
+            <div className="mt-1 flex flex-col gap-1" data-tbd-controls>
               <label className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
-                Replace with
+                {t('page.tbds_panel.replace_with')}
               </label>
               <input
                 type="text"
                 value={replacement}
-                onChange={e => { setReplacement(e.target.value); setErrorMessage(null) }}
-                placeholder="e.g. ONC-2024-NOV-001"
+                onChange={e => { setReplacement(e.target.value); setErrorMessage(null); setConfirming(false) }}
+                placeholder={t('page.tbds_panel.value_placeholder')}
+                maxLength={2000}
                 disabled={replace.isPending}
-                onKeyDown={e => { if (e.key === 'Enter') handleReplace() }}
+                onKeyDown={e => { if (e.key === 'Enter') askToReplace() }}
                 className="h-7 w-full rounded border border-slate-200 bg-white px-2 text-[12px] outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 disabled:opacity-50"
               />
-              <button
-                type="button"
-                onClick={handleReplace}
-                disabled={replace.isPending || !replacement.trim()}
-                className="h-7 rounded bg-blue-600 px-2 text-[11px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {replace.isPending
-                  ? 'Replacing…'
-                  : `Replace in ${group.occurrences.length} section${group.occurrences.length === 1 ? '' : 's'}`}
-              </button>
+
+              <fieldset className="flex flex-col gap-0.5 py-0.5 text-[11px] text-slate-700">
+                {(['one', 'section', 'all'] as const).map(option => (
+                  <label key={option} className={`flex items-center gap-1.5 ${option !== 'all' && !picked ? 'text-slate-400' : ''}`}>
+                    <input
+                      type="radio"
+                      name={`tbd-scope-${group.placeholder}`}
+                      value={option}
+                      checked={scope === option}
+                      disabled={option !== 'all' && !picked}
+                      onChange={() => handleScope(option)}
+                    />
+                    {t(`page.tbds_panel.scope_${option}`)}
+                  </label>
+                ))}
+                {!picked && <span className="text-[10px] text-slate-400">{t('page.tbds_panel.pick_section')}</span>}
+              </fieldset>
+
+              {scope === 'one' && picked && canPickOne && (
+                <div className="flex items-center justify-between gap-1 text-[11px] text-slate-700">
+                  <button type="button" onClick={() => step(-1)} aria-label={t('page.tbds_panel.previous')} className="rounded border border-slate-300 bg-white px-2 hover:border-blue-400">‹</button>
+                  <button type="button" onClick={() => show(picked.sectionId, 'one', current)} data-tbd-position className="flex-1 hover:text-blue-700">
+                    {t('page.tbds_panel.position', { index: current + 1, count: inSection, section: where })}
+                  </button>
+                  <button type="button" onClick={() => step(1)} aria-label={t('page.tbds_panel.next')} className="rounded border border-slate-300 bg-white px-2 hover:border-blue-400">›</button>
+                </div>
+              )}
+
+              {confirming ? (
+                <div className="flex flex-col gap-1.5 rounded border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900" data-tbd-confirm>
+                  <p className="break-words">
+                    {scope === 'one'
+                      ? t('page.tbds_panel.confirm_one', { index: current + 1, section: where, value: replacement.trim() })
+                      : scope === 'section'
+                        ? t('page.tbds_panel.confirm_section', { count: target.count, section: where, value: replacement.trim() })
+                        : t('page.tbds_panel.confirm_all', { count: target.count, sections: target.sectionCount, value: replacement.trim() })}
+                  </p>
+                  <div className="flex gap-1.5">
+                    <button type="button" onClick={handleConfirm} data-tbd-confirm-yes className="h-7 flex-1 rounded bg-blue-600 px-2 text-[11px] font-medium text-white hover:bg-blue-700">
+                      {t('page.tbds_panel.confirm')}
+                    </button>
+                    <button type="button" onClick={() => setConfirming(false)} className="h-7 flex-1 rounded border border-slate-300 bg-white px-2 text-[11px] text-slate-700 hover:bg-slate-50">
+                      {t('button.cancel')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={askToReplace}
+                  disabled={replace.isPending || !replacement.trim() || target.count === 0}
+                  data-tbd-replace
+                  className="h-7 rounded bg-blue-600 px-2 text-[11px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {replace.isPending ? t('page.tbds_panel.replacing') : buttonLabel}
+                </button>
+              )}
               {errorMessage && (
                 <p className="text-[11px] text-red-600">{errorMessage}</p>
-              )}
-              {replace.isSuccess && !errorMessage && (
-                <p className="text-[11px] text-green-700">
-                  Replaced {replace.data?.totalOccurrences} across {replace.data?.sectionsAffected} section
-                  {(replace.data?.sectionsAffected ?? 0) === 1 ? '' : 's'}.
-                </p>
               )}
             </div>
           )}

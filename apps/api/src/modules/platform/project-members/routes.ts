@@ -15,7 +15,8 @@
 //   POST   /:projectId/managers                add one from the list { userId }
 //   POST   /:projectId/managers/invite         invite one by email { email }
 //   POST   /:projectId/managers/:userId/resend send an invited PM a fresh link
-//   DELETE /:projectId/managers/:userId        take one off; the last active PM stays
+//   DELETE /:projectId/managers/:userId        take one off; the last active PM stays, and a PM can't take
+//                                              themselves off (another PM on the project has to)
 //
 // Note: project_members only grants read access to the project. Per-doc
 // capability still comes from DocumentRaci.
@@ -26,7 +27,7 @@ import { hasAnyRole, requireAuth, type AuthenticatedUser } from '../../../auth/r
 import { issueUserInvitation } from '../users/issue-invitation.js'
 import {
   actorManagesProject, addPmToProject, checkPmEmail, createInvitedPm, findSelectablePm, LAST_PM, PM_EMAIL_TAKEN,
-  PM_FORBIDDEN, PM_USER_NOT_ELIGIBLE, pmDirectory,
+  PM_FORBIDDEN, PM_SELF_REMOVAL, PM_USER_NOT_ELIGIBLE, pmDirectory,
 } from '../../projects/project-managers.js'
 
 const addMemberSchema = z.object({
@@ -132,24 +133,54 @@ export const projectMembersRoutes: FastifyPluginAsync = async (app) => {
     return { emailQueued }
   })
 
+  // A PM never takes themselves off a project: another PM on it does, so the hand-over always has a second
+  // person and is on record. The refused attempt is recorded too.
+  const refuseSelfRemoval = async (request: FastifyRequest, reply: FastifyReply, projectId: string, via: 'managers' | 'members') => {
+    const actor = request.user!
+    await app.audit.append({
+      timestamp: new Date().toISOString(),
+      actorId: actor.id,
+      action: 'project.manager_self_removal_refused',
+      entityType: 'project',
+      entityId: projectId,
+      details: { projectId, userId: actor.id, email: actor.email, via },
+      ipAddress: request.ip ?? null,
+    })
+    return reply.code(409).send(PM_SELF_REMOVAL)
+  }
+
+  // Takes a PM off and records who did it, who it was, and who still manages the project.
+  const removeManager = async (
+    request: FastifyRequest, projectId: string, memberId: string,
+    removed: { id: string; name: string; email: string }, remaining: Array<{ id: string }>,
+  ) => {
+    await app.prisma.projectMember.update({ where: { id: memberId }, data: { removedAt: new Date() } })
+    await app.audit.append({
+      timestamp: new Date().toISOString(),
+      actorId: request.user!.id,
+      action: 'project.manager_removed',
+      entityType: 'project',
+      entityId: projectId,
+      details: {
+        projectId, userId: removed.id, name: removed.name, email: removed.email,
+        removedBy: request.user!.id, remainingManagerIds: remaining.map(m => m.id),
+      },
+      ipAddress: request.ip ?? null,
+    })
+  }
+
   app.delete('/:projectId/managers/:userId', { preHandler: pmGate }, async (request, reply) => {
     const project = await managedProject(request, reply)
     if (!project) return reply
     const { userId } = request.params as { userId: string }
     const member = await app.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: project.id, userId } } })
     if (!member || member.removedAt) return reply.code(404).send({ error: 'not_found' })
+    if (userId === request.user!.id) return refuseSelfRemoval(request, reply, project.id, 'managers')
     const managers = await managersOf(project.id)
-    if (!managers.some(m => m.status === 'active' && m.id !== userId)) return reply.code(409).send(LAST_PM)
-    await app.prisma.projectMember.update({ where: { id: member.id }, data: { removedAt: new Date() } })
-    await app.audit.append({
-      timestamp: new Date().toISOString(),
-      actorId: request.user!.id,
-      action: 'project.manager_removed',
-      entityType: 'project',
-      entityId: project.id,
-      details: { projectId: project.id, userId },
-      ipAddress: request.ip ?? null,
-    })
+    const remaining = managers.filter(m => m.id !== userId)
+    if (!remaining.some(m => m.status === 'active')) return reply.code(409).send(LAST_PM)
+    const removed = managers.find(m => m.id === userId) ?? { id: userId, name: userId, email: '' }
+    await removeManager(request, project.id, member.id, removed, remaining)
     return { managers: await managersOf(project.id) }
   })
 
@@ -222,6 +253,17 @@ export const projectMembersRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(404).send({ error: 'not_found' })
     }
     if (existing.removedAt) return reply.code(409).send({ error: 'already_removed' })
+
+    // A project manager taken off here follows the same rules as on the managers route.
+    const managers = await managersOf(projectId)
+    const asManager = managers.find(m => m.id === existing.userId)
+    if (asManager) {
+      if (existing.userId === request.user!.id) return refuseSelfRemoval(request, reply, projectId, 'members')
+      const remaining = managers.filter(m => m.id !== existing.userId)
+      if (!remaining.some(m => m.status === 'active')) return reply.code(409).send(LAST_PM)
+      await removeManager(request, projectId, memberId, asManager, remaining)
+      return reply.code(204).send()
+    }
 
     const actor = request.user!
     await app.prisma.projectMember.update({

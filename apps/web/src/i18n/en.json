@@ -4461,6 +4461,8 @@
       "err_email_not_pm": "This email already belongs to an account that isn't a project manager here. Ask your tenant admin to change their role, then add them.",
       "err_not_eligible": "This person is not an available project manager.",
       "err_last_pm": "A project needs at least one active project manager. Add another before removing this one.",
+      "err_self_removal": "You can't remove yourself as a project manager. Another project manager on this project has to remove you. If there isn't one, add one first.",
+      "self_removal_hint": "To step down, add the new project manager, and they remove you.",
       "err_forbidden": "Only a project manager on this project can do this.",
       "err_generic": "That could not be done. Please try again."
     }

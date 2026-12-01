@@ -109,9 +109,10 @@ describe('drafting with the Protocol build plan', () => {
     const { written, done } = run(2)
     await done
     expect(written.slice(0, 4)).toEqual(['3.1', '3.2', '3.3', '4.1'])
-    expect(written.slice(-3)).toEqual(['1.1', '1.2', 'iv'])                                 // the list of tables after everything else
-    expect(written).toHaveLength(53)
-    for (const n of ['12', 'iii', 'v']) expect(written).not.toContain(n)                     // References, contents, abbreviations: built by code
+    expect(written.slice(-4)).toEqual(['1.1', '1.2', 'iv', 'iii'])                          // the list of tables after everything else,
+    expect(written).toHaveLength(54)                                                         // then the table of contents, by code
+    for (const n of ['12', 'v']) expect(written).not.toContain(n)                            // References, abbreviations: built by code at finishing
+    expect(state.calls.some(c => c.prompt.includes('Draft section iii '))).toBe(false)
     expect(written).not.toContain('4')
 
     const prompt = (n: string) => state.calls.find(c => c.prompt.includes(`Draft section ${n} `))!.prompt
@@ -132,7 +133,9 @@ describe('drafting with the Protocol build plan', () => {
     const { written, done } = run(null)
     await done
     expect(written).toHaveLength(TEMPLATE.length)
-    expect(written.slice(0, 3)).toEqual(['i', 'ii', 'iii'])
+    expect(written.slice(0, 3)).toEqual(['i', 'ii', 'iv'])                                   // the table of contents is not drafted by the AI:
+    expect(written.at(-1)).toBe('iii')                                                       // code builds it once the rest is drafted
+    expect(state.calls.some(c => c.prompt.includes('Draft section iii '))).toBe(false)
     expect(state.calls.some(c => c.prompt.includes('EARLIER SECTIONS'))).toBe(false)
     expect(state.calls.every(c => c.temperature === undefined)).toBe(true)
   })
@@ -201,7 +204,7 @@ describe('drafting with the Protocol build plan', () => {
   it('without a limit nothing is paused for cost', async () => {
     const { written, done } = run(2)
     await done
-    expect(written).toHaveLength(53)
+    expect(written).toHaveLength(54)
   })
 
   it('starting again after a failure keeps what was drafted and drafts only the empty sections, in the plan order', async () => {
@@ -209,7 +212,7 @@ describe('drafting with the Protocol build plan', () => {
     const existing = { '3.1': '<p>Earlier 3.1</p>', '3.2': '<p>Earlier 3.2</p>', '3.3': '<p>Earlier 3.3</p>', '4.1': '<p>Earlier 4.1</p>' }
     const { written, done } = run(2, { existing })
     await done
-    expect(written).toHaveLength(49)
+    expect(written).toHaveLength(50)
     for (const n of Object.keys(existing)) expect(written).not.toContain(n)
     expect(written[0]).toBe('4.3')
     // The kept sections still reach the sections that depend on them.
@@ -221,10 +224,10 @@ describe('drafting with the Protocol build plan', () => {
   it('plan v4: each main heading is drafted right after its own sub-sections, from them, following its guidance', async () => {
     const { written, done } = run(2, { plan: PLAN })
     await done
-    expect(written).toHaveLength(64)                                                         // 53 sections + 11 main headings
+    expect(written).toHaveLength(65)                                                         // 53 sections + 11 main headings + the contents
     expect(written.slice(0, 4)).toEqual(['3.1', '3.2', '3.3', '3'])
     expect(written.indexOf('5')).toBe(written.indexOf('5.4') + 1)
-    expect(written.slice(-4)).toEqual(['1.1', '1.2', '1', 'iv'])                             // 1.3 is drafted earlier, with study conduct
+    expect(written.slice(-5)).toEqual(['1.1', '1.2', '1', 'iv', 'iii'])                      // 1.3 is drafted earlier, with study conduct
     expect(written).not.toContain('12')
     const intro = callFor('5').prompt
     expect(intro).toContain('THIS IS A MAIN SECTION HEADING')

@@ -6,7 +6,7 @@ import type { JobHandler } from './types.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { asBuildPlan } from './build-plan.js'
 import { asFactSheet, indexSources, type IndexedSource } from './fact-sheet.js'
-import { finishDocument, type FinishReport, type ReferenceStyle } from './finishing.js'
+import { finishDocument, isTableOfContentsTitle, tableOfContentsHtml, type FinishReport, type ReferenceStyle } from './finishing.js'
 import { isExample, readSourceText, sourceKind } from './source-files.js'
 
 type Ctx = Parameters<JobHandler>[1]
@@ -16,16 +16,25 @@ const PLACEHOLDER = /\[\s*(?:TBD\b[^\]]*|TBC\b[^\]]*|X+|PLACEHOLDER|REF|INSERT\b
 
 export async function runFinishing(
   ctx: Pick<Ctx, 'prisma' | 'log'>,
-  args: { documentId: string; versionId: string; docType: string; actorId: string; steps: Steps },
+  args: {
+    documentId: string; versionId: string; docType: string; actorId: string; steps: Steps
+    /** 'document' (the draft's own finishing): the plan of the policy version the document was created with.
+     *  'current' (Rebuild by code): the document type's current plan, so an older document gets what the plan
+     *  builds today (e.g. the table of contents and abbreviations a later plan added). */
+    planFrom?: 'document' | 'current'
+  },
 ): Promise<FinishReport | null> {
   const { prisma, log } = ctx
   const docType = args.docType.replace(/-/g, '_')
   const doc = await prisma.document.findUnique({ where: { id: args.documentId }, select: { policyVersionAtCreate: true, factSheet: true } })
-  if (doc?.policyVersionAtCreate == null) return null
-  const policy = await prisma.documentTypePolicy.findUnique({
+  if (!doc) return null
+  const own = doc.policyVersionAtCreate == null ? null : await prisma.documentTypePolicy.findUnique({
     where: { docType_version: { docType, version: doc.policyVersionAtCreate } },
     select: { buildPlan: true, referenceStyle: true },
   })
+  const policy = args.planFrom === 'current'
+    ? await prisma.documentTypePolicy.findFirst({ where: { docType, isCurrent: true }, orderBy: { version: 'desc' }, select: { buildPlan: true, referenceStyle: true } })
+    : own
   const plan = asBuildPlan(policy?.buildPlan ?? null)
   if (!plan?.finishing) return null
 
@@ -104,6 +113,89 @@ export async function runFinishing(
       : '. Nothing to check.'),
     { details: { finishing: r } })
   return r
+}
+
+/**
+ * Builds the table of contents right after the sections are drafted, before the checking passes, so nothing is
+ * left for export. Which section: the one the document's build plan builds as 'toc'; without that, the template
+ * section titled "Table of Contents" while it is empty, still holds the template's starting note, or holds a list
+ * code built earlier (a writer's own text there is left alone). Returns the number of entries, or null when
+ * nothing was built. Never throws.
+ */
+export async function buildTableOfContents(
+  ctx: Pick<Ctx, 'prisma' | 'log'>,
+  args: { documentId: string; versionId: string; docType: string; actorId: string; steps: Steps },
+): Promise<number | null> {
+  const { prisma, log } = ctx
+  try {
+    const docType = args.docType.replace(/-/g, '_')
+    const doc = await prisma.document.findUnique({ where: { id: args.documentId }, select: { policyVersionAtCreate: true } })
+    if (!doc) return null
+    const policy = doc.policyVersionAtCreate == null ? null : await prisma.documentTypePolicy.findUnique({
+      where: { docType_version: { docType, version: doc.policyVersionAtCreate } },
+      select: { buildPlan: true },
+    })
+    const planToc = asBuildPlan(policy?.buildPlan ?? null)?.builtByCode.find(b => b.kind === 'toc')?.number.trim() ?? null
+
+    const template = await prisma.documentTemplate.findFirst({
+      where: { type: { in: [args.docType, docType, docType.replace(/_/g, '-')] }, isCurrent: true, retiredAt: null },
+      select: { sections: true },
+    })
+    const templateSections = (Array.isArray(template?.sections) ? template!.sections : []) as Array<{
+      id: string; number: string; title: string; seedContent?: boolean; defaultContentHtml?: string
+    }>
+    const rows = await prisma.sectionContent.findMany({
+      where: { documentVersionId: args.versionId },
+      select: { id: true, sectionId: true, contentHtml: true },
+    })
+    const rowBySection = new Map(rows.map(r => [r.sectionId, r]))
+    const present = templateSections.filter(s => rowBySection.has(s.id))
+
+    const norm = (s: string) => s.replace(/\s*(<[^>]+>)\s*/g, '$1').replace(/\s+/g, ' ').trim()
+    const replaceable = (s: (typeof present)[number], html: string) => {
+      const h = norm(html)
+      return h.replace(/<[^>]+>/g, '').trim() === ''
+        || (typeof s.defaultContentHtml === 'string' && h === norm(s.defaultContentHtml))
+        || /^<ul>(<li>[^<]*<\/li>)*<\/ul>$/.test(h)
+    }
+    const target = planToc
+      ? present.find(s => s.number.trim() === planToc)
+      : present.find(s => isTableOfContentsTitle(s.title) && replaceable(s, rowBySection.get(s.id)!.contentHtml ?? ''))
+    if (!target) return null
+
+    const row = rowBySection.get(target.id)!
+    const html = tableOfContentsHtml(present, target.id)
+    const entries = present.length - 1
+    if (norm(row.contentHtml ?? '') !== html) {
+      await prisma.$transaction(async (tx) => {
+        await tx.sectionContent.update({
+          where: { id: row.id },
+          data: {
+            contentHtml: html,
+            wordCount: html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
+            ichStatus: 'complete',
+            lastEditedBy: args.actorId,
+            lastEditedAt: new Date(),
+          },
+        })
+        await tx.editHistory.create({
+          data: {
+            entityType: 'clinical_section', entityId: args.documentId, subUnitId: target.id, actorId: args.actorId, origin: 'ai',
+            beforeHtml: row.contentHtml ?? null, afterHtml: html, documentId: args.documentId, sectionId: target.id, documentVersionId: args.versionId,
+          },
+        })
+      })
+    }
+    await args.steps.emit('prompt_assembled',
+      `Table of contents built by code: §${target.number} lists ${entries} section${entries === 1 ? '' : 's'} from the headings.`,
+      { details: { tableOfContents: { section: target.number, entries } } })
+    return entries
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    log.warn({ documentId: args.documentId, err: message }, 'table of contents build failed')
+    await args.steps.emit('warning', `The table of contents could not be built (${message.slice(0, 200)}).`).catch(() => undefined)
+    return null
+  }
 }
 
 /** runFinishing that never throws: a failure is logged and the document stays as drafted, markers and all. */

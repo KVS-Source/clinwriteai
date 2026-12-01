@@ -19,6 +19,7 @@ import { handleRestoreVersion } from './jobs/restore-version.js'
 import { handleVoiceTranscribe } from './jobs/voice-transcribe.js'
 import { handleAiInitialDraft } from './jobs/ai-initial-draft.js'
 import { handleAiValidationPass } from './jobs/ai-validation-pass.js'
+import { handleFinishingRebuild } from './jobs/finishing-rebuild.js'
 import { handleAiInitialDraftPublication } from './jobs/pub-ai-initial-draft.js'
 import { handleAiValidationPassPublication } from './jobs/pub-ai-validation-pass.js'
 // BP distillation retired (migration 90 era) — BP is author guidance now,
@@ -122,6 +123,8 @@ const handlers = {
   'clinical.voice_transcribe': handleVoiceTranscribe,
   'clinical.ai_initial_draft': handleAiInitialDraft,
   'clinical.ai_validation_pass': handleAiValidationPass,
+  // "Rebuild by code" from AI Debug: the code finishing again, with the current build plan.
+  'clinical.finishing_rebuild': handleFinishingRebuild,
   // Module B — initial manuscript draft + 85% validation loop. Mirror
   // of the clinical chain scoped to publications. See
   // apps/worker/src/jobs/pub-ai-initial-draft.ts + pub-ai-validation-pass.ts.
@@ -188,6 +191,7 @@ const concurrency: Record<JobName, number> = {
   // need a lot of parallelism; the risk of starving the drafter is
   // worse than queue backlog on validation.
   'clinical.ai_validation_pass': 1,
+  'clinical.finishing_rebuild': 1,
   // Module B drafting + validation — same rationale. One section per
   // Claude call; deterministic ICMJE + completeness run cheaply in
   // parallel with the LLM call so validation can stay at 1.

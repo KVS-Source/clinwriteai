@@ -8,12 +8,14 @@
 // template's "[Information Required]", "[Pending]", "[Date]", "[To be designated]" and the like. "[1]", "[1, 3]",
 // "[2–4]", "[REF: …]" and "[XREF: …]" are references, not missing information.
 //
-// Sections that are produced when the document is exported (table of contents, list of tables) hold only a note
-// saying so: they are "auto", have no score, and are left out of their heading's total.
+// The table of contents is built by code from the headings as soon as the other sections are drafted (worker
+// buildTableOfContents); the Final Document PDF prints it as it is, adding only page numbers. Until then the section
+// holds the template's note: "auto", no score, and left out of any total. (The list of tables has a similar note,
+// but it is drafted by the AI: the note counts as missing.)
 
 const BRACKETED_RE = /\[([^\]]*)\]/g
 const REFERENCE_RE = /^\s*(?:x?ref\b|source\b|\d+(?:\s*[,–-]\s*\d+)*\s*$)/i
-const AUTO_RE = /\bgenerated automatically\b[^.]*\bwhen the document is exported\b/i
+const AUTO_RE = /\btable of contents\b[^.]*\bgenerated automatically\b[^.]*\bwhen the document is exported\b/i
 
 export interface SectionCompleteness {
   /** 0–100. */
@@ -24,11 +26,16 @@ export interface SectionCompleteness {
   missing: number
   /** Nothing written yet. */
   empty?:  boolean
-  /** Produced when the document is exported; no score. */
+  /** The table of contents before code builds it; no score. */
   auto?:   boolean
 }
 
+// A template note promising content "generated automatically when the document is exported" (other than the table of
+// contents, above) is not content: the item is still to be written.
+const EXPORT_NOTE_RE = /\bgenerated automatically\b[^.]*\bwhen the document is exported\b/i
+
 function hasPlaceholder(text: string): boolean {
+  if (EXPORT_NOTE_RE.test(text)) return true
   for (const m of text.matchAll(BRACKETED_RE)) {
     const inner = m[1] ?? ''
     if (/[a-z]/i.test(inner) && !REFERENCE_RE.test(inner)) return true

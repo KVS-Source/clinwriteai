@@ -4520,7 +4520,7 @@
     },
     "section_completeness_badge": {
       "auto": "AUTO",
-      "tooltip_auto": "Generated automatically when the document is exported — nothing to draft here.",
+      "tooltip_auto": "Built by code from the section headings as soon as the other sections are drafted — nothing to draft here.",
       "tooltip_empty": "Draft 0% complete — nothing written yet",
       "tooltip_full": "Draft 100% complete — no TBDs left",
       "tooltip_partial_one": "Draft {{pct}}% complete — {{count}} of {{total}} items is still a placeholder (TBD, [Pending], [Date]…)",

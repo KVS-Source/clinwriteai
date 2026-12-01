@@ -16,7 +16,7 @@ interface Props {
 export function SectionCompletenessBadge({ completeness, ai, withSubSections = false }: Props) {
   const { t } = useTranslation()
   const { percent, total, missing } = completeness
-  // Produced when the document is exported (table of contents, list of tables): nothing to draft, no score.
+  // The table of contents before code builds it (as soon as the other sections are drafted): no score.
   if (completeness.auto) {
     return (
       <span

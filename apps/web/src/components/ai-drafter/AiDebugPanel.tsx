@@ -14,7 +14,7 @@
 //   5. Issues to investigate — actionable summary
 //   6. Advanced: raw JSON — collapsed, Copy-to-clipboard
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -25,6 +25,7 @@ import {
 import { ApiError } from '../../api/client'
 import { documentsApi } from '../../api/documents'
 import { ResumeDraftCard } from './ResumeDraftCard'
+import { RebuildByCodeCard } from './RebuildByCodeCard'
 import {
   useAiDebugLayout,
   AI_DEBUG_COLLAPSED_PX,
@@ -459,6 +460,8 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
       return draftStatus.inFlight || state === 'pending' || state === 'drafting' || state === 'validating' ? 15_000 : false
     },
   })
+  // Re-read the snapshot on demand (Rebuild by code waits for the worker's answer in the worker activity).
+  const refetchDebug = useCallback(() => { void refetch() }, [refetch])
   // Preflight blockers — drives the top "Blockers" section + Continue
   // button. Refetched by the panel so it stays in sync as the writer
   // fixes issues in other tabs/panels.
@@ -729,6 +732,9 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* STATUS CARD */}
               <StatusCard data={data} sectionsBelow={sectionsBelow.length} />
+
+              {/* BUILT BY CODE — run the plan's code finishing again (table of contents, abbreviations, references) */}
+              <RebuildByCodeCard documentId={documentId} steps={data.draftSteps} onPoll={refetchDebug} />
 
               {/* COST — spent so far against the document's limit; a PM can change the limit */}
               {data.cost && (

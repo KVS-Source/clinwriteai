@@ -37,7 +37,8 @@ import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type Pla
 import { asFactSheet, factSheetBlock, factSheetPrompt, indexSources, parseFactAnswer, sameSources, verifyFacts, type FactSheet, type IndexedSource } from './fact-sheet.js'
 import { pageBlocks, rankPages, scannedPages } from './source-pages.js'
 import { markerInstructions } from './finishing.js'
-import { finishSafely } from './finishing-run.js'
+import { buildTableOfContents, finishSafely } from './finishing-run.js'
+import { isTableOfContentsTitle } from './finishing.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { onlyPages } from './source-blocks.js'
 import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks } from './source-blocks.js'
@@ -75,6 +76,24 @@ interface SectionTemplate {
   number:  string
   title:   string
   usOnly?: boolean
+  /** The section starts with the template's own content (title page, approval table, list notes…). */
+  seedContent?:        boolean
+  defaultContentHtml?: string
+}
+
+/** The section still holds exactly the template's starting text: nobody has written in it yet. */
+export function holdsTemplateSeed(sec: Pick<SectionTemplate, 'seedContent' | 'defaultContentHtml'>, html: string | null | undefined): boolean {
+  if (sec.seedContent !== true || typeof sec.defaultContentHtml !== 'string' || !html) return false
+  const norm = (s: string) => s.replace(/\s*(<[^>]+>)\s*/g, '$1').replace(/\s+/g, ' ').trim()
+  return norm(html) === norm(sec.defaultContentHtml)
+}
+
+/** Given to the drafter for a section that still holds the template's starting text. */
+export function templateSeedBlock(html: string): string {
+  return [
+    `TEMPLATE STARTING TEXT for this section (from the document template). Keep its layout — its tables, rows, column headings and order — and fill it in from the sources. Replace bracketed prompts and notes (e.g. "[Pending]", "[Date]", "is generated automatically …") with the real content; where the sources are silent, use [TBD: what is needed].`,
+    html,
+  ].join('\n')
 }
 
 interface SourceSummary {
@@ -835,6 +854,16 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   for (const [planIndex, item] of planned.entries()) {
     const sec = item.section
     if (targetSet && !targetSet.has(sec.id)) continue
+    // The table of contents is always built by code from the headings once drafting ends (buildTableOfContents),
+    // whatever the plan says: never drafted by the AI.
+    if (item.mode === 'draft' && isTableOfContentsTitle(sec.title)) {
+      if (!targetSet) {
+        await steps.emit('section_skipped', `§${sec.number} ${sec.title} — built by code from the headings once drafting ends, not by the AI.`, {
+          sectionId: sec.id, details: { reason: 'built_by_code' },
+        })
+      }
+      continue
+    }
     if (item.mode !== 'draft') {
       if (!targetSet) {
         await steps.emit('section_skipped',
@@ -892,7 +921,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     // Respect writer edits that beat the worker to the section — unless
     // the validation loop targeted this section explicitly (meaning the
     // existing content failed a check and should be rewritten).
-    if (!targetSet && row.contentHtml && row.contentHtml.trim().length > 0) {
+    // With a build plan, the template's own starting text is not a writer's edit: the section is drafted, keeping
+    // that text's layout (title page, approval table, list of tables).
+    const seeded = !!buildPlan && holdsTemplateSeed(sec, row.contentHtml)
+    if (!targetSet && !seeded && row.contentHtml && row.contentHtml.trim().length > 0) {
       await steps.emit('section_skipped',
         `Kept §${sec.number} ${sec.title} as it is — it already has text (drafted earlier or written by the writer).`, {
           sectionId: sec.id,
@@ -919,7 +951,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         section: sec, sources, sourcePdfs, docType: type, model: resolvedModel, aiInstructions, policy,
         sourceBlocks: blocksFor(sec.title, `${sectionTemplateInstructions ?? ''} ${sectionTemplateGuidance ?? ''}`),
         planBlock: buildPlan
-          ? [factSheet ? factSheetBlock(factSheet) : '', markers, planPromptBlock({ earlier: earlierSectionsFor(planned, planIndex, id => contentById.get(id)), rules: item.rules })].filter(Boolean).join('\n\n')
+          ? [factSheet ? factSheetBlock(factSheet) : '', markers, planPromptBlock({ earlier: earlierSectionsFor(planned, planIndex, id => contentById.get(id)), rules: item.rules }), seeded ? templateSeedBlock(row.contentHtml!) : ''].filter(Boolean).join('\n\n')
           : undefined,
         sectionTemplateFormatRules,
         sectionTemplateInstructions,
@@ -1086,6 +1118,12 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   }
 
   if (!targetSet) {
+    // Every section is drafted: build the table of contents from the headings now, so nothing is left for export.
+    // Not after a Stop or Pause (the draft isn't finished).
+    const endState = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+    if (endState !== 'cancelled' && endState !== 'paused' && !abortController.signal.aborted) {
+      await buildTableOfContents({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, steps })
+    }
     // Flip state → 'validating' before enqueueing so the SPA's progress
     // toast moves off "Drafting…" the moment the drafter commits.
     await prisma.document.update({

@@ -196,6 +196,18 @@ function spellOutFirstUse(html: string, acronym: string, full: string): string |
   return null
 }
 
+// ---------------------------------------------------------------- table of contents
+
+/** The table of contents: every other section as "number title", in template order. Built right after the
+ *  sections are drafted (finishing-run.ts buildTableOfContents) and again by finishing. The Final Document PDF
+ *  prints this list as it is and only adds the page numbers; nothing is written at export. */
+export function tableOfContentsHtml(sections: ReadonlyArray<{ id: string; number: string; title: string }>, selfId: string): string {
+  return `<ul>${sections.filter(x => x.id !== selfId).map(x => `<li>${escape(x.number)} ${escape(x.title)}</li>`).join('')}</ul>`
+}
+
+/** A template section that holds the table of contents, by its title. */
+export const isTableOfContentsTitle = (title: string): boolean => /^\s*table of contents\s*$/i.test(title)
+
 // ---------------------------------------------------------------- the whole pass
 
 export function finishDocument(input: FinishInput): FinishResult {
@@ -366,7 +378,7 @@ export function finishDocument(input: FinishInput): FinishResult {
         : `<table><thead><tr><th>Abbreviation</th><th>Definition</th></tr></thead><tbody>${rows.map(([a, d]) => `<tr><td>${escape(a)}</td><td>${escape(d)}</td></tr>`).join('')}</tbody></table>`
       if (body !== s.html) html.set(s.id, body)
     } else if (kind === 'toc') {
-      const body = `<ul>${sections.filter(x => x.id !== s.id).map(x => `<li>${escape(x.number)} ${escape(x.title)}</li>`).join('')}</ul>`
+      const body = tableOfContentsHtml(sections, s.id)
       if (body !== s.html) html.set(s.id, body)
     }
   }

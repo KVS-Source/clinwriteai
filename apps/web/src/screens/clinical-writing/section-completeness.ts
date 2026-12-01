@@ -10,12 +10,12 @@
 //
 // The table of contents is built by code from the headings as soon as the other sections are drafted (worker
 // buildTableOfContents); the Final Document PDF prints it as it is, adding only page numbers. Until then the section
-// holds the template's note: "auto", no score, and left out of any total. (The list of tables has a similar note,
-// but it is drafted by the AI: the note counts as missing.)
+// holds the template's note: "auto", no score, and left out of any total. The list of tables, figures and
+// appendices is the same: built by code from the captions once drafting ends (worker buildListOfTables).
 
 const BRACKETED_RE = /\[([^\]]*)\]/g
 const REFERENCE_RE = /^\s*(?:x?ref\b|source\b|\d+(?:\s*[,–-]\s*\d+)*\s*$)/i
-const AUTO_RE = /\btable of contents\b[^.]*\bgenerated automatically\b[^.]*\bwhen the document is exported\b/i
+const AUTO_RE = /\b(?:table of contents|list of (?:tables|figures))\b[^.]*\bgenerated automatically\b[^.]*\bwhen the document is exported\b/i
 
 export interface SectionCompleteness {
   /** 0–100. */

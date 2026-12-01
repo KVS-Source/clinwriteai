@@ -109,8 +109,9 @@ describe('drafting with the Protocol build plan', () => {
     const { written, done } = run(2)
     await done
     expect(written.slice(0, 4)).toEqual(['3.1', '3.2', '3.3', '4.1'])
-    expect(written.slice(-4)).toEqual(['1.1', '1.2', 'iv', 'iii'])                          // the list of tables after everything else,
-    expect(written).toHaveLength(54)                                                         // then the table of contents, by code
+    expect(written.slice(-4)).toEqual(['1.1', '1.2', 'iii', 'iv'])                          // the table of contents, then the list of
+    expect(written).toHaveLength(54)                                                         // tables, both by code after everything else
+    expect(state.calls.some(c => c.prompt.includes('Draft section iv '))).toBe(false)
     for (const n of ['12', 'v']) expect(written).not.toContain(n)                            // References, abbreviations: built by code at finishing
     expect(state.calls.some(c => c.prompt.includes('Draft section iii '))).toBe(false)
     expect(written).not.toContain('4')
@@ -133,8 +134,8 @@ describe('drafting with the Protocol build plan', () => {
     const { written, done } = run(null)
     await done
     expect(written).toHaveLength(TEMPLATE.length)
-    expect(written.slice(0, 3)).toEqual(['i', 'ii', 'iv'])                                   // the table of contents is not drafted by the AI:
-    expect(written.at(-1)).toBe('iii')                                                       // code builds it once the rest is drafted
+    expect(written.slice(0, 3)).toEqual(['i', 'ii', 'v'])                                    // the table of contents and the list of tables are
+    expect(written.slice(-2)).toEqual(['iii', 'iv'])                                         // not drafted by the AI: code builds them at the end
     expect(state.calls.some(c => c.prompt.includes('Draft section iii '))).toBe(false)
     expect(state.calls.some(c => c.prompt.includes('EARLIER SECTIONS'))).toBe(false)
     expect(state.calls.every(c => c.temperature === undefined)).toBe(true)
@@ -227,7 +228,7 @@ describe('drafting with the Protocol build plan', () => {
     expect(written).toHaveLength(65)                                                         // 53 sections + 11 main headings + the contents
     expect(written.slice(0, 4)).toEqual(['3.1', '3.2', '3.3', '3'])
     expect(written.indexOf('5')).toBe(written.indexOf('5.4') + 1)
-    expect(written.slice(-5)).toEqual(['1.1', '1.2', '1', 'iv', 'iii'])                      // 1.3 is drafted earlier, with study conduct
+    expect(written.slice(-5)).toEqual(['1.1', '1.2', '1', 'iii', 'iv'])                      // 1.3 is drafted earlier, with study conduct
     expect(written).not.toContain('12')
     const intro = callFor('5').prompt
     expect(intro).toContain('THIS IS A MAIN SECTION HEADING')

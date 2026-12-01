@@ -1,11 +1,12 @@
 // "Rebuild by code" (AI Debug): runs the code finishing again on a document that is already drafted, with the
 // document type's CURRENT build plan — so an older document gets the sections a later plan builds by code (table of
 // contents, abbreviations, references) and its cross-references and references re-resolved, without redrafting.
+// The list of tables, figures and appendices is rebuilt from the captions too, whatever the plan says.
 // Queued by POST /documents/:id/rebuild-by-code, which checks who may ask and that no draft is running.
 
 import type { JobHandler } from './types.js'
 import { createStepLogger } from './ai-draft-step.js'
-import { runFinishing } from './finishing-run.js'
+import { buildListOfTables, runFinishing } from './finishing-run.js'
 
 export interface FinishingRebuildPayload {
   documentId: string
@@ -33,11 +34,16 @@ export const handleFinishingRebuild: JobHandler<FinishingRebuildPayload> = async
     const report = await runFinishing({ prisma, log }, {
       documentId, versionId: doc.currentVersionId, docType: doc.type, actorId, steps, planFrom: 'current',
     })
+    // The list of tables, figures and appendices is built whatever the plan says (it never throws).
+    const listOfTables = await buildListOfTables({ prisma, log }, {
+      documentId, versionId: doc.currentVersionId, docType: doc.type, actorId, steps,
+    })
+    if (!report && listOfTables) return { documentId, listOfTables }
     if (!report) {
       await steps.emit('warning', 'Rebuild by code: this document type has no build plan with finishing, so there is nothing to build.')
       return { skipped: 'no_plan' }
     }
-    return { documentId, report }
+    return { documentId, report, listOfTables }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     log.warn({ documentId, err: message }, 'finishing rebuild failed')

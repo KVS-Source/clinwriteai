@@ -6,7 +6,10 @@ import type { JobHandler } from './types.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { asBuildPlan } from './build-plan.js'
 import { asFactSheet, indexSources, type IndexedSource } from './fact-sheet.js'
-import { finishDocument, isTableOfContentsTitle, tableOfContentsHtml, type FinishReport, type ReferenceStyle } from './finishing.js'
+import {
+  finishDocument, isListOfTablesTitle, isTableOfContentsTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, tableOfContentsHtml,
+  type FinishReport, type ReferenceStyle,
+} from './finishing.js'
 import { isExample, readSourceText, sourceKind } from './source-files.js'
 
 type Ctx = Parameters<JobHandler>[1]
@@ -198,7 +201,8 @@ export async function buildTableOfContents(
   }
 }
 
-/** runFinishing that never throws: a failure is logged and the document stays as drafted, markers and all. */
+/** runFinishing that never throws: a failure is logged and the document stays as drafted, markers and all. Then the
+ *  list of tables, figures and appendices is built, last, once every caption is final. */
 export async function finishSafely(ctx: Pick<Ctx, 'prisma' | 'log'>, args: Parameters<typeof runFinishing>[1]): Promise<void> {
   try {
     await runFinishing(ctx, args)
@@ -206,6 +210,84 @@ export async function finishSafely(ctx: Pick<Ctx, 'prisma' | 'log'>, args: Param
     const message = err instanceof Error ? err.message : String(err)
     ctx.log.warn({ documentId: args.documentId, err: message }, 'finishing failed — document left as drafted')
     await args.steps.emit('warning', `Finishing by code failed (${message.slice(0, 200)}). Cross-references and references are left as markers.`).catch(() => undefined)
+  }
+  await buildListOfTables(ctx, args)
+}
+
+/**
+ * Builds the list of tables, figures and appendices from the captions and appendix headings (finishing.ts
+ * listOfTablesHtml). Which section: the template section titled "List of Tables…" (or "List of Figures…") while it
+ * is empty, still holds the template's starting note, or holds a list code built earlier; a writer's own text there
+ * is left alone. Runs whatever the build plan says. Returns the counts, or null when nothing was built. Never throws.
+ */
+export async function buildListOfTables(
+  ctx: Pick<Ctx, 'prisma' | 'log'>,
+  args: { documentId: string; versionId: string; docType: string; actorId: string; steps: Steps },
+): Promise<{ tables: number; figures: number; appendices: number } | null> {
+  const { prisma, log } = ctx
+  try {
+    const docType = args.docType.replace(/-/g, '_')
+    const template = await prisma.documentTemplate.findFirst({
+      where: { type: { in: [args.docType, docType, docType.replace(/_/g, '-')] }, isCurrent: true, retiredAt: null },
+      select: { sections: true },
+    })
+    const templateSections = (Array.isArray(template?.sections) ? template!.sections : []) as Array<{
+      id: string; number: string; title: string; defaultContentHtml?: string
+    }>
+    const rows = await prisma.sectionContent.findMany({
+      where: { documentVersionId: args.versionId },
+      select: { id: true, sectionId: true, contentHtml: true },
+    })
+    const rowBySection = new Map(rows.map(r => [r.sectionId, r]))
+    const present = templateSections.filter(s => rowBySection.has(s.id))
+
+    const norm = (s: string) => s.replace(/\s*(<[^>]+>)\s*/g, '$1').replace(/\s+/g, ' ').trim()
+    const plain = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    const replaceable = (s: (typeof present)[number], html: string) => {
+      const h = norm(html)
+      return h.replace(/<[^>]+>/g, '').trim() === ''
+        || (typeof s.defaultContentHtml === 'string' && h === norm(s.defaultContentHtml))
+        || (/\bgenerated automatically\b/i.test(plain(h)) && plain(h).length < 400)
+        || h.startsWith(LIST_OF_TABLES_FIRST_HEADING)
+    }
+    const target = present.find(s => isListOfTablesTitle(s.title) && replaceable(s, rowBySection.get(s.id)!.contentHtml ?? ''))
+    if (!target) return null
+
+    const sections = present.map(s => ({ id: s.id, number: s.number, title: s.title, html: rowBySection.get(s.id)!.contentHtml ?? '' }))
+    const built = listOfTablesHtml(sections, target.id)
+    const row = rowBySection.get(target.id)!
+    if (norm(row.contentHtml ?? '') !== built.html) {
+      await prisma.$transaction(async (tx) => {
+        await tx.sectionContent.update({
+          where: { id: row.id },
+          data: {
+            contentHtml: built.html,
+            wordCount: built.html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
+            ichStatus: 'complete',
+            lastEditedBy: args.actorId,
+            lastEditedAt: new Date(),
+          },
+        })
+        await tx.editHistory.create({
+          data: {
+            entityType: 'clinical_section', entityId: args.documentId, subUnitId: target.id, actorId: args.actorId, origin: 'ai',
+            beforeHtml: row.contentHtml ?? null, afterHtml: built.html, documentId: args.documentId, sectionId: target.id, documentVersionId: args.versionId,
+          },
+        })
+      })
+    }
+    const counts = { tables: built.tables, figures: built.figures, appendices: built.appendices }
+    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
+    await args.steps.emit('prompt_assembled',
+      `List of tables, figures and appendices built by code: §${target.number} lists ${n(counts.tables, 'table', 'tables')}, `
+      + `${n(counts.figures, 'figure', 'figures')} and ${n(counts.appendices, 'appendix', 'appendices')} from the captions and headings.`,
+      { details: { listOfTables: { section: target.number, ...counts } } })
+    return counts
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    log.warn({ documentId: args.documentId, err: message }, 'list of tables build failed')
+    await args.steps.emit('warning', `The list of tables, figures and appendices could not be built (${message.slice(0, 200)}).`).catch(() => undefined)
+    return null
   }
 }
 

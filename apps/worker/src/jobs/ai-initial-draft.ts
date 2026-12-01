@@ -37,8 +37,8 @@ import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type Pla
 import { asFactSheet, factSheetBlock, factSheetPrompt, indexSources, parseFactAnswer, sameSources, verifyFacts, type FactSheet, type IndexedSource } from './fact-sheet.js'
 import { pageBlocks, rankPages, scannedPages } from './source-pages.js'
 import { markerInstructions } from './finishing.js'
-import { buildTableOfContents, finishSafely } from './finishing-run.js'
-import { isTableOfContentsTitle } from './finishing.js'
+import { buildListOfTables, buildTableOfContents, finishSafely } from './finishing-run.js'
+import { isListOfTablesTitle, isTableOfContentsTitle } from './finishing.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { onlyPages } from './source-blocks.js'
 import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks } from './source-blocks.js'
@@ -864,6 +864,16 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       }
       continue
     }
+    // Likewise the list of tables, figures and appendices (buildListOfTables): built from the captions once the
+    // checking passes are done and the table numbers are final. The AI cannot know them while it drafts.
+    if (item.mode === 'draft' && isListOfTablesTitle(sec.title)) {
+      if (!targetSet) {
+        await steps.emit('section_skipped', `§${sec.number} ${sec.title} — built by code from the captions and headings once drafting ends, not by the AI.`, {
+          sectionId: sec.id, details: { reason: 'built_by_code' },
+        })
+      }
+      continue
+    }
     if (item.mode !== 'draft') {
       if (!targetSet) {
         await steps.emit('section_skipped',
@@ -1123,6 +1133,9 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     const endState = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
     if (endState !== 'cancelled' && endState !== 'paused' && !abortController.signal.aborted) {
       await buildTableOfContents({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, steps })
+      // A first list of tables now, so the section isn't left on the template's note while the checking passes run;
+      // finishing builds it again at the very end, from the final captions.
+      await buildListOfTables({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, steps })
     }
     // Flip state → 'validating' before enqueueing so the SPA's progress
     // toast moves off "Drafting…" the moment the drafter commits.

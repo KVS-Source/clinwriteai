@@ -98,7 +98,9 @@ describe('finishing a drafted document', () => {
       { prisma: prisma as never, log: { info() {}, warn() {}, error() {} } as never },
       { documentId: 'd', versionId: 'v', docType: 'protocol', actorId: 'u', steps: { emit: async (_k, m) => { steps.push(m) } } },
     )).resolves.toBeUndefined()
-    expect(steps).toEqual(['Finishing by code failed (database unavailable). Cross-references and references are left as markers.'])
+    expect(steps[0]).toBe('Finishing by code failed (database unavailable). Cross-references and references are left as markers.')
+    // The list of tables is still attempted afterwards, and its own failure is shown too, never thrown.
+    expect(steps.slice(1)).toEqual([expect.stringMatching(/^The list of tables, figures and appendices could not be built/)])
   })
 })
 

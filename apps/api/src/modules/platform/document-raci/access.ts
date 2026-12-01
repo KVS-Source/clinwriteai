@@ -23,8 +23,11 @@ import { visibleProjectIdsForUser } from '../../projects/visibility.js'
 // stay as they are — RACI changes (except removing yourself) and checklist changes wait until
 // the chain is cancelled or complete.
 export async function signatureChainActive(prisma: PrismaClient, documentId: string): Promise<boolean> {
+  // A chain signed as each person's work finishes ('as_work_finishes', signatures/workflow-chain.ts) runs from
+  // the first submit to the last Approver, so it doesn't freeze the RACI or the checklist: the per-status rules
+  // apply as usual, and a return to authoring cancels it. Only the older chain types lock them.
   const chain = await prisma.signatureChain.findFirst({
-    where: { documentId, status: { in: ['initiated', 'in_progress'] } },
+    where: { documentId, status: { in: ['initiated', 'in_progress'] }, chainType: { not: 'as_work_finishes' } },
     select: { id: true },
   })
   return chain !== null

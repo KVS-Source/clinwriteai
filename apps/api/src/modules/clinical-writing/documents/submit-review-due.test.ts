@@ -7,6 +7,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthenticatedUser } from '../../../auth/rbac.js'
 import { documentsRoutes } from './routes.js'
 
+// Submitting / marking a review done also signs the document (signatures/workflow-chain.ts, tested in
+// workflow-chain.test.ts). Here the signing step always succeeds and no new-flow chain is running yet.
+const signing = vi.hoisted(() => ({
+  activeWorkflowChain:     vi.fn(async () => null),
+  hasSigned:               vi.fn(() => false),
+  checkSignerCredential:   vi.fn(async () => ({ ok: true, passwordHash: 'hash' })),
+  recordWorkflowSignature: vi.fn(async () => ({
+    record: { id: 'SIG-0001-A0', chainId: 'chain-1', step: 1, meaning: 'authored' },
+    documentHash: 'hash', versionAtSigning: 'v0.1', timestamp: new Date(),
+  })),
+  signatureAuditEntry:     vi.fn(() => ({ action: 'signature_recorded', entityType: 'document', entityId: 'x', details: {} })),
+  notifyApproversReady:    vi.fn(async () => undefined),
+}))
+vi.mock('../signatures/workflow-chain.js', async (importOriginal) => ({ ...(await importOriginal<object>()), ...signing }))
+
 // Who may submit is covered by documents/submit-for-review-authors.test.ts; this file
 // tests what happens once an author is let through.
 vi.mock('../../platform/document-raci/access.js', async (importOriginal) => ({

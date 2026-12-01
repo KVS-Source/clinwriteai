@@ -22,6 +22,7 @@ import { noteAuthoringStarted } from '../../projects/auto-status.js'
 import { actorCanReadFinalDocument, FINAL_DOCUMENT_FORBIDDEN } from '../signatures/access.js'
 import { z } from 'zod'
 import { requireAuth, type AuthenticatedUser, hasAnyRole, onlyRolesIn } from '../../../auth/rbac.js'
+import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { DATE_IN_PAST, isPastDay } from '../../platform/past-date.js'
 import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
 import { canSeeDocument, documentVisibilityWhere, visibleProjectIdsForUser } from '../../projects/visibility.js'
@@ -32,6 +33,7 @@ import { findActiveTaLabel, invalidTaBody, sameTa } from '../../platform/taxonom
 import { addTemplateSections, resolveTemplateSections, SIGNATURE_BOUND_STATUSES } from './template-sections.js'
 import { actorManagesProject } from '../../projects/project-managers.js'
 import { DocumentService, hashSections } from './service.js'
+import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
 import { extractManifest, renderForPrompt as renderMustPreserve } from './must-preserve.js'
 import { callWithValidation, type StepEmitter } from './ai-suggest-retry.js'
 import { scoreSection } from './ai-confidence.js'
@@ -60,6 +62,7 @@ import { renderFinalDocumentPdf } from './final-pdf-renderer.js'
 import { chooseModel } from '../../platform/config/ai-engine-settings.js'
 import {
   authoringLockReason,
+  crmReviewLockReason,
   canTransitionDocument,
   DOCUMENT_STATUSES,
   InvalidDocumentTransitionError,
@@ -83,7 +86,6 @@ import { deriveBeforeHtml, enrichWithDerivedBefore } from './edit-history-before
 import {
   blockedBody,
   checkStageAdvanceGate,
-  checkSubmitForReviewGate,
 } from '../checklist/gates.js'
 import { fireAutoComplete } from '../checklist/auto-complete.js'
 import { runAutocheckForDocument } from '../checklist/autocheck/runner.js'
@@ -278,6 +280,11 @@ const submitBodySchema = z.object({
   dueDate:    z.string().trim().min(1).optional(),
   reviewType: z.enum(['parallel', 'sequential']).optional().catch(undefined),
   reviewers:  z.array(z.object({ userId: z.string(), raci: z.string() }).strip()).max(200).optional().catch(undefined),
+  // Submitting signs the document as its Author (signatures/workflow-chain.ts): the Author's login password,
+  // and their own local time / device for the record.
+  password:   z.string().max(PASSWORD_MAX_LENGTH).optional().catch(undefined),
+  localTime:  z.string().trim().min(1).max(100).optional().catch(undefined),
+  deviceInfo: z.string().max(500).optional().catch(undefined),
 }).passthrough()
 
 // documents.reviewDueAt unavailable: the column is missing (P2022, migration
@@ -775,7 +782,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const doc = await app.prisma.document.findUnique({ where: { id: documentId }, select: { status: true, projectId: true } })
     if (!doc) return null
     const project = await app.prisma.project.findUnique({ where: { id: doc.projectId }, select: { status: true } })
-    return authoringLockReason(doc.status, project?.status)
+    return authoringLockReason(doc.status, project?.status) ?? crmReviewLockReason(app.prisma, documentId, doc.status)
   }
 
   // Changing a section — by hand or through AI (suggest, accept, undo, revert) —
@@ -990,7 +997,11 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const documentHash = signatures[signatures.length - 1]?.documentHash ?? null
     if (signed) {
       const current = hashSections(sections.map(s => ({ sectionId: s.sectionId, contentHtml: s.contentHtml })))
-      if (signatures.some(s => s.documentHash !== current)) {
+      // Signed as work finishes: each Author signs at their own submit, while other Authors may still be
+      // writing, so an Author's signature is bound to the content at their submit, not the final content
+      // (SME decision, 2026-12-01). Reviewers and Approvers sign the locked content, so theirs must match.
+      const mustMatch = chain?.chainType === WORKFLOW_CHAIN_TYPE ? signatures.filter(s => s.meaning !== 'authored') : signatures
+      if (mustMatch.some(s => s.documentHash !== current)) {
         await app.audit.append({
           timestamp: new Date().toISOString(),
           actorId: actor.id,
@@ -2634,23 +2645,43 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const openComments = await countUnresolvedComments(app.prisma, documentId)
     if (openComments > 0) return reply.code(409).send(commentsUnresolved(openComments, 'you submit the document for review'))
 
-    // Gate C — all mandatory items for the current stage must be complete
-    // or waived before submission. See checklist/gates.ts. Returns a 409
-    // with the structured blocking list so the UI can show "N mandatory
-    // items blocking → ICF signed, …" with click-through.
-    if (isDbStage(doc.stage)) {
-      const gate = await checkSubmitForReviewGate(app.prisma, documentId, doc.stage)
-      if (!gate.ok) {
-        return reply.code(409).send(blockedBody('submit_for_review', gate))
-      }
-    }
+    // The mandatory checklist no longer blocks Submit for review: submitting signs the document, and in the
+    // sign-as-work-finishes flow the checklist blocks no signature (SME decision, 2026-12-01). Pending items
+    // stay visible on the checklist and in the Final Document's compliance appendix.
 
     // This author's part: every active R row they hold (whole document and/or
     // particular sections). Re-submitting an already-submitted part is a no-op.
-    const now = new Date()
     const submitBody = submitBodySchema.safeParse(request.body ?? {}).data
     const reviewAssignment = { reviewType: submitBody?.reviewType ?? null, reviewers: submitBody?.reviewers ?? [] }
     const toMark = ownRows.filter(r => !r.submittedAt && !r.rejectedAt).map(r => r.id)
+
+    // A past review due date is refused before anything is submitted or signed.
+    const dueRawEarly = submitBody?.dueDate
+    if (dueRawEarly) {
+      const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dueRawEarly) ? `${dueRawEarly}T00:00:00.000Z` : dueRawEarly)
+      if (!Number.isNaN(d.getTime()) && isPastDay(d.toISOString())) return reply.code(422).send(DATE_IN_PAST)
+    }
+
+    // Submitting signs the document as Author (Authored), bound to the content as it is now. The first submit
+    // opens the signature chain; an Author who already signed in this round isn't asked again.
+    const runningChain = await activeWorkflowChain(app.prisma, documentId)
+    const needsSignature = (toMark.length > 0 || soleAssignee) && !hasSigned(runningChain?.records ?? [], actor.id, 'authored')
+    let authorSignature: Awaited<ReturnType<typeof recordWorkflowSignature>> | null = null
+    if (needsSignature) {
+      const credential = await checkSignerCredential(app, { actor, documentId, password: submitBody?.password, ipAddress: request.ip ?? null })
+      if (!credential.ok) return reply.code(credential.status).send(credential.body)
+      authorSignature = await recordWorkflowSignature(app, {
+        documentId, actorId: actor.id, meaning: 'authored', passwordHash: credential.passwordHash,
+        input: { password: submitBody!.password!, localTime: submitBody?.localTime ?? new Date().toISOString(), deviceInfo: submitBody?.deviceInfo },
+        ipAddress: request.ip ?? null,
+      })
+      await app.audit.append(signatureAuditEntry({
+        documentId, actorId: actor.id, ipAddress: request.ip ?? null, complete: false, record: authorSignature.record,
+        documentHash: authorSignature.documentHash, versionAtSigning: authorSignature.versionAtSigning, extra: { trigger: 'submit_for_review' },
+      }))
+    }
+
+    const now = new Date()
     if (toMark.length > 0) {
       await app.prisma.documentRaci.updateMany({ where: { id: { in: toMark } }, data: { submittedAt: now } })
       await app.audit.append({

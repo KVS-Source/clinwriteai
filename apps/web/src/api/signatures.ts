@@ -29,7 +29,9 @@ export interface SignatureChain {
   id: string
   documentId: string
   // approvers_first: every Approver first (Approve & E-sign), then Authors, Reviewers and Informed together.
-  chainType: 'sequential' | 'parallel' | 'grouped' | 'approvers_first'
+  // as_work_finishes: each person signs as their work finishes (Author at Submit for review, Reviewer at Mark
+  // review done, Approver with Approve & E-sign once every Author and Reviewer has signed).
+  chainType: 'sequential' | 'parallel' | 'grouped' | 'approvers_first' | 'as_work_finishes'
   status: 'initiated' | 'in_progress' | 'complete' | 'cancelled'
   initiatedBy: string
   initiatedAt: string
@@ -37,6 +39,13 @@ export interface SignatureChain {
   cancelledAt: string | null
   cancelReason: string | null
   records: SignatureRecord[]
+  /** as_work_finishes, while running: who is still to sign, from the document's RACI as it is now. */
+  pendingSigners?: Array<{ userId: string; name: string; meaning: 'authored' | 'reviewed' | 'approved' }>
+}
+
+/** A running chain that signs as each person's work finishes, or undefined. */
+export function runningWorkflowChain(chains: ReadonlyArray<SignatureChain> | undefined): SignatureChain | undefined {
+  return (chains ?? []).find(c => c.chainType === 'as_work_finishes' && (c.status === 'in_progress' || c.status === 'initiated'))
 }
 
 export interface InitiateChainBody {
@@ -74,6 +83,10 @@ export const signaturesApi = {
 
   signRecord: (recordId: string, body: SignRecordBody) =>
     api.post<SignatureRecord>(`/signature-records/${recordId}/sign`, body),
+
+  /** Approve & E-sign on a document signed as work finishes: approves and signs in one step. */
+  approveAndSign: (documentId: string, body: SignRecordBody) =>
+    api.post<SignatureRecord & { documentSigned: boolean }>(`/documents/${documentId}/approve-and-sign`, body),
 
   cancelChain: (chainId: string, cancelReason: string) =>
     api.post<SignatureChain>(`/signature-chains/${chainId}/cancel`, { cancelReason }),

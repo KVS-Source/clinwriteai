@@ -18,6 +18,11 @@ function submitErrorMessage(err: unknown, currentStatus: string, t: TFunction): 
   if (err.status === 403 && (err.body as { error?: string } | null)?.error === 'submit_forbidden') {
     return t('page.review_assignment_panel.err_submit_forbidden')
   }
+  // Submitting signs the document as Author: the signing refusals say what to do.
+  const signError = (err.body as { error?: string; message?: string } | null)
+  if (signError?.error === 'wrong_password') return t('page.e_signature.err_wrong_password')
+  if (signError?.error === 'no_password_on_file') return t('page.e_signature.err_no_password')
+  if (signError?.error === 'switch_role_to_sign' || signError?.error === 'password_required') return signError.message ?? t('page.review_assignment_panel.err_network')
   if (err.status === 409) {
     const body = err.body as { error?: string; blocking?: Array<{ text: string; framework: string }>; blockingCount?: number } | null
     // Comments still open: the author resolves every one before submitting.
@@ -186,6 +191,8 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
   const [dateError,  setDateError]  = useState<string | null>(null)
   const [reviewers,  setReviewers]  = useState<TeamMember[]>([])
   const [showPreview, setShowPreview] = useState(false)
+  // Submitting signs the document as Author (Authored), so the Author confirms with their login password.
+  const [password,    setPassword]    = useState('')
   const [adding,      setAdding]      = useState(false)
   // Set when this author's part is in but other authors (R) still have to submit theirs.
   const [waitingFor,  setWaitingFor]  = useState<string[] | null>(null)
@@ -205,6 +212,9 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
       reviewType,
       reviewers:  nonOwnerReviewers.map(r => ({ userId: r.userId, raci: r.raci })),
       dueDate,
+      password,
+      localTime:  new Date().toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
+      deviceInfo: navigator.userAgent.slice(0, 200),
     }),
     onSuccess: (updated) => {
       if (updated && 'partSubmitted' in updated && updated.partSubmitted) {
@@ -450,6 +460,21 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
             {submitErrorMessage(submitMut.error, statusMeta.label, t)}
           </div>
         )}
+        {!waitingFor && (
+          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-submit-signs>
+            <p className="text-[12px] leading-snug text-slate-700">{t('page.review_assignment_panel.sign_notice')}</p>
+            <label htmlFor="submit-sign-password" className="mt-2 block text-[12px] font-medium text-slate-800">{t('page.e_signature.password_label')}</label>
+            <input
+              id="submit-sign-password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              placeholder={t('page.e_signature.password_placeholder')}
+              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+          </div>
+        )}
         <div className="flex gap-2">
           <button
             type="button"
@@ -462,7 +487,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={submitMut.isPending || !dueDate || isPastDate(dueDate) || !!waitingFor || openCommentCount > 0}
+            disabled={submitMut.isPending || !dueDate || isPastDate(dueDate) || !!waitingFor || openCommentCount > 0 || !password}
             title={!dueDate ? t('page.review_assignment_panel.pick_due_first_title') : undefined}
             className="flex-1 rounded-md bg-blue-600 py-2.5 text-[13px] font-semibold text-white hover:bg-blue-700 transition-colors disabled:cursor-not-allowed disabled:bg-slate-300 disabled:hover:bg-slate-300"
           >

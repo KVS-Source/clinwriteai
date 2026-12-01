@@ -504,8 +504,8 @@
       "progress_summary":              "{{total}} 件中 {{complete}} 件完了",
       "progress_summary_with_waived":  "{{total}} 件中 完了 {{complete}} 件 · 免除 {{waived}} 件",
 
-      "mandatory_banner_one":          "必須項目 {{count}} 件が未完了 — 署名の前に完了が必要です。",
-      "mandatory_banner_other":        "必須項目 {{count}} 件が未完了 — 署名の前に完了が必要です。",
+      "mandatory_banner_one":          "必須項目 {{count}} 件が未完了です。",
+      "mandatory_banner_other":        "必須項目 {{count}} 件が未完了です。",
 
       "filter_items_aria":             "項目をフィルター",
       "filter_all":                    "すべて",
@@ -1137,6 +1137,7 @@
       "submit_for_review":             "レビューに送信 →",
       "footer_pick_due":               "送信ボタンを有効にするには、上でレビュー期限日を選択してください。",
       "footer_submit_hint":            "送信するとドキュメントは執筆ロックされ、すべてのレビュアーに通知されます。",
+      "sign_notice": "送信すると、作成者としてこのドキュメントに署名します。確認のためパスワードを入力してください。",
       "open_comments_block_other":     "レビューに提出する前に、未解決のコメント {{count}} 件を解決してください。"
     },
 
@@ -1770,6 +1771,7 @@
       "approve_document_ref": "文書全体",
       "approve_sign": "承認して電子署名",
       "approve_sign_done": "承認・署名済み",
+      "approve_sign_waiting": "承認者は、すべての作成者とレビュアーが署名した後に署名します。未署名: {{names}}",
       "approve_sign_title": "文書を承認",
       "approve_sign_explainer": "すべてのレビュー担当者がレビューを完了しました。承認すると電子署名で文書に署名します。次にパスワードを確認します。コメントは任意です。",
       "approve_sign_continue": "承認",
@@ -1840,6 +1842,7 @@
       "mark_review_done": "レビュー完了にする",
       "qc_complete": "QC 完了",
       "complete_confirm": "この操作は取り消せません。完了してよろしいですか？",
+      "complete_confirm_sign": "レビュアーとしてこのドキュメントに署名します。取り消せません。パスワードを入力してください:",
       "complete_confirm_yes": "はい、完了します",
       "completing": "保存しています…",
       "complete_failed": "保存できませんでした。もう一度お試しください。",
@@ -4178,6 +4181,7 @@
       "group_acknowledged": "通知先",
       "chain_grouped": "グループ順",
       "chain_approvers_first": "承認者が先、その後全員",
+      "chain_as_work_finishes": "各自の作業完了時に署名",
       "chain_sequential": "順次",
       "chain_parallel": "並行",
       "err_wrong_signer": "このステップに署名できるのは指定された署名者のみです。",

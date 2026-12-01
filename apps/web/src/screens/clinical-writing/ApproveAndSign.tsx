@@ -6,6 +6,9 @@
 // Confirm signs their record (POST /signature-records/:id/sign); the server records it as their approval
 // too. When the last Approver signs, the Authors, Reviewers and Informed are released and notified.
 // Rejecting is the sibling button, ReturnToAuthoring, which needs a comment.
+// Signed as work finishes (as_work_finishes): there is no record waiting for the Approver; the button is ready
+// once every Author and Reviewer has signed, and confirming approves and signs (POST /documents/:id/approve-and-sign).
+// When the last Approver signs, the document is signed.
 
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -15,10 +18,12 @@ import { ApiError } from '../../api/client'
 
 type Step = 'closed' | 'approve' | 'identity'
 
-export function ApproveAndSign({ documentId, record, onSigned }: {
+export function ApproveAndSign({ documentId, record, workflow, onSigned }: {
   documentId: string
-  /** This Approver's record in the running chain: awaiting (can sign) or signed (already done). */
-  record: SignatureRecord
+  /** This Approver's record in the running Approvers-first chain: awaiting (can sign) or signed (already done). */
+  record?: SignatureRecord
+  /** Signed as work finishes: whether this Approver has signed, and who must sign before them. */
+  workflow?: { signed: boolean; waitingFor: string[] }
   /** `returnedToAuthoring`: this was the last Approver to finish and another had returned the document, so it went back. */
   onSigned: (returnedToAuthoring: boolean) => void
 }) {
@@ -30,18 +35,21 @@ export function ApproveAndSign({ documentId, record, onSigned }: {
   const [showPassword, setShowPassword] = useState(false)
 
   const signMut = useMutation({
-    mutationFn: () => signaturesApi.signRecord(record.id, {
-      password,
-      localTime:  new Date().toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
-      deviceInfo: navigator.userAgent.slice(0, 200),
-      ...(comment.trim() ? { approvalComment: comment.trim() } : {}),
-    }),
+    mutationFn: () => {
+      const body = {
+        password,
+        localTime:  new Date().toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
+        deviceInfo: navigator.userAgent.slice(0, 200),
+        ...(comment.trim() ? { approvalComment: comment.trim() } : {}),
+      }
+      return workflow || !record ? signaturesApi.approveAndSign(documentId, body) : signaturesApi.signRecord(record.id, body)
+    },
     onSuccess: (res) => {
       setStep('closed')
       setComment('')
       setPassword('')
       // ['signatures', 'chains'] is the E-Signature page's copy (useSignatureChains).
-      for (const key of [['signatures', 'chains', documentId], ['signature-chains', documentId], ['signature-chain', documentId],['document', documentId], ['document-raci', documentId], ['comments', documentId], ['documents']]) {
+      for (const key of [['signatures', 'chains', documentId], ['signature-chains', documentId], ['signature-chains-list', documentId], ['signature-chain', documentId],['document', documentId], ['document-raci', documentId], ['comments', documentId], ['documents']]) {
         qc.invalidateQueries({ queryKey: key })
       }
       onSigned(!!(res as { returnedToAuthoring?: boolean }).returnedToAuthoring)
@@ -49,7 +57,10 @@ export function ApproveAndSign({ documentId, record, onSigned }: {
     onError: () => setPassword(''),
   })
 
-  const signed = record.status === 'signed'
+  const signed = workflow ? workflow.signed : record?.status === 'signed'
+  // Signed as work finishes: the Approvers sign once every Author and Reviewer has.
+  const waitingFor = workflow?.waitingFor ?? []
+  const canSign = workflow ? !workflow.signed && waitingFor.length === 0 : record?.status === 'awaiting'
   const errorMessage = signMut.isError
     ? ((signMut.error as ApiError | null)?.body as { message?: string } | null)?.message ?? t('page.reviewer_view.approve_sign_failed')
     : null
@@ -60,7 +71,8 @@ export function ApproveAndSign({ documentId, record, onSigned }: {
       <button
         type="button"
         onClick={() => { signMut.reset(); setStep('approve') }}
-        disabled={signed || record.status !== 'awaiting'}
+        disabled={signed || !canSign}
+        title={!signed && waitingFor.length > 0 ? t('page.reviewer_view.approve_sign_waiting', { names: waitingFor.join(', ') }) : undefined}
         data-action="approve-and-sign"
         className="whitespace-nowrap rounded-md border px-3.5 py-2 text-[13px] font-semibold transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
         style={{ backgroundColor: '#F0FDF4', color: '#15803D', borderColor: '#BBF7D0' }}

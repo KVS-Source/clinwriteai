@@ -8,6 +8,21 @@ import type { AuthenticatedUser } from '../../../auth/rbac.js'
 import { documentRaciRoutes } from './routes.js'
 import { resetRaciRound } from './access.js'
 
+// Submitting / marking a review done also signs the document (signatures/workflow-chain.ts, tested in
+// workflow-chain.test.ts). Here the signing step always succeeds and no new-flow chain is running yet.
+const signing = vi.hoisted(() => ({
+  activeWorkflowChain:     vi.fn(async () => null),
+  hasSigned:               vi.fn(() => false),
+  checkSignerCredential:   vi.fn(async () => ({ ok: true, passwordHash: 'hash' })),
+  recordWorkflowSignature: vi.fn(async () => ({
+    record: { id: 'SIG-0001-A0', chainId: 'chain-1', step: 1, meaning: 'authored' },
+    documentHash: 'hash', versionAtSigning: 'v0.1', timestamp: new Date(),
+  })),
+  signatureAuditEntry:     vi.fn(() => ({ action: 'signature_recorded', entityType: 'document', entityId: 'x', details: {} })),
+  notifyApproversReady:    vi.fn(async () => undefined),
+}))
+vi.mock('../../clinical-writing/signatures/workflow-chain.js', async (importOriginal) => ({ ...(await importOriginal<object>()), ...signing }))
+
 const startChain = vi.hoisted(() => vi.fn(async () => ({ chainStarted: true })))
 vi.mock('../../clinical-writing/signatures/auto-start.js', () => ({ startChainWhenReviewDone: startChain }))
 
@@ -110,6 +125,39 @@ describe('the last person finishing', () => {
     expect(t.document.status).toBe('pending_signature')
     expect(startChain).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ documentId: DOC, actorId: 'u-c' }))
     await t.app.close()
+  })
+
+  it('signed as work finishes: marking the review done signs as Reviewer, and the Approvers are told instead of a chain starting', async () => {
+    startChain.mockClear()
+    signing.recordWorkflowSignature.mockClear()
+    signing.notifyApproversReady.mockClear()
+    signing.activeWorkflowChain.mockResolvedValue({ id: 'chain-1', records: [] } as never)
+    try {
+      const t = await build({ status: 'in_review', rows: lastOne() })
+      const res = await t.complete('r1')
+      expect(res.json()).toMatchObject({ transitioned: true })
+      expect(signing.recordWorkflowSignature).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ meaning: 'reviewed', actorId: 'u-c' }))
+      expect(signing.notifyApproversReady).toHaveBeenCalled()
+      expect(startChain).not.toHaveBeenCalled()
+      expect(t.document.status).toBe('pending_signature')
+      await t.app.close()
+    } finally {
+      signing.activeWorkflowChain.mockResolvedValue(null)
+    }
+  })
+
+  it('signed as work finishes: a wrong or missing password marks nothing done', async () => {
+    signing.activeWorkflowChain.mockResolvedValue({ id: 'chain-1', records: [] } as never)
+    signing.checkSignerCredential.mockResolvedValueOnce({ ok: false, status: 422, body: { error: 'wrong_password' } } as never)
+    try {
+      const t = await build({ status: 'in_review', rows: lastOne() })
+      const res = await t.complete('r1')
+      expect(res.statusCode).toBe(422)
+      expect(t.document.status).toBe('in_review')
+      await t.app.close()
+    } finally {
+      signing.activeWorkflowChain.mockResolvedValue(null)
+    }
   })
 
   it('from CRM moves the document on', async () => {

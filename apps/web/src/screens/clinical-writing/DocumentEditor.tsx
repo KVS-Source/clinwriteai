@@ -221,6 +221,18 @@ function DocumentEditorInner() {
   useEffect(() => {
     if (documentId) void qc.invalidateQueries({ queryKey: ['heading-flags', documentId] })
   }, [aiState, documentId, qc])
+  // The section text follows the AI draft too: each newly drafted section, each finished validation pass (its rework
+  // rewrites sections) and each change of state re-reads the document, so the section list's completeness badges
+  // and the open section show the drafter's text without a page refresh.
+  const aiProgressKey = `${aiState ?? ''}|${aiDraft.data?.draftedSections ?? ''}|${aiDraft.data?.lastPassAt ?? ''}`
+  const lastAiProgressKey = useRef<string | null>(null)
+  useEffect(() => {
+    if (!documentId || !aiDraft.data) return
+    const first = lastAiProgressKey.current === null
+    if (lastAiProgressKey.current === aiProgressKey) return
+    lastAiProgressKey.current = aiProgressKey
+    if (!first) void qc.invalidateQueries({ queryKey: ['document', documentId] })
+  }, [aiProgressKey, aiDraft.data, documentId, qc])
   const activeSectionData = useMemo(
     () => (document && activeSection ? document.sections.find(s => s.id === activeSection) ?? null : null),
     [document, activeSection],

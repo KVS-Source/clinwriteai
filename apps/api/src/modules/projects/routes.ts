@@ -226,19 +226,37 @@ export const projectRoutes: FastifyPluginAsync = async (app) => {
       app.prisma.projectMember.findMany({ where: { projectId: id, removedAt: null }, select: { userId: true } }),
       app.prisma.projectTeamMember.findMany({ where: { projectId: id }, select: { userId: true } }),
       app.prisma.document.findMany({ where: { projectId: id, deletedAt: null }, select: { assigneeId: true, createdBy: true } }),
-      app.prisma.documentRaci.findMany({ where: { removedAt: null, document: { projectId: id, deletedAt: null } }, select: { userId: true } }),
+      app.prisma.documentRaci.findMany({ where: { removedAt: null, document: { projectId: id, deletedAt: null } }, select: { userId: true, letter: true } }),
     ])
-    const ids = new Set<string>()
-    for (const r of members) ids.add(r.userId)
-    for (const r of team) ids.add(r.userId)
-    for (const d of documents) { if (d.assigneeId) ids.add(d.assigneeId); if (d.createdBy) ids.add(d.createdBy) }
-    for (const r of raci) ids.add(r.userId)
+    // How each person is involved: project member, team roster, document creator / assignee, RACI letters held.
+    const involvement = new Map<string, Set<string>>()
+    const add = (userId: string | null | undefined, how: string) => {
+      if (!userId) return
+      if (!involvement.has(userId)) involvement.set(userId, new Set())
+      involvement.get(userId)!.add(how)
+    }
+    for (const r of members) add(r.userId, 'member')
+    for (const r of team) add(r.userId, 'team')
+    for (const d of documents) { add(d.assigneeId, 'assignee'); add(d.createdBy, 'creator') }
+    for (const r of raci) add(r.userId, `raci_${r.letter}`)
 
-    const accounts = ids.size === 0 ? [] : await app.prisma.user.findMany({
-      where: { id: { in: [...ids] }, status: { not: 'deprovisioned' } },
-      select: { id: true },
+    const accounts = involvement.size === 0 ? [] : await app.prisma.user.findMany({
+      where: { id: { in: [...involvement.keys()] }, status: { not: 'deprovisioned' } },
+      select: { id: true, name: true, initials: true },
     })
-    return { count: accounts.length, userIds: accounts.map(a => a.id) }
+    const ORDER = ['member', 'team', 'creator', 'assignee', 'raci_R', 'raci_A', 'raci_C', 'raci_I']
+    return {
+      count:   accounts.length,
+      userIds: accounts.map(a => a.id),
+      people:  accounts
+        .map(a => ({
+          userId:      a.id,
+          name:        a.name ?? a.id,
+          initials:    a.initials ?? null,
+          involvement: [...involvement.get(a.id)!].sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y)),
+        }))
+        .sort((x, y) => x.name.localeCompare(y.name)),
+    }
   })
 
   app.post('/', { preHandler: requireAuth({ roles: ['pm'] }) }, async (request, reply) => {

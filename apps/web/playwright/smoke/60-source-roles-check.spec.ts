@@ -68,7 +68,6 @@ test('sources are marked evidence or example, checked before Create, and sent wi
   await next(page)
 
   // A Word file is offered now; a PowerPoint the AI can't read is not.
-  await page.getByRole('checkbox', { name: /Show all categories/i }).check()
   await expect(page.locator('[data-source-row="up-deck"]')).toHaveCount(0)
   await expect(page.locator('[data-banner="non-pdf-hidden"]')).toContainText('1 source is hidden')
 

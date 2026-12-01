@@ -16,13 +16,25 @@ interface Props {
 export function SectionCompletenessBadge({ completeness, ai, withSubSections = false }: Props) {
   const { t } = useTranslation()
   const { percent, total, missing } = completeness
+  // Produced when the document is exported (table of contents, list of tables): nothing to draft, no score.
+  if (completeness.auto) {
+    return (
+      <span
+        className="flex h-4 flex-none items-center justify-center rounded bg-slate-100 px-1.5 font-mono text-[9px] font-bold text-slate-500"
+        title={t('component.section_completeness_badge.tooltip_auto')}
+        data-section-completeness="auto"
+      >
+        {t('component.section_completeness_badge.auto')}
+      </span>
+    )
+  }
   const tone =
     percent >= 100 ? { bg: '#F0FDF4', fg: '#15803D' } :
     percent >= 60  ? { bg: '#FFFBEB', fg: '#B45309' } :
                      { bg: '#FFF1F2', fg: '#BE123C' }
 
   const lines = [
-    total === 0
+    completeness.empty || total === 0
       ? t('component.section_completeness_badge.tooltip_empty')
       : missing === 0
       ? t('component.section_completeness_badge.tooltip_full')

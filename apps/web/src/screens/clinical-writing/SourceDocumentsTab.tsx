@@ -1,6 +1,6 @@
 // Source Documents tab — every file uploaded through "Upload source document"
 // for this project, in an evidence-library style list: counters, state filter,
-// search, sortable columns, paging and a download action per file.
+// search, sortable columns and paging.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -12,7 +12,6 @@ import {
   type SourceDocState,
   type SourceDocument,
 } from '../../api/documents'
-import { ApiError } from '../../api/client'
 import { sourceCategoryLabel } from '../../utils/sourceCategories'
 import { SourceDetailPanel } from './SourceDetailPanel'
 
@@ -71,46 +70,9 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
   const [dir, setDir] = useState<'asc' | 'desc'>('desc')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(50)
-  // Download feedback. A row can exist whose stored file is gone (e.g. uploaded from
-  // another environment); we find out on click and say so instead of saving an error file.
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [missingIds, setMissingIds] = useState<Set<string>>(new Set())
-  const [notice, setNotice] = useState<string | null>(null)
   // The row whose detail panel is open. Kept as the row itself so the panel survives a
   // filter / page change that drops the row from the current list.
   const [selected, setSelected] = useState<SourceDocument | null>(null)
-
-  const handleDownload = async (r: SourceDocument) => {
-    setBusyId(r.id)
-    setNotice(null)
-    try {
-      const { blob, filename } = await documentsApi.downloadSource(projectId, r.id)
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename ?? r.fileName
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    } catch (e) {
-      const body = e instanceof ApiError ? (e.body as { error?: string; message?: string } | null) : null
-      if (body?.error === 'file_missing') {
-        setMissingIds(prev => new Set(prev).add(r.id))
-        setNotice(t('page.source_documents_tab.download_file_missing', { fileName: r.fileName }))
-      } else if (body?.error === 'storage_unavailable') {
-        setNotice(body.message ?? t('page.source_documents_tab.download_storage_unavailable'))
-      } else if (body?.error === 'quarantined') {
-        setNotice(body.message ?? t('page.source_documents_tab.download_quarantined', { fileName: r.fileName }))
-      } else if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-        setNotice(t('page.source_documents_tab.download_forbidden'))
-      } else {
-        setNotice(t('page.source_documents_tab.download_generic', { fileName: r.fileName }))
-      }
-    } finally {
-      setBusyId(null)
-    }
-  }
 
   useEffect(() => {
     const t = setTimeout(() => { setQ(search.trim()); setPage(1) }, 250)
@@ -163,13 +125,6 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
           <span className="text-slate-400">{t('page.source_documents_tab.description_extra')}</span>
         </p>
       </div>
-
-      {notice && (
-        <div className="flex items-start justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900" role="alert" data-download-notice>
-          <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="flex-none font-semibold underline" aria-label={t('page.source_documents_tab.dismiss_aria')}>{t('page.source_documents_tab.dismiss_text')}</button>
-        </div>
-      )}
 
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
         {/* Toolbar */}
@@ -224,9 +179,6 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
                 <Row
                   key={r.id}
                   r={r}
-                  busy={busyId === r.id}
-                  missing={missingIds.has(r.id)}
-                  onDownload={() => void handleDownload(r)}
                   onOpenDoc={id => navigate(`/projects/${projectId}/clinical-writing/documents/${id}`)}
                   selected={selectedRow?.id === r.id}
                   onSelect={() => setSelected(cur => (cur?.id === r.id ? null : r))}
@@ -295,13 +247,7 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
 
 // The "⋯" menu. Rendered with fixed positioning because the table scrolls horizontally
 // (overflow-x clips an absolutely positioned menu on the last rows).
-function RowMenu({ label, canDownload, downloadHint, busy, onDownload }: {
-  label: string
-  canDownload: boolean
-  downloadHint?: string
-  busy: boolean
-  onDownload: () => void
-}) {
+function RowMenu({ label }: { label: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
@@ -379,8 +325,6 @@ function RowMenu({ label, canDownload, downloadHint, busy, onDownload }: {
           className="fixed z-50 w-56 rounded-md border border-slate-200 bg-white py-1 text-left shadow-lg"
           style={{ top: pos?.top ?? -9999, right: pos?.right ?? 0, visibility: pos ? 'visible' : 'hidden' }}
         >
-          {item(busy ? t('page.source_documents_tab.downloading') : t('page.source_documents_tab.download'), { onClick: onDownload, disabled: !canDownload, title: downloadHint, action: 'download' })}
-          <div className="my-1 border-t border-slate-100" />
           {item(<>{t('page.source_documents_tab.archive')} {soon}</>, { disabled: true, title: t('page.source_documents_tab.archive_tooltip') })}
           {item(<>{t('page.source_documents_tab.delete')} {soon}</>, { disabled: true, danger: true, title: t('page.source_documents_tab.delete_tooltip') })}
         </div>
@@ -389,7 +333,7 @@ function RowMenu({ label, canDownload, downloadHint, busy, onDownload }: {
   )
 }
 
-function Row({ r, busy, missing, selected, onSelect, onDownload, onOpenDoc }: { r: SourceDocument; busy: boolean; missing: boolean; selected: boolean; onSelect: () => void; onDownload: () => void; onOpenDoc: (documentId: string) => void }) {
+function Row({ r, selected, onSelect, onOpenDoc }: { r: SourceDocument; selected: boolean; onSelect: () => void; onOpenDoc: (documentId: string) => void }) {
   const { t } = useTranslation()
   const stMeta = STATE_STYLE_KEY[r.state]
   const scanMeta = SCAN_STYLE_KEY[r.virusScanStatus]
@@ -437,7 +381,6 @@ function Row({ r, busy, missing, selected, onSelect, onDownload, onOpenDoc }: { 
       <td className="px-4 py-3 align-top">
         <div className="flex items-center justify-end gap-2" data-quick-actions onClick={e => e.stopPropagation()}>
           {blocked && <span className="text-[11px] font-semibold text-red-700" title={t('page.source_documents_tab.blocked_tooltip')}>{t('page.source_documents_tab.blocked_label')}</span>}
-          {!blocked && missing && <span className="text-[11px] font-semibold text-amber-700" title={t('page.source_documents_tab.missing_tooltip')}>{t('page.source_documents_tab.missing_label')}</span>}
           <button
             type="button"
             onClick={onSelect}
@@ -447,13 +390,7 @@ function Row({ r, busy, missing, selected, onSelect, onDownload, onOpenDoc }: { 
           >
             {t('page.source_documents_tab.open_label')}
           </button>
-          <RowMenu
-            label={r.fileName}
-            canDownload={!blocked && !missing && !busy}
-            downloadHint={blocked ? t('page.source_documents_tab.download_blocked_tooltip') : missing ? t('page.source_documents_tab.download_missing_tooltip') : undefined}
-            busy={busy}
-            onDownload={onDownload}
-          />
+          <RowMenu label={r.fileName} />
         </div>
       </td>
     </tr>

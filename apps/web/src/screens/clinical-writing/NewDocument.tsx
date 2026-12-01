@@ -4,14 +4,13 @@
 //
 // Three-step flow:
 //   1. Document type        — dropdown; drives the section template + the
-//                             source-category filter in step 2
-//   2. Source documents     — mandatory ≥ 1; filtered by category to the
-//                             set relevant to the chosen type; the library is
-//                             listed once "Upload from existing" is clicked
+//                             typical sources shown in step 1
+//   2. Source documents     — mandatory ≥ 1; the whole library, filtered by
+//                             search, document type and evidence / example
 //   3. Details              — title, assignee, target date, description.
 //                             "Create document" at the end.
 //
-// M2 (this file): the type dropdown + its source-category filter now
+// M2 (this file): the type dropdown + its typical source categories now
 // come from GET /document-templates (DocumentTemplate DB rows seeded
 // per migration 53). The hardcoded DOC_TYPES_FALLBACK + the hardcoded
 // SOURCE_CATEGORIES_BY_DOC_TYPE map are retained ONLY as a graceful
@@ -98,12 +97,10 @@ export function NewDocumentForm({
   const [targetCompletionDate, setTargetCompletionDate] = useState('')
   const [description,          setDescription]          = useState('')
   const [sourceIds,            setSourceIds]            = useState<string[]>(initialSourceIds ?? [])
-  // Step 2 filter bar and library list, hidden until "Upload from existing" is clicked. 'default' = the categories this document type needs;
-  // 'all' is what the "Show all categories" checkbox ticks; anything else is one source category.
-  const [categoryFilter,       setCategoryFilter]       = useState<string>('default')
+  // Step 2 filter bar: search, document type (source category) and evidence / example.
+  const [categoryFilter,       setCategoryFilter]       = useState<string>('all')
+  const [roleFilter,           setRoleFilter]           = useState<'all' | SourceRole>('all')
   const [sourceSearch,         setSourceSearch]         = useState('')
-  const showAllCategories = categoryFilter === 'all'
-  const [filtersOpen,          setFiltersOpen]          = useState(false)
   // What each chosen source is for: evidence (this study's facts) or example (structure and wording only).
   // Unset = the suggestion: example when the upload check found it looks like a sample, else evidence.
   const [roles,                setRoles]                = useState<Record<string, SourceRole>>({})
@@ -165,28 +162,15 @@ export function NewDocumentForm({
   }, [dbTemplates, type])
   const recommendedSet = useMemo(() => new Set(recommendedCategories ?? []), [recommendedCategories])
 
-  // By default the list is the recommended categories plus everything selected.
-  // "Show all categories" lists every source.
-  const categoryMatches = useMemo(() => {
-    if (categoryFilter === 'all') return sources
-    if (categoryFilter !== 'default') return sources.filter(s => s.category === categoryFilter)
-    if (!recommendedCategories) return sources
-    return sources.filter(s => recommendedSet.has(s.category) || sourceIds.includes(s.id))
-  }, [sources, categoryFilter, recommendedCategories, recommendedSet, sourceIds])
-  const filteredSources = useMemo(() => {
-    const term = sourceSearch.trim().toLowerCase()
-    if (!term) return categoryMatches
-    return categoryMatches.filter(s => `${s.title} ${s.fileName}`.toLowerCase().includes(term))
-  }, [categoryMatches, sourceSearch])
+  const term = sourceSearch.trim().toLowerCase()
+  const filteredSources = sources.filter(s =>
+    (categoryFilter === 'all' || s.category === categoryFilter)
+    && (roleFilter === 'all' || roleOf(s.id) === roleFilter)
+    && (!term || `${s.title} ${s.fileName}`.toLowerCase().includes(term)))
   const categoryOptions = useMemo(
     () => [...new Set(sources.map(s => s.category))].sort((a, b) => sourceCategoryLabel(a).localeCompare(sourceCategoryLabel(b))),
     [sources],
   )
-  const hasDefaultFilter = !!recommendedCategories
-
-  // Before "Upload from existing" only sources already picked are listed (e.g. "Create document from this source").
-  const shownSources = filtersOpen ? filteredSources : sources.filter(s => sourceIds.includes(s.id))
-
   // "Select all" acts on the rows on screen only; picks hidden by a filter stay picked.
   const visibleSelectedCount = filteredSources.filter(s => sourceIds.includes(s.id)).length
   const allVisibleSelected = filteredSources.length > 0 && visibleSelectedCount === filteredSources.length
@@ -455,7 +439,7 @@ export function NewDocumentForm({
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t('page.new_document.document_type_label')}</span>
               <select
                 value={type}
-                onChange={e => { setType(e.currentTarget.value as DocumentType); setCategoryFilter('default'); setSourceSearch('') }}
+                onChange={e => { setType(e.currentTarget.value as DocumentType); setCategoryFilter('all'); setRoleFilter('all'); setSourceSearch('') }}
                 className="h-10 rounded-md border border-slate-300 px-3 text-[13px]"
                 data-field="type"
               >
@@ -509,35 +493,7 @@ export function NewDocumentForm({
               <h3 className="text-[14px] font-semibold text-slate-900">{t('page.new_document.step2_title')}</h3>
               <p className="mt-0.5 text-[12px] text-slate-500">
                 {t('page.new_document.step2_hint')}
-                {filtersOpen && recommendedCategories && categoryFilter === 'default' && (
-                  <> {t('page.new_document.step2_filtered_prefix')} <span className="font-semibold">{recommendedCategories.map(c => sourceCategoryLabel(c)).join(' · ')}</span> {t('page.new_document.step2_filtered_suffix', { type: selectedTypeMeta?.label ?? '' })}</>
-                )}
               </p>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setFiltersOpen(true); setCategoryFilter('all'); setSourceSearch('') }}
-                  className="rounded-md border border-slate-300 bg-white px-5 py-2.5 text-[14px] font-semibold text-slate-700 hover:bg-slate-50"
-                  title={t('page.new_document.upload_existing_title')}
-                  aria-expanded={filtersOpen}
-                  data-action="pick-existing-source"
-                >
-                  {t('page.new_document.upload_from_existing')}
-                </button>
-              </div>
-              {filtersOpen && recommendedCategories && (
-                <label className="flex items-center gap-2 text-[11px] text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={showAllCategories}
-                    onChange={e => setCategoryFilter(e.currentTarget.checked ? 'all' : 'default')}
-                  />
-                  {t('page.new_document.show_all_categories')}
-                </label>
-              )}
             </div>
 
             {hiddenNonPdfCount > 0 && (
@@ -549,9 +505,9 @@ export function NewDocumentForm({
               </div>
             )}
 
-            {filtersOpen && sources.length > 0 && (
+            {sources.length > 0 && (
               <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap gap-2" data-source-filters>
+                <div className="flex gap-2" data-source-filters>
                   <input
                     type="search"
                     value={sourceSearch}
@@ -561,23 +517,29 @@ export function NewDocumentForm({
                     placeholder={t('page.new_document.source_search_placeholder')}
                     aria-label={t('page.new_document.source_search_placeholder')}
                     maxLength={200}
-                    className="h-8 min-w-[160px] flex-1 rounded-md border border-slate-300 px-3 text-[12px]"
+                    className="h-8 min-w-0 flex-1 rounded-md border border-slate-300 px-2 text-[12px]"
                     data-field="source-search"
                   />
                   <select
-                    value={categoryFilter === 'default' && !hasDefaultFilter ? 'all' : categoryFilter}
+                    value={categoryFilter}
                     onChange={e => setCategoryFilter(e.currentTarget.value)}
-                    aria-label={t('page.new_document.source_category_label')}
-                    className="h-8 max-w-full rounded-md border border-slate-300 bg-white px-2 text-[12px]"
+                    aria-label={t('page.new_document.document_type_filter')}
+                    className="h-8 w-32 flex-none rounded-md border border-slate-300 bg-white px-2 text-[12px]"
                     data-field="source-category"
                   >
-                    {hasDefaultFilter && (
-                      <option value="default">
-                        {t('page.new_document.category_recommended')}
-                      </option>
-                    )}
-                    <option value="all">{t('page.new_document.category_all')}</option>
+                    <option value="all">{t('page.new_document.document_type_filter')}</option>
                     {categoryOptions.map(c => <option key={c} value={c}>{sourceCategoryLabel(c)}</option>)}
+                  </select>
+                  <select
+                    value={roleFilter}
+                    onChange={e => setRoleFilter(e.currentTarget.value as 'all' | SourceRole)}
+                    aria-label={t('page.new_document.categories_filter')}
+                    className="h-8 w-28 flex-none rounded-md border border-slate-300 bg-white px-2 text-[12px]"
+                    data-field="source-role-filter"
+                  >
+                    <option value="all">{t('page.new_document.categories_filter')}</option>
+                    <option value="evidence">{t('page.new_document.role_evidence')}</option>
+                    <option value="example">{t('page.new_document.role_example')}</option>
                   </select>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
@@ -602,7 +564,7 @@ export function NewDocumentForm({
               </div>
             )}
 
-            {sources.length === 0 || (filtersOpen && filteredSources.length === 0) ? (
+            {filteredSources.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-5 text-center">
                 <p className="text-[12px] text-slate-600">
                   {sources.length === 0
@@ -610,9 +572,9 @@ export function NewDocumentForm({
                     : t('page.new_document.no_sources_match')}
                 </p>
               </div>
-            ) : shownSources.length > 0 && (
+            ) : (
               <div className="flex min-h-[160px] flex-1 flex-col gap-1.5 overflow-y-auto" data-source-list>
-                {shownSources.map(src => (
+                {filteredSources.map(src => (
                   <SourcePickRow
                     key={src.id}
                     src={src}
@@ -627,7 +589,7 @@ export function NewDocumentForm({
 
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="text-rose-600">
-                {filtersOpen && sourceIds.length === 0 && t('page.new_document.select_one_source_hint')}
+                {sources.length > 0 && sourceIds.length === 0 && t('page.new_document.select_one_source_hint')}
               </span>
               {outOfScopeSelectedCount > 0 && (
                 <span className="text-amber-600">

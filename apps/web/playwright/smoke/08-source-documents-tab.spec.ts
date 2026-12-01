@@ -2,7 +2,7 @@
 //
 // The tab sits next to "All Stages" and lists every file uploaded to the
 // project, evidence-library style: counters, state filter, search, sortable
-// columns, paging and a per-file download.
+// columns and paging. Source files are view-only: no Download.
 //
 //   E2E_BASE_URL=https://demo.clinwrite.ai E2E_PROJECT_ID=PROJ-AURORA \
 //     npx playwright test playwright/smoke/08-source-documents-tab.spec.ts
@@ -54,7 +54,7 @@ test('tab sits right after "All Stages" and opens the library', async ({ page })
   expect(headers.at(-2)?.trim().toLowerCase()).toBe('uploaded')
 })
 
-test('each row has an Open button and a "⋯" menu with Download', async ({ page }) => {
+test('each row has an Open button and a "⋯" menu without Download', async ({ page }) => {
   await openTab(page)
   test.skip((await rows(page).count()) === 0, 'project has no source documents')
   const row = rows(page).first()
@@ -64,21 +64,21 @@ test('each row has an Open button and a "⋯" menu with Download', async ({ page
   const menu = page.locator('[data-row-menu]')
   await expect(menu).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Create document from this source' })).toHaveCount(0)
-  await expect(menu.getByRole('menuitem', { name: 'Download' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Download' })).toHaveCount(0)
   await expect(menu.getByRole('menuitem', { name: /^Archive/ })).toBeDisabled()
   await expect(menu.getByRole('menuitem', { name: /^Delete/ })).toBeDisabled()
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
 })
 
-test('row Open shows the detail panel with Open and Download, and no Create document', async ({ page }) => {
+test('row Open shows the detail panel with Open, and no Download or Create document', async ({ page }) => {
   await openTab(page)
   test.skip((await rows(page).count()) === 0, 'project has no source documents')
   await rows(page).first().locator('[data-action="open-source-row"]').click()
   const panel = page.locator('[data-slide-panel]')
   await expect(panel).toBeVisible()
   await expect(panel.locator('[data-action="open-source"]')).toHaveText(/Open/)
-  await expect(panel.locator('[data-action="download-source"]')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Download' })).toHaveCount(0)
   await expect(panel.getByRole('button', { name: /Create document/ })).toHaveCount(0)
 })
 
@@ -175,39 +175,6 @@ test('the quick-action buttons do not open the detail panel', async ({ page }) =
   test.skip((await rows(page).count()) === 0, 'project has no source documents')
   await rows(page).first().locator('[data-action="more"]').click()
   await expect(page.locator('[data-panel="source-detail"]')).toHaveCount(0)
-})
-
-test('Download delivers the stored file, or clearly explains why it cannot', async ({ page }) => {
-  await openTab(page)
-  // Download lives in each row's "⋯" menu. Rows already known to be missing are disabled in the menu.
-  const moreButtons = page.locator('[data-source-row]:not(:has-text("File missing")) [data-action="more"]')
-  test.skip((await moreButtons.count()) === 0, 'no downloadable source document')
-  const buttons = {
-    count: () => moreButtons.count(),
-    first: () => ({
-      click: async () => {
-        await moreButtons.first().click()
-        await page.locator('[data-row-menu] [data-action="download"]').click()
-      },
-    }),
-  }
-
-  // A row can outlive its stored file (e.g. uploaded from another environment). Click
-  // through until one downloads; any that fail must say so and stop offering Download.
-  let downloaded: string | null = null
-  let explained = 0
-  for (let attempts = 0; attempts < 8 && !downloaded && (await buttons.count()) > 0; attempts++) {
-    const outcome = await Promise.race([
-      page.waitForEvent('download', { timeout: 20_000 }).then(d => ({ kind: 'download' as const, name: d.suggestedFilename() })),
-      page.locator('[data-download-notice]').waitFor({ timeout: 20_000 }).then(() => ({ kind: 'notice' as const })),
-      buttons.first().click().then(() => new Promise<never>(() => undefined)),   // trigger, never settles
-    ])
-    if (outcome.kind === 'download') downloaded = outcome.name
-    else { explained++; await page.locator('[data-download-notice] button').click() }
-  }
-  expect(downloaded !== null || explained > 0).toBe(true)
-  if (downloaded) expect(downloaded.length).toBeGreaterThan(0)
-  if (explained > 0) await expect(page.locator('[data-source-row]', { hasText: 'File missing' }).first()).toBeVisible()
 })
 
 // Answers the upload (XHR), save and discard calls inside the page, so the UI flow runs WITHOUT

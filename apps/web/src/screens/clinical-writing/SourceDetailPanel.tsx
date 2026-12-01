@@ -67,6 +67,7 @@ export function SourceDetailPanel({ projectId, source, onClose, onOpenDoc }: Pro
             page={null}
             backLabel={t('page.source_detail_panel.back_details')}
             onBack={() => setViewing(false)}
+            allowDownload={false}
           />
         </div>
       )}
@@ -130,16 +131,6 @@ export function SourceDetailPanel({ projectId, source, onClose, onOpenDoc }: Pro
                 data-action="open-source"
               >
                 <EyeIcon /> {t('page.source_detail_panel.open')}
-              </button>
-              <button
-                type="button"
-                onClick={() => void download()}
-                disabled={busy || blocked}
-                title={blocked ? t('page.source_detail_panel.blocked_download_tooltip') : undefined}
-                className="rounded-md border border-slate-300 bg-white px-4 py-2 text-[13px] font-semibold text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
-                data-action="download-source"
-              >
-                {busy ? t('page.source_detail_panel.downloading') : t('page.source_detail_panel.download')}
               </button>
             </div>
           </div>

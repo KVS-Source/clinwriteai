@@ -56,7 +56,6 @@ async function toStep4(page: Page) {
   await expect(page.locator('[data-form="new-document"]')).toBeVisible({ timeout: 60_000 })
   await page.locator('[data-form="new-document"] select').first().selectOption('protocol')
   await next(page)
-  await page.getByRole('checkbox', { name: /Show all categories/i }).check()
   await page.locator('[data-source-id="up-1"]').check()
   await next(page)
   await page.locator('[data-step-body="details"] input').first().fill('Moon protocol')

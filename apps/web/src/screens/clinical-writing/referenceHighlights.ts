@@ -6,6 +6,7 @@
 // unaffected. Browsers without the API simply don't show the marks; the panel list still works.
 
 export const HIGHLIGHT_NAME = 'source-ref'
+export const FOCUS_HIGHLIGHT_NAME = 'tbd-focus'
 
 export interface LinkedRange { id: string; range: Range; start: number; end: number }
 
@@ -98,6 +99,20 @@ export function findTextRange(root: Node, text: string): Range | null {
   return span ? rangeFromSpan(index, span) : null
 }
 
+/**
+ * Every place `text` appears inside `root`, ignoring case and extra whitespace. A TBD group
+ * carries the casing of its first section, so other sections may write it differently.
+ */
+export function findTextRangesAnyCase(root: Node, text: string): Range[] {
+  const needle = normalizeSpan(text)
+  if (!needle) return []
+  const index = buildTextIndex(root)
+  const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+  return Array.from(index.text.matchAll(pattern))
+    .map(m => rangeFromSpan(index, { start: m.index, end: m.index + m[0].length }))
+    .filter((r): r is Range => !!r)
+}
+
 type HighlightRegistry = { set(name: string, h: unknown): void; delete(name: string): void }
 const registry = (): HighlightRegistry | null =>
   (typeof CSS !== 'undefined' && (CSS as unknown as { highlights?: HighlightRegistry }).highlights) || null
@@ -118,6 +133,19 @@ export function applyReferenceHighlights(root: Node, refs: Array<{ id: string; s
     else reg.delete(HIGHLIGHT_NAME)
   }
   return found
+}
+
+/** Mark just these ranges as the jump target (`::highlight(tbd-focus)`). False when the browser lacks the API. */
+export function showFocusHighlight(ranges: Range[]): boolean {
+  const reg = registry()
+  const HighlightCtor = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
+  if (!reg || !HighlightCtor) return false
+  reg.set(FOCUS_HIGHLIGHT_NAME, new HighlightCtor(...ranges))
+  return true
+}
+
+export function clearFocusHighlight() {
+  registry()?.delete(FOCUS_HIGHLIGHT_NAME)
 }
 
 export function clearReferenceHighlights() {

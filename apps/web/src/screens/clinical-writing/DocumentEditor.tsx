@@ -24,6 +24,7 @@ import { SectionAIPrompt } from './SectionAIPrompt'
 import { SourceReferencesPanel } from '../../panels/SourceReferencesPanel'
 import {
   applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, referenceAtPoint, spanOfRange, type LinkedRange,
+  clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
@@ -254,12 +255,18 @@ function DocumentEditorInner() {
 
   // TBD panel hand-off — after the writer clicks a TBD occurrence, the
   // panel puts { sectionId, placeholder } into pendingTbdFocus. Here, once
-  // the matching section is active and rendered, scroll its first TBD
-  // occurrence into view + flash its container. One-shot: cleared after
-  // firing so a second click on the same TBD (same nonce would no-op) can
-  // re-trigger via the TbdsPanel bumping the nonce.
+  // the matching section is active and rendered, highlight every occurrence
+  // of the placeholder text in it + scroll the first into view. One-shot:
+  // cleared after firing so a second click on the same TBD (same nonce would
+  // no-op) can re-trigger via the TbdsPanel bumping the nonce.
   const pendingTbdFocus = useDocumentStore(s => s.pendingTbdFocus)
   const clearTbdFocus   = useDocumentStore(s => s.clearTbdFocus)
+  // The marks stay while the writer scrolls through them; a click in the section or leaving it removes them.
+  useEffect(() => {
+    const root = sectionContentRef.current
+    root?.addEventListener('click', clearFocusHighlight)
+    return () => { root?.removeEventListener('click', clearFocusHighlight); clearFocusHighlight() }
+  }, [activeSectionData?.id])
   useEffect(() => {
     if (!pendingTbdFocus) return
     if (pendingTbdFocus.sectionId !== activeSectionData?.id) return
@@ -267,18 +274,15 @@ function DocumentEditorInner() {
     if (!root) return
     // Give the active section one paint to render before scanning text nodes.
     const handle = requestAnimationFrame(() => {
-      const walker = window.document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-      let node: Node | null
-      while ((node = walker.nextNode())) {
-        const text = node.textContent ?? ''
-        const idx = text.indexOf(pendingTbdFocus.placeholder)
-        if (idx < 0) continue
-        const parent = (node as Text).parentElement
-        if (!parent) continue
-        parent.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        parent.classList.add('tbd-flash')
-        window.setTimeout(() => parent.classList.remove('tbd-flash'), 1600)
-        break
+      const ranges = findTextRangesAnyCase(root, pendingTbdFocus.placeholder)
+      const parents = ranges.map(r => r.startContainer.parentElement).filter((el): el is HTMLElement => !!el)
+      if (parents.length) {
+        parents[0]!.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        if (!showFocusHighlight(ranges)) {
+          // Browsers without the highlight API: flash the containing elements instead.
+          parents.forEach(el => el.classList.add('tbd-flash'))
+          window.setTimeout(() => parents.forEach(el => el.classList.remove('tbd-flash')), 1600)
+        }
       }
       clearTbdFocus()
     })

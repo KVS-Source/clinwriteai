@@ -78,6 +78,15 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
     onError:   (err: unknown) => setStopError(extractErrorMessage(err, 'Resume failed')),
   })
 
+  // The draft moved on (e.g. resumed from AI Debug after a refused Resume, or paused and resumed): an old
+  // refusal no longer applies, and a finished Pause/Stop/Resume mustn't keep its button disabled. The refusal
+  // used to stay on screen next to Pause/Stop for the rest of the draft, and Pause stayed greyed out.
+  useEffect(() => {
+    setStopError(null)
+    pauseMut.reset(); stopMut.reset(); resumeMut.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the state changes
+  }, [state])
+
   // Reset the dismiss flag the moment the chain re-enters an in-flight
   // state (so a fresh regenerate shows the toast even if the user
   // dismissed the last one). Also force-show when state flips to
@@ -199,7 +208,6 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
             >
               {stopMut.isSuccess ? 'Stopping…' : stopMut.isPending ? 'Stopping…' : 'Stop'}
             </button>
-            {stopError && <span className="text-[10px] text-rose-700">{stopError}</span>}
           </div>
         )}
         {canResume && (
@@ -225,7 +233,7 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
           </div>
         )}
         {/* On its own line, readable: e.g. Resume refused because the AI cost limit is still reached. */}
-        {canResume && stopError && <p className="mt-1 max-w-xs text-[11px] leading-snug text-rose-700" role="alert" data-resume-error>{stopError}</p>}
+        {(canResume || canStopOrPause) && stopError && <p className="mt-1 max-w-xs text-[11px] leading-snug text-rose-700" role="alert" data-resume-error>{stopError}</p>}
       </div>
       {/* X is hidden while paused so the writer can't lose the Resume
           affordance by closing the toast. In-flight + not_configured

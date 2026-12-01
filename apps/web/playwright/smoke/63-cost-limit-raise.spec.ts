@@ -3,6 +3,7 @@
 // the Raise button stayed disabled and Continue was refused at the old limit; the draft looked stuck. A refused
 // Resume on the progress toast is now shown readably. Once resumed, the re-draft of the sections the last validation
 // pass flagged shows its progress (it kept saying "Validation pass 2 · 92%" for minutes, so the draft looked stuck).
+// A refusal from before the draft carried on no longer stays in the toast next to Pause/Stop.
 //
 //   E2E_BASE_URL=http://localhost:5173 npx playwright test playwright/smoke/63-cost-limit-raise.spec.ts
 //
@@ -90,6 +91,25 @@ test('paused at the cost limit: Resume says why it is refused; the suggested lim
   await expect.poll(async () => (await log(page)).raised).toEqual([{ amount: 2250 }])
   await expect.poll(async () => (await log(page)).resumes).toBe(resumesBefore + 1)
   await expect(page.locator('[data-cost-limit-reached]')).toBeHidden()
+})
+
+test('once the draft carries on, the old refusal is gone from the toast and Pause can be used', async ({ page }) => {
+  await stub(page)
+  await page.goto(`/projects/${PROJECT_ID}/clinical-writing/documents/${DOC_ID}`)
+  await expect(page.locator('[data-section-content]')).toBeVisible({ timeout: 60_000 })
+  await page.locator('[data-action="resume-ai-draft"]').first().click()
+  await expect(page.locator('[data-resume-error]')).toContainText(/AI cost limit/)
+
+  // Raised and continued from AI Debug, not from the toast.
+  await page.locator('[data-action="open-ai-debug"]').click()
+  await page.locator('[data-cost-limit-reached] [data-action="raise-cost-limit"]').click({ timeout: 30_000 })
+  await expect(page.locator('[data-cost-limit-reached]')).toBeHidden()
+  await page.locator('[data-action="close-ai-debug"]').click()
+
+  const toast = page.getByTestId('ai-drafting-toast')
+  await expect(toast.locator('[data-action="pause-ai-draft"]')).toBeEnabled({ timeout: 30_000 })
+  await expect(toast.locator('[data-resume-error]')).toHaveCount(0)
+  await expect(toast).not.toContainText('AI cost limit')
 })
 
 test('during validation, the re-draft of the flagged sections shows how far it has got', async ({ page }) => {

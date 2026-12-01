@@ -4740,6 +4740,13 @@
       "line_validating_combined": "{{pass}} · {{flagged}}"
     },
 
+    "section_completeness_badge": {
+      "tooltip_empty": "ドラフト完成度 0% — まだ何も書かれていません",
+      "tooltip_full": "ドラフト完成度 100% — TBD はありません",
+      "tooltip_partial_one": "ドラフト完成度 {{pct}}% — {{total}} 項目中 {{count}} 項目が TBD のままです",
+      "tooltip_with_subsections": "この見出しのサブセクションを含みます。",
+      "tooltip_partial_other": "ドラフト完成度 {{pct}}% — {{total}} 項目中 {{count}} 項目が TBD のままです"
+    },
     "ai_section_confidence_badge": {
       "tooltip_clean": "AI 信頼度 {{pct}}% — フラグなし",
       "tooltip_flagged": "AI 信頼度 {{pct}}% — フラグ: {{flags}}",

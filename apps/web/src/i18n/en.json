@@ -4532,6 +4532,13 @@
       "flagged_tooltip": "The AI review raised a concern about these sections. Open the report to see each one and why.",
       "line_validating_combined": "{{pass}} · {{flagged}}"
     },
+    "section_completeness_badge": {
+      "tooltip_empty": "Draft 0% complete — nothing written yet",
+      "tooltip_full": "Draft 100% complete — no TBDs left",
+      "tooltip_partial_one": "Draft {{pct}}% complete — {{count}} of {{total}} items is still TBD",
+      "tooltip_with_subsections": "Includes this heading’s sub-sections.",
+      "tooltip_partial_other": "Draft {{pct}}% complete — {{count}} of {{total}} items are still TBD"
+    },
     "ai_section_confidence_badge": {
       "tooltip_clean": "AI confidence {{pct}}% — no issues flagged",
       "tooltip_flagged": "AI confidence {{pct}}% — flags: {{flags}}",

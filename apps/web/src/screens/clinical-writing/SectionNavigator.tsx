@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import type { Section } from '@platform/types'
 import { useDocumentStore } from '../../store'
 import { usePlatformStore } from '../../platform/store/platformStore'
-import { AiSectionConfidenceBadge } from '../../components/ai-drafter/AiSectionConfidenceBadge'
+import { SectionCompletenessBadge } from '../../components/ai-drafter/SectionCompletenessBadge'
+import { sectionCompleteness, combineCompleteness, type SectionCompleteness } from './section-completeness'
 import { TbdsPanel } from './TbdsPanel'
 import { SearchPanel } from './SearchPanel'
 import { scanDocumentForTbds, countAllTbds } from './tbd-scanner'
@@ -178,6 +179,18 @@ export function SectionNavigator({
   // active is revealed (opened from the TBDs or Search tab, the Final Document's scroll, etc.).
   const ancestors = useMemo(() => sectionAncestors(sections), [sections])
   const parentIds = useMemo(() => new Set([...ancestors.values()].flat()), [ancestors])
+
+  // Draft completeness per section (written vs still TBD), for the badge. Shown in the author and reviewer views.
+  // A heading with sub-sections counts its own text and every sub-section under it, so "1 Protocol Summary" is only
+  // 100 when nothing under §1 is TBD.
+  const showCompleteness = !!documentId || !!aiConfidenceBySectionId
+  const completenessBySection = useMemo(() => {
+    if (!showCompleteness) return new Map<string, SectionCompleteness>()
+    const own = new Map(sections.map(s => [s.id, sectionCompleteness(s.contentHtml)] as const))
+    const parts = new Map<string, SectionCompleteness[]>(sections.map(s => [s.id, [own.get(s.id)!]]))
+    for (const s of sections) for (const a of ancestors.get(s.id) ?? []) parts.get(a)?.push(own.get(s.id)!)
+    return new Map(sections.map(s => [s.id, combineCompleteness(parts.get(s.id)!)] as const))
+  }, [sections, ancestors, showCompleteness])
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const activeAncestors = (activeSection ? ancestors.get(activeSection) ?? [] : []).join('|')
   useEffect(() => {
@@ -353,14 +366,12 @@ export function SectionNavigator({
                 <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: dotColour }} />
               )}
 
-              {/* AI confidence badge (per-section). Renders only when this
-                  section was evaluated by the validator — see AI-2 arc.
-                  Hover reveals the specific flags; full drill-down lives in
-                  the AI Drafting Report (AI-3, deferred). */}
+              {/* Draft completeness badge: how much of the section is written rather than TBD. The hover adds the
+                  AI confidence and flags when the section was AI-checked (full drill-down: AI Drafting Report). */}
               {(() => {
-                const ai = aiConfidenceBySectionId?.get(section.id)
-                if (!ai || ai.confidence === null) return null
-                return <AiSectionConfidenceBadge confidence={ai.confidence} flags={ai.flags} />
+                const c = completenessBySection.get(section.id)
+                if (!c) return null
+                return <SectionCompletenessBadge completeness={c} ai={aiConfidenceBySectionId?.get(section.id)} withSubSections={parentIds.has(section.id)} />
               })()}
 
               {/* Heading introduction flag: missing or stale. Opens the Section introductions panel. */}

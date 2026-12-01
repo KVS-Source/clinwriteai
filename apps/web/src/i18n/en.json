@@ -4535,11 +4535,13 @@
       "line_validating_combined": "{{pass}} · {{flagged}}"
     },
     "section_completeness_badge": {
+      "auto": "AUTO",
+      "tooltip_auto": "Generated automatically when the document is exported — nothing to draft here.",
       "tooltip_empty": "Draft 0% complete — nothing written yet",
       "tooltip_full": "Draft 100% complete — no TBDs left",
-      "tooltip_partial_one": "Draft {{pct}}% complete — {{count}} of {{total}} items is still TBD",
+      "tooltip_partial_one": "Draft {{pct}}% complete — {{count}} of {{total}} items is still a placeholder (TBD, [Pending], [Date]…)",
       "tooltip_with_subsections": "Includes this heading’s sub-sections.",
-      "tooltip_partial_other": "Draft {{pct}}% complete — {{count}} of {{total}} items are still TBD"
+      "tooltip_partial_other": "Draft {{pct}}% complete — {{count}} of {{total}} items are still placeholders (TBD, [Pending], [Date]…)"
     },
     "ai_section_confidence_badge": {
       "tooltip_clean": "AI confidence {{pct}}% — no issues flagged",

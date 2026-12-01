@@ -4743,11 +4743,13 @@
     },
 
     "section_completeness_badge": {
+      "auto": "自動",
+      "tooltip_auto": "ドキュメントのエクスポート時に自動生成されます。ここで作成する内容はありません。",
       "tooltip_empty": "ドラフト完成度 0% — まだ何も書かれていません",
       "tooltip_full": "ドラフト完成度 100% — TBD はありません",
-      "tooltip_partial_one": "ドラフト完成度 {{pct}}% — {{total}} 項目中 {{count}} 項目が TBD のままです",
+      "tooltip_partial_one": "ドラフト完成度 {{pct}}% — {{total}} 項目中 {{count}} 項目がプレースホルダー（TBD、[Pending]、[Date] など）のままです",
       "tooltip_with_subsections": "この見出しのサブセクションを含みます。",
-      "tooltip_partial_other": "ドラフト完成度 {{pct}}% — {{total}} 項目中 {{count}} 項目が TBD のままです"
+      "tooltip_partial_other": "ドラフト完成度 {{pct}}% — {{total}} 項目中 {{count}} 項目がプレースホルダー（TBD、[Pending]、[Date] など）のままです"
     },
     "ai_section_confidence_badge": {
       "tooltip_clean": "AI 信頼度 {{pct}}% — フラグなし",

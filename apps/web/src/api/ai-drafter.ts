@@ -38,6 +38,10 @@ export interface AiDraftingPassSummary {
   flagsJson:        unknown           // snapshot — rendered by Report panel
 }
 
+export type AiDraftActivity =
+  | { kind: 'redraft'; nextPass: number | null; done: number; total: number; current: string | null }
+  | { kind: 'validation'; pass: number | null }
+
 export interface AiDraftStatusResponse {
   /** True when this deployment has no AI provider key and runs the placeholder drafter (dev/CI only). */
   aiStubMode?:        boolean
@@ -53,6 +57,10 @@ export interface AiDraftStatusResponse {
   totalSections?:     number
   /** Why a failed or stopped draft ended (its last error or warning); null otherwise. */
   stopReason?:        string | null
+  /** What the worker is doing now: re-drafting the sections a validation pass flagged, or running a pass. */
+  activity?:          AiDraftActivity | null
+  /** Changes whenever the drafter writes a section (also a re-draft during validation): the editor reloads. */
+  lastSectionWrittenId?: string | null
   sections:           AiDraftSectionStatus[]
   passes:             AiDraftingPassSummary[]
 }

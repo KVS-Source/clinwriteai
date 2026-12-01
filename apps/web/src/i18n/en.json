@@ -4530,6 +4530,7 @@
       "line_validating_pass_running": "Running checks",
       "line_validating_all_clean": "all sections clean so far",
       "line_validating_flagged": "{{count}} flagged",
+      "line_redrafting": "Re-drafting flagged sections: {{done}} of {{total}} · {{current}}",
       "line_validating_combined": "{{pass}} · {{flagged}}"
     },
     "ai_section_confidence_badge": {

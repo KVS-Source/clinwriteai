@@ -97,7 +97,7 @@ import { buildCarryPrompt } from '../carry-prompt/build.js'
 import { carryPromptEnabledFor } from '../carry-prompt/decide.js'
 import { intentToAsk, type CarrySuggestIntent } from '../carry-prompt/intent-to-ask.js'
 import { parseFlagTokens, summariseFlagTokens } from '../carry-prompt/parse.js'
-import { draftProgress } from './ai-draft-progress.js'
+import { draftActivity, draftProgress } from './ai-draft-progress.js'
 import { draftRollup } from './ai-draft-rollup.js'
 import { findResumePoint } from './ai-draft-resume-point.js'
 
@@ -1561,8 +1561,28 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       },
     })
 
+    // What the worker is doing now (the steps of its latest run), and the latest section it wrote: the editor reloads
+    // the document when that changes, so re-drafted sections show up while validation runs.
+    const inFlight = doc.aiDraftState === 'pending' || doc.aiDraftState === 'drafting' || doc.aiDraftState === 'validating'
+    const runStart = inFlight
+      ? await app.prisma.aiDraftStep.findFirst({
+          where: { documentId, kind: { in: ['job_started', 'validation_pass_start'] } }, orderBy: { id: 'desc' }, select: { id: true },
+        }).catch(() => null)
+      : null
+    const runSteps = runStart
+      ? await app.prisma.aiDraftStep.findMany({
+          where: { documentId, id: { gte: runStart.id }, kind: { in: ['job_started', 'validation_pass_start', 'section_start', 'section_committed'] } },
+          orderBy: { id: 'asc' }, select: { kind: true, sectionId: true, message: true, details: true },
+        }).catch(() => [])
+      : []
+    const lastCommit = await app.prisma.aiDraftStep.findFirst({
+      where: { documentId, kind: 'section_committed' }, orderBy: { id: 'desc' }, select: { id: true },
+    }).catch(() => null)
+
     const anthropicKey = await resolveAnthropicKey(app.prisma)
     return {
+      activity:           draftActivity(runSteps, doc.aiLastPassNumber != null ? doc.aiLastPassNumber + 1 : null),
+      lastSectionWrittenId: lastCommit?.id != null ? String(lastCommit.id) : null,
       // True when no AI provider key is set and the dev/CI placeholder drafter is switched on: AI text
       // in this deployment is placeholder text, and the editor says so (CW-095).
       aiStubMode:         stubAllowed() && !anthropicKey,

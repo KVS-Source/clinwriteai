@@ -909,8 +909,11 @@ function AiDebugDraftingFooter({
   const total   = summary.totalSections
   const drafted = summary.draftedSections
   const percent = summary.draftedPercent
+  const redraft = state === 'validating' && summary.activity?.kind === 'redraft' ? summary.activity : null
   const subLine = paused
     ? (total > 0 ? `Paused after ${drafted} of ${total} sections` : 'Paused — ready to resume')
+    : redraft
+      ? `Re-drafting the sections pass ${Math.max(1, (redraft.nextPass ?? 2) - 1)} flagged: ${redraft.done} of ${redraft.total} done${redraft.current ? ` · now ${redraft.current}` : ''}`
     : state === 'validating'
       ? (summary.currentPass > 0
           ? `Validation pass ${summary.currentPass}${summary.hasConfidence ? ` · ${summary.confidence}% overall` : ''}`
@@ -920,8 +923,9 @@ function AiDebugDraftingFooter({
   // Progress bar — drafting shows draftedPercent; validating shows the
   // overall confidence once a pass has completed. Paused freezes at
   // whatever drafted% reached before the pause.
-  const barPercent = state === 'validating' && summary.hasConfidence ? summary.confidence : percent
-  const barColor   = paused ? '#D97706' : state === 'validating' ? '#15803D' : '#2563EB'
+  const barPercent = redraft ? (redraft.total > 0 ? Math.round((redraft.done / redraft.total) * 100) : 0)
+    : state === 'validating' && summary.hasConfidence ? summary.confidence : percent
+  const barColor   = paused ? '#D97706' : redraft ? '#2563EB' : state === 'validating' ? '#15803D' : '#2563EB'
 
   return (
     <div
@@ -938,7 +942,7 @@ function AiDebugDraftingFooter({
             : <span className="inline-block h-2 w-2 flex-none animate-pulse rounded-full bg-sky-500" />
           }
           <span className={`font-semibold ${paused ? 'text-amber-900' : 'text-sky-900'}`}>
-            {paused ? 'Draft paused' : state === 'validating' ? 'Validating' : 'Drafting document'}
+            {paused ? 'Draft paused' : redraft ? 'Re-drafting flagged sections' : state === 'validating' ? 'Validating' : 'Drafting document'}
           </span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -993,6 +997,12 @@ function AiDebugDraftingFooter({
       <p className={`ml-4 text-[11px] ${paused ? 'text-amber-800' : 'text-sky-800'}`}>
         {subLine}
       </p>
+      {/* A refused Resume says why (e.g. the AI cost limit is still reached): it used to fail silently here. */}
+      {paused && resumeMut.error && (
+        <p className="ml-4 text-[11px] leading-snug text-rose-700" role="alert" data-resume-error>
+          {errMessage(resumeMut.error, 'Resume failed')}
+        </p>
+      )}
 
       {/* Row 3 — progress bar. Matches the toast's bar: fills as the
           worker commits sections (drafting) or jumps to overall

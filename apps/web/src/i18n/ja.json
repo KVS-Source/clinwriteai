@@ -4737,6 +4737,7 @@
       "line_validating_pass_running": "チェックを実行中",
       "line_validating_all_clean": "ここまでのセクションに問題なし",
       "line_validating_flagged": "{{count}} 件のフラグ",
+      "line_redrafting": "フラグ付きセクションを再作成中: {{total}} 件中 {{done}} 件 · {{current}}",
       "line_validating_combined": "{{pass}} · {{flagged}}"
     },
 

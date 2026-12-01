@@ -17,3 +17,33 @@ export function draftProgress(rows: ReadonlyArray<{ aiSpanCount: number | null }
     totalSections:   rows.length,
   }
 }
+
+// What the worker is doing right now, for the progress toast and the AI Debug footer. During validation the loop
+// re-drafts the sections a pass flagged; that took minutes while the screen still said "Validation pass 2 · 92%",
+// and the draft looked stuck.
+
+export type DraftActivity =
+  | { kind: 'redraft'; nextPass: number | null; done: number; total: number; current: string | null }
+  | { kind: 'validation'; pass: number | null }
+
+export interface ActivityStep {
+  kind:      string
+  sectionId: string | null
+  message:   string
+  details:   unknown
+}
+
+/** From the steps of the latest worker run, oldest first, starting at its job_started / validation_pass_start. */
+export function draftActivity(run: ReadonlyArray<ActivityStep>, nextPass: number | null): DraftActivity | null {
+  const start = run[0]
+  if (!start) return null
+  const details = (start.details ?? {}) as { targetSectionCount?: unknown; iteration?: unknown }
+  if (start.kind === 'validation_pass_start') return { kind: 'validation', pass: typeof details.iteration === 'number' ? details.iteration : null }
+  if (start.kind !== 'job_started') return null
+  const total = typeof details.targetSectionCount === 'number' ? details.targetSectionCount : 0
+  if (total <= 0) return null                                                                  // the full draft: the drafted count shows it
+  const committed = new Set(run.filter(s => s.kind === 'section_committed' && s.sectionId).map(s => s.sectionId))
+  const lastStart = [...run].reverse().find(s => s.kind === 'section_start')
+  const current = lastStart && !committed.has(lastStart.sectionId) ? (lastStart.message.split(' — ')[0] ?? null) : null
+  return { kind: 'redraft', nextPass, done: Math.min(committed.size, total), total, current }
+}

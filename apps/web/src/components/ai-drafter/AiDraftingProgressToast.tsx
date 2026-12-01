@@ -115,6 +115,9 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
   // The drafting progress bar: while sections are being written, and on a pause that came before the last one.
   // Once every section is written the bar gives way to the confidence bar (validation).
   const showDraftedBar = summary.totalSections > 0 && (state === 'drafting' || (state === 'paused' && summary.draftedSections < summary.totalSections))
+  // Re-drafting the sections a validation pass flagged: its own bar, so the toast moves while it runs.
+  const redraft = state === 'validating' && summary.activity?.kind === 'redraft' ? summary.activity : null
+  const redraftPercent = redraft && redraft.total > 0 ? Math.round((redraft.done / redraft.total) * 100) : 0
 
   return (
     <div
@@ -151,7 +154,15 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
             <span className="font-mono text-[10px] text-slate-500">{summary.draftedPercent}%</span>
           </div>
         )}
-        {!showDraftedBar && summary.hasConfidence && (
+        {redraft && (
+          <div className="mt-1 flex items-center gap-2" data-testid="ai-redraft-progress">
+            <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200">
+              <span className="block h-full" style={{ width: `${redraftPercent}%`, backgroundColor: '#2563EB', transition: 'width 300ms ease-out' }} />
+            </span>
+            <span className="font-mono text-[10px] text-slate-500">{redraft.done}/{redraft.total}</span>
+          </div>
+        )}
+        {!showDraftedBar && !redraft && summary.hasConfidence && (
           <div className="mt-1 flex items-center gap-2">
             <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200">
               <span
@@ -286,6 +297,10 @@ function buildStatusLine(state: AiDraftState, summary: AiDraftSummary, t: TFunct
     return summary.draftedSections >= summary.totalSections
       ? t('component.ai_drafting_progress_toast.line_paused_all_drafted', { count: summary.totalSections })
       : t('component.ai_drafting_progress_toast.line_paused_progress', { count: summary.totalSections, done: summary.draftedSections })
+  }
+  if (state === 'validating' && summary.activity?.kind === 'redraft') {
+    const a = summary.activity
+    return t('component.ai_drafting_progress_toast.line_redrafting', { done: a.done, total: a.total, current: a.current ?? '…' })
   }
   if (state === 'validating') {
     const pass = summary.currentPass > 0

@@ -1,7 +1,8 @@
 // A draft paused at its AI cost limit: AI Debug offers a suggested higher limit already filled in, and one button
 // raises it and continues the draft. The suggestion used to be a grey placeholder that read as a filled-in amount, so
 // the Raise button stayed disabled and Continue was refused at the old limit; the draft looked stuck. A refused
-// Resume on the progress toast is now shown readably.
+// Resume on the progress toast is now shown readably. Once resumed, the re-draft of the sections the last validation
+// pass flagged shows its progress (it kept saying "Validation pass 2 · 92%" for minutes, so the draft looked stuck).
 //
 //   E2E_BASE_URL=http://localhost:5173 npx playwright test playwright/smoke/63-cost-limit-raise.spec.ts
 //
@@ -14,13 +15,13 @@ const PROJECT_ID = process.env.E2E_PROJECT_ID ?? PROTOTYPE_PROJECT_ID
 const DOC_ID = 'DOC-E2E-COSTLIMIT'
 test.setTimeout(120_000)
 
-async function stub(page: Page) {
-  await page.addInitScript(({ docId, projectId }) => {
+async function stub(page: Page, startState: 'paused' | 'validating' = 'paused') {
+  await page.addInitScript(({ docId, projectId, startState }) => {
     window.localStorage.setItem('clinwrite.demo.currentUserId', 'user-sa')
     const log = { raised: [] as unknown[], resumes: 0 }
     ;(window as unknown as { __log: typeof log }).__log = log
     let limit = 1500
-    let state = 'paused'
+    let state = startState
     const json = (b: unknown, s = 200) => Promise.resolve(new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } }))
     const real = window.fetch.bind(window)
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -31,7 +32,11 @@ async function stub(page: Page) {
       const sub = m[1] ?? ''
       const reached = 1449.63 + 50 > limit
       if (sub === '') return json({ id: docId, projectId, type: 'protocol', title: 'E2E Cost Limit Protocol', status: 'in-authoring', stage: 'pre-study', version: 'v0.1', therapeuticArea: 'Oncology', assigneeId: 'u1', updatedAt: '2026-11-30T09:00:00Z', aiDraftState: state, sections: [{ id: 's1', number: '1.1', title: 'Protocol Synopsis', status: 'in-progress', contentHtml: '<p>Hello</p>' }] })
-      if (sub === '/ai-draft-status') return json({ state, inFlight: state !== 'paused', draftedSections: 62, totalSections: 66, confidenceOverall: 92, lastPassNumber: 2, stopReason: null })
+      if (sub === '/ai-draft-status') return json({
+        state, draftedSections: 62, totalSections: 66, confidenceOverall: 92, lastPassNumber: 2, lastPassAt: null, stopReason: null, sections: [], passes: [],
+        activity: state === 'validating' ? { kind: 'redraft', nextPass: 3, done: 7, total: 17, current: '§8.5 Safety Oversight and Stopping Rules' } : null,
+        lastSectionWrittenId: '4705',
+      })
       if (sub === '/ai-cost-limit' && method === 'PUT') {
         const body = JSON.parse(String(init?.body)) as { amount: number }
         log.raised.push(body); limit = body.amount
@@ -57,7 +62,7 @@ async function stub(page: Page) {
       if (method !== 'GET') return json({ error: 'blocked in test' }, 500)
       return json(sub === '/versions' || sub.endsWith('s') ? [] : {})
     }
-  }, { docId: DOC_ID, projectId: PROJECT_ID })
+  }, { docId: DOC_ID, projectId: PROJECT_ID, startState })
 }
 
 const log = (page: Page) => page.evaluate(() => (window as unknown as { __log: { raised: Array<{ amount: number }>; resumes: number } }).__log)
@@ -85,4 +90,13 @@ test('paused at the cost limit: Resume says why it is refused; the suggested lim
   await expect.poll(async () => (await log(page)).raised).toEqual([{ amount: 2250 }])
   await expect.poll(async () => (await log(page)).resumes).toBe(resumesBefore + 1)
   await expect(page.locator('[data-cost-limit-reached]')).toBeHidden()
+})
+
+test('during validation, the re-draft of the flagged sections shows how far it has got', async ({ page }) => {
+  await stub(page, 'validating')
+  await page.goto(`/projects/${PROJECT_ID}/clinical-writing/documents/${DOC_ID}`)
+  await expect(page.locator('[data-section-content]')).toBeVisible({ timeout: 60_000 })
+  const toast = page.getByTestId('ai-drafting-toast')
+  await expect(toast).toContainText('Re-drafting flagged sections: 7 of 17 · §8.5 Safety Oversight and Stopping Rules')
+  await expect(toast.getByTestId('ai-redraft-progress')).toContainText('7/17')
 })

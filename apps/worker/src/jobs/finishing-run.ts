@@ -18,23 +18,17 @@ export async function runFinishing(
   ctx: Pick<Ctx, 'prisma' | 'log'>,
   args: {
     documentId: string; versionId: string; docType: string; actorId: string; steps: Steps
-    /** 'document' (the draft's own finishing): the plan of the policy version the document was created with.
-     *  'current' (Rebuild by code): the document type's current plan, so an older document gets what the plan
-     *  builds today (e.g. the table of contents and abbreviations a later plan added). */
-    planFrom?: 'document' | 'current'
   },
 ): Promise<FinishReport | null> {
   const { prisma, log } = ctx
   const docType = args.docType.replace(/-/g, '_')
   const doc = await prisma.document.findUnique({ where: { id: args.documentId }, select: { policyVersionAtCreate: true, factSheet: true } })
   if (!doc) return null
-  const own = doc.policyVersionAtCreate == null ? null : await prisma.documentTypePolicy.findUnique({
+  // The plan of the policy version the document was created with.
+  const policy = doc.policyVersionAtCreate == null ? null : await prisma.documentTypePolicy.findUnique({
     where: { docType_version: { docType, version: doc.policyVersionAtCreate } },
     select: { buildPlan: true, referenceStyle: true },
   })
-  const policy = args.planFrom === 'current'
-    ? await prisma.documentTypePolicy.findFirst({ where: { docType, isCurrent: true }, orderBy: { version: 'desc' }, select: { buildPlan: true, referenceStyle: true } })
-    : own
   const plan = asBuildPlan(policy?.buildPlan ?? null)
   if (!plan?.finishing) return null
 
@@ -45,7 +39,7 @@ export async function runFinishing(
   const templateSections = (Array.isArray(template?.sections) ? template!.sections : []) as Array<{ id: string; number: string; title: string }>
   const rows = await prisma.sectionContent.findMany({
     where: { documentVersionId: args.versionId },
-    select: { id: true, sectionId: true, contentHtml: true, aiFlags: true },
+    select: { id: true, sectionId: true, contentHtml: true, aiFlags: true, aiSpanCount: true },
   })
   const rowBySection = new Map(rows.map(r => [r.sectionId, r]))
   const sections = templateSections
@@ -78,6 +72,8 @@ export async function runFinishing(
               contentHtml: html,
               wordCount: html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
               ichStatus: (html.replace(/<[^>]*>/g, ' ').match(PLACEHOLDER) ?? []).length > 0 ? 'in_progress' : 'complete',
+              // Written by code: counts as done in the draft's progress ("67 of 67").
+              aiSpanCount: Math.max(1, row.aiSpanCount ?? 0),
               lastEditedBy: args.actorId,
               lastEditedAt: new Date(),
             } : {}),
@@ -146,7 +142,7 @@ export async function buildTableOfContents(
     }>
     const rows = await prisma.sectionContent.findMany({
       where: { documentVersionId: args.versionId },
-      select: { id: true, sectionId: true, contentHtml: true },
+      select: { id: true, sectionId: true, contentHtml: true, aiSpanCount: true },
     })
     const rowBySection = new Map(rows.map(r => [r.sectionId, r]))
     const present = templateSections.filter(s => rowBySection.has(s.id))
@@ -166,7 +162,7 @@ export async function buildTableOfContents(
     const row = rowBySection.get(target.id)!
     const html = tableOfContentsHtml(present, target.id)
     const entries = present.length - 1
-    if (norm(row.contentHtml ?? '') !== html) {
+    if (norm(row.contentHtml ?? '') !== html || !row.aiSpanCount) {
       await prisma.$transaction(async (tx) => {
         await tx.sectionContent.update({
           where: { id: row.id },
@@ -174,6 +170,7 @@ export async function buildTableOfContents(
             contentHtml: html,
             wordCount: html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
             ichStatus: 'complete',
+            aiSpanCount: Math.max(1, row.aiSpanCount ?? 0),   // written by code: done in the draft's progress
             lastEditedBy: args.actorId,
             lastEditedAt: new Date(),
           },

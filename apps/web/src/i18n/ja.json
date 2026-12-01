@@ -4715,6 +4715,8 @@
       "dismiss": "閉じる",
       "line_pending": "ワーカーがジョブを取得するのを待機中…",
       "line_drafting_no_count": "ソースからセクションを作成中",
+      "line_built_by_code_one": " · うち{{count}}件はコードで作成",
+      "line_built_by_code_other": " · うち{{count}}件はコードで作成",
       "line_drafting_progress_one": "{{count}} セクション中 {{done}} 件を作成済み · {{pct}}%",
       "line_drafting_progress_other": "{{count}} セクション中 {{done}} 件を作成済み · {{pct}}%",
       "line_paused_progress_one": "{{count}} セクション中 {{done}} 件を作成済み。再開すると次のセクションから続けます。",

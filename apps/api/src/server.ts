@@ -385,8 +385,6 @@ async function buildServer() {
   // Main-heading introductions: flags + redraft / accept / keep from the editor's right panel.
   const { documentsHeadingIntroRoutes } = await import('./modules/clinical-writing/documents/heading-intro.js')
   await app.register(documentsHeadingIntroRoutes, { prefix: '/documents' })
-  const { documentsRebuildByCodeRoutes } = await import('./modules/clinical-writing/documents/rebuild-by-code.js')
-  await app.register(documentsRebuildByCodeRoutes, { prefix: '/documents' })
 
   // Document Brief — compact derived summary carried on every AI
   // section-rewrite call. Read-only route; mutations happen as

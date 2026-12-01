@@ -41,7 +41,7 @@ import { DocumentTypePolicyService } from '../../platform/document-type-policy/s
 import { resolveForDocument as resolvePolicyForDocument, renderPolicyPromptBlock, SECTION_GROUNDING_RULES } from '../../platform/document-type-policy/resolve.js'
 import { resolvePolicyAssets } from '../../platform/document-type-policy/resolve-assets.js'
 import { computeDraftPreflight } from './ai-draft-preflight.js'
-import { numbersNotDraftedByAi } from '../../platform/policy-packages/build-plan.js'
+import { numbersBuiltByCode, numbersNotDraftedByAi } from '../../platform/policy-packages/build-plan.js'
 import { asCostLimit, costLimitAllowed, documentSpend, documentSpendUsd, estimateDraftCost, limitReached, localCurrency, toLocal, toUsd, type AiCostLimit } from './ai-cost.js'
 import { runSourceCheck, SOURCE_ROLES, type SourceRole } from './source-check.js'
 import {
@@ -99,7 +99,7 @@ import { buildCarryPrompt } from '../carry-prompt/build.js'
 import { carryPromptEnabledFor } from '../carry-prompt/decide.js'
 import { intentToAsk, type CarrySuggestIntent } from '../carry-prompt/intent-to-ask.js'
 import { parseFlagTokens, summariseFlagTokens } from '../carry-prompt/parse.js'
-import { draftProgress } from './ai-draft-progress.js'
+import { draftProgressWithCode } from './ai-draft-progress.js'
 import { draftRollup } from './ai-draft-rollup.js'
 import { findResumePoint } from './ai-draft-resume-point.js'
 
@@ -1589,9 +1589,10 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       confidenceOverall:  doc.aiConfidenceOverall,
       lastPassNumber:     doc.aiLastPassNumber,
       lastPassAt:         doc.aiLastPassAt?.toISOString() ?? null,
-      // How far the draft has got: sections written so far, out of all of them (the toast's "23 of 67").
-      // With a build plan, main headings and code-built sections are never drafted, so they don't count.
-      ...draftProgress(sectionRows.filter(r => !notDrafted.has(r.sectionNumber.trim()))),
+      // How far the draft has got: sections written so far, out of all of them (the toast's "23 of 67"). Sections
+      // built by code (table of contents, abbreviations, references) count, and are done once code has written
+      // them; only main headings a plan keeps as template headings (never written) are left out.
+      ...draftProgressWithCode(sectionRows, notDrafted, numbersBuiltByCode(planRow?.buildPlan ?? null)),
       sections: sectionRows.map(s => ({
         sectionId:     s.sectionId,
         sectionNumber: s.sectionNumber,

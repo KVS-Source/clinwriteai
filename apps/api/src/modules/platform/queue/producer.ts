@@ -26,7 +26,6 @@ export type QueueJobName =
   | 'clinical.voice_transcribe'
   | 'clinical.ai_initial_draft'
   | 'clinical.ai_validation_pass'
-  | 'clinical.finishing_rebuild'
   | 'clinical.presence_reaper'
   | 'compliance.access_review'
   | 'dpdpa.erasure'

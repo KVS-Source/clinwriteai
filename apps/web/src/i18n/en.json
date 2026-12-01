@@ -4508,6 +4508,8 @@
       "dismiss": "Dismiss",
       "line_pending": "Waiting for the worker to pick up the job…",
       "line_drafting_no_count": "Writing sections from your sources",
+      "line_built_by_code_one": " · {{count}} built by code",
+      "line_built_by_code_other": " · {{count}} built by code",
       "line_drafting_progress_one": "Drafted {{done}} of {{count}} section · {{pct}}%",
       "line_drafting_progress_other": "Drafted {{done}} of {{count}} sections · {{pct}}%",
       "line_paused_progress_one": "Drafted {{done}} of {{count}} section. Resume continues from the next one.",

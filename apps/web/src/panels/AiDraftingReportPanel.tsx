@@ -21,10 +21,13 @@
 // All numbers are server-driven (polled via useAiDraftStatus) so this
 // panel refreshes alongside the chip + toast with no extra round-trips.
 
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AiDraftStatusResponse, AiDraftState } from '../api/ai-drafter'
 import { useDocumentStore } from '../store'
 import { ResumeDraftCard } from '../components/ai-drafter/ResumeDraftCard'
+import { SectionCompletenessBadge } from '../components/ai-drafter/SectionCompletenessBadge'
+import { completenessBySectionId, sectionAncestors } from '../screens/clinical-writing/section-completeness'
 
 const STATE_LABEL_KEYS: Record<AiDraftState, string> = {
   pending:    'page.ai_drafting_report_panel.state_queued',
@@ -81,11 +84,35 @@ interface Props {
   loading:  boolean
   /** Lets a failed or stopped draft be resumed from here. */
   documentId?: string
+  /** The document's sections with their text: each row shows the same draft completeness as the section list. */
+  sections?: ReadonlyArray<{ id: string; number: string; contentHtml?: string | null }>
 }
 
-export function AiDraftingReportPanel({ status, loading, documentId }: Props) {
+export function AiDraftingReportPanel({ status, loading, documentId, sections }: Props) {
   const { t } = useTranslation()
   const activeSection = useDocumentStore(s => s.activeSection)
+  // Draft completeness per section, worked out exactly as the section list does (headings include their
+  // sub-sections), so the report and the list never disagree. The AI confidence is shown beside it, smaller.
+  const completeness = useMemo(
+    () => (sections ? completenessBySectionId(sections, sectionAncestors(sections)) : new Map()),
+    [sections],
+  )
+  // Same order as the section list: the document's own section order (front matter i–v first). Without it, front
+  // matter (numbers that don't start with a digit) first, then numeric.
+  const orderedSections = useMemo(() => {
+    const rows = status?.sections ?? []
+    const index = new Map((sections ?? []).map((s, i) => [s.id, i]))
+    const collator = new Intl.Collator(undefined, { numeric: true })
+    const front = (n: string) => !/^\d/.test(n.trim())
+    return [...rows].sort((a, b) => {
+      const ia = index.get(a.sectionId), ib = index.get(b.sectionId)
+      if (ia !== undefined && ib !== undefined) return ia - ib
+      if (ia !== undefined) return -1
+      if (ib !== undefined) return 1
+      return Number(front(b.sectionNumber)) - Number(front(a.sectionNumber)) || collator.compare(a.sectionNumber, b.sectionNumber)
+    })
+  }, [status?.sections, sections])
+  const parentIds = useMemo(() => new Set([...(sections ? sectionAncestors(sections).values() : [])].flat()), [sections])
 
   if (loading && !status) {
     return (
@@ -223,7 +250,7 @@ export function AiDraftingReportPanel({ status, loading, documentId }: Props) {
           {t('page.ai_drafting_report_panel.per_section_header')}
         </h3>
         <div className="mt-2 flex flex-col gap-1.5">
-          {status.sections.map(s => {
+          {orderedSections.map(s => {
             const isActive = s.sectionId === activeSection
             const conf = s.confidence
             const confTone =
@@ -231,22 +258,36 @@ export function AiDraftingReportPanel({ status, loading, documentId }: Props) {
               conf >= 85    ? { bg: '#F0FDF4', fg: '#15803D' } :
               conf >= 60    ? { bg: '#FFFBEB', fg: '#B45309' } :
                               { bg: '#FFF1F2', fg: '#BE123C' }
+            const done = completeness.get(s.sectionId)
             return (
               <div
                 key={s.sectionId}
                 className={`flex items-start gap-2 rounded-md border px-2.5 py-2 ${isActive ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200 bg-white'}`}
                 data-testid={`ai-report-section-${s.sectionId}`}
               >
-                <span
-                  className="flex h-5 min-w-[36px] flex-none items-center justify-center rounded font-mono text-[10px] font-bold"
-                  style={{ backgroundColor: confTone.bg, color: confTone.fg }}
-                >
-                  {conf === null ? '—' : conf}
-                </span>
+                {done ? (
+                  <span className="mt-0.5 flex min-w-[36px] flex-none justify-center">
+                    <SectionCompletenessBadge completeness={done} ai={{ confidence: conf, flags: s.flags }} withSubSections={parentIds.has(s.sectionId)} />
+                  </span>
+                ) : (
+                  <span
+                    className="flex h-5 min-w-[36px] flex-none items-center justify-center rounded font-mono text-[10px] font-bold"
+                    style={{ backgroundColor: confTone.bg, color: confTone.fg }}
+                  >
+                    {conf === null ? '—' : conf}
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[12px] font-medium text-slate-900">
-                    <span className="font-mono text-slate-500">{s.sectionNumber}</span>{' '}
-                    {s.sectionTitle}
+                  <div className="flex items-baseline gap-2">
+                    <div className="min-w-0 flex-1 truncate text-[12px] font-medium text-slate-900">
+                      <span className="font-mono text-slate-500">{s.sectionNumber}</span>{' '}
+                      {s.sectionTitle}
+                    </div>
+                    {done && conf !== null && (
+                      <span className="flex-none font-mono text-[10px]" style={{ color: confTone.fg }} title={t('page.ai_drafting_report_panel.ai_confidence_hint')}>
+                        {t('page.ai_drafting_report_panel.ai_confidence_short', { n: conf })}
+                      </span>
+                    )}
                   </div>
                   {s.flags.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">

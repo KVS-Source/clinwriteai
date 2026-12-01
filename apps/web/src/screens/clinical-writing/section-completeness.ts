@@ -85,3 +85,32 @@ export function sectionCompleteness(html: string | null | undefined): SectionCom
   const missing = filled.filter(hasPlaceholder).length
   return { percent: Math.round(((filled.length - missing) / filled.length) * 100), total: filled.length, missing }
 }
+
+// Each section's ancestors by its number (1.2.1 → 1.2 → 1), nearest first. A number whose parent isn't in
+// the list (or with no number) stays at the top level. "1.0" and "1." count as "1".
+export function sectionAncestors(sections: ReadonlyArray<{ id: string; number: string }>): Map<string, string[]> {
+  const norm = (n: string) => n.trim().replace(/(\.0)?\.?$/, '')
+  const idByNumber = new Map(sections.map(s => [norm(s.number), s.id]))
+  return new Map(sections.map(s => {
+    const parts = norm(s.number).split('.')
+    const ids: string[] = []
+    for (let i = parts.length - 1; i > 0; i--) {
+      const id = idByNumber.get(parts.slice(0, i).join('.'))
+      if (id && id !== s.id) ids.push(id)
+    }
+    return [s.id, ids]
+  }))
+}
+
+/** Every section's draft completeness, as its badge shows it: a heading counts its own text and every sub-section
+ *  under it, so "1 Protocol Summary" is only 100 when nothing under §1 is TBD. Used by the section list and the
+ *  AI Drafting Report, so the two always show the same number. */
+export function completenessBySectionId(
+  sections: ReadonlyArray<{ id: string; number: string; contentHtml?: string | null }>,
+  ancestors: Map<string, string[]> = sectionAncestors(sections),
+): Map<string, SectionCompleteness> {
+  const own = new Map(sections.map(s => [s.id, sectionCompleteness(s.contentHtml)] as const))
+  const parts = new Map<string, SectionCompleteness[]>(sections.map(s => [s.id, [own.get(s.id)!]]))
+  for (const s of sections) for (const a of ancestors.get(s.id) ?? []) parts.get(a)?.push(own.get(s.id)!)
+  return new Map(sections.map(s => [s.id, combineCompleteness(parts.get(s.id)!)] as const))
+}

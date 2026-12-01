@@ -1618,7 +1618,7 @@ function DocumentEditorInner() {
               />
             )}
             {activePanel === 'ai-drafting-report' && (
-              <AiDraftingReportPanel status={aiDraft.data} loading={aiDraft.isLoading} documentId={documentId} />
+              <AiDraftingReportPanel status={aiDraft.data} loading={aiDraft.isLoading} documentId={documentId} sections={document?.sections} />
             )}
             {activePanel === 'protocol-metadata' && documentId && (
               <ProtocolMetadataPanel

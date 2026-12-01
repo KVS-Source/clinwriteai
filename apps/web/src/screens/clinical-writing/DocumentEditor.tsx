@@ -253,41 +253,67 @@ function DocumentEditorInner() {
     aiCallRecordRef.current = null
   }, [activeSectionData?.id])
 
-  // TBD panel hand-off — after the writer clicks a TBD occurrence, the
-  // panel puts { sectionId, placeholder } into pendingTbdFocus. Here, once
-  // the matching section is active and rendered, highlight every occurrence
-  // of the placeholder text in it + scroll the first into view. One-shot:
-  // cleared after firing so a second click on the same TBD (same nonce would
-  // no-op) can re-trigger via the TbdsPanel bumping the nonce.
+  // TBD panel / Search hand-off — clicking an occurrence puts { sectionId, placeholder } into
+  // pendingTbdFocus. While it is set and that section is open, every occurrence of the text is
+  // marked. The text is re-scanned whenever the editor redraws: the section's content arrives
+  // after the click, and the editor is rebuilt when its lock is granted. A click anywhere on the
+  // page, or leaving the section, ends it.
   const pendingTbdFocus = useDocumentStore(s => s.pendingTbdFocus)
   const clearTbdFocus   = useDocumentStore(s => s.clearTbdFocus)
-  // The marks stay while the writer scrolls through them; a click in the section or leaving it removes them.
+  const shownTbdFocusRef = useRef<number | null>(null)
   useEffect(() => {
-    const root = sectionContentRef.current
-    root?.addEventListener('click', clearFocusHighlight)
-    return () => { root?.removeEventListener('click', clearFocusHighlight); clearFocusHighlight() }
-  }, [activeSectionData?.id])
-  useEffect(() => {
-    if (!pendingTbdFocus) return
-    if (pendingTbdFocus.sectionId !== activeSectionData?.id) return
+    const sectionId = activeSectionData?.id
+    if (!pendingTbdFocus || !sectionId) return
+    if (pendingTbdFocus.sectionId !== sectionId) {
+      if (shownTbdFocusRef.current === pendingTbdFocus.nonce) clearTbdFocus()   // the reader moved on
+      return
+    }
     const root = sectionContentRef.current
     if (!root) return
-    // Give the active section one paint to render before scanning text nodes.
-    const handle = requestAnimationFrame(() => {
+    shownTbdFocusRef.current = pendingTbdFocus.nonce
+
+    // Bring the first mark into view while the section is still settling, unless the reader scrolls.
+    const settleUntil = Date.now() + 3000
+    let readerScrolled = false
+    let first: Range | undefined
+    let timer: number | undefined
+    const reveal = () => {
+      const el = first?.startContainer.parentElement
+      if (!el || !first || readerScrolled || Date.now() > settleUntil) return
+      const mark = first.getBoundingClientRect()
+      const view = root.getBoundingClientRect()
+      if (mark.top < view.top || mark.bottom > view.bottom) el.scrollIntoView({ block: 'center' })
+    }
+    const apply = () => {
       const ranges = findTextRangesAnyCase(root, pendingTbdFocus.placeholder)
-      const parents = ranges.map(r => r.startContainer.parentElement).filter((el): el is HTMLElement => !!el)
-      if (parents.length) {
-        parents[0]!.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        if (!showFocusHighlight(ranges)) {
-          // Browsers without the highlight API: flash the containing elements instead.
-          parents.forEach(el => el.classList.add('tbd-flash'))
-          window.setTimeout(() => parents.forEach(el => el.classList.remove('tbd-flash')), 1600)
-        }
-      }
+      showFocusHighlight(ranges)
+      first = ranges[0]
+      window.clearTimeout(timer)
+      timer = window.setTimeout(reveal, 100)
+    }
+    const onScrollIntent = () => { readerScrolled = true }
+    // Capture phase, so nothing on the page can swallow the click. Dragging the section's scrollbar keeps the marks.
+    const dismiss = (e: PointerEvent) => {
+      if (e.target === root && e.offsetX >= root.clientWidth) return
       clearTbdFocus()
-    })
-    return () => cancelAnimationFrame(handle)
+    }
+
+    apply()
+    const observer = new MutationObserver(apply)
+    observer.observe(root, { childList: true, subtree: true, characterData: true })
+    window.document.addEventListener('pointerdown', dismiss, true)
+    root.addEventListener('wheel', onScrollIntent, { passive: true })
+    root.addEventListener('touchmove', onScrollIntent, { passive: true })
+    return () => {
+      window.clearTimeout(timer)
+      observer.disconnect()
+      window.document.removeEventListener('pointerdown', dismiss, true)
+      root.removeEventListener('wheel', onScrollIntent)
+      root.removeEventListener('touchmove', onScrollIntent)
+      clearFocusHighlight(root)
+    }
   }, [pendingTbdFocus, activeSectionData?.id, clearTbdFocus])
+  useEffect(() => () => clearTbdFocus(), [clearTbdFocus])
 
   // When the server's contentHtml changes AND it's not what we just saved
   // (i.e. an admin force-release let another writer edit mid-session, or

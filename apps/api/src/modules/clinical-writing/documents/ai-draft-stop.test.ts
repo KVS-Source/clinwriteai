@@ -13,6 +13,7 @@ function harness(opts: {
   sections?:    Array<{ sectionId: string }>
   initialState?: string
   cancelAfterSection?: number   // flip to 'cancelled' once worker queried for the Nth time (1-indexed)
+  cancelDuringSection?: string  // Stop pressed while this section's AI call ran: the state is 'cancelled' once it is written
 }) {
   let findCount = 0
   const current = { aiDraftState: opts.initialState ?? 'drafting' as string }
@@ -32,11 +33,20 @@ function harness(opts: {
         }
         return { ...current, type: 'csr-full' }
       }),
-      update: vi.fn(async (a: { data: Record<string, unknown> }) => { docUpdates.push(a.data); return {} }),
+      // Like the database: a state written is the state read next.
+      update: vi.fn(async (a: { data: Record<string, unknown> }) => {
+        docUpdates.push(a.data)
+        if (typeof a.data.aiDraftState === 'string') current.aiDraftState = a.data.aiDraftState
+        return {}
+      }),
     },
     sectionContent: {
       findMany: vi.fn(async () => sectionRows),
-      update:   vi.fn(async (a: { where: { id: string } }) => { sectionWrites.push({ id: a.where.id }); return {} }),
+      update:   vi.fn(async (a: { where: { id: string } }) => {
+        sectionWrites.push({ id: a.where.id })
+        if (opts.cancelDuringSection && sectionRows.find(r => r.id === a.where.id)?.sectionId === opts.cancelDuringSection) current.aiDraftState = 'cancelled'
+        return {}
+      }),
     },
     documentSource:     { findMany: vi.fn(async () => []) },
     documentUpload:     { findMany: vi.fn(async () => []) },
@@ -92,6 +102,18 @@ describe('ai_initial_draft — writer cancellation', () => {
     await handleAiInitialDraft(h.job as never, { prisma: h.prisma, log: h.log, enqueue: h.enqueue } as never)
     expect(h.sectionWrites).toEqual([])
     expect(h.enqueued.filter(n => n.includes('validation'))).toEqual([])
+    // Stop pressed while the job waited in the queue: the worker doesn't write 'drafting' over it.
+    expect(h.docUpdates.map(d => d.aiDraftState).filter(Boolean)).toEqual([])
+    vi.unstubAllEnvs()
+  })
+
+  it('Stop pressed during the last section: stays stopped, no validation pass queued', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', '')
+    vi.stubEnv('AI_ALLOW_STUB', '1')
+    const h = harness({ sections: [{ sectionId: 's1' }, { sectionId: 's2' }], cancelDuringSection: 's2' })
+    await handleAiInitialDraft(h.job as never, { prisma: h.prisma, log: h.log, enqueue: h.enqueue } as never)
+    expect(h.enqueued.filter(n => n.includes('validation'))).toEqual([])
+    expect(h.docUpdates.map(d => d.aiDraftState).filter(Boolean)).not.toContain('validating')
     vi.unstubAllEnvs()
   })
 })

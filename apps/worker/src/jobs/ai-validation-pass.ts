@@ -140,6 +140,17 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
       details: { iteration, cap: MAX_ITERATIONS },
     })
 
+  // Stopped or paused after this pass was queued: don't run it, and don't move the state on (a pass that ran after
+  // Stop set 'validating' again and queued re-drafts, so the draft looked as if Stop did nothing).
+  const heldBefore = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+  // (A pause already recorded where Resume picks up; a new step here would replace that point.)
+  if (heldBefore === 'cancelled' || heldBefore === 'paused') {
+    if (heldBefore === 'cancelled') {
+      await steps.emit('job_cancelled', `Validation pass ${iteration} not run — the draft was stopped.`, { details: { iteration } })
+    }
+    return { documentId, iteration, skipped: heldBefore }
+  }
+
   if (iteration > MAX_ITERATIONS) {
     log.warn({ documentId, iteration }, 'ai_validation_pass: iteration cap reached — stopping chain')
     await steps.emit('warning',
@@ -314,8 +325,9 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   // --- Persist document roll-up + log this pass -------------------------
   // Paused or stopped while this pass ran: keep that state, and don't queue the re-draft. Resume re-drafts the
   // flagged sections and carries on with the next pass.
-  const heldState = stop ? null : (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
-  const held = heldState === 'paused' || heldState === 'cancelled'
+  // Stopped during the last pass too: keep 'cancelled' rather than marking the draft complete over it.
+  const heldState = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+  const held = stop ? heldState === 'cancelled' : (heldState === 'paused' || heldState === 'cancelled')
   const nextState: 'validating' | 'complete' = stop ? 'complete' : 'validating'
   const passFinishedAt = new Date()
   await prisma.$transaction([

@@ -498,7 +498,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // full-document initial draft; targeted re-drafts fired by the validator
   // keep state='validating' so the SPA doesn't bounce back to the drafting
   // toast mid-loop.
-  if (!targetSectionIds || targetSectionIds.length === 0) {
+  // Not over a Stop or Pause pressed while the job waited in the queue: that write undid the Stop, and the draft
+  // ran on (the loop's first check then saw 'drafting', not 'cancelled').
+  const heldAtStart = await draftHeld(prisma, documentId)
+  if ((!targetSectionIds || targetSectionIds.length === 0) && !heldAtStart) {
     await prisma.document.update({
       where: { id: documentId },
       data:  { aiDraftState: 'drafting' },
@@ -1070,6 +1073,13 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       },
     })
 
+  // Stopped (the in-flight AI call is aborted and the loop breaks) or paused during the last section: the chain ends
+  // here. It used to go on to set 'validating' and queue validation pass 1, which undid the Stop: the draft carried on
+  // re-drafting for minutes until Stop was pressed again.
+  if (await draftHeld(prisma, documentId)) {
+    return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
+  }
+
   // M4 chain: enqueue the validation pass once this draft commits.
   // Short delay so the DB writes above are visible on read in the next
   // handler. iteration starts at 1; validation hard-caps at 5. This is
@@ -1134,4 +1144,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     clearInterval(cancelPoll)
     if (!threw) await chainNextPass()
   }
+}
+
+/** The writer stopped or paused the draft: the worker must not move its state on or queue the next step. */
+async function draftHeld(prisma: { document: { findUnique: (a: { where: { id: string }; select: { aiDraftState: true } }) => Promise<{ aiDraftState: string | null } | null> } }, documentId: string): Promise<boolean> {
+  const state = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+  return state === 'cancelled' || state === 'paused'
 }

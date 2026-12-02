@@ -154,19 +154,21 @@ test('the Final Document shows the signature as Acknowledged', async ({ page }) 
   await expect(row).toContainText('Ian Informed · Informed · Acknowledged', { timeout: 60_000 })
 })
 
-test('the document panel offers no stage advance to an Informed person, but does to the Author', async ({ page }) => {
+test('the document panel shows the lifecycle stage and no stage advance button', async ({ page }) => {
   await open(page, `/projects/${PROJECT}/clinical-writing`, { me: 'u-i', status: 'in-review' })
   await page.locator(`[data-doc-row="${DOC}"]`).click({ timeout: 60_000 })
-  await expect(page.locator('[data-panel="document-detail"]')).toContainText('Cross-Functional Review', { timeout: 30_000 })
+  await expect(page.locator('[data-panel="document-detail"]').getByText('Review', { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('[data-action="open-document"]')).toBeVisible()
   await page.waitForTimeout(500)
   await expect(page.locator('[data-action="advance-stage"]')).toHaveCount(0)
 })
 
-test('the Author still gets the stage advance button', async ({ page }) => {
+test('the Author gets no stage advance button either: stages follow the status', async ({ page }) => {
   await open(page, `/projects/${PROJECT}/clinical-writing`, { me: 'u-r', status: 'in-review' })
   await page.locator(`[data-doc-row="${DOC}"]`).click({ timeout: 60_000 })
-  await expect(page.locator('[data-action="advance-stage"]')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('[data-action="open-document"]')).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(500)
+  await expect(page.locator('[data-action="advance-stage"]')).toHaveCount(0)
 })
 
 test('in a CRM meeting an Informed person who is not the chair changes nothing', async ({ page }) => {

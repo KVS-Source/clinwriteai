@@ -12,6 +12,8 @@ import { documentsApi, projectsApi } from '../api'
 import { ApiError } from '../api/client'
 import { useDocumentStore } from '../store'
 import { SigningPasswordInput } from '../components/ui/SigningPasswordInput'
+import { lifecycleStageLabel, lifecycleStageOf } from '../utils/documentLabels'
+import { normalizeChecklistStage } from '../utils/checklistStage'
 
 // Plain-language reason for a failed submit — never the server's internal wording
 // (e.g. "Invalid document transition: crm_in_progress → in_review").
@@ -190,6 +192,19 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
   })
   const openCommentCount = commentList.filter(c => c.status === 'open' && c.verdict !== 'approve').length
 
+  // The authoring checklist (start-up, during study, reporting): a reminder to finish it before submitting. It never
+  // blocks Submit. CRM and sign-off items are not the Author's to finish now. Same query key as the Checklist panel.
+  const { data: checklist = [] } = useQuery({
+    queryKey: ['checklist', documentId],
+    queryFn:  () => documentsApi.getChecklist(documentId),
+    enabled:  !!documentId,
+    retry:    false,
+  })
+  // The Authoring group: the items the Author is to finish before submitting (items with no stage count too).
+  const authoringPending = checklist.filter(i =>
+    i.status === 'pending' && (!i.stage || normalizeChecklistStage(i.stage) === 'authoring')).length
+  const setActivePanel = useDocumentStore(s => s.setActivePanel)
+
   const [reviewType, setReviewType] = useState<'parallel' | 'sequential'>('parallel')
   const [dueDate,    setDueDate]    = useState('')
   const [dateError,  setDateError]  = useState<string | null>(null)
@@ -303,7 +318,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
       <div className="flex flex-col gap-2 border-b border-slate-200 px-4 py-3" style={{ backgroundColor: '#F8FAFC' }}>
         <p className="text-[14px] font-bold leading-snug">{document.title}</p>
         <p className="text-xs text-slate-500">
-          {document.type.toUpperCase()} · v{String(document.version).replace(/^v/i, '')} · {document.stage.replace(/-/g, ' ')}
+          {document.type.toUpperCase()} · v{String(document.version).replace(/^v/i, '')} · {lifecycleStageLabel(lifecycleStageOf(document))}
         </p>
         <div className="flex items-center gap-2">
           <span
@@ -470,6 +485,19 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
         {openCommentCount > 0 && (
           <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="alert" data-open-comments-block>
             {t('page.review_assignment_panel.open_comments_block', { count: openCommentCount })}
+          </div>
+        )}
+        {authoringPending > 0 && !waitingFor && (
+          <div className="flex items-start justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="status" data-checklist-reminder>
+            <span>{t('page.review_assignment_panel.checklist_reminder', { count: authoringPending })}</span>
+            <button
+              type="button"
+              onClick={() => setActivePanel('checklist')}
+              className="flex-none whitespace-nowrap font-semibold text-amber-900 underline hover:text-amber-950"
+              data-action="open-checklist-from-submit"
+            >
+              {t('page.review_assignment_panel.checklist_reminder_open')}
+            </button>
           </div>
         )}
         {submitMut.isError && (

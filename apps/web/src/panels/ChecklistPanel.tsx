@@ -6,6 +6,7 @@ import type { ChecklistItem, ChecklistItemStatus } from '@platform/types'
 import { documentsApi } from '../api'
 import { useAuthStore } from '../store/authStore'
 import { ApiError } from '../api/client'
+import { CHECKLIST_STAGE_LABEL_KEYS, CHECKLIST_STAGE_ORDER, checklistStageRank, normalizeChecklistStage, type ChecklistStageKey } from '../utils/checklistStage'
 
 interface Props {
   documentId: string
@@ -13,23 +14,10 @@ interface Props {
 
 // --- Metadata maps (Phase 4 UI polish) ---
 
-const STAGE_ORDER: NonNullable<ChecklistItem['stage']>[] = [
-  'study_start_up',
-  'during_study',
-  'reporting',
-  'cross_functional_review',
-  'crm',
-  'final_output',
-]
-
-const STAGE_LABEL_KEYS: Record<NonNullable<ChecklistItem['stage']>, string> = {
-  study_start_up:          'page.checklist_panel.stage_study_start_up',
-  during_study:            'page.checklist_panel.stage_during_study',
-  reporting:               'page.checklist_panel.stage_reporting',
-  cross_functional_review: 'page.checklist_panel.stage_cross_functional_review',
-  crm:                     'page.checklist_panel.stage_crm',
-  final_output:            'page.checklist_panel.stage_final_output',
-}
+// The items are grouped under the same five stages as the document's own stage progress. Items stored under the old
+// six names are read as the stage they map to (utils/checklistStage.ts).
+const STAGE_ORDER = CHECKLIST_STAGE_ORDER
+const STAGE_LABEL_KEYS = CHECKLIST_STAGE_LABEL_KEYS
 
 const RACI_LABEL_KEYS: Record<NonNullable<ChecklistItem['ownerRaci']>, string> = {
   R: 'page.checklist_panel.raci_responsible',
@@ -575,6 +563,8 @@ export function ChecklistPanel({ documentId }: Props) {
   // Removed items stay visible (PRD FR-A-001b) but are not part of the counts.
   const items        = useMemo(() => allItems.filter(i => i.status !== 'removed'), [allItems])
   const removedItems = useMemo(() => allItems.filter(i => i.status === 'removed'), [allItems])
+  // The removed list starts closed: it is a record, not something to work through.
+  const [removedOpen, setRemovedOpen] = useState(false)
   // Editable only once the API has said so: from the items when there are any (fresh on every refetch),
   // otherwise from the access check. Unknown = not editable.
   const canEdit = allItems.length > 0 ? allItems[0]!.canEdit !== false : access?.canEdit === true
@@ -597,7 +587,7 @@ export function ChecklistPanel({ documentId }: Props) {
   const [newItemText, setNewItemText] = useState('')
   const [newItemFwk,  setNewItemFwk]  = useState('Custom')
   const [newItemMandatory, setNewItemMandatory] = useState(false)
-  const [newItemStage, setNewItemStage] = useState<NonNullable<ChecklistItem['stage']>>('study_start_up')
+  const [newItemStage, setNewItemStage] = useState<ChecklistStageKey>('authoring')
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['checklist', documentId] })
 
@@ -646,11 +636,11 @@ export function ChecklistPanel({ documentId }: Props) {
   })
 
   const addMut = useMutation({
-    mutationFn: (args: { text: string; framework: string; frameworkMandatory: boolean; stage: NonNullable<ChecklistItem['stage']> }) =>
+    mutationFn: (args: { text: string; framework: string; frameworkMandatory: boolean; stage: ChecklistStageKey }) =>
       documentsApi.addChecklistItem(documentId, args),
     onMutate:  () => setActionError(null),
     onSuccess: () => {
-      setAddingItem(false); setNewItemText(''); setNewItemFwk('Custom'); setNewItemMandatory(false); setNewItemStage('study_start_up')
+      setAddingItem(false); setNewItemText(''); setNewItemFwk('Custom'); setNewItemMandatory(false); setNewItemStage('authoring')
       invalidate()
     },
     onError: (err: unknown) => setActionError(errorMessage(err, t('page.checklist_panel.error_add_failed'), t)),
@@ -671,11 +661,13 @@ export function ChecklistPanel({ documentId }: Props) {
       : filter === 'mandatory' ? i.frameworkMandatory
       : i.status === 'waived')
     for (const i of shown) {
-      const key = i.stage ?? 'unscoped'
+      const key = normalizeChecklistStage(i.stage) ?? 'unscoped'
       const list = groups.get(key) ?? []
       list.push(i)
       groups.set(key, list)
     }
+    // A group can hold items stored under several old stages: keep the order those had (stable sort).
+    for (const list of groups.values()) list.sort((a, b) => checklistStageRank(a.stage) - checklistStageRank(b.stage))
     // Preserve the canonical stage order; unscoped last.
     const ordered: Array<{ stage: string | 'unscoped'; label: string; items: ChecklistItem[] }> = []
     for (const s of STAGE_ORDER) {
@@ -689,7 +681,8 @@ export function ChecklistPanel({ documentId }: Props) {
   // as done — the same rule the ICH E3 tab uses.
   const completeCount = items.filter(i => i.status === 'complete').length
   const waivedCount   = items.filter(i => i.status === 'waived').length
-  // Mandatory items still pending block "Submit for review" (docs §11.3).
+  // Mandatory items still pending are only counted and shown: they no longer block "Submit for review" (the Submit
+  // panel reminds the Author instead).
   const mandatoryPendingTotal = items.filter(i => i.frameworkMandatory && i.status === 'pending').length
   // Frameworks already on this document, offered when adding an item.
   const frameworkOptions = useMemo(
@@ -932,7 +925,7 @@ export function ChecklistPanel({ documentId }: Props) {
                 <span className="text-[11px] font-semibold text-slate-700">{t('page.checklist_panel.stage_label')}</span>
                 <select
                   value={newItemStage}
-                  onChange={e => setNewItemStage(e.currentTarget.value as NonNullable<ChecklistItem['stage']>)}
+                  onChange={e => setNewItemStage(e.currentTarget.value as ChecklistStageKey)}
                   className="mt-1 h-8 w-full rounded border bg-white px-2 text-[12px] outline-none focus:border-blue-600"
                   style={{ borderColor: '#E2E8F0' }}
                   data-add-stage
@@ -952,7 +945,7 @@ export function ChecklistPanel({ documentId }: Props) {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => { setAddingItem(false); setNewItemText(''); setNewItemFwk('Custom'); setNewItemMandatory(false); setNewItemStage('study_start_up') }}
+                  onClick={() => { setAddingItem(false); setNewItemText(''); setNewItemFwk('Custom'); setNewItemMandatory(false); setNewItemStage('authoring') }}
                   className="rounded border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   {t('button.cancel')}
@@ -973,10 +966,23 @@ export function ChecklistPanel({ documentId }: Props) {
         {/* Removed items — kept visible to the whole team, set apart from the live list */}
         {removedItems.length > 0 && (
           <div className="border-t border-slate-200 pb-3" data-removed-items>
-            <p className="px-4 pt-3 pb-1.5 font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">
+            <button
+              type="button"
+              onClick={() => setRemovedOpen(o => !o)}
+              aria-expanded={removedOpen}
+              className="flex w-full items-center gap-2 px-4 pt-3 pb-1.5 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500 hover:text-slate-700"
+              data-removed-items-toggle
+            >
+              <svg
+                width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"
+                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                className={`flex-none transition-transform ${removedOpen ? 'rotate-90' : ''}`}
+              >
+                <path d="M4.5 2.5 8 6l-3.5 3.5" />
+              </svg>
               {t('page.checklist_panel.removed_items_header', { count: removedItems.length })}
-            </p>
-            {removedItems.map(item => (
+            </button>
+            {removedOpen && removedItems.map(item => (
               <div key={item.id} className="border-b px-4 py-2" style={{ borderColor: '#F1F5F9' }} data-removed-item={item.id}>
                 <p className="text-[12px] text-slate-500 line-through">{item.text}</p>
                 <p className="text-[11px] text-slate-500">

@@ -12,6 +12,7 @@ import { useCurrentUser } from '../../hooks'
 import { isReadOnlyUser, rolesOf } from '../../config/roles'
 import { documentRaciKey } from './MyRaciRole'
 import { isSequentialReview, reviewersAhead } from './reviewTurn'
+import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
 
 // Only Reviewers (C) are counted: QC is not part of the review.
 const REVIEW_LETTERS = new Set(['C'])
@@ -83,6 +84,7 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
       qc.invalidateQueries({ queryKey: ['document', documentId] })
       qc.invalidateQueries({ queryKey: ['document-audit', documentId] })
       qc.invalidateQueries({ queryKey: ['signature-chains-list', documentId] })
+      qc.invalidateQueries({ queryKey: ['signatures', 'chains', documentId] })   // the E-Signature page's list
       qc.invalidateQueries({ queryKey: ['signature-chain', documentId] })
       if (projectId) qc.invalidateQueries({ queryKey: ['documents', projectId] })
     },
@@ -136,9 +138,7 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
           <span className="flex items-center gap-2" data-review-confirm>
             <span className="text-[12px] text-slate-600">{t(signsOnDone ? 'page.reviewer_view.complete_confirm_sign' : 'page.reviewer_view.complete_confirm')}</span>
             {signsOnDone && (
-              <input
-                type="password"
-                autoComplete="current-password"
+              <SigningPasswordInput
                 autoFocus
                 value={password}
                 onChange={e => setPassword(e.target.value)}

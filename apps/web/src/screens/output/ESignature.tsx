@@ -26,6 +26,7 @@ import { useSignatureAccess } from './useSignatureAccess'
 import { useCanEditDocument } from '../../hooks/useCanEditDocument'
 import { useDocumentTabAccess } from '../../hooks/useDocumentTabAccess'
 import { chooseActiveRole } from '../../config/activeRole'
+import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
 import { PLATFORM_USER_ROLE_LABEL } from '@platform/types'
 
 // Signer avatar palette (matches Pattern 7). A signer's colour comes from their initials, so it is stable.
@@ -309,10 +310,8 @@ function YouPanel({ record, credential, onCredential, error }: {
 
       <div className="flex flex-col gap-2">
         <label htmlFor="sig-password" className="text-xs font-semibold text-slate-500">{t('page.e_signature.password_label')}</label>
-        <input
+        <SigningPasswordInput
           id="sig-password"
-          type="password"
-          autoComplete="current-password"
           value={credential}
           onChange={e => onCredential(e.target.value)}
           placeholder={t('page.e_signature.password_placeholder')}
@@ -373,6 +372,17 @@ export function ESignature() {
   const chain: SignatureChain | undefined =
     chains.find(c => c.status === 'initiated' || c.status === 'in_progress') ?? chains[0]
   const chainActive = chain?.status === 'initiated' || chain?.status === 'in_progress'
+  // The chain is re-read while it runs (useSignatureChains). When it moves (a signature recorded, the chain
+  // complete or cancelled) the document's own status — "Pending signature" → "Signed" — is re-read too.
+  const chainMoves = `${chain?.id ?? ''}:${chain?.status ?? ''}:${(chain?.records ?? []).filter(r => r.status === 'signed').length}`
+  const seenChainMoves = useRef(chainMoves)
+  useEffect(() => {
+    if (seenChainMoves.current === chainMoves) return
+    seenChainMoves.current = chainMoves
+    void qc.invalidateQueries({ queryKey: ['document', documentId] })
+    void qc.invalidateQueries({ queryKey: ['document-raci', documentId] })
+    void qc.invalidateQueries({ queryKey: ['documents'] })
+  }, [chainMoves, documentId, qc])
   // Signed as work finishes: a record exists only once someone has signed, so the people still to sign (from the
   // API's pendingSigners) are shown as rows still awaiting. Authors sign with Submit for review and Reviewers
   // with Mark review done, never from this page; an Approver's own row points to Approve & E-sign.

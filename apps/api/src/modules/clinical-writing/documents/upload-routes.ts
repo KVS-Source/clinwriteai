@@ -27,6 +27,7 @@ import { isSupportedSourceFile, SUPPORTED_SOURCE_LABEL } from '../../platform/up
 import { SOURCE_CATEGORIES, suggestSourceCategory } from './source-categories.js'
 import { classifySourceUpload } from './source-classifier.js'
 import { inspectSource } from './source-inspect.js'
+import { SOURCE_ROLES } from './source-check.js'
 import { PROJECT_CLOSED, projectIsClosed } from '../../projects/closed.js'
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024   // 50 MB per API contract
@@ -47,6 +48,9 @@ const saveSchema = z.object({
   origin: z.string().trim().max(200).optional(),
   version: z.string().trim().max(50).optional(),
   overrides: z.array(z.string()).default([]),
+  /** Evidence (facts are drafted from it and cited) or Example (layout and wording only). Kept in `classification`
+   *  as `sourceRole`; a new document starts each source with this role (the writer can still change it there). */
+  role: z.enum(SOURCE_ROLES).optional(),
 })
 
 // Heuristic-based classification. Returns a reasonable guess based on the filename.
@@ -213,6 +217,9 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
         sourceCategory: parsed.data.category,
         origin: parsed.data.origin || null,
         version: parsed.data.version || null,
+        ...(parsed.data.role ? {
+          classification: { ...((upload.classification && typeof upload.classification === 'object' && !Array.isArray(upload.classification)) ? upload.classification as Record<string, unknown> : {}), sourceRole: parsed.data.role },
+        } : {}),
       },
     })
 
@@ -227,13 +234,14 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
         fileName: saved.fileName,
         category: parsed.data.category,
         origin: parsed.data.origin ?? null,
+        role: parsed.data.role ?? null,
         originalClassification: upload.classification,
         overrides: parsed.data.overrides,
       },
       ipAddress: request.ip ?? null,
     })
 
-    return reply.code(200).send({ id: saved.id, title: saved.title, category: saved.sourceCategory, origin: saved.origin, version: saved.version })
+    return reply.code(200).send({ id: saved.id, title: saved.title, category: saved.sourceCategory, origin: saved.origin, version: saved.version, role: parsed.data.role ?? null })
   })
 
   app.post('/:projectId/documents/confirm-classification', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {

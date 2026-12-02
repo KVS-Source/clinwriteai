@@ -196,6 +196,17 @@ describe('saving (editing) and deleting a source', () => {
     await pending.app.close()
   })
 
+  it('saving keeps the Source Role chosen at upload, in the classification', async () => {
+    const b = await build({ letters: ['R'] })
+    const res = await b.app.inject({ method: 'POST', url: `/projects/${P}/source-documents/up-1/save`, payload: { title: 'Sample', category: 'protocol', role: 'example' } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().role).toBe('example')
+    expect(b.writes.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ classification: { sourceRole: 'example' } }) }))
+    const bad = await b.app.inject({ method: 'POST', url: `/projects/${P}/source-documents/up-1/save`, payload: { title: 'Sample', category: 'protocol', role: 'other' } })
+    expect(bad.statusCode).toBe(400)
+    await b.app.close()
+  })
+
   it('a PM can finish or cancel their own upload', async () => {
     const mine = { role: 'pm' as const, uploadStatus: 'pending_classification', uploadedBy: ME }
     const a = await build(mine)

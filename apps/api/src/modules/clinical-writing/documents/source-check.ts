@@ -28,12 +28,15 @@ export interface SourceFileCheck {
   exampleReason:    string | null
   study:            SourceStudy | null
   duplicateOf:      { id: string; title: string } | null
+  /** The role chosen when the file was saved to the library; null when none was chosen. */
+  sourceRole:       SourceRole | null
 }
 
 export function fileCheckOf(classification: unknown): SourceFileCheck | null {
   const c = (classification && typeof classification === 'object' ? classification : {}) as Record<string, unknown>
   const inspection = c.inspection as SourceInspection | undefined
-  if (!inspection && c.looksLikeExample === undefined) return null
+  const sourceRole = (SOURCE_ROLES as readonly unknown[]).includes(c.sourceRole) ? c.sourceRole as SourceRole : null
+  if (!inspection && c.looksLikeExample === undefined && !sourceRole) return null
   const study = c.study as SourceStudy | undefined
   return {
     usable:           inspection ? inspection.usable : null,
@@ -43,6 +46,7 @@ export function fileCheckOf(classification: unknown): SourceFileCheck | null {
     exampleReason:    typeof c.exampleReason === 'string' ? c.exampleReason : null,
     study:            study ?? null,
     duplicateOf:      (c.duplicateOf as SourceFileCheck['duplicateOf']) ?? null,
+    sourceRole,
   }
 }
 

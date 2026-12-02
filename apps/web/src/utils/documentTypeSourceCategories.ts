@@ -16,13 +16,13 @@
 export const SOURCE_CATEGORIES_BY_DOC_TYPE: Record<string, readonly string[]> = {
   'csr-full':             ['protocol', 'sap', 'tlf', 'crf', 'lab_data'],
   'csr-synopsis':         ['protocol', 'sap', 'tlf'],
-  'protocol':             ['ib', 'regulatory'],
-  'protocol-amendment':   ['protocol', 'regulatory'],
-  'ib':                   ['csr', 'regulatory'],
-  'icf':                  ['protocol', 'icf', 'regulatory'],
-  'safety-narrative':     ['crf', 'lab_data'],
-  'dsur':                 ['csr', 'protocol', 'regulatory'],
-  'end-of-study-summary': ['csr'],
+  'protocol':             ['protocol', 'ib', 'csr', 'regulatory'],
+  'protocol-amendment':   ['protocol', 'regulatory', 'ib'],
+  'ib':                   ['csr', 'regulatory', 'ib'],
+  'icf':                  ['protocol', 'icf', 'ib'],
+  'safety-narrative':     ['crf', 'lab_data', 'protocol'],
+  'dsur':                 ['csr', 'protocol', 'regulatory', 'ib'],
+  'end-of-study-summary': ['csr', 'protocol', 'tlf'],
   'patient-narrative':    ['crf', 'lab_data'],
 }
 

@@ -167,8 +167,13 @@ export function NewDocumentForm({
   const recommendedSet = useMemo(() => new Set(recommendedCategories ?? []), [recommendedCategories])
 
   const term = sourceSearch.trim().toLowerCase()
+  // Until the writer searches or filters, the list shows only the sources suggested for the chosen document type.
+  // Any search or filter looks across every source in the library, whatever the type.
+  const filtersInUse = term !== '' || categoryFilter !== 'all' || roleFilter !== 'all'
+  const showSuggestedOnly = !filtersInUse && recommendedCategories !== null
   const filteredSources = sources.filter(s =>
-    (categoryFilter === 'all' || s.category === categoryFilter)
+    (!showSuggestedOnly || recommendedSet.has(s.category))
+    && (categoryFilter === 'all' || s.category === categoryFilter)
     && (roleFilter === 'all' || roleOf(s.id) === roleFilter)
     && (!term || `${s.title} ${s.fileName}`.toLowerCase().includes(term)))
   const categoryOptions = useMemo(
@@ -570,12 +575,26 @@ export function NewDocumentForm({
               </div>
             )}
 
+            {sources.length > 0 && recommendedCategories && (
+              <div
+                className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
+                data-banner="suggested-sources"
+              >
+                {t('page.new_document.suggested_sources', {
+                  type: selectedTypeMeta?.label ?? type,
+                  categories: recommendedCategories.map(c => sourceCategoryLabel(c)).join(', '),
+                })}
+              </div>
+            )}
+
             {filteredSources.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-5 text-center">
                 <p className="text-[12px] text-slate-600">
                   {sources.length === 0
                     ? t('page.new_document.no_sources_library')
-                    : t('page.new_document.no_sources_match')}
+                    : showSuggestedOnly
+                      ? t('page.new_document.no_suggested_sources')
+                      : t('page.new_document.no_sources_match')}
                 </p>
               </div>
             ) : (

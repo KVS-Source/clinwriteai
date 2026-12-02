@@ -1363,6 +1363,8 @@
       "select_all": "すべて選択",
       "showing_count": "{{total}}件中{{shown}}件を表示",
       "no_sources_match": "一致するソースはありません",
+      "suggested_sources": "{{type}} では、{{categories}} の文書が推奨されます。",
+      "no_suggested_sources": "このプロジェクトには推奨される種類のソースがありません。上の検索またはフィルターを使うと、すべてのソースが表示されます。",
       "select_one_source_hint":   "続行するには、少なくとも 1 つのソースを選択してください。",
       "selected_count_one":       "{{count}} 件選択済み",
       "selected_count_other":     "{{count}} 件選択済み",

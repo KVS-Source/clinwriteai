@@ -60,6 +60,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
   const written: string[] = []
   const updates: Array<Record<string, unknown>> = []
   const notifications: Array<Record<string, unknown>> = []
+  const aiCalls: Array<Record<string, unknown>> = []
   const prisma = {
     document: {
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { updates.push(data); return {} }),
@@ -81,6 +82,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
     projectMember: { findMany: async () => [{ userId: 'pm-1' }, { userId: 'pm-2' }] },
     notification: { create: async ({ data }: { data: Record<string, unknown> }) => { notifications.push(data); return {} } },
     aiSectionDraftTrace: { create: async () => ({}) },
+    aiCallRecord: { create: async ({ data }: { data: Record<string, unknown> }) => { aiCalls.push(data); return {} } },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prisma),
   }
   const enqueue = vi.fn()
@@ -88,6 +90,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
     written,
     updates,
     notifications,
+    aiCalls,
     enqueue,
     done: handleAiInitialDraft(
       { data: { documentId: 'd', versionId: 'v', projectId: 'p', type: 'protocol', sourceUploadIds: ['u1'], assigneeId: 'u', actorId: 'u' } } as never,
@@ -121,6 +124,28 @@ describe('drafting with the Protocol build plan', () => {
     expect(updates.map(u => u.aiDraftState).filter(Boolean)).toContain('failed')
     expect(updates.map(u => u.aiDraftState)).not.toContain('validating')
     expect(enqueue).not.toHaveBeenCalled()
+  })
+
+  it('every AI call the drafter makes is in ai_call_records (AI Usage Report): priced, and a refused one as failed', async () => {
+    state.pdf = await pdf(['Protocol MP-301 is a study of Moonazumab in adults with moderate asthma.'])
+    state.factAnswer = JSON.stringify([{ key: 'protocol_number', value: 'MP-301', source: 1, page: 1, quote: 'Protocol MP-301 is a study of Moonazumab' }])
+    const ok = run(2)
+    await ok.done
+    const facts = ok.aiCalls.filter(c => c.intent === 'draft_fact_sheet')
+    expect(facts).toHaveLength(1)
+    // 100 in / 50 out on claude-sonnet-4-6 at $3 / $15 per 1M.
+    expect(facts[0]).toMatchObject({ module: 'A', projectId: 'p', actorId: 'u', documentId: 'd', documentVersionId: 'v', model: 'claude-sonnet-4-6', inputTokens: 100, outputTokens: 50, costUsd: 0.00105, errorCode: null, rateCardVersionId: 'rc' })
+    const sections = ok.aiCalls.filter(c => c.intent === 'draft_section')
+    expect(sections).toHaveLength(53)                                                        // one per section drafted
+    expect(sections[0]).toMatchObject({ sectionId: 's3.1', inputTokens: 10, outputTokens: 5, errorCode: null })
+
+    state.calls.length = 0
+    state.outOfCredit = true
+    const refused = run(2)
+    await refused.done
+    expect(refused.aiCalls.filter(c => c.intent === 'draft_section')).toEqual([
+      expect.objectContaining({ errorCode: 'provider_err', inputTokens: 0, outputTokens: 0, costUsd: 0 }),
+    ])
   })
 
   it('drafts in the plan’s order, gives each section what it depends on, and leaves headings and References alone', async () => {

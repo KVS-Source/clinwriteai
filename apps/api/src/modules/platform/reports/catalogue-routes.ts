@@ -27,7 +27,8 @@ import { billingPeriod } from '../subscriptions/usage.js'
 const REPORTS = [
   { id: 'rpt-001', type: 'project-summary',        label: 'Project Summary Report',        description: 'Each project you manage — status, therapeutic area, phase, and its documents: signed, in progress and overdue' },
   { id: 'rpt-002', type: 'module-activity',        label: 'Module Activity Report',        description: 'Clinical Writing documents created or updated in the date range' },
-  { id: 'rpt-003', type: 'ai-usage',               label: 'AI Usage Report',               description: 'Clinical Writing AI calls in the date range — model, tokens and cost' },
+  { id: 'rpt-003', type: 'ai-usage',               label: 'AI Usage Report',               description: 'Clinical Writing AI use per project in the date range — calls, tokens and cost for each project' },
+  { id: 'rpt-004', type: 'ai-usage-calls',         label: 'AI Usage by Call',              description: 'Every Clinical Writing AI call in the date range — project, model, purpose, user, tokens and cost' },
 ] as const
 
 type ReportType = (typeof REPORTS)[number]['type']
@@ -35,6 +36,21 @@ const REPORT_TYPES = REPORTS.map(r => r.type) as [ReportType, ...ReportType[]]
 
 // AI calls made in Clinical Writing (AiCallRecord.module).
 const CLINICAL_WRITING_AI = { module: 'A' }
+
+// AI Usage Report: the drafter's own calls (apps/worker ai-call-record.ts) in words; other purposes show as stored.
+const AI_PURPOSE: Record<string, string> = {
+  draft_section:       'section draft',
+  draft_fact_sheet:    'study fact sheet',
+  validation_critique: 'validation check',
+}
+
+// errorCode on an AiCallRecord: null = the call succeeded; otherwise it was refused, failed or stopped, with no tokens.
+function aiCallStatus(errorCode: string | null): string {
+  if (!errorCode) return 'ok'
+  if (errorCode === 'rate_limited') return 'refused: spend cap'
+  if (errorCode === 'cancelled') return 'stopped'
+  return 'failed'
+}
 
 const rangeSchema = z.object({
   format:   z.enum(['csv', 'pdf']).default('csv'),
@@ -156,6 +172,15 @@ export const reportsCatalogueRoutes: FastifyPluginAsync = async (app) => {
 
   // The rows of one report for the PM's projects (Clinical Writing only), shared by the on-screen view and the
   // PDF / CSV download so both always say the same thing. `summary` is the headline figures above the table.
+  // Clinical Writing AI calls on the given projects in the range, newest first (both AI usage reports).
+  function aiCallsInRange(inProjects: { projectId: { in: string[] } }, from: Date, to: Date) {
+    return app.prisma.aiCallRecord.findMany({
+      where: { ...inProjects, ...CLINICAL_WRITING_AI, createdAt: { gte: from, lte: to } },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true, projectId: true, model: true, intent: true, inputTokens: true, outputTokens: true, costUsd: true, actorId: true, errorCode: true },
+    })
+  }
+
   async function buildReport(type: ReportType, user: AuthenticatedUser, from: Date, to: Date) {
     const projectIds = await managedProjectIds(app.prisma, user)
     const inProjects = { projectId: { in: projectIds } }
@@ -212,23 +237,64 @@ export const reportsCatalogueRoutes: FastifyPluginAsync = async (app) => {
         ]
         break
       }
-      // PRD sPM16: AI usage — tokens, cost and the model breakdown.
+      // PRD sPM16: AI usage, consolidated per project — what each project spent on AI (AI cost belongs to the
+      // project, not to the AI provider account). One row per project the PM manages; projects with no AI use show 0.
       case 'ai-usage': {
-        const calls = await app.prisma.aiCallRecord.findMany({
-          where: { ...inProjects, ...CLINICAL_WRITING_AI, createdAt: { gte: from, lte: to } },
-          orderBy: { createdAt: 'desc' },
-          select: { createdAt: true, model: true, intent: true, inputTokens: true, outputTokens: true, costUsd: true, actorId: true },
-        })
-        const actors = await app.prisma.user.findMany({ where: { id: { in: [...new Set(calls.map(c => c.actorId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } })
+        const [projects, calls] = await Promise.all([
+          app.prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } }),
+          aiCallsInRange(inProjects, from, to),
+        ])
+        const per = new Map<string, { calls: number; failed: number; input: number; output: number; cost: number; last: Date | null }>()
+        for (const c of calls) {
+          if (!c.projectId) continue
+          const p = per.get(c.projectId) ?? { calls: 0, failed: 0, input: 0, output: 0, cost: 0, last: null }
+          p.calls++
+          if (c.errorCode) p.failed++
+          p.input += c.inputTokens
+          p.output += c.outputTokens
+          p.cost += Number(c.costUsd)
+          if (!p.last || c.createdAt > p.last) p.last = c.createdAt
+          per.set(c.projectId, p)
+        }
+        const totalCost = [...per.values()].reduce((n, p) => n + p.cost, 0)
+        const totalTokens = [...per.values()].reduce((n, p) => n + p.input + p.output, 0)
+        const failed = calls.filter(c => c.errorCode).length
+        header = ['Project', 'AI calls', 'Failed calls', 'Input tokens', 'Output tokens', 'Cost (USD)', 'Share of cost', 'Last AI call']
+        rows = projects
+          .map(pr => ({ pr, u: per.get(pr.id) ?? { calls: 0, failed: 0, input: 0, output: 0, cost: 0, last: null } }))
+          .sort((a, b) => b.u.cost - a.u.cost || b.u.calls - a.u.calls || a.pr.name.localeCompare(b.pr.name))
+          .map(({ pr, u }) => [
+            pr.name, u.calls, u.failed, u.input, u.output, u.cost.toFixed(4),
+            totalCost > 0 ? `${((u.cost / totalCost) * 100).toFixed(1)}%` : '0.0%',
+            u.last,
+          ])
+        summary = [
+          { label: 'Projects using AI', value: `${[...per.values()].filter(p => p.calls > 0).length} of ${projects.length}` },
+          { label: 'AI calls', value: failed ? `${calls.length} (${failed} failed)` : calls.length },
+          { label: 'Tokens', value: totalTokens.toLocaleString('en-US') },
+          { label: 'Cost', value: `$${totalCost.toFixed(2)}` },
+        ]
+        break
+      }
+      // Every AI call behind the per-project figures, with its project.
+      case 'ai-usage-calls': {
+        const calls = await aiCallsInRange(inProjects, from, to)
+        const [actors, projects] = await Promise.all([
+          app.prisma.user.findMany({ where: { id: { in: [...new Set(calls.map(c => c.actorId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } }),
+          app.prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } }),
+        ])
         const nameOf = new Map(actors.map(a => [a.id, a.name]))
-        header = ['When', 'Model', 'Purpose', 'User', 'Input tokens', 'Output tokens', 'Cost (USD)']
-        rows = calls.map(c => [c.createdAt, c.model, c.intent, (c.actorId && nameOf.get(c.actorId)) ?? '', c.inputTokens, c.outputTokens, Number(c.costUsd).toFixed(4)])
+        const projectOf = new Map(projects.map(p => [p.id, p.name]))
+        header = ['When', 'Project', 'Model', 'Purpose', 'Status', 'User', 'Input tokens', 'Output tokens', 'Cost (USD)']
+        rows = calls.map(c => [c.createdAt, (c.projectId && projectOf.get(c.projectId)) ?? '', c.model, AI_PURPOSE[c.intent] ?? c.intent, aiCallStatus(c.errorCode), (c.actorId && nameOf.get(c.actorId)) ?? '', c.inputTokens, c.outputTokens, Number(c.costUsd).toFixed(4)])
         const tokens = calls.reduce((n, c) => n + c.inputTokens + c.outputTokens, 0)
         const cost = calls.reduce((n, c) => n + Number(c.costUsd), 0)
+        const failed = calls.filter(c => c.errorCode).length
         const byModel = new Map<string, number>()
         for (const c of calls) byModel.set(c.model, (byModel.get(c.model) ?? 0) + 1)
         summary = [
-          { label: 'AI calls', value: calls.length },
+          // A refused or failed call is still an AI call made (0 tokens, no cost); say how many there were.
+          { label: 'AI calls', value: failed ? `${calls.length} (${failed} failed)` : calls.length },
           { label: 'Tokens', value: tokens.toLocaleString('en-US') },
           { label: 'Cost', value: `$${cost.toFixed(2)}` },
           { label: 'Models', value: [...byModel].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${m} (${n})`).join(', ') || '—' },

@@ -47,6 +47,7 @@ import { stripOwnHeading } from './strip-own-heading.js'
 import { resolveForDocument, renderPolicyPromptBlock, SECTION_GROUNDING_RULES, type PolicyRowForAi } from './policy-prompt.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
+import { recordAiCall } from './ai-call-record.js'
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
 import type { JobHandler } from './types.js'
 
@@ -714,6 +715,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // --- AI cost limit (set by the PM at New Document) --------------------------
   // Before each AI call: would what has been spent plus a call like the last one pass the limit? Then pause.
   const costGuard = await loadCostGuard(prisma, documentId)
+  // Each AI call is also written to ai_call_records (AI Usage Report, plan usage) — ai-call-record.ts.
+  const callScope = { documentId, projectId: job.data.projectId, actorId: job.data.actorId, documentVersionId: versionId ?? null }
   // Where Resume picks up (read by the API's resume route): a re-draft from the validation loop continues with the
   // sections it had not yet written, then that loop's next pass. A full draft simply runs again (it keeps every
   // section that has text).
@@ -752,10 +755,17 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         await pauseForCost(0)
         return { documentId, sectionsTotal: sections.length, drafted: 0, skipped: 0, errored: [] }
       }
+      const factCallStartMs = Date.now()
+      let factCallRecorded = false
       try {
         const result = await extractFactSheet({
           apiKey, model: resolvedModel, sourceBlocks, fields: buildPlan.factSheet.fields, indexed,
           abortSignal: abortController.signal,
+        })
+        factCallRecorded = true
+        await recordAiCall(prisma, log, {
+          ...callScope, intent: 'draft_fact_sheet', model: resolvedModel, latencyMs: Date.now() - factCallStartMs,
+          inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens,
         })
         costGuard?.add({ model: resolvedModel, inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens })
         factSheet = { extractedAt: new Date().toISOString(), model: resolvedModel, sourceIds: sourcePdfs.map(p => p.id), facts: result.facts }
@@ -767,6 +777,12 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           },
         })
       } catch (err) {
+        if (!factCallRecorded) {
+          await recordAiCall(prisma, log, {
+            ...callScope, intent: 'draft_fact_sheet', model: resolvedModel, latencyMs: Date.now() - factCallStartMs,
+            errorCode: abortController.signal.aborted ? 'cancelled' : 'provider_err',
+          })
+        }
         if (abortController.signal.aborted) {
           await steps.emit('job_cancelled', 'Writer stopped the draft while the study fact sheet was being made.', {})
           return { documentId, sectionsTotal: sections.length, drafted: 0, skipped: 0, errored: [] }
@@ -911,6 +927,9 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       await pauseForCost(report.drafted)
       return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
     }
+    const sectionCallStartMs = Date.now()
+    let sectionCallStarted = false
+    let sectionCallRecorded = false
     try {
       await steps.emit('section_start',
         `§${sec.number} ${sec.title} — starting AI call with ${sourcePdfs.length} source${sourcePdfs.length === 1 ? '' : 's'}.`, {
@@ -921,6 +940,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       const sectionTemplateInstructions = row.templateInstructions ?? null
       const sectionTemplateGuidance     = row.templateGuidance     ?? null
       const sectionStartMs = Date.now()
+      sectionCallStarted = true
       const { contentHtml, engine, inputTokens, cachedTokens, outputTokens, usedSources, promptChars } = await draftSection({
         section: sec, sources, sourcePdfs, docType: type, model: resolvedModel, aiInstructions, policy,
         sourceBlocks: blocksFor(sec.title, `${sectionTemplateInstructions ?? ''} ${sectionTemplateGuidance ?? ''}`),
@@ -934,6 +954,13 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         abortSignal: abortController.signal,
       })
       const sectionElapsedMs = Date.now() - sectionStartMs
+      sectionCallRecorded = true
+      if (engine !== 'stub') {
+        await recordAiCall(prisma, log, {
+          ...callScope, intent: 'draft_section', model: resolvedModel, sectionId: sec.id, latencyMs: sectionElapsedMs,
+          inputTokens, cachedTokens, outputTokens,
+        })
+      }
       const tbdItems = extractMissingItems(contentHtml)
       await steps.emit('section_response',
         `§${sec.number} drafted in ${(sectionElapsedMs / 1000).toFixed(1)}s — ${contentHtml.length.toLocaleString()} chars${tbdItems.length ? `, ${tbdItems.length} TBD${tbdItems.length === 1 ? '' : 's'} left` : ', no TBDs'}. Tokens: ${inputTokens.toLocaleString()} in / ${outputTokens.toLocaleString()} out.`, {
@@ -1038,6 +1065,13 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           details:   { ichStatus: nextStatus, outputChars: contentHtml.length, tbdCount: placeholderCount, model: engine === 'stub' ? 'stub' : resolvedModel },
         })
     } catch (err) {
+      // The AI call itself failed or was stopped (not a later write): record it, with no tokens, like the gateway.
+      if (sectionCallStarted && !sectionCallRecorded && apiKey) {
+        await recordAiCall(prisma, log, {
+          ...callScope, intent: 'draft_section', model: resolvedModel, sectionId: sec.id, latencyMs: Date.now() - sectionCallStartMs,
+          errorCode: abortController.signal.aborted ? 'cancelled' : 'provider_err',
+        })
+      }
       // Writer hit Stop while the SDK was mid-call. Don't log this as a
       // section failure — the next loop iteration's cancellation check
       // would exit anyway, but breaking here is cleaner (no "section

@@ -44,6 +44,7 @@ import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind } from './s
 import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
+import { recordAiCall } from './ai-call-record.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
 import type { JobHandler } from './types.js'
 
@@ -211,6 +212,9 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
     })
     return { documentId, iteration, paused: 'cost_limit' }
   }
+  // The critique call is also written to ai_call_records (AI Usage Report, plan usage) — ai-call-record.ts.
+  let critiqueStartMs = 0
+  let critiqueRecorded = false
   if (apiKey && hasDraftedContent) {
     try {
       const project = await prisma.project.findUnique({
@@ -228,6 +232,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         select: { aiInstructions: true, factSheet: true },
       })
       const aiInstructions = docRow?.aiInstructions?.trim() || null
+      critiqueStartMs = Date.now()
       const { flags: aiFlagged, inputTokens: inTok, outputTokens: outTok } = await runLlmChecks({
         apiKey,
         model:     modelUsed,
@@ -236,6 +241,12 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         sourcePdfs,
         aiInstructions,
         factSheet: asFactSheet(docRow?.factSheet),
+      })
+      critiqueRecorded = true
+      await recordAiCall(prisma, log, {
+        documentId, projectId: job.data.projectId, actorId: job.data.actorId, documentVersionId: versionId ?? null,
+        intent: 'validation_critique', model: modelUsed, latencyMs: Date.now() - critiqueStartMs,
+        inputTokens: inTok, outputTokens: outTok,
       })
       for (const flag of aiFlagged) {
         const bucket = flagsBySection.get(flag.sectionId)
@@ -258,6 +269,12 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
           },
         })
     } catch (err) {
+      if (critiqueStartMs && !critiqueRecorded && modelUsed) {
+        await recordAiCall(prisma, log, {
+          documentId, projectId: job.data.projectId, actorId: job.data.actorId, documentVersionId: versionId ?? null,
+          intent: 'validation_critique', model: modelUsed, latencyMs: Date.now() - critiqueStartMs, errorCode: 'provider_err',
+        })
+      }
       const message = err instanceof Error ? err.message : String(err)
       // Out of credit, or the key is refused: the re-drafts this pass would queue are refused too. End as failed.
       const accountIssue = providerAccountProblem(err)

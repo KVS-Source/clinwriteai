@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { raciApi, type DocumentRaciRow } from '../../api/raci'
 import { ApiError } from '../../api/client'
+import { runningWorkflowChain, signaturesApi } from '../../api/signatures'
 import { useCurrentUser } from '../../hooks'
 import { fromSQLEnum } from '../../utils/enumConvert'
 import type { Document, DocumentStatus } from '@platform/types'
@@ -47,6 +48,15 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
     retry:    false,
   })
   const row = useMemo(() => pickRow(raci.data ?? [], me?.id, status), [raci.data, me?.id, status])
+  // Signed as work finishes, an Approver's return sends the document back at once; on an older chain it waits for
+  // the other Approvers. Only an Approver at signature needs to know which, for the dialog's explanation.
+  const chains = useQuery({
+    queryKey: ['signature-chains-list', documentId],
+    queryFn:  () => signaturesApi.listChains(documentId),
+    retry:    false,
+    enabled:  row?.letter === 'A' && status === 'pending-signature',
+  })
+  const returnsAtOnce = !!runningWorkflowChain(chains.data)
 
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
@@ -106,7 +116,7 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
               {row.letter === 'C' && (status === 'in-review' || status === 'crm-in-progress')
                 ? t('page.reviewer_view.return_doc_explainer_reviewer')
                 : row.letter === 'A' && status === 'pending-signature'
-                  ? t('page.reviewer_view.return_doc_explainer_approver')
+                  ? t(returnsAtOnce ? 'page.reviewer_view.return_doc_explainer_approver_workflow' : 'page.reviewer_view.return_doc_explainer_approver')
                   : t('page.reviewer_view.return_doc_explainer')}
             </p>
             <label htmlFor="return-doc-note" className="mt-4 block text-[12px] font-semibold text-slate-700">

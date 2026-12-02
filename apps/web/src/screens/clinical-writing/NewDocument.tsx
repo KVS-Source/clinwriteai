@@ -511,6 +511,8 @@ export function NewDocumentForm({
 
             {sources.length > 0 && (
               <div className="flex flex-col gap-2">
+                {/* Always one row. Each dropdown is sized to show its own label in full ("Document type", "Source Role");
+                    the search takes the rest, so it is the one that grows or shrinks as the panel is dragged. */}
                 <div className="flex gap-2" data-source-filters>
                   <input
                     type="search"
@@ -521,14 +523,14 @@ export function NewDocumentForm({
                     placeholder={t('page.new_document.source_search_placeholder')}
                     aria-label={t('page.new_document.source_search_placeholder')}
                     maxLength={200}
-                    className="h-8 min-w-0 flex-1 rounded-md border border-slate-300 px-2 text-[12px]"
+                    className="h-8 min-w-0 flex-1 truncate rounded-md border border-slate-300 px-3 text-[12px]"
                     data-field="source-search"
                   />
                   <select
                     value={categoryFilter}
                     onChange={e => setCategoryFilter(e.currentTarget.value)}
                     aria-label={t('page.new_document.document_type_filter')}
-                    className="h-8 w-32 flex-none rounded-md border border-slate-300 bg-white px-2 text-[12px]"
+                    className="h-8 w-44 flex-none truncate rounded-md border border-slate-300 bg-white px-2 text-[12px]"
                     data-field="source-category"
                   >
                     <option value="all">{t('page.new_document.document_type_filter')}</option>
@@ -538,7 +540,7 @@ export function NewDocumentForm({
                     value={roleFilter}
                     onChange={e => setRoleFilter(e.currentTarget.value as 'all' | SourceRole)}
                     aria-label={t('page.new_document.categories_filter')}
-                    className="h-8 w-28 flex-none rounded-md border border-slate-300 bg-white px-2 text-[12px]"
+                    className="h-8 w-32 flex-none truncate rounded-md border border-slate-300 bg-white px-2 text-[12px]"
                     data-field="source-role-filter"
                   >
                     <option value="all">{t('page.new_document.categories_filter')}</option>

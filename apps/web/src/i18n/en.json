@@ -1241,7 +1241,7 @@
       "step2_title": "Pick the sources this document is written from",
       "step2_hint": "Mandatory — the writer (and later, the AI drafter) uses these as evidence.",
       "no_sources_library": "This project's library has no source documents yet.",
-      "source_search_placeholder": "Search by title or file name",
+      "source_search_placeholder": "Search by name",
       "document_type_filter": "Document type",
       "categories_filter": "Source Role",
       "select_all": "Select all",

@@ -766,6 +766,8 @@ export function ClinicalWritingHome() {
         title={newDocOpen && newDocOpen.duplicateSourceId ? t('page.clinical_writing_home.duplicate_doc_panel') : t('page.clinical_writing_home.new_doc_panel')}
         subtitle={project?.shortTitle ? t('page.clinical_writing_home.project_subtitle', { project: project.shortTitle }) : undefined}
         storageKey="panel-width-new-document"
+        // Narrower than this, step 2's search + two filters can't share one row without cutting their text.
+        minWidth={520}
         closeOnOutsideClick
         // Reload the wizard's lists (source library, document templates) from the server.
         onRefresh={() => {

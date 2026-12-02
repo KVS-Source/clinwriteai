@@ -88,6 +88,8 @@ export interface SourceFileCheck {
   exampleReason:    string | null
   study:            { protocolNumber: string | null; drug: string | null; sponsor: string | null } | null
   duplicateOf:      { id: string; title: string } | null
+  /** The role chosen when the file was saved to the library (optional: files saved before it have none). */
+  sourceRole?:      SourceRole | null
 }
 
 /** The AI drafting cost estimate (POST …/documents/cost-estimate). Amounts in `currency`. */
@@ -183,6 +185,8 @@ export interface SaveSourceBody {
   origin?: string
   version?: string
   overrides?: string[]
+  /** Evidence or Example: the role a new document starts this source with. */
+  role?: SourceRole
 }
 
 export interface ReturnBaseline {

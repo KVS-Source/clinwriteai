@@ -306,6 +306,14 @@ journalctl -u platform-backup -f
 
 ---
 
+## Developers: see this server's files on localhost
+
+The API on the server uses MinIO at `127.0.0.1:9000` (Step 5) because it runs on the same machine. A developer's laptop reaches the same MinIO at `http://api.clinwrite.ai:9000` and the same database, so documents and uploads show on both sides. Without it, a local API reads its own empty MinIO and source documents show "The stored file could not be found".
+
+In `apps/api/.env` (never committed), set `BLOB_PROVIDER=s3` and the `S3_*` values from the "Staging shortcut" block at the bottom of `apps/api/.env.example`, take the secret from the shared vault item, and restart the API. The bucket is shared: uploads and deletes made from a laptop are seen by the demo too.
+
+---
+
 ## Done
 
 Demo environment is live. Hand `https://demo.clinwrite.ai` to the demo team.

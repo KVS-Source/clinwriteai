@@ -744,7 +744,7 @@ function DocumentEditorInner() {
     // of AI Chat on the right is rolled back").
     if (activePanel !== 'traceability' && activePanel !== 'audit' && activePanel !== 'comments' && activePanel !== 'sources'
       && activePanel !== 'history' && activePanel !== 'voice' && activePanel !== 'checklist'
-      && activePanel !== 'ich-e3') return
+      && activePanel !== 'ich-e3' && activePanel !== 'ai-drafting-report') return
     // The click that opened the panel is still being dispatched when this listener is added,
     // so only clicks whose mousedown we saw count.
     let pressed = false
@@ -761,7 +761,7 @@ function DocumentEditorInner() {
       pressed = true
       pressedButton = !!t?.closest('button')
       // The Comments panel follows the section you pick, so clicks in the Sections list leave it open.
-      pressedExempt = !t || !!rightPanelRef.current?.contains(t) || !!t.closest('[data-reference-dropdown], [data-slide-panel], [data-panel-trigger]')
+      pressedExempt = !t || !!rightPanelRef.current?.contains(t) || !!t.closest('[data-reference-dropdown], [data-slide-panel], [data-panel-trigger], [data-ai-debug-panel]')
         || (activePanel === 'comments' && !!t.closest('[data-section-nav]'))
       pressedInContent = !!t && !!sectionContentRef.current?.contains(t)
     }
@@ -802,6 +802,36 @@ function DocumentEditorInner() {
       window.document.removeEventListener('keydown', onKey)
     }
   }, [activePanel, setActivePanel])
+
+  // AI Debug closes on a click outside it, like the panels above. Clicks in
+  // the AI Drafting Report (when open), on a button that opens a panel, or in
+  // a dialog / menu opened from the panel keep it open.
+  useEffect(() => {
+    if (!aiDebugOpen) return
+    // Only clicks whose mousedown we saw count (the opening click is still dispatching).
+    let pressed = false
+    let pressedExempt = false
+    const exempt = (t: Element | null) => !t
+      || !!t.closest('[data-ai-debug-panel], [data-panel-trigger], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+      || (activePanel === 'ai-drafting-report' && !!rightPanelRef.current?.contains(t))
+    const onDown = (e: MouseEvent) => {
+      pressed = true
+      pressedExempt = exempt(e.target as Element | null)
+    }
+    const onClick = (e: MouseEvent) => {
+      if (!pressed) return
+      pressed = false
+      const t = e.target as Element | null
+      if (pressedExempt || (t?.isConnected && exempt(t))) return
+      setAiDebugOpen(false)
+    }
+    window.document.addEventListener('mousedown', onDown, true)
+    window.document.addEventListener('click', onClick)
+    return () => {
+      window.document.removeEventListener('mousedown', onDown, true)
+      window.document.removeEventListener('click', onClick)
+    }
+  }, [aiDebugOpen, activePanel, setAiDebugOpen])
 
   const onSectionContentClick = (e: React.MouseEvent) => {
     // Don't hijack text selection. A plain click on referenced text opens the
@@ -892,11 +922,13 @@ function DocumentEditorInner() {
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="min-w-0 max-w-full truncate text-base font-bold tracking-tight text-slate-900">{document.title}</h1>
             <span className="flex-none"><StatusPill status={document.status} size="sm" /></span>
-            <AiConfidenceChip
-              state={aiState}
-              summary={aiDraft.summary}
-              onClick={() => setActivePanel('ai-drafting-report')}
-            />
+            <span className="contents" data-panel-trigger>
+              <AiConfidenceChip
+                state={aiState}
+                summary={aiDraft.summary}
+                onClick={() => setActivePanel('ai-drafting-report')}
+              />
+            </span>
             {/* AI debug panel — exposes the full provenance (policy pins,
                 AI prompt record, BP record, sources + would-drop reasons,
                 per-section confidence, audit tail) with a Copy button so
@@ -906,6 +938,7 @@ function DocumentEditorInner() {
               onClick={() => setAiDebugOpen(true)}
               className="flex-none rounded-md border border-slate-300 bg-white px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-600 hover:bg-slate-50"
               data-action="open-ai-debug"
+              data-panel-trigger
               title="Open the AI provenance panel for this document (policy + sources + confidence + audit)."
             >
               AI debug

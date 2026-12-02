@@ -104,7 +104,14 @@ export function onlyRolesIn(user: HasRoles, set: ReadonlySet<string> | readonly 
 }
 
 export function hasModuleAccess(user: AuthenticatedUser, required: ModuleKey[]): boolean {
-  if (rolesOf(user).some(r => ADMIN_ROLES.has(r as Role))) return true
+  const roles = rolesOf(user)
+  // Admin bypass — admins see every module the tenant has licensed.
+  if (roles.some(r => ADMIN_ROLES.has(r as Role))) return true
+  // PM bypass (2026-12-02) — Project Managers run the tenant account
+  // and must see every module the tenant has licensed, not just the
+  // ones listed on their per-user profile.grant. Matches the UI's
+  // ModuleGate rule so UI + API agree on who gets through.
+  if (roles.includes('pm')) return true
   if (required.length === 0) return true
   return required.some(m => user.modules.includes(m))
 }

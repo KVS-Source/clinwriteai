@@ -29,6 +29,7 @@
 // errored sections so the generic worker wrapper's log line captures
 // the useful numbers.
 
+import { providerAccountProblem } from './provider-account-problem.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
 import { extractMissingItems } from './missing-items.js'
@@ -422,7 +423,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     const iteration = job.data.nextIteration
     if (!targetSectionIds?.length || !iteration) return
     const state = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
-    if (state === 'cancelled' || state === 'paused') return
+    if (state === 'cancelled' || state === 'paused' || state === 'failed') return
     try {
       await enqueue('clinical.ai_validation_pass', {
         documentId,
@@ -717,6 +718,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // sections it had not yet written, then that loop's next pass. A full draft simply runs again (it keeps every
   // section that has text).
   const redraftedIds = new Set<string>()
+  // Set when the AI provider refused the account (out of credit, key rejected): the draft ends as failed.
+  let accountProblem: string | null = null
   const resumeAt = () => targetSectionIds?.length && job.data.nextIteration
     ? { targetSectionIds: targetSectionIds.filter(id => !redraftedIds.has(id)), nextIteration: job.data.nextIteration }
     : null
@@ -1047,12 +1050,15 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       }
       const message = err instanceof Error ? err.message : String(err)
       log.error({ documentId, sectionId: sec.id, err: message }, 'ai_initial_draft: section failed')
+      // Out of credit, or the key is refused: every later section would fail the same way. Stop here and say so.
+      const accountIssue = providerAccountProblem(err)
       await steps.emit('section_errored',
-        `§${sec.number} failed: ${message.slice(0, 200)}`, {
+        accountIssue ? `§${sec.number} not drafted. ${accountIssue}` : `§${sec.number} failed: ${message.slice(0, 200)}`, {
           sectionId: sec.id,
-          details:   { err: message },
+          details:   { err: message, ...(accountIssue && { providerAccountProblem: true }) },
         })
       report.errored.push({ sectionId: sec.id, error: message })
+      if (accountIssue) { accountProblem = accountIssue; break }
     }
   }
 
@@ -1072,6 +1078,15 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         errored:       report.errored.length,
       },
     })
+
+  // The provider refused the account: no validation pass (its AI call would be refused too). The draft is marked
+  // failed, and the status says why and what to do; Resume drafting carries on once that is fixed.
+  if (accountProblem) {
+    if (!(await draftHeld(prisma, documentId))) {
+      await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'failed' } }).catch(() => undefined)
+    }
+    return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
+  }
 
   // Stopped (the in-flight AI call is aborted and the loop breaks) or paused during the last section: the chain ends
   // here. It used to go on to set 'validating' and queue validation pass 1, which undid the Stop: the draft carried on

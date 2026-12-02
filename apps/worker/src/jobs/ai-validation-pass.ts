@@ -33,6 +33,7 @@
 //   - Each enqueued pass carries a deterministic jobId so BullMQ dedupes
 //     accidental double-fires.
 
+import { providerAccountProblem } from './provider-account-problem.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { buildSourceBlocks, inputUsage } from './source-blocks.js'
 import { asBuildPlan, headingNumbers } from './build-plan.js'
@@ -258,6 +259,17 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
+      // Out of credit, or the key is refused: the re-drafts this pass would queue are refused too. End as failed.
+      const accountIssue = providerAccountProblem(err)
+      if (accountIssue) {
+        log.warn({ documentId, iteration, err: message }, 'ai_validation_pass: provider refused the account — draft failed')
+        await steps.emit('warning', `Validation pass ${iteration} stopped. ${accountIssue}`, { details: { iteration, err: message, providerAccountProblem: true } })
+        const held = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+        if (held !== 'cancelled' && held !== 'paused') {
+          await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'failed' } }).catch(() => undefined)
+        }
+        return { documentId, iteration, failed: 'provider_account' }
+      }
       log.warn({ documentId, iteration, err: message }, 'ai_validation_pass: Claude critique failed — continuing with completeness only')
       await steps.emit('warning',
         `Pass ${iteration} critique call failed — continuing with completeness-only check. ${message.slice(0, 200)}`, {

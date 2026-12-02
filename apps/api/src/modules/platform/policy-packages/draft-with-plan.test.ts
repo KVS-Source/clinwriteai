@@ -25,7 +25,7 @@ const TEMPLATE = [
 ].map(s => ({ ...s, id: `s${s.number}` }))
 
 type Call = { temperature?: number; prompt: string; titles: string[] }
-const state = vi.hoisted(() => ({ calls: [] as Call[], pdf: Buffer.alloc(0), factAnswer: '[]' }))
+const state = vi.hoisted(() => ({ calls: [] as Call[], pdf: Buffer.alloc(0), factAnswer: '[]', outOfCredit: false }))
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class {
     messages = {
@@ -34,6 +34,10 @@ vi.mock('@anthropic-ai/sdk', () => ({
         state.calls.push({ temperature: body.temperature, prompt, titles: body.messages[0]!.content.filter(c => c.type === 'document').map(c => c.title!) })
         if (prompt.includes('Extract the key facts')) return { content: [{ type: 'text', text: state.factAnswer }], usage: { input_tokens: 100, output_tokens: 50 } }
         const n = /Draft section (\S+) /.exec(prompt)?.[1]
+        if (state.outOfCredit) {
+          // What the provider answers when the account has no credit left (seen on demo).
+          throw Object.assign(new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}'), { status: 400 })
+        }
         return { content: [{ type: 'text', text: `<!-- sources-used: 1 --><p>Facts of ${n}</p>` }], usage: { input_tokens: 10, output_tokens: 5 } }
       },
     }
@@ -79,13 +83,15 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
     aiSectionDraftTrace: { create: async () => ({}) },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prisma),
   }
+  const enqueue = vi.fn()
   return {
     written,
     updates,
     notifications,
+    enqueue,
     done: handleAiInitialDraft(
       { data: { documentId: 'd', versionId: 'v', projectId: 'p', type: 'protocol', sourceUploadIds: ['u1'], assigneeId: 'u', actorId: 'u' } } as never,
-      { prisma, log: { info() {}, warn() {}, error() {} }, enqueue: vi.fn() } as never,
+      { prisma, log: { info() {}, warn() {}, error() {} }, enqueue } as never,
     ),
   }
 }
@@ -102,7 +108,19 @@ describe('drafting with the Protocol build plan', () => {
   beforeEach(async () => {
     state.calls.length = 0
     state.factAnswer = '[]'
+    state.outOfCredit = false
     state.pdf = await pdf([''])
+  })
+
+  it('the AI account is out of credit: stops at the first section, marks the draft failed, and queues no validation', async () => {
+    state.outOfCredit = true
+    const { written, updates, enqueue, done } = run(2)
+    await done
+    expect(state.calls.filter(c => c.prompt.includes('Draft section ')).length).toBe(1)   // not one refused call per section
+    expect(written).toEqual([])
+    expect(updates.map(u => u.aiDraftState).filter(Boolean)).toContain('failed')
+    expect(updates.map(u => u.aiDraftState)).not.toContain('validating')
+    expect(enqueue).not.toHaveBeenCalled()
   })
 
   it('drafts in the plan’s order, gives each section what it depends on, and leaves headings and References alone', async () => {

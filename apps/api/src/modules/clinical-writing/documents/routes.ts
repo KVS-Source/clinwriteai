@@ -97,6 +97,7 @@ import { buildCarryPrompt } from '../carry-prompt/build.js'
 import { carryPromptEnabledFor } from '../carry-prompt/decide.js'
 import { intentToAsk, type CarrySuggestIntent } from '../carry-prompt/intent-to-ask.js'
 import { parseFlagTokens, summariseFlagTokens } from '../carry-prompt/parse.js'
+import { providerAccountProblem } from './provider-account-problem.js'
 import { draftActivity, draftProgress } from './ai-draft-progress.js'
 import { draftRollup } from './ai-draft-rollup.js'
 import { findResumePoint } from './ai-draft-resume-point.js'
@@ -1588,12 +1589,14 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       aiStubMode:         stubAllowed() && !anthropicKey,
       state:              doc.aiDraftState,
       // Why a draft that failed or was stopped ended, for the "Resume drafting" card.
+      // A provider account problem (out of credit, key refused) is said plainly, with what to do, also for
+      // drafts whose steps hold the provider's raw error ('400 {"type":"error",…credit balance is too low…}').
       stopReason:         doc.aiDraftState === 'failed' || doc.aiDraftState === 'cancelled'
-        ? (await app.prisma.aiDraftStep.findFirst({
+        ? (msg => (msg ? providerAccountProblem(msg) ?? msg : null))((await app.prisma.aiDraftStep.findFirst({
             where:   { documentId, kind: { in: ['section_errored', 'warning', 'job_cancelled'] } },
             orderBy: { id: 'desc' },
             select:  { message: true },
-          }).catch(() => null))?.message ?? null
+          }).catch(() => null))?.message ?? null)
         : null,
       confidenceOverall:  doc.aiConfidenceOverall,
       lastPassNumber:     doc.aiLastPassNumber,

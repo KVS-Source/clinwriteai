@@ -63,8 +63,8 @@ test('a PM creates a new checklist template from a CSV and the draft opens', asy
   expect(sent).toMatchObject({
     deliverableType: 'csr_synopsis',
     items: [
-      { text: 'Synopsis matches, word for word', framework: 'ICH E3', frameworkMandatory: true, ownerRaci: 'R', stage: 'reporting' },
-      { text: 'QC of tables', framework: 'SOP-QC-01', frameworkMandatory: false, ownerRaci: 'Q', stage: 'cross_functional_review' },
+      { text: 'Synopsis matches, word for word', framework: 'ICH E3', frameworkMandatory: true, ownerRaci: 'R', stage: 'authoring' },
+      { text: 'QC of tables', framework: 'SOP-QC-01', frameworkMandatory: false, ownerRaci: 'Q', stage: 'review' },
     ],
   })
   await expect(page.getByText('Synopsis matches, word for word')).toBeVisible()           // the new draft is open in the panel

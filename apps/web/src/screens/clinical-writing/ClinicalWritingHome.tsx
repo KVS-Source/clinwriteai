@@ -2,8 +2,8 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import type { Comment, Document, DocumentStage, DocumentStatus, DocumentType } from '@platform/types'
-import { DOCUMENT_STAGE_KEY, DOCUMENT_STATUS_KEY, DOCUMENT_STATUS_PLAIN_KEY, DOCUMENT_TYPE_KEY, documentStageLabel, documentTypeLabel } from '../../utils/documentLabels'
+import type { Comment, Document, DocumentLifecycleStage, DocumentStatus, DocumentType } from '@platform/types'
+import { DOCUMENT_STATUS_KEY, DOCUMENT_STATUS_PLAIN_KEY, DOCUMENT_TYPE_KEY, LIFECYCLE_STAGES, documentTypeLabel, lifecycleStageLabel, lifecycleStageOf } from '../../utils/documentLabels'
 import { documentsApi, projectsApi } from '../../api'
 import { useProjectPeople } from '../../hooks/useProjectPeople'
 import { usePlatformStore } from '../../platform/store'
@@ -29,14 +29,9 @@ import { holdsRole } from '../../config/roles'
 // Same admin set as TopNav — the session user's role is the raw API role ('tenant-admin'), demo personas use 'admin'.
 const ADMIN_ROLES: ReadonlySet<string> = new Set(['admin', 'tenant-admin', 'super-admin'])
 
-const STAGES_ORDERED: DocumentStage[] = [
-  'study-start-up',
-  'during-study',
-  'post-study',
-  'cross-functional-review',
-  'crm',
-  'final-output',
-]
+// The same stages for every document: Authoring → Review → Approval → Pending signature → Final document. They
+// follow the document's status (a CRM meeting is optional and keeps it in Review), not the checklist's stages.
+const STAGES_ORDERED: readonly DocumentLifecycleStage[] = LIFECYCLE_STAGES
 
 type DocSortKey = 'title' | 'type' | 'stage' | 'status' | 'updated' | 'assignee'
 
@@ -54,19 +49,19 @@ const nextSort = (cur: { key: DocSortKey; dir: 'asc' | 'desc' } | null, key: Doc
 type StageProgressState = 'complete' | 'in-progress' | 'pending'
 
 function computeStageProgress(
-  documents: ReadonlyArray<{ stage: DocumentStage }>,
-): Record<DocumentStage, StageProgressState> {
-  const stageIdx = (s: DocumentStage) => STAGES_ORDERED.indexOf(s)
+  documents: ReadonlyArray<Pick<Document, 'status' | 'lifecycleStage'>>,
+): Record<DocumentLifecycleStage, StageProgressState> {
+  const stageIdx = (s: DocumentLifecycleStage) => STAGES_ORDERED.indexOf(s)
   const indices = documents
-    .map(d => stageIdx(d.stage))
+    .map(d => stageIdx(lifecycleStageOf(d)))
     .filter(i => i >= 0)
-  // Fallback when a project has no documents yet — treat Study Start-Up as
+  // Fallback when a project has no documents yet — treat Authoring as
   // the "earliest with work" so the stepper visibly shows that's where
   // things start.
   const occupied = new Set(indices)
   const minIdx = indices.length === 0 ? 0 : Math.min(...indices)
 
-  const out = {} as Record<DocumentStage, StageProgressState>
+  const out = {} as Record<DocumentLifecycleStage, StageProgressState>
   for (let i = 0; i < STAGES_ORDERED.length; i++) {
     const stage = STAGES_ORDERED[i]!
     if (indices.length === 0) {
@@ -82,13 +77,12 @@ function computeStageProgress(
   return out
 }
 
-const STAGE_STEPPER_WIDTHS: Record<DocumentStage, string> = {
-  'study-start-up':          '88px',
-  'during-study':            '88px',
-  'post-study':              '100px',
-  'cross-functional-review': '88px',
-  'crm':                     '56px',
-  'final-output':            '72px',
+const STAGE_STEPPER_WIDTHS: Record<DocumentLifecycleStage, string> = {
+  'authoring':         '88px',
+  'review':            '88px',
+  'approval':          '88px',
+  'pending-signature': '100px',
+  'final-document':    '100px',
 }
 
 // Checklist status box is hidden for now; the right-hand column only renders when this is true.
@@ -130,7 +124,7 @@ export function ClinicalWritingHome() {
     return v && allowed.includes(v) ? (v as T) : 'all'
   }
   const search         = searchParams.get('q') ?? ''
-  const selectedStage  = pick<DocumentStage>('stage', Object.keys(DOCUMENT_STAGE_KEY))
+  const selectedStage  = pick<DocumentLifecycleStage>('stage', LIFECYCLE_STAGES)
   const selectedStatus = pick<DocumentStatus>('status', Object.keys(DOCUMENT_STATUS_KEY))
   const selectedType   = pick<DocumentType>('type', Object.keys(DOCUMENT_TYPE_KEY))
   const sourceAccess = useSourceAccess(projectId)
@@ -138,7 +132,7 @@ export function ClinicalWritingHome() {
   const setSearch         = (v: string) => setParams({ q: v })
   const setSelectedStatus = (v: DocumentStatus | 'all') => setParams({ status: v })
   const setSelectedType   = (v: DocumentType | 'all') => setParams({ type: v })
-  const showStage         = (stage: DocumentStage | 'all') => setParams({ tab: null, stage })
+  const showStage         = (stage: DocumentLifecycleStage | 'all') => setParams({ tab: null, stage })
   const showSources       = () => setParams({ tab: 'sources' })
   // Slider state — holds the id of the document being duplicated (null
   // for a plain new-doc flow). `null` with the panel open means fresh.
@@ -231,7 +225,7 @@ export function ClinicalWritingHome() {
         d.title.toLowerCase().includes(q) ||
         documentTypeLabel(d.type).toLowerCase().includes(q) ||
         (teamById.get(d.assigneeId)?.name ?? '').toLowerCase().includes(q)
-      const matchStage  = selectedStage  === 'all' || d.stage  === selectedStage
+      const matchStage  = selectedStage  === 'all' || lifecycleStageOf(d) === selectedStage
       const matchStatus = selectedStatus === 'all' || d.status === selectedStatus
       const matchType   = selectedType   === 'all' || d.type   === selectedType
       return matchSearch && matchStage && matchStatus && matchType
@@ -241,7 +235,7 @@ export function ClinicalWritingHome() {
   // Document count per stage, shown on the stage tabs.
   const stageCounts = useMemo(() => {
     const counts = new Map<string, number>()
-    documents.forEach((d: Document) => counts.set(d.stage, (counts.get(d.stage) ?? 0) + 1))
+    documents.forEach((d: Document) => { const stage = lifecycleStageOf(d); counts.set(stage, (counts.get(stage) ?? 0) + 1) })
     return counts
   }, [documents])
 
@@ -258,13 +252,13 @@ export function ClinicalWritingHome() {
 
   const sortedDocs = useMemo(() => {
     if (!docSort) return filtered
-    const stageOrder = Object.keys(DOCUMENT_STAGE_KEY)
+    const stageOrder: readonly string[] = LIFECYCLE_STAGES
     const statusOrder = Object.keys(DOCUMENT_STATUS_KEY)
     const val = (d: Document): string | number => {
       switch (docSort.key) {
         case 'title':    return d.title
         case 'type':     return documentTypeLabel(d.type)
-        case 'stage':    return stageOrder.indexOf(d.stage)
+        case 'stage':    return stageOrder.indexOf(lifecycleStageOf(d))
         case 'status':   return statusOrder.indexOf(d.status)
         case 'updated':  return d.updatedAt ? Date.parse(d.updatedAt) : 0
         case 'assignee': return teamById.get(d.assigneeId)?.name ?? ''
@@ -394,7 +388,7 @@ export function ClinicalWritingHome() {
                       onClick={() => showStage(stage)}
                       className="flex flex-none flex-col items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50"
                       style={{ width }}
-                      aria-label={t('page.clinical_writing_home.stage_count_aria', { stage: documentStageLabel(stage), count })}
+                      aria-label={t('page.clinical_writing_home.stage_count_aria', { stage: lifecycleStageLabel(stage), count })}
                       data-stage-step={stage}
                       data-stage-state={state}
                     >
@@ -413,7 +407,7 @@ export function ClinicalWritingHome() {
                         className="text-center text-[11px] leading-tight"
                         style={{ color: state === 'pending' ? '#64748B' : '#1E293B', fontWeight: state === 'in-progress' ? 600 : 400 }}
                       >
-                        {documentStageLabel(stage)}
+                        {lifecycleStageLabel(stage)}
                       </div>
                       <p className="font-mono text-[10px] font-medium tracking-wider" style={{ color: count > 0 ? '#2563EB' : '#94A3B8' }}>
                         {t('page.clinical_writing_home.docs_count', { count })}
@@ -449,7 +443,7 @@ export function ClinicalWritingHome() {
         {STAGES_ORDERED.map(stage => (
           <TabButton
             key={stage}
-            label={t('page.clinical_writing_home.tab_stage_with_count', { stage: documentStageLabel(stage), count: stageCounts.get(stage) ?? 0 })}
+            label={t('page.clinical_writing_home.tab_stage_with_count', { stage: lifecycleStageLabel(stage), count: stageCounts.get(stage) ?? 0 })}
             active={view === 'documents' && selectedStage === stage}
             onClick={() => showStage(stage)}
           />
@@ -591,7 +585,7 @@ export function ClinicalWritingHome() {
                     )}
                   </div>
                   <div className="text-slate-900">{documentTypeLabel(doc.type)}</div>
-                  <div className="text-slate-500">{documentStageLabel(doc.stage)}</div>
+                  <div className="text-slate-500">{lifecycleStageLabel(lifecycleStageOf(doc))}</div>
                   <div><StatusPill status={doc.status} size="sm" /></div>
                   <div className="text-slate-500">{doc.updatedAt ? new Date(doc.updatedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</div>
                   {/* Admin: the assignee's RACI letter(s), e.g. "Dr Elena Vasquez (R)".
@@ -692,7 +686,7 @@ export function ClinicalWritingHome() {
           // The latest copy from the list, so a change made in the panel shows straight away.
           doc={detailDoc ? documents.find(d => d.id === detailDoc.id) ?? detailDoc : null}
           typeLabel={detailDoc ? documentTypeLabel(detailDoc.type) : ''}
-          stageLabel={detailDoc ? documentStageLabel(detailDoc.stage) : ''}
+          stageLabel={detailDoc ? lifecycleStageLabel(lifecycleStageOf(documents.find(d => d.id === detailDoc.id) ?? detailDoc)) : ''}
           assigneeName={detailDoc ? (teamById.get(detailDoc.assigneeId)?.name ?? '—') : ''}
           onClose={() => setDetailDoc(null)}
           onOpen={openById}

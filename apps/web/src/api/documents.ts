@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { ChecklistStageKey } from '../utils/checklistStage'
 import type {
 
   Document, ChecklistItem, AuditEntry, Comment,
@@ -456,13 +457,10 @@ export const documentsApi = {
         framework: string
         frameworkMandatory: boolean
         ownerRaci: 'R' | 'A' | 'C' | 'Q' | 'I'
+        // Stored under the new names, or (older templates) the old six: read it with normalizeChecklistStage.
         stage:
-          | 'study_start_up'
-          | 'during_study'
-          | 'reporting'
-          | 'cross_functional_review'
-          | 'crm'
-          | 'final_output'
+          | ChecklistStageKey
+          | 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
         autoCompleteOn: string | null
         sortOrder: number
       }>
@@ -477,7 +475,7 @@ export const documentsApi = {
       framework: string
       frameworkMandatory: boolean
       ownerRaci: 'R' | 'A' | 'C' | 'Q' | 'I'
-      stage: 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
+      stage: ChecklistStageKey
       autoCompleteOn: string | null
     }>
     /** Empty: the platform baseline. Otherwise a project checklist these projects use. */
@@ -497,7 +495,7 @@ export const documentsApi = {
     framework: string
     frameworkMandatory?: boolean
     ownerRaci: 'R' | 'A' | 'C' | 'Q' | 'I'
-    stage: 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
+    stage: ChecklistStageKey
     autoCompleteOn?: string | null
   }) => api.post<{ id: string }>(`/checklist-templates/${templateId}/items`, body),
   patchChecklistTemplateItem: (itemId: string, body: {
@@ -505,7 +503,7 @@ export const documentsApi = {
     framework?: string
     frameworkMandatory?: boolean
     ownerRaci?: 'R' | 'A' | 'C' | 'Q' | 'I'
-    stage?: 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
+    stage?: ChecklistStageKey
     autoCompleteOn?: string | null
   }) => api.patch<{ id: string }>(`/checklist-templates/items/${itemId}`, body),
   deleteChecklistTemplateItem: (itemId: string) =>

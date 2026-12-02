@@ -33,6 +33,7 @@ import { findActiveTaLabel, invalidTaBody, sameTa } from '../../platform/taxonom
 import { addTemplateSections, resolveTemplateSections, SIGNATURE_BOUND_STATUSES } from './template-sections.js'
 import { actorManagesProject } from '../../projects/project-managers.js'
 import { DocumentService, SectionsBeingEditedError, hashSections } from './service.js'
+import { approversSignedByDocument, lifecycleStageOf } from './lifecycle-stage.js'
 import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
 import { extractManifest, renderForPrompt as renderMustPreserve } from './must-preserve.js'
 import { callWithValidation, type StepEmitter } from './ai-suggest-retry.js'
@@ -398,10 +399,14 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
       : []
     const invitedDocIds = new Set(invited.map(i => i.meeting.documentId))
 
+    // Lifecycle stage: only a document awaiting signature needs to know how many Approvers have signed.
+    const approversSigned = await approversSignedByDocument(app.prisma, rows.filter(r => r.status === 'pending_signature').map(r => r.id))
+
     return rows.map(r => {
       const a = r.assigneeId ? assigneeById.get(r.assigneeId) : null
       return documentShapeMeta({
         ...r,
+        lifecycleStage: lifecycleStageOf(r.status, approversSigned.get(r.id) ?? 0),
         version: r.currentVersion?.versionNumber,
         assigneeName: a?.name ?? null,
         assigneeInitials: a?.initials ?? null,
@@ -845,7 +850,11 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // Names of the people who last edited each section, in one query.
     const editorIds = Array.from(new Set((doc.currentVersion?.sections ?? []).map(sec => sec.lastEditedBy).filter((v): v is string => !!v)))
     const editorUsers = editorIds.length ? await app.prisma.user.findMany({ where: { id: { in: editorIds } }, select: { id: true, name: true } }) : []
-    return documentShapeFull(doc, new Map(editorUsers.map(u => [u.id, u.name])))
+    const approversSigned = await approversSignedByDocument(app.prisma, doc.status === 'pending_signature' ? [doc.id] : [])
+    return {
+      ...documentShapeFull(doc, new Map(editorUsers.map(u => [u.id, u.name]))),
+      lifecycleStage: lifecycleStageOf(doc.status, approversSigned.get(doc.id) ?? 0),
+    }
   }
 
   app.get('/:documentId', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {

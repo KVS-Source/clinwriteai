@@ -570,7 +570,7 @@
       "item_description_placeholder":  "項目の説明",
       "framework_label":               "フレームワーク",
       "stage_label":                   "ステージ",
-      "mandatory_checkbox_label":      "必須 — 完了、免除、または削除されるまでレビューに提出をブロック",
+      "mandatory_checkbox_label":      "必須 — 免除または削除するとコンプライアンスサマリーに記録されます。レビューへの提出はブロックされません。",
       "add_item":                      "項目を追加",
 
       "removed_items_header":          "削除された項目 ({{count}})",
@@ -1167,6 +1167,8 @@
       "footer_pick_due":               "送信ボタンを有効にするには、上でレビュー期限日を選択してください。",
       "footer_submit_hint":            "送信するとドキュメントは執筆ロックされ、すべてのレビュアーに通知されます。",
       "sign_notice": "送信すると、作成者としてこのドキュメントに署名します。確認のためパスワードを入力してください。",
+      "checklist_reminder_other": "リマインダー: 作成チェックリストに未完了の項目が{{count}}件あります。このまま提出することもできますが、先にチェックリストを完了してください。",
+      "checklist_reminder_open": "チェックリストを開く",
       "open_comments_block_other":     "レビューに提出する前に、未解決のコメント {{count}} 件を解決してください。"
     },
 
@@ -5106,6 +5108,11 @@
       "status_pending_signature": "署名待ち",
       "status_signed": "署名済み ✓",
       "status_signed_plain": "署名済み",
+      "lifecycle_authoring": "作成",
+      "lifecycle_review": "レビュー",
+      "lifecycle_approval": "承認",
+      "lifecycle_pending_signature": "署名待ち",
+      "lifecycle_final_document": "最終文書",
       "stage_study_start_up": "試験開始",
       "stage_during_study": "試験実施中",
       "stage_post_study": "試験後 / データ解析",

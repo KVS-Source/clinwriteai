@@ -19,32 +19,20 @@ import { PLATFORM_ACCENT } from '@platform/types'
 import { CHECKLIST_CSV_SAMPLE, importChecklistCsv, type ImportResult } from './checklistCsv'
 import { usePlatformStore } from '../store'
 import { holdsRole } from '../../config/roles'
+import { CHECKLIST_STAGE_LABEL_KEYS, CHECKLIST_STAGE_ORDER, normalizeChecklistStage, type ChecklistStageKey } from '../../utils/checklistStage'
 
 type Template = Awaited<ReturnType<typeof documentsApi.listChecklistTemplates>>[number]
 type TemplateDetail = Awaited<ReturnType<typeof documentsApi.getChecklistTemplate>>
 type TemplateItem = TemplateDetail['items'][number]
-type Stage = TemplateItem['stage']
+type Stage = ChecklistStageKey
 type Raci = TemplateItem['ownerRaci']
 
 // --- Metadata (mirrors ChecklistPanel so the admin + authoring views look consistent)
+// The same five stages as the document's stage progress. Items stored under the old six names are shown under the
+// stage they map to, and saved under the new name from now on (utils/checklistStage.ts).
 
-const STAGE_ORDER = [
-  'study_start_up',
-  'during_study',
-  'reporting',
-  'cross_functional_review',
-  'crm',
-  'final_output',
-] as const
-
-const STAGE_LABEL_KEYS: Record<(typeof STAGE_ORDER)[number], string> = {
-  study_start_up:          'page.checklist_templates_admin.stage_study_start_up',
-  during_study:            'page.checklist_templates_admin.stage_during_study',
-  reporting:               'page.checklist_templates_admin.stage_reporting',
-  cross_functional_review: 'page.checklist_templates_admin.stage_cross_functional_review',
-  crm:                     'page.checklist_templates_admin.stage_crm',
-  final_output:            'page.checklist_templates_admin.stage_final_output',
-}
+const STAGE_ORDER = CHECKLIST_STAGE_ORDER
+const STAGE_LABEL_KEYS = CHECKLIST_STAGE_LABEL_KEYS
 
 const DELIVERABLE_LABEL_KEYS: Record<string, string> = {
   csr_full:              'page.checklist_templates_admin.deliverable_csr_full',
@@ -819,10 +807,13 @@ function TemplateDetailView(props: TemplateDetailViewProps) {
   const byStage = useMemo(() => {
     const bins = new Map<string, TemplateDetail['items']>()
     for (const it of template.items) {
-      const list = bins.get(it.stage) ?? []
+      const stage = normalizeChecklistStage(it.stage) ?? 'authoring'
+      const list = bins.get(stage) ?? []
       list.push(it)
-      bins.set(it.stage, list)
+      bins.set(stage, list)
     }
+    // A stage can hold items stored under several old ones: keep the order the template gives them.
+    for (const list of bins.values()) list.sort((a, b) => a.sortOrder - b.sortOrder)
     const ordered: Array<{ stage: Stage; label: string; items: TemplateDetail['items'] }> = []
     for (const s of STAGE_ORDER) {
       if (bins.has(s)) ordered.push({ stage: s, label: t(STAGE_LABEL_KEYS[s]), items: bins.get(s)! })
@@ -1163,7 +1154,7 @@ function EditItemRow({ item, onCancel, onSave, disabled }: {
     framework: item.framework,
     frameworkMandatory: item.frameworkMandatory,
     ownerRaci: item.ownerRaci,
-    stage: item.stage,
+    stage: normalizeChecklistStage(item.stage) ?? 'authoring',
     rule: parseRule(item.autoCompleteOn),
   })
   const submit = () => {

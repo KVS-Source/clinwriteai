@@ -11,7 +11,7 @@ vi.mock('../../../../../worker/src/blob-reader.js', async (original) => ({
   ...(await original<object>()), createBlobReaderFromEnv: () => ({ read: state.read }),
 }))
 vi.mock('../../../../../worker/src/jobs/resolve-anthropic-key.js', () => ({ resolveAnthropicKey: async () => 'k' }))
-vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({ resolveDraftModel: async () => 'm' }))
+vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({ resolveDraftModel: async () => 'm', projectTenantId: async () => null }))
 vi.mock('../../../../../worker/src/jobs/policy-prompt.js', () => ({
   resolveForDocument: async () => null, renderPolicyPromptBlock: () => '', SECTION_GROUNDING_RULES: '',
 }))

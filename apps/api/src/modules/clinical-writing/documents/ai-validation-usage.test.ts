@@ -16,7 +16,7 @@ vi.mock('@anthropic-ai/sdk', () => ({
   },
 }))
 vi.mock('../../../../../worker/src/jobs/resolve-anthropic-key.js', () => ({ resolveAnthropicKey: async () => 'k' }))
-vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({ resolveDraftModel: async () => 'claude-sonnet-4-6' }))
+vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({ resolveDraftModel: async () => 'claude-sonnet-4-6', projectTenantId: async () => null }))
 const { handleAiValidationPass } = await import('../../../../../worker/src/jobs/ai-validation-pass.js')
 
 function harness() {

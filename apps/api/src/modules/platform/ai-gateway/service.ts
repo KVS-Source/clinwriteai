@@ -18,10 +18,9 @@
 import type { PrismaClient } from '@prisma/client'
 import { computeCostUsdWithCard, getActiveRateCard } from './rate-card.js'
 import { scrubPii } from './pii-scrub.js'
-import { createAnthropicClientWithKey } from './anthropic-client.js'
 import { createOpenAIClientFromEnv } from './openai-client.js'
 import { createGeminiClientFromEnv } from './gemini-client.js'
-import { resolveAnthropicKey } from './resolve-anthropic-key.js'
+import { llmClientFor, providerOf, resolveProviderKey, type AiProviderId } from '../config/ai-providers.js'
 
 /**
  * Image attachment for multimodal (vision) calls. Base64 encoded; the
@@ -143,6 +142,8 @@ export interface LlmClient {
     maxOutputTokens?: number
     images?: ChatImage[]
     documents?: ChatDocument[]
+    /** The company the call is for: its own engine key is used, else the platform key. */
+    tenantId?: string | null
   }): Promise<{ responseText: string; inputTokens: number; outputTokens: number }>
 }
 
@@ -173,63 +174,53 @@ class StubLlmClient implements LlmClient {
 }
 
 /**
- * Routes LlmClient.send to the right provider based on the model id:
+ * Routes LlmClient.send to the engine that owns the model id (providerOf):
  *
- *   model starts with 'claude-'  → AnthropicLlmClient (DB-resolved key via
- *                                  Settings → AI engine → API keys)
- *   model starts with 'gpt-'     → OpenAILlmClient (requires OPENAI_API_KEY)
- *   model starts with 'gemini-'  → GeminiLlmClient (requires GOOGLE_API_KEY or GEMINI_API_KEY)
- *   anything else / no key set   → AiNotConfiguredError ("AI is not configured"); the
- *                                  deterministic StubLlmClient only when AI_ALLOW_STUB=1 (dev/CI)
+ *   claude-…            → Anthropic
+ *   gpt-… / o3 / o4-…   → OpenAI
+ *   gemini-…            → Google Gemini
  *
- * Anthropic path is DB-first (no env fallback). The admin pastes the key
- * via Settings → AI engine → API keys; the gateway resolves it per call
- * so a key rotation lands without a process restart. OpenAI + Gemini
- * keep env for now (frozen modules; migrate when those re-light).
+ * The key is resolved per call from Admin Panel -> AI engine: the company's own key for that engine, else the
+ * platform key (resolveProviderKey), so a new or rotated key applies without a restart. OPENAI_API_KEY /
+ * GOOGLE_API_KEY in the server environment still work as a last resort for GPT / Gemini (older installs).
+ * No key → AiNotConfiguredError ("AI is not configured"); the deterministic StubLlmClient only when
+ * AI_ALLOW_STUB=1 (dev/CI).
  */
 class MultiProviderLlmClient implements LlmClient {
-  // Anthropic lookup is DB-backed per call; no prebuilt client.
-  private readonly openai    = createOpenAIClientFromEnv()
-  private readonly gemini    = createGeminiClientFromEnv()
+  private readonly openaiEnv = createOpenAIClientFromEnv()
+  private readonly geminiEnv = createGeminiClientFromEnv()
   private readonly stub      = new StubLlmClient()
 
   constructor(private readonly prisma: PrismaClient) {}
 
-  async isConfiguredAsync(model: string): Promise<boolean> {
-    const m = (model ?? '').toLowerCase()
-    if (m.startsWith('claude-')) {
-      const key = await resolveAnthropicKey(this.prisma)
-      return !!key || stubAllowed()
-    }
-    if (m.startsWith('gpt-')    && this.openai) return true
-    if (m.startsWith('gemini-') && this.gemini) return true
-    return stubAllowed()
+  private envClient(provider: AiProviderId | null): LlmClient | null {
+    if (provider === 'openai') return this.openaiEnv
+    if (provider === 'gemini') return this.geminiEnv
+    return null
   }
 
-  // Sync check kept for back-compat with legacy callers. Returns "true"
-  // for Anthropic optimistically (DB lookup happens in send()); fall-back
-  // cases (gpt/gemini/stub) still answer accurately. Prefer
-  // isConfiguredAsync in new code.
+  async isConfiguredAsync(model: string, tenantId?: string | null): Promise<boolean> {
+    const provider = providerOf(model)
+    if (!provider) return stubAllowed()
+    const { key } = await resolveProviderKey(this.prisma, provider, tenantId)
+    return !!key || !!this.envClient(provider) || stubAllowed()
+  }
+
+  // Sync check kept for legacy callers: optimistic for every known engine (the real answer comes at send time,
+  // from the DB). Prefer isConfiguredAsync in new code.
   isConfigured(model: string): boolean {
-    const m = (model ?? '').toLowerCase()
-    if (m.startsWith('claude-')) return true                       // real answer at send time
-    if (m.startsWith('gpt-')    && this.openai)    return true
-    if (m.startsWith('gemini-') && this.gemini)    return true
-    return stubAllowed()
+    return !!providerOf(model) || stubAllowed()
   }
 
   async send(args: Parameters<LlmClient['send']>[0]) {
-    const model = (args.model ?? '').toLowerCase()
-    if (model.startsWith('claude-')) {
-      const key = await resolveAnthropicKey(this.prisma)
-      if (key) return createAnthropicClientWithKey(key).send(args)
-      // No DB key — only the explicit dev/CI flag may fall back to the stub.
-      if (!stubAllowed()) throw new AiNotConfiguredError(args.model)
-      return this.stub.send(args)
+    const provider = providerOf(args.model)
+    if (provider) {
+      const { key } = await resolveProviderKey(this.prisma, provider, args.tenantId)
+      if (key) return llmClientFor(provider, key, args.model).send(args)
+      const env = this.envClient(provider)
+      if (env) return env.send(args)
     }
-    if (model.startsWith('gpt-')    && this.openai)    return this.openai.send(args)
-    if (model.startsWith('gemini-') && this.gemini)    return this.gemini.send(args)
-    // No real provider for this model. Only the explicit dev/CI flag may fall back to the stub.
+    // No engine key for this model. Only the explicit dev/CI flag may fall back to the stub.
     if (!stubAllowed()) throw new AiNotConfiguredError(args.model)
     return this.stub.send(args)
   }
@@ -257,13 +248,20 @@ export class AiGatewayService {
     return this.llm.isConfigured ? this.llm.isConfigured(model) : true
   }
 
+  /** Authoritative: is there a key for this model's engine, for this company (or the platform)? */
+  async isConfiguredFor(model: string, tenantId: string | null | undefined): Promise<boolean> {
+    return this.llm instanceof MultiProviderLlmClient
+      ? this.llm.isConfiguredAsync(model, tenantId)
+      : this.isConfigured(model)
+  }
+
   async chat(args: ChatArgs): Promise<ChatResult> {
     // Refuse before anything else: no PII scrub, no quota lookup, no
     // AiCallRecord. The async check catches "no DB key for Anthropic"
     // which the sync isConfigured() can't (it stays permissive so
     // non-async callers upstream still answer correctly).
     const llmReady = this.llm instanceof MultiProviderLlmClient
-      ? await this.llm.isConfiguredAsync(args.model)
+      ? await this.llm.isConfiguredAsync(args.model, args.tenantId)
       : this.isConfigured(args.model)
     if (!llmReady) throw new AiNotConfiguredError(args.model)
     const start = Date.now()
@@ -344,6 +342,7 @@ export class AiGatewayService {
         maxOutputTokens: args.maxOutputTokens,
         images: args.images,
         documents: args.documents,
+        tenantId: args.tenantId,
       })
       responseText = r.responseText
       inputTokens = r.inputTokens

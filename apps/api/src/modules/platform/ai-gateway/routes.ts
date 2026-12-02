@@ -2,7 +2,7 @@
 
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
-import { chooseModel } from '../config/ai-engine-settings.js'
+import { chooseModelFor } from '../config/ai-engine-settings.js'
 import { requireAuth } from '../../../auth/rbac.js'
 import { aiUsageScope } from '../subscriptions/usage.js'
 import { RateLimitedError } from './service.js'
@@ -29,9 +29,10 @@ const quotaSchema = z.object({
 export const aiGatewayRoutes: FastifyPluginAsync = async (app) => {
   // Is a real AI provider set up for the current default engine? Open to every signed-in
   // user so the editor can hide its AI prompt and say so. Reveals only yes/no — never keys.
-  app.get('/status', { preHandler: requireAuth() }, async () => {
-    const model = await chooseModel(app.prisma)
-    return { configured: app.aiGateway.isConfigured(model) }
+  app.get('/status', { preHandler: requireAuth() }, async (request) => {
+    // The company's engine and its key: an engine with no key (e.g. GPT made the default before its key was set) is "not configured".
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId)
+    return { configured: await app.aiGateway.isConfiguredFor(model, request.user?.tenantId) }
   })
 
   // Direct chat — feature modules call app.aiGateway.chat() in-process;
@@ -40,7 +41,7 @@ export const aiGatewayRoutes: FastifyPluginAsync = async (app) => {
     const parsed = chatSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
 
-    const model = await chooseModel(app.prisma, parsed.data.model)
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId, parsed.data.model)
     try {
       const result = await app.aiGateway.chat({
         tenantId: parsed.data.tenantId ?? request.user!.tenantId,

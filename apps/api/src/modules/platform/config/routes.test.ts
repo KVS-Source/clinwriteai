@@ -6,14 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthenticatedUser, Role } from '../../../auth/rbac.js'
 import { adminConfigRoutes } from './routes.js'
 
-async function build(opts: { role?: Role | null; lastTest?: { timestamp: Date; details: Record<string, unknown> } | null; saved?: Record<string, unknown> | null; anthropicKey?: string | null } = {}) {
+async function build(opts: { role?: Role | null; lastTest?: { timestamp: Date; details: Record<string, unknown> } | null; saved?: Record<string, unknown> | null; anthropicKey?: string | null; tenantId?: string | null } = {}) {
   const append = vi.fn(async () => ({}))
   const app = Fastify()
   app.decorate('prisma', {
     // The route asks for the latest audit event of one action: connection test vs saved engine settings.
-    $queryRaw: vi.fn(async (_sql: unknown, action: string) =>
+    $queryRaw: vi.fn(async (_sql: unknown, action: string, tenantId?: string | null) =>
       action === 'ai_engine_config_saved' ? (opts.saved ? [{ details: opts.saved }] : [])
-      : (opts.lastTest ? [opts.lastTest] : [])),
+      // A recorded test belongs to one company (details.tenantId; none = the platform).
+      : (opts.lastTest && ((opts.lastTest.details.tenantId as string | undefined) ?? null) === (tenantId ?? null) ? [opts.lastTest] : [])),
     tenant: { findUnique: vi.fn(async () => null) },
     user: { count: vi.fn(async () => 3) },
     subscription: { findFirst: vi.fn(async () => null) },
@@ -28,7 +29,7 @@ async function build(opts: { role?: Role | null; lastTest?: { timestamp: Date; d
   const role = opts.role === undefined ? 'admin' : opts.role
   app.addHook('onRequest', async (r) => {
     if (role === null) return
-    const user: AuthenticatedUser = { id: 'u1', email: 'a@b.c', role, modules: [], tenantId: null }
+    const user: AuthenticatedUser = { id: 'u1', email: 'a@b.c', role, modules: [], tenantId: opts.tenantId ?? null }
     Object.assign(r, { user })
   })
   await app.register(adminConfigRoutes)
@@ -88,6 +89,13 @@ describe('GET /admin/config — AI engine "last tested"', () => {
     expect(withKey).toMatchObject({ lastTested: null, lastTestedStatus: 'never-tested' })
   })
 
+  it('never shows another company’s test', async () => {
+    const when = new Date('2026-10-16T09:30:00Z')
+    const { app } = await setup({ tenantId: 't-acme', anthropicKey: 'k', lastTest: { timestamp: when, details: { status: 'connected', latencyMs: 412, tenantId: 't-other' } } })
+    expect((await app.inject({ method: 'GET', url: '/admin/config' })).json().aiEngine)
+      .toMatchObject({ lastTested: null, lastTestedLatencyMs: null, lastTestedStatus: 'never-tested' })
+  })
+
   it('reports the last recorded test', async () => {
     const when = new Date('2026-10-16T09:30:00Z')
     const { app } = await setup({ lastTest: { timestamp: when, details: { status: 'connected', latencyMs: 412 } } })
@@ -115,13 +123,44 @@ describe('PUT /admin/config/ai-engine', () => {
     expect(res.json().availableEngines.find((e: { status: string }) => e.status === 'active').id).toBe('claude-opus-4-7')
     expect(append).toHaveBeenCalledWith(expect.objectContaining({
       action: 'ai_engine_config_saved', entityType: 'ai_engine', actorId: 'u1',
-      details: { ...valid, previous: { default: 'claude-sonnet-4-6', fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true } },
+      details: {
+        ...valid, engineModels: { anthropic: 'claude-opus-4-7' },
+        enabledModels: {},
+        previous: { default: 'claude-sonnet-4-6', fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true, engineModels: { anthropic: 'claude-sonnet-4-6' }, enabledModels: {} },
+      },
     }))
+  })
+
+  it('saves a GPT default with each engine’s model, for the IT admin’s company', async () => {
+    const { app, append } = await setup({ tenantId: 't-acme' })
+    const body = { default: 'gpt-4.1', fallback: 'claude-sonnet-4-6', perModuleOverrideEnabled: true, engineModels: { anthropic: 'claude-sonnet-5-5', gemini: 'gemini-2.5-pro' } }
+    const res = await put(app, body)
+    expect(res.statusCode).toBe(200)
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({
+      details: expect.objectContaining({
+        default: 'gpt-4.1', tenantId: 't-acme',
+        engineModels: { anthropic: 'claude-sonnet-5-5', gemini: 'gemini-2.5-pro', openai: 'gpt-4.1' },
+      }),
+    }))
+  })
+
+  it('saves each engine’s enabled models, adding the default and fallback if they were left out', async () => {
+    const { app, append } = await setup()
+    const body = {
+      default: 'claude-sonnet-5-5', fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true,
+      enabledModels: { anthropic: ['claude-sonnet-5-5', 'claude-opus-5-5'], openai: ['gpt-4.1', 'gpt-5'] },
+    }
+    expect((await put(app, body)).statusCode).toBe(200)
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({
+      details: expect.objectContaining({ enabledModels: { anthropic: ['claude-haiku-4-5', 'claude-sonnet-5-5', 'claude-opus-5-5'], openai: ['gpt-4.1', 'gpt-5'] } }),
+    }))
+    expect((await put(app, { ...body, enabledModels: { openai: ['claude-opus-5-5'] } })).statusCode).toBe(400)
   })
 
   it('rejects unknown engines, a fallback equal to the default, and a malformed body — saving nothing', async () => {
     const { app, append } = await setup()
-    expect((await put(app, { ...valid, default: 'gpt-4o' })).statusCode).toBe(400)
+    expect((await put(app, { ...valid, default: 'llama-3' })).statusCode).toBe(400)
+    expect((await put(app, { ...valid, engineModels: { openai: 'claude-opus-4-7' } })).statusCode).toBe(400)
     expect((await put(app, { ...valid, fallback: valid.default })).statusCode).toBe(400)
     expect((await put(app, { default: 'x' })).statusCode).toBe(400)
     expect(append).not.toHaveBeenCalled()

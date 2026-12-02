@@ -1,38 +1,34 @@
-// Resolve the Anthropic API key for this install.
+// Resolve the Anthropic API key for an AI call.
 //
-// DB-only — the single source of truth is the ExternalApiCredential row
-// with apiId='anthropic', pasted through Settings → AI engine → API keys.
-// ANTHROPIC_API_KEY env var is no longer read for Module A (Clinical
-// Writing) code paths; admins who used to export the env on the server
-// must paste the key into the UI once instead.
+// DB-only — the ExternalApiCredential row with apiId='anthropic', pasted through Admin Panel -> AI engine. A
+// company's own key (tenantId = the company) is used first; without one, the platform key (tenantId null). With
+// no company given, only the platform key. ANTHROPIC_API_KEY env var is not read on Module A (Clinical Writing)
+// paths. Other engines (OpenAI, Gemini) go through resolveProviderKey in config/ai-providers.ts, same rule.
 //
-// Returns an empty string when nothing is configured so callers can treat
-// "not set" uniformly. The resolver intentionally does NOT throw — the
-// drafting job uses the result to flip the document to aiDraftState=
-// 'not_configured' and surface the "not configured" toast + Settings
-// link instead of crashing the worker.
+// Returns an empty string when nothing is configured so callers can treat "not set" uniformly. Never throws — the
+// drafting job uses the result to flip the document to aiDraftState='not_configured' and show the "not configured"
+// toast + Settings link instead of crashing the worker.
 //
-// Mirrored in apps/worker/src/jobs/resolve-anthropic-key.ts; both files
-// must agree on the lookup or the admin's pasted key will work in one
-// place but not the other.
+// Mirrored in apps/worker/src/jobs/resolve-anthropic-key.ts; both files must agree on the lookup or the admin's
+// pasted key will work in one place but not the other.
 
 interface PrismaLike {
   externalApiCredential: {
-    findFirst(args: { where: { apiId: string }; select: { apiKey: true } }): Promise<{ apiKey: string | null } | null>
+    findFirst(args: { where: { apiId: string; tenantId: string | null }; select: { apiKey: true } }): Promise<{ apiKey: string | null } | null>
   }
 }
 
-export async function resolveAnthropicKey(prisma: PrismaLike): Promise<string> {
+export async function resolveAnthropicKey(prisma: PrismaLike, tenantId?: string | null): Promise<string> {
   try {
-    const row = await prisma.externalApiCredential.findFirst({
-      where: { apiId: 'anthropic' },
-      select: { apiKey: true },
-    })
-    return row?.apiKey?.trim() ?? ''
+    if (tenantId) {
+      const own = await prisma.externalApiCredential.findFirst({ where: { apiId: 'anthropic', tenantId }, select: { apiKey: true } })
+      const key = own?.apiKey?.trim()
+      if (key) return key
+    }
+    const platform = await prisma.externalApiCredential.findFirst({ where: { apiId: 'anthropic', tenantId: null }, select: { apiKey: true } })
+    return platform?.apiKey?.trim() ?? ''
   } catch {
-    // Prisma errors (migration not run yet, table missing) surface as
-    // "not configured" — same path as a missing key. Never throw; the
-    // drafter needs a clean empty string so the toast can show.
+    // Prisma errors (migration not run yet, table missing) surface as "not configured" — same path as a missing key.
     return ''
   }
 }

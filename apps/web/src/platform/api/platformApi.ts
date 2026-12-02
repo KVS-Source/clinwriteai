@@ -3,6 +3,7 @@ import { api, ApiError } from '../../api/client'
 import type { TherapeuticArea } from '../../api/taxonomy'
 import type {
   PlatformConfig, AiConnectionTestResult, AiEngineSaveBody, PlatformUser, MasterLibraryItem,
+  AiEnginesView, AiEngineTestResult, AiEngineModelList,
   MasterLibraryShareRecord, MasterLibraryVersion, MasterLibraryAuditPage, BestPractice,
   AuditTrailEntry, RateCard, Subscription, ReportDefinition,
   ModuleHealthScore, TATag, RegulatoryFramework, SlideDeckJob, Slide,
@@ -202,6 +203,14 @@ export const platformApi = {
   // Saves the default / fallback engine and the per-module override switch; AI calls use it from then on.
   saveAiEngine: (body: AiEngineSaveBody) => api.put<AiEngineSaveBody>('/admin/config/ai-engine', body),
   testAiConnection: () => api.post<AiConnectionTestResult>('/admin/test-connection', {}),
+  // Admin Panel -> AI engine, per engine: keys (masked), each engine's model, last test.
+  getAiEngines: () => api.get<AiEnginesView>('/admin/ai-engines'),
+  // Test one engine: the key typed but not saved yet (apiKey), else the saved key.
+  testAiEngine: (engine: string, body: { apiKey?: string; model?: string }) =>
+    api.post<AiEngineTestResult>(`/admin/ai-engines/${encodeURIComponent(engine)}/test`, body),
+  // The models this engine's key can use (live), or the built-in list.
+  listAiEngineModels: (engine: string) =>
+    api.get<AiEngineModelList>(`/admin/ai-engines/${encodeURIComponent(engine)}/models`),
   getConfig: () =>
     api.get<PlatformConfig>('/admin/config'),
 

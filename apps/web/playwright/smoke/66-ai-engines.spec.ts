@@ -1,0 +1,197 @@
+// Admin Panel -> AI engine: each company sets up several AI engines (Claude, GPT, Gemini). Every engine has its own
+// API key with a Test connection button whose result shows right under the key and, once it has a key, an "Enabled
+// models" field: chips for the enabled models (drag to reorder; the first is the engine's default) and a searchable list
+// that opens above the field. "Use as default" makes the engine the company default.
+//
+//   E2E_BASE_URL=http://localhost:5173 npx playwright test playwright/smoke/66-ai-engines.spec.ts
+//
+// Everything is answered inside the page; nothing reaches the API or an AI engine.
+
+import { test, expect, type Page } from '@playwright/test'
+
+test.setTimeout(120_000)
+
+const CONFIG = {
+  clientId: 'T-A', clientName: 'Acme Oncology', plan: null, planStartDate: null, renewalDate: null, contractedTokensPerMonth: null, currency: 'USD',
+  aiEngine: {
+    default: 'claude-sonnet-4-6', fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true, engineModels: { anthropic: 'claude-sonnet-4-6' },
+    availableEngines: [], lastTested: null, lastTestedLatencyMs: null, lastTestedStatus: 'never-tested',
+  },
+  seats: { used: 9, total: 50 }, paymentGateways: [], externalApis: [], featureFlags: [],
+}
+
+const ENGINES = {
+  scope: 'company',
+  settings: { default: 'claude-sonnet-4-6', fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true, engineModels: { anthropic: 'claude-sonnet-4-6' } },
+  draftingModel: 'claude-sonnet-4-6',
+  engines: [
+    {
+      id: 'anthropic', label: 'Anthropic (Claude)', keyUrl: 'console.anthropic.com → API keys', keyPlaceholder: 'sk-ant-…',
+      key: { hasKey: true, masked: '••••a1b2', source: 'platform', updatedAt: '2026-11-20T05:39:00Z' },
+      defaultModel: 'claude-sonnet-4-6', enabledModels: ['claude-sonnet-4-6'], isDefault: true,
+      models: [{ id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' }, { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' }],
+      lastTest: { status: 'connected', model: 'claude-sonnet-4-6', latency: 412, message: null, testedAt: '2026-12-01T09:00:00Z' },
+    },
+    {
+      id: 'openai', label: 'OpenAI (GPT)', keyUrl: 'platform.openai.com → API keys', keyPlaceholder: 'sk-…',
+      key: { hasKey: false, masked: null, source: null, updatedAt: null },
+      defaultModel: 'gpt-4.1', enabledModels: ['gpt-4.1'], isDefault: false,
+      models: [{ id: 'gpt-4.1', label: 'GPT-4.1' }, { id: 'gpt-5', label: 'GPT-5' }], lastTest: null,
+    },
+    {
+      id: 'gemini', label: 'Google (Gemini)', keyUrl: 'aistudio.google.com → Get API key', keyPlaceholder: 'AIza…',
+      key: { hasKey: true, masked: '••••9z9z', source: 'company', updatedAt: '2026-12-01T10:00:00Z' },
+      defaultModel: 'gemini-2.5-flash', enabledModels: ['gemini-2.5-flash'], isDefault: false,
+      models: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }, { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }], lastTest: null,
+    },
+  ],
+}
+
+async function open(page: Page) {
+  await page.addInitScript(({ config, engines }) => {
+    const me = { id: 'u-it', email: 'it@x.test', name: 'Ira IT', role: 'tenant-admin', modules: ['A'], status: 'active', lastActiveAt: null, tenantId: 'T-A' }
+    localStorage.setItem('clinwrite.uiLanguage', 'en')
+    localStorage.setItem('clinwrite.demo.currentUserId', me.id)
+    const w = window as unknown as { __calls: Array<{ method: string; path: string; body: unknown }> }
+    w.__calls = []
+    const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } })
+    const real = window.fetch.bind(window)
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const p = new URL(url, location.origin).pathname
+      if (p.startsWith('/src/') || p.startsWith('/node_modules/') || p.startsWith('/@')) return real(input, init)
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const body = init?.body ? JSON.parse(String(init.body)) : null
+      w.__calls.push({ method, path: p, body })
+      if (p.endsWith('/auth/me')) return json(me)
+      if (p.endsWith('/admin/config')) return json(config)
+      if (p.endsWith('/admin/ai-engines')) return json(engines)
+      if (/\/admin\/ai-engines\/gemini\/models$/.test(p)) {
+        return json({ source: 'live', models: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }, { id: 'gemini-3-pro-preview', label: 'Gemini 3 Pro Preview' }], message: null })
+      }
+      if (/\/admin\/ai-engines\/\w+\/models$/.test(p)) return json({ source: 'catalog', models: [], message: 'Save a key to see every model it can use.' })
+      if (/\/admin\/ai-engines\/openai\/test$/.test(p)) {
+        return json(body?.apiKey
+          ? { status: 'failed', model: body.model, latency: null, message: '401 Incorrect API key provided.', testedAt: '2026-12-02T06:00:00Z', provider: 'openai', keyTested: 'typed' }
+          : { status: 'not-configured', model: body?.model, latency: null, message: 'No OpenAI (GPT) API key is set. Paste the key, then Test connection.', testedAt: '2026-12-02T06:00:00Z', provider: 'openai', keyTested: 'none' })
+      }
+      if (/\/admin\/ai-engines\/gemini\/test$/.test(p)) {
+        return json({ status: 'connected', model: body?.model, latency: 288, message: null, testedAt: '2026-12-02T06:01:00Z', provider: 'gemini', keyTested: 'saved' })
+      }
+      if (p.endsWith('/admin/config/ai-engine')) return json(body)
+      return json([])
+    }
+  }, { config: CONFIG, engines: ENGINES })
+  await page.goto('/admin')
+  await page.locator('[data-settings-tab="ai-engine"]').click({ timeout: 60_000 })
+  await expect(page.locator('[data-engine-card]')).toHaveCount(3, { timeout: 60_000 })
+}
+
+const card = (page: Page, id: string) => page.locator(`[data-engine-card="${id}"]`)
+const calls = (page: Page) => page.evaluate(() => (window as unknown as { __calls: Array<{ method: string; path: string; body: unknown }> }).__calls)
+
+test('every engine has its own key and Test connection; only an engine with a key shows its Enabled models', async ({ page }) => {
+  await open(page)
+  await expect(card(page, 'anthropic')).toHaveAttribute('data-engine-active', 'true')
+  await expect(card(page, 'anthropic').locator('[data-engine-key-masked]')).toHaveText('••••a1b2')
+  await expect(card(page, 'anthropic').locator('[data-engine-key-source="platform"]')).toBeVisible()
+  await expect(card(page, 'gemini').locator('[data-engine-key-source="company"]')).toBeVisible()
+  await expect(card(page, 'openai').locator('[data-engine-key-missing]')).toBeVisible()
+  for (const id of ['anthropic', 'openai', 'gemini']) await expect(card(page, id).locator('[data-engine-test-button]')).toBeVisible()
+  await expect(card(page, 'anthropic').locator('[data-engine-model-chip]')).toHaveCount(1)
+  await expect(card(page, 'anthropic').locator('[data-engine-model-chip="claude-sonnet-4-6"]')).toHaveAttribute('data-default', 'true')
+  await expect(card(page, 'gemini').locator('[data-engine-models-toggle]')).toBeVisible()
+  // GPT has no key: no model list, just how to turn it on.
+  await expect(card(page, 'openai').locator('[data-engine-models]')).toHaveCount(0)
+  await expect(card(page, 'openai').locator('[data-engine-models-need-key]')).toBeVisible()
+  // The last test is shown under Claude's key; the others have not been tested.
+  await expect(card(page, 'anthropic').locator('[data-engine-test-result]')).toHaveAttribute('data-connection-status', 'connected')
+  await expect(card(page, 'anthropic').locator('[data-engine-test-result]')).toContainText('412 ms')
+  await expect(card(page, 'openai').locator('[data-engine-test-result]')).toHaveAttribute('data-connection-status', 'never-tested')
+  // An engine without a key can't be made the default.
+  await expect(card(page, 'openai').locator('[data-make-default]')).toBeDisabled()
+  await expect(page.locator('[data-drafting-note]')).toContainText('claude-sonnet-4-6')
+})
+
+test('Test connection shows its result under that engine\'s key — a typed key is tested before it is saved', async ({ page }) => {
+  await open(page)
+  await card(page, 'gemini').locator('[data-engine-test-button]').click()
+  await expect(card(page, 'gemini').locator('[data-engine-test-result]')).toHaveAttribute('data-connection-status', 'connected')
+  await expect(card(page, 'gemini').locator('[data-engine-test-result]')).toContainText('288 ms')
+
+  await card(page, 'openai').locator('[data-engine-test-button]').click()
+  await expect(card(page, 'openai').locator('[data-engine-test-result]')).toHaveAttribute('data-connection-status', 'not-configured')
+
+  await card(page, 'openai').locator('[data-engine-key-edit]').click()
+  await card(page, 'openai').locator('[data-engine-key-input]').fill('sk-wrong')
+  await card(page, 'openai').locator('[data-engine-test-button]').click()
+  const result = card(page, 'openai').locator('[data-engine-test-result]')
+  await expect(result).toHaveAttribute('data-connection-status', 'failed')
+  await expect(result).toContainText('Incorrect API key')
+  await expect(result).toContainText('key not saved yet')
+  const test = (await calls(page)).filter(c => c.path.endsWith('/admin/ai-engines/openai/test')).pop()
+  expect(test?.body).toEqual({ model: 'gpt-4.1', apiKey: 'sk-wrong' })
+  // Nothing was saved by testing.
+  expect((await calls(page)).some(c => c.method === 'PUT' && c.path.includes('/external-apis/openai/'))).toBe(false)
+})
+
+const chips = (page: Page, id: string) => card(page, id).locator('[data-engine-model-chip]').evaluateAll(els => els.map(e => e.getAttribute('data-engine-model-chip')))
+
+test('the IT admin enables several models from a searchable list above the field, and drags them into order (first = default)', async ({ page }) => {
+  await open(page)
+  const gemini = card(page, 'gemini')
+  await gemini.locator('[data-engine-models-toggle]').click()
+  const panel = gemini.locator('[data-engine-models-panel]')
+  // The list opens above the field.
+  const [panelBox, fieldBox] = [await panel.boundingBox(), await gemini.locator('[data-engine-models-field]').boundingBox()]
+  expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(fieldBox!.y + 1)
+  // Same list for every engine: recommended first, then the other models the key can use; enabled ones are ticked.
+  await expect(panel.locator('[data-engine-model-option][data-group="recommended"]')).toHaveCount(2)
+  await expect(panel.locator('[data-engine-model-option="gemini-3-pro-preview"][data-group="available"]')).toBeVisible()
+  await expect(panel.locator('[data-engine-model-option="gemini-2.5-flash"]')).toHaveAttribute('aria-selected', 'true')
+
+  await panel.locator('[data-engine-model-option="gemini-2.5-pro"]').click()
+  // Search filters the list.
+  await panel.locator('[data-engine-model-search]').fill('3 pro')
+  await expect(panel.locator('[data-engine-model-option]')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(panel.locator('[data-engine-model-option="gemini-3-pro-preview"]')).toHaveAttribute('aria-selected', 'true')
+  // A model id no list has can be added from the search; one of another engine can't.
+  await panel.locator('[data-engine-model-search]').fill('gpt-4.1')
+  await expect(panel.locator('[data-engine-models-empty]')).toContainText('is not a model of Google (Gemini)')
+  await panel.locator('[data-engine-model-search]').fill('gemini-exp-1206')
+  await panel.locator('[data-engine-model-option="gemini-exp-1206"][data-group="add"]').click()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  expect(await chips(page, 'gemini')).toEqual(['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-pro-preview', 'gemini-exp-1206'])
+
+  // × removes a chip.
+  await gemini.locator('[data-engine-model-chip="gemini-exp-1206"] [data-engine-model-chip-remove]').click()
+  // Drag Gemini 3 Pro Preview to the front: it becomes the engine's default.
+  await gemini.locator('[data-engine-model-chip="gemini-3-pro-preview"]').dragTo(gemini.locator('[data-engine-model-chip="gemini-2.5-flash"]'))
+  expect(await chips(page, 'gemini')).toEqual(['gemini-3-pro-preview', 'gemini-2.5-flash', 'gemini-2.5-pro'])
+  await expect(gemini.locator('[data-engine-model-chip="gemini-3-pro-preview"]')).toHaveAttribute('data-default', 'true')
+  // Keyboard: Alt+→ moves the focused chip.
+  await gemini.locator('[data-engine-model-chip="gemini-2.5-flash"]').focus()
+  await page.keyboard.press('Alt+ArrowRight')
+  expect(await chips(page, 'gemini')).toEqual(['gemini-3-pro-preview', 'gemini-2.5-pro', 'gemini-2.5-flash'])
+
+  await gemini.locator('[data-make-default]').click()
+  await expect(gemini).toHaveAttribute('data-engine-active', 'true')
+  await expect(page.locator('[data-unsaved-indicator]')).toBeVisible()
+  await expect(page.locator('[data-drafting-note]')).toContainText('claude-sonnet-4-6')   // drafting stays on Claude
+  await expect(page.locator('[data-fallback-select] option[value="gemini-2.5-pro"]')).toHaveCount(1)   // fallback: enabled models
+
+  // The last model can't be removed.
+  const claude = card(page, 'anthropic')
+  await claude.locator('[data-engine-model-chip="claude-sonnet-4-6"] [data-engine-model-chip-remove]').click()
+  await expect(claude.locator('[data-engine-models-notice]')).toContainText('At least one model')
+  await expect(claude.locator('[data-engine-model-chip]')).toHaveCount(1)
+
+  await page.locator('[data-save-changes]').click()
+  await expect.poll(async () => (await calls(page)).find(c => c.method === 'PUT' && c.path.endsWith('/admin/config/ai-engine'))?.body).toMatchObject({
+    default: 'gemini-3-pro-preview',
+    engineModels: { gemini: 'gemini-3-pro-preview' },
+    enabledModels: { gemini: ['gemini-3-pro-preview', 'gemini-2.5-pro', 'gemini-2.5-flash'], anthropic: ['claude-sonnet-4-6'] },
+  })
+})

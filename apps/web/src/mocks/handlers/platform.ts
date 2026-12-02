@@ -54,6 +54,24 @@ const mockSubscriptionView = {
   monthlyCapUsd: subscription.monthlyFee,
 }
 
+const MOCK_ENGINES = [
+  {
+    id: 'anthropic', prefix: 'claude-', label: 'Anthropic (Claude)', keyUrl: 'console.anthropic.com → API keys', keyPlaceholder: 'sk-ant-…',
+    key: { hasKey: true, masked: '••••a1b2', source: 'platform', updatedAt: '2026-11-20T05:39:00Z' }, defaultModel: 'claude-sonnet-4-6',
+    models: [{ id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' }, { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }],
+  },
+  {
+    id: 'openai', prefix: 'gpt-', label: 'OpenAI (GPT)', keyUrl: 'platform.openai.com → API keys', keyPlaceholder: 'sk-…',
+    key: { hasKey: false, masked: null, source: null, updatedAt: null }, defaultModel: 'gpt-4.1',
+    models: [{ id: 'gpt-4.1', label: 'GPT-4.1' }, { id: 'gpt-5', label: 'GPT-5' }, { id: 'gpt-4o', label: 'GPT-4o' }],
+  },
+  {
+    id: 'gemini', prefix: 'gemini-', label: 'Google (Gemini)', keyUrl: 'aistudio.google.com → Get API key', keyPlaceholder: 'AIza…',
+    key: { hasKey: false, masked: null, source: null, updatedAt: null }, defaultModel: 'gemini-2.5-flash',
+    models: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }, { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }],
+  },
+]
+
 export const platformHandlers = [
   // --- sPM04 / sPM05 Admin + Super Admin config ---
   http.get(`${BASE}/admin/config`, async () => {
@@ -86,6 +104,39 @@ export const platformHandlers = [
     return HttpResponse.json({
       status: 'connected', model: 'claude-sonnet-4-6', latency: 340, message: null, testedAt: new Date().toISOString(),
     })
+  }),
+
+  // Admin Panel -> AI engine, per engine (ai-engines-routes.ts): Claude has a key and is the default; GPT and
+  // Gemini have none yet. Tests answer "connected" for Claude, "not configured" for the others.
+  http.get(`${BASE}/admin/ai-engines`, async () => {
+    await delay(150)
+    const saved = loadAiEngine()
+    const settings = {
+      default: saved?.default ?? 'claude-sonnet-4-6', fallback: saved?.fallback ?? 'claude-haiku-4-5',
+      perModuleOverrideEnabled: saved?.perModuleOverrideEnabled ?? true,
+      engineModels: { anthropic: 'claude-sonnet-4-6', ...(saved as { engineModels?: Record<string, string> } | null)?.engineModels },
+    }
+    const enabled = (saved as { enabledModels?: Record<string, string[]> } | null)?.enabledModels ?? {}
+    const engines = MOCK_ENGINES.map(e => {
+      const defaultModel = settings.engineModels[e.id as keyof typeof settings.engineModels] ?? e.defaultModel
+      return { ...e, defaultModel, enabledModels: enabled[e.id] ?? [defaultModel], isDefault: settings.default.startsWith(e.prefix), lastTest: null }
+    })
+    return HttpResponse.json({ scope: 'platform', settings, draftingModel: 'claude-sonnet-4-6', engines })
+  }),
+  http.post(`${BASE}/admin/ai-engines/:engine/test`, async ({ params, request }) => {
+    const body = await request.json() as { apiKey?: string; model?: string }
+    await delay(700)
+    const e = MOCK_ENGINES.find(x => x.id === params.engine)
+    const model = body.model ?? e?.defaultModel ?? ''
+    const hasKey = !!body.apiKey || !!e?.key.hasKey
+    return HttpResponse.json(hasKey
+      ? { status: 'connected', model, latency: 340, message: null, testedAt: new Date().toISOString(), provider: params.engine, keyTested: body.apiKey ? 'typed' : 'saved' }
+      : { status: 'not-configured', model, latency: null, message: `No ${e?.label ?? ''} API key is set. Paste the key, then Test connection.`, testedAt: new Date().toISOString(), provider: params.engine, keyTested: 'none' })
+  }),
+  http.get(`${BASE}/admin/ai-engines/:engine/models`, async ({ params }) => {
+    await delay(200)
+    const e = MOCK_ENGINES.find(x => x.id === params.engine)
+    return HttpResponse.json({ source: 'catalog', models: e?.models ?? [], message: 'Save a key to see every model it can use.' })
   }),
 
   // --- sPM06 User Management ---

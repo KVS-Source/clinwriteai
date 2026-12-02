@@ -1758,7 +1758,48 @@ export interface AiEngineSaveBody {
   default:                  string
   fallback:                 string
   perModuleOverrideEnabled: boolean
+  /** Each engine's default model: { anthropic: 'claude-…', openai: 'gpt-…', gemini: 'gemini-…' }. */
+  engineModels?:            Partial<Record<string, string>>
+  /** Each engine's enabled models (the IT admin's ticks); the engine's default is always one of them. */
+  enabledModels?:           Partial<Record<string, string[]>>
 }
+
+// Admin Panel -> AI engine, per engine (GET /admin/ai-engines and its test / models calls).
+export interface AiModelOption { id: string; label: string }
+export interface AiEngineLastTest {
+  status:   string                 // 'connected' | 'failed' | 'not-configured'
+  model:    string | null
+  latency:  number | null
+  message:  string | null
+  testedAt: string
+}
+export interface AiEngineView {
+  id:             string           // 'anthropic' | 'openai' | 'gemini'
+  label:          string
+  keyUrl:         string
+  keyPlaceholder: string
+  key: {
+    hasKey:    boolean
+    masked:    string | null
+    /** 'company' = the company's own key; 'platform' = the platform key, used because the company has none. */
+    source:    'company' | 'platform' | null
+    updatedAt: string | null
+  }
+  defaultModel:   string
+  /** The models the IT admin enabled for this engine, including its default. */
+  enabledModels:  string[]
+  models:         AiModelOption[]
+  isDefault:      boolean
+  lastTest:       AiEngineLastTest | null
+}
+export interface AiEnginesView {
+  scope:         'company' | 'platform'
+  settings:      Required<AiEngineSaveBody>
+  /** Section drafting runs on Claude only; the model it uses. */
+  draftingModel: string
+  engines:       AiEngineView[]
+}
+export interface AiEngineModelList { source: 'live' | 'catalog'; models: AiModelOption[]; message: string | null }
 
 // Result of POST /admin/test-connection (Admin Panel -> AI Engine).
 export interface AiConnectionTestResult {
@@ -1767,6 +1808,12 @@ export interface AiConnectionTestResult {
   latency:  number | null
   message:  string | null
   testedAt: string
+}
+
+// Result of POST /admin/ai-engines/:engine/test — shown under that engine's key.
+export interface AiEngineTestResult extends AiConnectionTestResult {
+  provider:  string
+  keyTested: 'typed' | 'saved' | 'none'
 }
 
 export interface PlatformConfig {
@@ -1781,6 +1828,8 @@ export interface PlatformConfig {
     default:                    string
     fallback:                   string
     perModuleOverrideEnabled:   boolean
+    engineModels?:              Partial<Record<string, string>>
+    enabledModels?:             Partial<Record<string, string[]>>
     availableEngines:           AiEngineOption[]
     // null until the first "Test connection"; status is what that test found
     // ('connected' | 'failed' | 'not-configured'), or 'never-tested' / 'not-configured'

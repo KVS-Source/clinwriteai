@@ -57,7 +57,7 @@ import { buildComplianceSummary } from '../checklist/compliance-summary.js'
 import { pdfFileName } from '../../platform/library/pdf-renderer.js'
 import { contentDisposition } from './source-routes.js'
 import { renderFinalDocumentPdf } from './final-pdf-renderer.js'
-import { chooseModel } from '../../platform/config/ai-engine-settings.js'
+import { chooseModelFor } from '../../platform/config/ai-engine-settings.js'
 import {
   authoringLockReason,
   canTransitionDocument,
@@ -452,7 +452,7 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
     const numbers = (Array.isArray(template?.sections) ? template!.sections as Array<{ number?: string }> : []).map(s => String(s.number ?? '')).filter(Boolean)
     const sections = numbers.length - numbersNotDraftedByAi(policy?.buildPlan, numbers).size
     const plan = (policy?.buildPlan ?? {}) as { factSheet?: unknown; sourcePages?: { budgetChars?: number } }
-    const model = await chooseModel(app.prisma)
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId)
     const card = await getActiveRateCard(app.prisma)
     const rate = card.rates.find(r => r.model === model) ?? card.rates.find(r => r.model === 'unknown')
     if (!rate || sections <= 0) return { enabled: true, available: false }
@@ -495,7 +495,7 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
     // wizard can show a direct "Set up AI" link. Blank-document creation
     // (aiDraft=false) stays allowed — hand-authoring doesn't need AI.
     if (parsed.data.aiDraft) {
-      const modelForCheck = await chooseModel(app.prisma)
+      const modelForCheck = await chooseModelFor(app.prisma, request.user?.tenantId)
       if (!app.aiGateway.isConfigured(modelForCheck)) {
         return reply.code(422).send({
           error:     'ai_not_configured',
@@ -1290,7 +1290,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // Pull source text (cap per file so even 10 PDFs fit the context).
     const sourceSnapshots = await loadSourceSnapshots(app.prisma, app.blob, documentId)
 
-    const model = await chooseModel(app.prisma)
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId)
     if (!app.aiGateway.isConfigured(model)) {
       return reply.code(503).send({ error: 'ai_not_configured', message: 'No AI engine is configured — paste a key in Admin → AI engine first.' })
     }
@@ -3769,7 +3769,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       }
     }
 
-    const model = await chooseModel(app.prisma, parsed.data.model)
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId, parsed.data.model)
     const promptTextForHistory = (parsed.data.intent === 'custom' || parsed.data.intent === 'edit')
       ? (parsed.data.customPrompt ?? '')
       : parsed.data.intent

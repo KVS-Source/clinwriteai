@@ -4,7 +4,7 @@
 
 import bcrypt from 'bcryptjs'
 import Fastify, { type FastifyInstance } from 'fastify'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 // The push to the Master Library on signing has its own tests (library/auto-push.test.ts); here only when it runs.
 const autoPush = vi.hoisted(() => ({ calls: [] as Array<{ documentId: string; trigger: string; signedBy?: string | null }> }))
@@ -203,6 +203,10 @@ describe('signature chain routes', () => {
   })
 
   it('refuses to open a chain on a document with an empty section or a placeholder left (CW-097)', async () => {
+    // A developer's local .env may turn the gate off (SIGNATURE_SKIP_CONTENT_GATE=1); this test is about the gate itself.
+    const skip = process.env.SIGNATURE_SKIP_CONTENT_GATE
+    delete process.env.SIGNATURE_SKIP_CONTENT_GATE
+    onTestFinished(() => { if (skip === undefined) delete process.env.SIGNATURE_SKIP_CONTENT_GATE; else process.env.SIGNATURE_SKIP_CONTENT_GATE = skip })
     const sections = t.db.documents[0].currentVersion.sections as Row[]
     sections.push({ sectionId: 's2', sectionNumber: '2', sectionTitle: 'Synopsis', contentHtml: '<p></p>' })
     const empty = await t.app.inject({ method: 'POST', url: '/documents/DOC-1/signature-chains', payload: twoSigners })

@@ -14,7 +14,7 @@
 // extractor. The excerpt isn't kept: the stored prompt is just a label.
 
 import type { FastifyInstance } from 'fastify'
-import { chooseModel } from '../../platform/config/ai-engine-settings.js'
+import { chooseModelFor } from '../../platform/config/ai-engine-settings.js'
 import { extractTextFromBlob } from './extract-text.js'
 import { previewKind } from './source-routes.js'
 import { SOURCE_CATEGORIES, SOURCE_CATEGORY_LABEL, type SourceCategory } from './source-categories.js'
@@ -129,7 +129,7 @@ export async function classifySourceUpload<T extends FilenameGuess>(
       actorId: input.actorId,
       module: 'A',
       intent: 'source_classification',
-      model: await chooseModel(app.prisma),
+      model: await chooseModelFor(app.prisma, input.tenantId),
       prompt: buildClassificationPrompt(input.fileName, text),
       promptText: 'Classify an uploaded source document',
       maxOutputTokens: 500,

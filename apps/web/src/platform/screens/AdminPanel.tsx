@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import type { AiConnectionTestResult, AiEngineSaveBody, PlatformConfig } from '@platform/types'
+import type { AiEngineSaveBody, PlatformConfig } from '@platform/types'
 import { PLATFORM_ACCENT } from '@platform/types'
 import { platformApi } from '../api/platformApi'
 import { describeApiError } from '../../api'
@@ -11,7 +11,7 @@ import { LicensingTab } from './LicensingTab'
 import { BrandingTab } from './BrandingTab'
 import { LocalisationTab } from './LocalisationTab'
 import { SsoTab } from './SsoTab'
-import { AiEngineKeyRows } from './AiEngineKeyRows'
+import { AiEnginesSection } from './AiEnginesSection'
 import { VoiceTab } from './VoiceTab'
 
 type TabKey =
@@ -35,22 +35,6 @@ const TABS: { key: TabKey; labelKey: string }[] = [
   { key: 'external-apis',      labelKey: 'page.admin_panel.tab_external_apis' },
 ]
 
-// Friendly names for known model ids (matched by prefix, so dated ids like
-// "claude-haiku-4-5-20251001" resolve too); anything else shows its own label.
-const ENGINE_NAMES: [string, string][] = [
-  ['claude-sonnet-4-6', 'Claude Sonnet 4.6'], ['claude-opus-4-7', 'Claude Opus 4.7'], ['claude-opus-4', 'Claude Opus 4'],
-  ['claude-haiku-4-5', 'Claude Haiku 4.5'], ['gpt-4o', 'GPT-4o'], ['gemini-pro', 'Gemini Pro'],
-]
-const engineName = (id: string, fallback: string) => ENGINE_NAMES.find(([p]) => id.startsWith(p))?.[1] ?? fallback
-
-function formatUTC(iso: string): string {
-  const d = new Date(iso)
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  const dd = String(d.getUTCDate()).padStart(2, '0')
-  const hh = String(d.getUTCHours()).padStart(2, '0')
-  const mm = String(d.getUTCMinutes()).padStart(2, '0')
-  return `${dd} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()} ${hh}:${mm} UTC`
-}
 function formatDay(iso: string): string {
   const d = new Date(iso)
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
@@ -89,28 +73,25 @@ const draftOf = (config: PlatformConfig): AiDraft => ({
   default:                  config.aiEngine.default,
   fallback:                 config.aiEngine.fallback,
   perModuleOverrideEnabled: config.aiEngine.perModuleOverrideEnabled,
+  engineModels:             config.aiEngine.engineModels ?? {},
+  enabledModels:            config.aiEngine.enabledModels ?? {},
 })
+const sameModels = (a: AiDraft['engineModels'], b: AiDraft['engineModels']) => {
+  const x = a ?? {}, y = b ?? {}
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every(k => x[k] === y[k])
+}
+const sameEnabled = (a: AiDraft['enabledModels'], b: AiDraft['enabledModels']) => {
+  const x = a ?? {}, y = b ?? {}
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every(k => (x[k] ?? []).join('|') === (y[k] ?? []).join('|'))
+}
 const sameDraft = (a: AiDraft, b: AiDraft) =>
   a.default === b.default && a.fallback === b.fallback && a.perModuleOverrideEnabled === b.perModuleOverrideEnabled
+  && sameModels(a.engineModels, b.engineModels) && sameEnabled(a.enabledModels, b.enabledModels)
 
-function AIEngineTab({ config, draft, onDraft }: { config: PlatformConfig; draft: AiDraft; onDraft: (d: AiDraft) => void }) {
+// AI engine tab: every engine the company can use (key + Test connection + default model, AiEnginesSection),
+// the fallback, and whether modules may override the engine.
+function AIEngineTab({ draft, onDraft }: { draft: AiDraft; onDraft: (d: AiDraft) => void }) {
   const { t } = useTranslation()
-  const saved = draftOf(config)
-  const engines = config.aiEngine.availableEngines
-
-  // Every engine except the default; plus the saved fallback if it isn't one of the cards.
-  const fallbackOptions = engines.filter(e => e.id !== draft.default).map(e => ({ id: e.id, label: engineName(e.id, e.label) }))
-  if (draft.fallback !== draft.default && !fallbackOptions.some(o => o.id === draft.fallback)) {
-    fallbackOptions.push({ id: draft.fallback, label: engineName(draft.fallback, draft.fallback) })
-  }
-
-  // Picking a new default: if it is also the fallback, the old default becomes the fallback
-  // so the two always differ (the server rejects a fallback equal to the default).
-  const selectDefault = (id: string) => {
-    if (id === draft.default) return
-    onDraft({ ...draft, default: id, fallback: draft.fallback === id ? draft.default : draft.fallback })
-  }
-
   return (
     <div className="flex flex-col gap-5" data-tab-panel="ai-engine">
       <SectionHeader
@@ -119,60 +100,7 @@ function AIEngineTab({ config, draft, onDraft }: { config: PlatformConfig; draft
         subtitle={t('page.admin_panel.ai_section_subtitle')}
       />
 
-      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }} data-engine-grid role="radiogroup" aria-label={t('page.admin_panel.aria_default_ai_engine')}>
-        {engines.map(e => {
-          const isDefault = e.id === draft.default
-          const changed = isDefault && draft.default !== saved.default
-          const label = engineName(e.id, e.label)
-          return (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={isDefault}
-              key={e.id}
-              onClick={() => selectDefault(e.id)}
-              className="rounded-lg bg-white p-4 text-left transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2"
-              style={{
-                border: `${isDefault ? 2 : 1}px solid ${isDefault ? PLATFORM_ACCENT.primary : '#E2E8F0'}`,
-                boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
-                cursor: 'pointer',
-              }}
-              data-engine-card={e.id}
-              data-engine-active={isDefault || undefined}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[14px] font-bold text-slate-900">{label}</p>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-500">{e.provider} · <code>{e.id}</code></p>
-                </div>
-                {isDefault
-                  ? <StatusChip status="ok"  label={`✓ ${t('page.admin_panel.chip_active')}`} />
-                  : <StatusChip status="off" label={`○ ${t('page.admin_panel.chip_available')}`} />}
-              </div>
-              {isDefault && (
-                <p className="mt-2 text-[11px]" style={{ color: PLATFORM_ACCENT.primary }}>
-                  {t('page.admin_panel.default_across_modules')}{changed ? t('page.admin_panel.not_saved_yet_suffix') : ''}
-                </p>
-              )}
-            </button>
-          )
-        })}
-      </div>
-
-      <AiEngineKeyRows engines={engines} />
-
-      <label className="block rounded-lg border border-slate-200 bg-white p-4" data-fallback-row>
-        <span className="block font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">{t('page.admin_panel.fallback_engine')}</span>
-        <select
-          value={draft.fallback}
-          onChange={e => onDraft({ ...draft, fallback: e.target.value })}
-          data-fallback-select
-          className="mt-1 h-9 w-full max-w-md rounded-md border border-slate-300 bg-white px-2 text-[14px] font-semibold text-slate-900"
-        >
-          {fallbackOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-        </select>
-        <span className="mt-1 block text-[12px] text-slate-600">{t('page.admin_panel.fallback_hint')}</span>
-      </label>
+      <AiEnginesSection draft={draft} onDraft={onDraft} />
 
       <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-4" data-override-toggle>
         <input
@@ -187,94 +115,6 @@ function AIEngineTab({ config, draft, onDraft }: { config: PlatformConfig; draft
           <p className="mt-0.5 text-[12px] text-slate-600">{t('page.admin_panel.override_toggle_hint')}</p>
         </div>
       </label>
-
-      <ConnectionTest config={config} />
-    </div>
-  )
-}
-
-// "Test connection" (PRD sPM04 §2.2): fires a test prompt at the AI engine and
-// shows the real outcome — connected + latency, failed + why, or "no key". The
-// server enforces the 5-second limit and logs each result to the audit trail.
-type ConnectionView =
-  | { kind: 'connected';      model: string; latency: number | null; at: string | null }
-  | { kind: 'failed';         model: string; message: string;        at: string | null }
-  | { kind: 'not-configured'; message: string }
-  | { kind: 'never-tested' }
-
-function initialView(config: PlatformConfig, t: (k: string) => string): ConnectionView {
-  const e = config.aiEngine
-  if (e.lastTestedStatus === 'connected')      return { kind: 'connected', model: e.default, latency: e.lastTestedLatencyMs, at: e.lastTested }
-  if (e.lastTestedStatus === 'failed')         return { kind: 'failed', model: e.default, message: t('page.admin_panel.last_test_failed'), at: e.lastTested }
-  if (e.lastTestedStatus === 'not-configured') return { kind: 'not-configured', message: t('page.admin_panel.no_ai_key_env') }
-  return { kind: 'never-tested' }
-}
-
-function viewFromResult(r: AiConnectionTestResult, t: (k: string) => string): ConnectionView {
-  if (r.status === 'connected')      return { kind: 'connected', model: r.model, latency: r.latency, at: r.testedAt }
-  if (r.status === 'not-configured') return { kind: 'not-configured', message: r.message ?? t('page.admin_panel.no_ai_key_short') }
-  return { kind: 'failed', model: r.model, message: r.message ?? t('page.admin_panel.connection_failed_generic'), at: r.testedAt }
-}
-
-function ConnectionTest({ config }: { config: PlatformConfig }) {
-  const { t } = useTranslation()
-  const qc = useQueryClient()
-  const [view, setView] = useState<ConnectionView>(() => initialView(config, t))
-  const test = useMutation({
-    mutationFn: () => platformApi.testAiConnection(),
-    onSuccess:  (result) => {
-      setView(viewFromResult(result, t))
-      // A successful test confirms AI is live now — refresh readiness
-      // so the admin screens' banner clears without waiting on staleTime.
-      qc.invalidateQueries({ queryKey: ['ai-readiness'] })
-    },
-    onError:    (err)    => setView({ kind: 'failed', model: config.aiEngine.default, message: describeApiError(err).message, at: new Date().toISOString() }),
-  })
-
-  const tone =
-    test.isPending                 ? { fg: '#475569', bg: PLATFORM_ACCENT.bgTint, border: PLATFORM_ACCENT.borderMedium }
-    : view.kind === 'connected'    ? { fg: PLATFORM_ACCENT.primary, bg: PLATFORM_ACCENT.bgTint, border: PLATFORM_ACCENT.borderMedium }
-    : view.kind === 'failed'       ? { fg: '#B91C1C', bg: '#FEF2F2', border: '#FECACA' }
-    : view.kind === 'not-configured' ? { fg: '#B45309', bg: '#FFFBEB', border: '#FDE68A' }
-    :                                { fg: '#475569', bg: PLATFORM_ACCENT.bgTint, border: PLATFORM_ACCENT.borderMedium }
-
-  const headline =
-    test.isPending                   ? t('page.admin_panel.testing_engine', { engine: config.aiEngine.default })
-    : view.kind === 'connected'      ? (view.latency !== null
-                                        ? t('page.admin_panel.conn_connected_with_latency', { model: view.model, latency: view.latency })
-                                        : t('page.admin_panel.conn_connected', { model: view.model }))
-    : view.kind === 'failed'         ? t('page.admin_panel.conn_failed_headline', { model: view.model })
-    : view.kind === 'not-configured' ? t('page.admin_panel.conn_not_configured')
-    :                                  t('page.admin_panel.conn_not_tested_yet')
-  const detail =
-    test.isPending                   ? t('page.admin_panel.sending_test_prompt')
-    : view.kind === 'connected'      ? (view.at ? t('page.admin_panel.last_tested_at', { time: formatUTC(view.at) }) : '')
-    : view.kind === 'failed'         ? `${view.message}${view.at ? ` · ${t('page.admin_panel.tested_at', { time: formatUTC(view.at) })}` : ''}`
-    : view.kind === 'not-configured' ? view.message
-    :                                  t('page.admin_panel.click_test_hint')
-
-  return (
-    <div
-      className="rounded-lg p-4"
-      style={{ backgroundColor: tone.bg, border: `1px solid ${tone.border}` }}
-      data-test-connection
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="status" aria-live="polite">
-          <p className="text-[13px] font-semibold" style={{ color: tone.fg }} data-connection-status={test.isPending ? 'testing' : view.kind}>
-            {headline}
-          </p>
-          {detail && <p className="mt-1 font-mono text-[11px] text-slate-600" data-connection-detail>{detail}</p>}
-        </div>
-        <button
-          type="button"
-          data-test-connection-button
-          onClick={() => test.mutate()}
-          disabled={test.isPending}
-          className="h-9 rounded-md px-3 text-[13px] font-semibold text-white disabled:cursor-wait disabled:opacity-60"
-          style={{ backgroundColor: PLATFORM_ACCENT.primary }}
-        >{test.isPending ? t('page.admin_panel.testing') : t('page.admin_panel.test_connection')}</button>
-      </div>
     </div>
   )
 }
@@ -666,6 +506,7 @@ export function AdminPanel() {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['platform-config'] }),
         qc.invalidateQueries({ queryKey: ['ai-readiness'] }),
+        qc.invalidateQueries({ queryKey: ['ai-engines'] }),
       ])
       setAiDraft(null)
       setSaveNote(t('page.admin_panel.ai_settings_saved_note'))
@@ -757,7 +598,7 @@ export function AdminPanel() {
                 <button type="button" onClick={() => { void refetchConfig() }} className="font-semibold underline">{t('page.admin_panel.try_again')}</button>
               </div>
             )}
-            {config && aiDraftEffective && activeTab === 'ai-engine' && <AIEngineTab config={config} draft={aiDraftEffective} onDraft={d => { setSaveNote(null); setAiDraft(d) }} />}
+            {config && aiDraftEffective && activeTab === 'ai-engine' && <AIEngineTab draft={aiDraftEffective} onDraft={d => { setSaveNote(null); setAiDraft(d) }} />}
             {config && activeTab === 'voice'              && <VoiceTab             config={config} />}
             {config && activeTab === 'ectd'               && <EctdTab              config={config} />}
             {config && activeTab === 'external-apis'      && <ExternalApisTab      config={config} onChange={markUnsaved} />}

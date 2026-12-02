@@ -31,7 +31,7 @@
 
 import { providerAccountProblem } from './provider-account-problem.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
-import { resolveDraftModel } from '../ai-engine-settings.js'
+import { projectTenantId, resolveDraftModel } from '../ai-engine-settings.js'
 import { extractMissingItems } from './missing-items.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind, type SourceRole } from './source-files.js'
 import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type PlannedSection } from './build-plan.js'
@@ -449,7 +449,9 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // fallback. One lookup for the whole job so every section uses the same
   // key the admin had set at enqueue time; rotating the key mid-draft
   // won't cause a mix.
-  const apiKey = await resolveAnthropicKey(prisma)
+  // The company's own Claude key (Admin Panel -> AI engine), else the platform key.
+  const tenantId = await projectTenantId(prisma, job.data.projectId)
+  const apiKey = await resolveAnthropicKey(prisma, tenantId)
 
   // --- No AI set up: draft nothing --------------------------------------
   // Sections stay empty (the API seeded them blank), nothing is queued after this, and the document's
@@ -512,14 +514,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     })
   }
 
-  // --- Resolve the drafting model (DB-saved default → env → hardcode) ----
-  // tenantId lookup via projectId; passed to resolveDraftModel so the
-  // helper is ready for per-tenant selection without further wiring.
-  const project = await prisma.project.findUnique({
-    where: { id: job.data.projectId },
-    select: { tenantId: true },
-  })
-  const resolvedModel = await resolveDraftModel(prisma, project?.tenantId ?? null)
+  // --- Resolve the drafting model: the company's Claude model (Admin Panel -> AI engine) → env → hardcode ----
+  const resolvedModel = await resolveDraftModel(prisma, tenantId)
 
   // --- Load the author's AI instructions (migration 58) -----------------
   // Flows into the Claude system prompt below so language / tone /

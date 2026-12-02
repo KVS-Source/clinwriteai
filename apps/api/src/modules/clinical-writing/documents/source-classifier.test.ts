@@ -9,7 +9,7 @@ import { RateLimitedError } from '../../platform/ai-gateway/service.js'
 import { buildClassificationPrompt, classifySourceUpload, parseClassificationResponse } from './source-classifier.js'
 import { classifyByFilename, documentsUploadRoutes } from './upload-routes.js'
 
-vi.mock('../../platform/config/ai-engine-settings.js', () => ({ chooseModel: vi.fn(async () => 'claude-test') }))
+vi.mock('../../platform/config/ai-engine-settings.js', () => { const choose = vi.fn(async () => 'claude-test'); return { chooseModel: choose, chooseModelFor: choose } })
 
 const SAP_TEXT = 'Statistical Analysis Plan for study ABC-301. Version 2.1. This plan describes the primary analysis.'
 const AI_ANSWER = JSON.stringify({ category: 'sap', categoryConfidence: 93, version: '2.1', versionConfidence: 88, reason: 'The first line says Statistical Analysis Plan.' })

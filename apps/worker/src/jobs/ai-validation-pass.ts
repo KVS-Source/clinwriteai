@@ -41,7 +41,7 @@ import { asFactSheet, factSheetBlock, type FactSheet } from './fact-sheet.js'
 import { finishSafely } from './finishing-run.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind } from './source-files.js'
-import { resolveDraftModel } from '../ai-engine-settings.js'
+import { projectTenantId, resolveDraftModel } from '../ai-engine-settings.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
 import { recordAiCall } from './ai-call-record.js'
@@ -200,7 +200,9 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   // Combined into one Claude call per pass. Only runs when a key is set
   // AND there's enough drafted content to be worth critiquing.
   let modelUsed: string | null = null
-  const apiKey = await resolveAnthropicKey(prisma)
+  // The company's own Claude key (Admin Panel -> AI engine), else the platform key.
+  const tenantId = await projectTenantId(prisma, job.data.projectId)
+  const apiKey = await resolveAnthropicKey(prisma, tenantId)
   const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   // The AI cost limit: pause before this pass's AI call would pass it (cost-guard.ts). Resume starts again here.
   const costGuard = apiKey && hasDraftedContent ? await loadCostGuard(prisma, documentId) : null
@@ -217,11 +219,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   let critiqueRecorded = false
   if (apiKey && hasDraftedContent) {
     try {
-      const project = await prisma.project.findUnique({
-        where: { id: job.data.projectId },
-        select: { tenantId: true },
-      })
-      modelUsed = await resolveDraftModel(prisma, project?.tenantId ?? null)
+      modelUsed = await resolveDraftModel(prisma, tenantId)
       const sourcePdfs = await loadSourcePdfsForJob(prisma, documentId, job.data.sourceUploadIds, log)
       // Thread the author's instructions through so the critique scores
       // sections against the SAME directives the drafter was asked to

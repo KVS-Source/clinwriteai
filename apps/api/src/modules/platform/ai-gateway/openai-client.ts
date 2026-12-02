@@ -100,7 +100,8 @@ export class OpenAILlmClient implements LlmClient {
 
     const response = await client.chat.completions.create({
       model: args.model || this.defaultModel,
-      max_tokens: args.maxOutputTokens ?? 4096,
+      // max_completion_tokens, not max_tokens: OpenAI's reasoning models (o-series, GPT-5) reject max_tokens.
+      max_completion_tokens: args.maxOutputTokens ?? 4096,
       messages: [{ role: 'user', content: content as never }],
     })
 

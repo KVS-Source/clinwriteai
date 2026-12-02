@@ -246,6 +246,10 @@ export function SectionNavigator({
         <div className="relative">
           <input
             type="search"
+            // Not a login field: without this the browser can fill a saved email in here (it sits above the
+            // signing password box when Submit for review is open).
+            autoComplete="off"
+            name="section-search"
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={e => { if (e.key === 'Escape') setQuery('') }}

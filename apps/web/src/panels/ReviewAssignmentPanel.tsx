@@ -1,5 +1,8 @@
 import { isPastDate, localToday } from '../utils/formatDate'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+// How long the "your part is submitted" notice stays before the panel closes itself.
+const PART_SUBMITTED_CLOSE_MS = 2500
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -8,6 +11,7 @@ import { fromSQLEnum } from '../utils/enumConvert'
 import { documentsApi, projectsApi } from '../api'
 import { ApiError } from '../api/client'
 import { useDocumentStore } from '../store'
+import { SigningPasswordInput } from '../components/ui/SigningPasswordInput'
 
 // Plain-language reason for a failed submit — never the server's internal wording
 // (e.g. "Invalid document transition: crm_in_progress → in_review").
@@ -197,6 +201,17 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
   // Set when this author's part is in but other authors (R) still have to submit theirs.
   const [waitingFor,  setWaitingFor]  = useState<string[] | null>(null)
 
+  // Once the Author has submitted and signed, the panel closes by itself (after a moment, so the "your part is
+  // submitted" notice can be read). The editor header then reads "You submitted for review ✓", and its tooltip
+  // names who is still to submit.
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  useEffect(() => {
+    if (!waitingFor) return
+    const timer = window.setTimeout(() => onCloseRef.current(), PART_SUBMITTED_CLOSE_MS)
+    return () => window.clearTimeout(timer)
+  }, [waitingFor])
+
   // Seed reviewers from project.team on first load
   useEffect(() => {
     if (project?.team && reviewers.length === 0) {
@@ -222,6 +237,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
         setWaitingFor(updated.pendingAuthors.map(a => a.name))
         qc.invalidateQueries({ queryKey: ['document',  documentId] })
         qc.invalidateQueries({ queryKey: ['document-raci', documentId] })
+        qc.invalidateQueries({ queryKey: ['signatures', 'chains', documentId] })   // the E-Signature page's list
         return
       }
       // The server may answer with the raw row (snake_case status, no sections), so apply the new
@@ -232,6 +248,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
       if (document) setActiveDocument({ ...document, status: newStatus })
       qc.invalidateQueries({ queryKey: ['document',  documentId] })
       qc.invalidateQueries({ queryKey: ['documents', projectId] })
+      qc.invalidateQueries({ queryKey: ['signatures', 'chains', documentId] })     // the E-Signature page's list
       onClose()
     },
   })
@@ -464,10 +481,8 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-submit-signs>
             <p className="text-[12px] leading-snug text-slate-700">{t('page.review_assignment_panel.sign_notice')}</p>
             <label htmlFor="submit-sign-password" className="mt-2 block text-[12px] font-medium text-slate-800">{t('page.e_signature.password_label')}</label>
-            <input
+            <SigningPasswordInput
               id="submit-sign-password"
-              type="password"
-              autoComplete="current-password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               placeholder={t('page.e_signature.password_placeholder')}

@@ -15,6 +15,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { signaturesApi, type SignatureRecord } from '../../api/signatures'
 import { ApiError } from '../../api/client'
+import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
 
 type Step = 'closed' | 'approve' | 'identity'
 
@@ -144,10 +145,9 @@ export function ApproveAndSign({ documentId, record, workflow, onSigned }: {
 
             <label htmlFor="identity-password" className="mt-5 block text-[13px] font-medium text-slate-800">{t('page.e_signature.password_label')}</label>
             <div className="relative mt-1.5">
-              <input
+              <SigningPasswordInput
                 id="identity-password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
+                reveal={showPassword}
                 autoFocus
                 value={password}
                 onChange={e => setPassword(e.currentTarget.value)}

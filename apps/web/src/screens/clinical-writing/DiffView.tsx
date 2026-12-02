@@ -473,13 +473,6 @@ export function DiffView() {
                 {t('page.diff_view.diff_summary', { count: changedDiffs.length, added: wordsAdded, removed: wordsRemoved })}
               </span>
             )}
-            <button
-              type="button"
-              onClick={handleExitDiff}
-              className="whitespace-nowrap text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors"
-            >
-              {t('page.diff_view.exit_diff')}
-            </button>
           </div>
 
           {/* Diff content */}

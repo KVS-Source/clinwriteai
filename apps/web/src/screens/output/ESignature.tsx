@@ -440,16 +440,19 @@ export function ESignature() {
   const signMut   = useSignRecord({ chainId: chain?.id ?? '', documentId: documentId! })
   const cancelMut = useCancelSignatureChain({ chainId: chain?.id ?? '', documentId: documentId! })
 
-  // Default selection: the user's own awaiting step, else the first awaiting. Done once per chain,
-  // when it first loads — after that, closing the panel or signing leaves it closed.
+  // Default selection: the user's own step first (the one to sign now, else another of theirs still awaiting, else
+  // one they have signed), so someone with two roles sees their own details and not another person's; then the first
+  // awaiting. Done once per chain, when it first loads — after that, closing the panel or signing leaves it closed.
+  // It waits for the signed-in user to be known, or it would pick someone else's row and never look again.
   const yourIndex = states.indexOf('you')
   const autoSelectedChain = useRef<string | null>(null)
   useEffect(() => {
-    if (!chain || records.length === 0 || autoSelectedChain.current === chain.id) return
+    if (!chain || !me || records.length === 0 || autoSelectedChain.current === chain.id) return
     autoSelectedChain.current = chain.id
-    const i = yourIndex >= 0 ? yourIndex : states.indexOf('awaiting')
+    const own = (state: RowState) => records.findIndex((r, idx) => r.signerId === me.id && states[idx] === state)
+    const i = [yourIndex, own('awaiting'), own('signed'), states.indexOf('awaiting')].find(idx => idx >= 0) ?? -1
     if (i >= 0) setSelectedIndex(i)
-  }, [chain, records.length, yourIndex, states])
+  }, [chain, me, records, yourIndex, states])
 
   // The typed name belongs to one signing panel: clear it whenever a different row is opened or the panel is closed.
   useEffect(() => { setCredential('') }, [selectedIndex])

@@ -87,8 +87,9 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
 
   if (!RETURNABLE_STATUSES.has(status) || !row) return null
 
-  // A Reviewer who marked their review done can't also return it in this round (the API refuses too).
-  const reviewDone = row.letter === 'C' && row.reviewedAt !== null && (status === 'in-review' || status === 'crm-in-progress')
+  // A Reviewer who marked their review done can't also return it in this round, in review or once it awaits
+  // signature, where the Approvers decide (the API refuses too).
+  const reviewDone = row.letter === 'C' && row.reviewedAt !== null && (status === 'in-review' || status === 'crm-in-progress' || status === 'pending-signature')
 
   const errorMessage = returnMut.error instanceof ApiError && returnMut.error.status === 409
     ? t('page.reviewer_view.return_doc_not_returnable')

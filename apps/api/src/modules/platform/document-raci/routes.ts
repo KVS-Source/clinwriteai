@@ -810,8 +810,9 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       })
     }
 
-    // A Reviewer who has marked their review done has given their verdict for this round: they can't also return it.
-    if (row.letter === 'C' && row.reviewedAt && (from === 'in_review' || from === 'crm_in_progress')) {
+    // A Reviewer who has marked their review done has given (and signed) their verdict for this round: they can't also
+    // return it, in review or once it awaits signature, where the Approvers decide.
+    if (row.letter === 'C' && row.reviewedAt && (from === 'in_review' || from === 'crm_in_progress' || from === 'pending_signature')) {
       return reply.code(409).send({
         error:   'review_already_done',
         message: 'You marked your review done, so you can no longer return the document in this review round.',

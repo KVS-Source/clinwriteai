@@ -1260,14 +1260,14 @@
       "dismiss":            "閉じる",
 
       "search_placeholder":  "ドキュメントを検索...",
-      "filter_by_type":      "種別でフィルター",
+      "filter_by_type":      "ドキュメントの種類で絞り込み",
       "filter_by_status":    "ステータスでフィルター",
-      "all_types":           "すべての種別",
+      "all_types":           "すべてのドキュメントの種類",
       "all_statuses":        "すべてのステータス",
       "reset_filters":       "フィルターをリセット",
 
       "col_title":          "ドキュメント タイトル",
-      "col_type":           "種別",
+      "col_type":           "ドキュメントの種類",
       "col_stage":          "ステージ",
       "col_status":         "ステータス",
       "col_updated":        "最終更新",

@@ -425,7 +425,7 @@ export function ReviewerView() {
                 documentId={documentId}
                 record={myApproveRecord}
                 workflow={myApproveRecord ? undefined : myWorkflowApproval}
-                onSigned={returned => setApproveNote(t(returned ? 'page.reviewer_view.approve_sign_returned_toast' : 'page.reviewer_view.approve_sign_done_toast'))}
+                onSigned={returned => setApproveNote(t(returned ? 'page.reviewer_view.approve_sign_returned_toast' : myApproveRecord ? 'page.reviewer_view.approve_sign_done_toast' : 'page.reviewer_view.approve_sign_done_toast_workflow'))}
               />
             )}
             {canGiveVerdict && (<>

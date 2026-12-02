@@ -560,6 +560,21 @@ model DocumentUpload {
   sourceCategory       String?                                          // protocol | sap | tlf | … | other (source-categories.ts)
   origin               String?                                          // free text: system / party it came from
   version              String?
+
+  // ---- Source distillation (migration 114, X-9) ----
+  // sourceKind tags a source as the study's own evidence vs a reference
+  // example. Evidence is sent full-fidelity to the drafter; example sources
+  // are distilled once per unique file (contentHash) into a compact
+  // per-section structural / style record (see model ExampleDistillation).
+  // The join from this upload to its distillation is by hash, not FK — one
+  // distillation serves every project that uploads the same file.
+  //   sourceKind:         'evidence' | 'example' | null (legacy / not yet classified)
+  //   contentHash:        SHA-256 hex of original file bytes; indexed for hash-shared lookup
+  //   classifierDecision: AI classifier's cross-check of sourceKind {kind, confidence, reasoning}
+  sourceKind           String?
+  contentHash          String?
+  classifierDecision   Json?
+
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -567,6 +582,8 @@ model DocumentUpload {
   @@index([projectId])
   @@index([status])
   @@index([documentId])
+  @@index([contentHash])
+  @@index([sourceKind])
 }
 
 // --------------------------------------------------------------------------

@@ -399,10 +399,14 @@ export function ESignature() {
     return [...signed, ...pending]
   }, [chain, workflow, chainActive])
 
+  // An Approver's own row is theirs to act on ("Go to Approver View") only once the document awaits signature,
+  // i.e. every Author and Reviewer — themselves included, if they review too — has signed. While it is in review
+  // the row simply waits, with nothing to do.
+  const approverMaySign = document?.status === 'pending-signature'
   const states: RowState[] = useMemo(() => records.map(r =>
     r.status === 'signed' ? 'signed'
-    : r.status === 'awaiting' ? (r.signerId === me?.id && chainActive && (!workflow || r.meaning === 'approved') ? 'you' : 'awaiting')
-    : 'queued'), [records, me?.id, chainActive, workflow])
+    : r.status === 'awaiting' ? (r.signerId === me?.id && chainActive && (!workflow || (r.meaning === 'approved' && approverMaySign)) ? 'you' : 'awaiting')
+    : 'queued'), [records, me?.id, chainActive, workflow, approverMaySign])
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [switchRoleOpen, setSwitchRoleOpen] = useState(false)   // "switch to Contributor" before the Approver View
@@ -770,7 +774,7 @@ export function ESignature() {
               <p className="text-[12px] italic leading-relaxed text-slate-500" data-lock-note={chain.status === 'complete' ? 'signed' : 'collecting'}>
                 {chain.status === 'complete'
                   ? t('page.e_signature.lock_signed')
-                  : t('page.e_signature.lock_collecting')}
+                  : t(workflow ? 'page.e_signature.lock_collecting_workflow' : 'page.e_signature.lock_collecting')}
               </p>
             </div>
           </div>

@@ -33,6 +33,7 @@ the fix. Order is rough "highest-leverage first".
 | X-6 | **Publication PDF renderer** | Scientific Writing (final download), Medical Writing (final output bundle), Regulatory Writing (dossier rendering) | Design pass — manuscript layout, journal templates, page numbering. Clinical Writing's `renderFinalDocumentPdf` is document-shaped and not directly reusable. |
 | X-7 | **Role catalogue expansion** — MLR Lead, PV Lead, Biostats Lead, SuperReviewer seats | Medical Writing (tier-override gate, MLR decision), Regulatory Writing (super-review panel strict gate), platform-wide | Add roles to `CanonicalRole` + `LegacyRole` unions in `apps/api/src/auth/rbac.ts`. Policy decision on who can grant. |
 | X-8 | **Anthropic-gated budget / cost caps** | Everywhere `aiGateway.chat()` is now wired — all 5 modules | Operational: configure AI engine in Admin Panel → AI Engine per tenant. Tenant-level monthly budget. |
+| X-9 | **Source distillation — Phase 2 items** | Clinical Writing (immediate blast radius — V2 Sun Pharma protocol had 785 TBDs); same drafter pipeline reused by every module's AI drafting | See dedicated section below ("Source distillation — Phase 2"). Phase 1 design agreed 2026-12-01 and is captured in the `project-source-distillation` memory; Phase 2 is the deferred follow-on scope that depends on Phase 1 shipping first. |
 
 ---
 
@@ -131,6 +132,26 @@ from it:
 - Multi-tenancy (there isn't any — single tenant per install remains).
 - Module licensing's **local** DB flag — that works today; X-0 is about
   making it **license-verifiable**.
+
+---
+
+## Source distillation — Phase 2 (X-9)
+
+Phase 1 is the main effort — see the `project-source-distillation` memory for
+the full design agreed 2026-12-01. Phase 1 fixes the V2 Sun Pharma TBD
+explosion by splitting evidence (sent full-fidelity) from examples
+(ingested once into compact per-section JSON that strips all facts). The
+three items below are **deferred Phase 2 follow-ons** that Phase 1 can
+ship without, but that remove friction + close gaps the Phase 1 design
+knowingly leaves open:
+
+| # | Phase 2 item | Why deferred | Why it matters |
+|---|---|---|---|
+| X-9.1 | **Evidence-side facts-index parser** | Phase 1 sends evidence full-fidelity (all pages, every section). That works but is brute-force — for a 732-page bundle every section pays the whole bundle in input tokens. A parallel pipeline would index evidence ("pages 12-18 = enrolment; pages 45-60 = AE table") so the drafter can always include the *right* evidence pages for each section without re-ranking. | Draft cost drops materially (input tokens per section ×10 shorter); also makes evidence-section alignment explicit + auditable. |
+| X-9.2 | **Attach source after draft + re-draft flow** | Today there is **no way** to add a source to an existing document and re-draft against the expanded source set. Author must spin up a new doc. Phase 1's New Document wizard preflight escape hatch ("Proceed without these held sources") is therefore a one-way door, which is why Phase 1 ships with a prominent warning on that button. | Removes the escape-hatch regret. Also useful far beyond this feature: reviewers routinely want to pull in a source mid-review and re-draft a section or two. |
+| X-9.3 | **Runtime page-fallback (tool-use)** | Distillation strips all facts by design. In the rare case where a section genuinely needs a numeric from an example (not from evidence), the fact is unrecoverable. A tool-use pattern would let the AI request "fetch page N of example upload U" during drafting, scoped to approved examples. | Closes the "the distillation lost what I needed" class of gaps without compromising the distillation's fact-strip discipline. |
+
+All three are additive; Phase 1 ships fully functional without any of them.
 
 ---
 

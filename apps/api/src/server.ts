@@ -457,6 +457,14 @@ async function buildServer() {
   await app.register(publicationsProjectScopedRoutes, { prefix: '/projects' })
   await app.register(publicationsRoutes, { prefix: '/publications' })
 
+  // New Publication wizard — DB-driven type cards, distilled source pool,
+  // and preflight checks (source-check / template-check / cost-estimate).
+  // See wizard-routes.ts header for the 5-step shape.
+  const { publicationsWizardProjectRoutes, publicationsWizardRoutes } =
+    await import('./modules/scientific-writing/publications/wizard-routes.js')
+  await app.register(publicationsWizardProjectRoutes, { prefix: '/projects' })
+  await app.register(publicationsWizardRoutes, { prefix: '/publications' })
+
   // Phase M-B.2 — publication versioning, section-content save, section
   // locks. Mirrors clinical-writing section-locks + document-version
   // routes for publications.

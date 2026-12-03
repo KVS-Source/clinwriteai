@@ -28,6 +28,10 @@ import {
   type PubPolicyRowForAi,
 } from './pub-policy-prompt.js'
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { buildCachedPdfBlocks } from './source-blocks.js'
+import { renderDistilledAsText } from './source-distillation/render.js'
+import type { DistilledRecord } from './source-distillation/validators.js'
 import type { JobHandler } from './types.js'
 
 interface PubAiInitialDraftPayload {
@@ -45,7 +49,15 @@ interface SectionTemplate {
 
 interface SourcePdfPayload {
   title: string
+  /** Legacy path — raw PDF bytes for publications created before the
+   *  wizard change (sourceDocumentId → DocumentUpload). Empty buffer
+   *  when the source is served as distilled text. */
   bytes: Buffer
+  /** New path (wizard) — distilled "STYLE REFERENCE ONLY" text block
+   *  rendered from an approved ExampleDistillation. When set, the
+   *  drafter sends it as a text document block instead of a PDF block;
+   *  bytes are ignored. */
+  text?: string
 }
 
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024
@@ -101,6 +113,8 @@ async function draftWithClaude(args: {
   policy:         PubPolicyRowForAi | null
   sectionTemplateInstructions: string | null
   sectionTemplateGuidance:     string | null
+  tracker?:       ClaudeTracker
+  publicationId?: string
 }): Promise<string> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -154,25 +168,40 @@ async function draftWithClaude(args: {
     templateGuidanceBlock,
   ].filter(Boolean).join('\n')
 
-  const pdfBlocks = args.sourcePdfs.map(p => ({
-    type: 'document' as const,
-    source: {
-      type:       'base64' as const,
-      media_type: 'application/pdf' as const,
-      data:       p.bytes.toString('base64'),
-    },
-    title: p.title,
-  }))
+  // Cost-optimisation Commit E — cache the attached PDFs for 1h so every
+  // section call and the downstream validator cache-read the same prefix.
+  // The source list now carries a mix of PDF-bytes (legacy sourceDocumentId
+  // path) and distilled text (new wizard path). Partition here so the
+  // Anthropic request keeps the shape: documents (PDFs) first, then text
+  // documents (distilled style refs), then the per-section user prompt.
+  const pdfOnly  = args.sourcePdfs.filter(p => !p.text)
+  const textOnly = args.sourcePdfs.filter(p =>  p.text)
+  const pdfBlocks = buildCachedPdfBlocks(pdfOnly, { cacheTtl: '1h' })
+  const textBlocks = textOnly.map((p, i, arr) => {
+    const block: { type: 'document'; title: string; source: { type: 'text'; media_type: 'text/plain'; data: string }; cache_control?: { type: 'ephemeral'; ttl: '1h' } } = {
+      type:   'document',
+      title:  p.title,
+      source: { type: 'text', media_type: 'text/plain', data: p.text! },
+    }
+    // Cache marker on the LAST block (whichever list it falls in) — if
+    // there are no PDFs, this becomes the whole cached prefix.
+    if (pdfBlocks.length === 0 && i === arr.length - 1) {
+      block.cache_control = { type: 'ephemeral', ttl: '1h' }
+    }
+    return block
+  })
 
+  const sourceSummary = args.sourcePdfs.length === 0
+    ? 'No sources attached — write the section structure with [TBD: ...] markers.'
+    : `Attached sources (distilled style references are facts-stripped — do not quote values from them):\n${args.sourcePdfs.map(p => `- ${p.title}${p.text ? ' (STYLE REFERENCE)' : ''}`).join('\n')}`
   const userPrompt = [
     `Draft section ${args.section.number} "${args.section.title}" of a ${args.docType}.`,
-    args.sourcePdfs.length === 0
-      ? 'No source PDFs attached — write the section structure with [TBD: ...] markers.'
-      : `Attached sources:\n${args.sourcePdfs.map(p => `- ${p.title}`).join('\n')}`,
+    sourceSummary,
     '',
     'Return HTML only.',
   ].join('\n')
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_SECTION_OUTPUT_TOKENS,
@@ -182,11 +211,20 @@ async function draftWithClaude(args: {
         role: 'user',
         content: [
           ...pdfBlocks,
+          ...textBlocks,
           { type: 'text', text: userPrompt },
         ],
       },
     ],
   })
+
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'publication', id: args.publicationId ?? null },
+      intent: 'draft_pub_section',
+    })
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
@@ -205,6 +243,8 @@ async function draftSection(args: {
   policy:         PubPolicyRowForAi | null
   sectionTemplateInstructions: string | null
   sectionTemplateGuidance:     string | null
+  tracker?:       ClaudeTracker
+  publicationId?: string
 }): Promise<{ contentHtml: string; engine: string }> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
   if (!apiKey) {
@@ -251,6 +291,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
     where: { id: publicationId },
     select: {
       id: true, type: true, subtype: true, sourceDocumentId: true,
+      sourceDistillationIds: true,
       currentVersionId: true, aiInstructions: true,
       pubTypePolicyVersionAtCreate:           true,
       publicationAiPromptRecordId:            true,
@@ -276,6 +317,20 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
   })
   const resolvedModel = await resolveDraftModel(prisma, project?.tenantId ?? null)
 
+  // Cost tracker (migration 117). One tracker shared across every section
+  // drafted on this run; each call tags entity 'publication' + publicationId
+  // so the dashboard totals cost-per-publication across the drafter + the
+  // downstream validator chained from here.
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   job.data.actorId,
+    module:    'B',
+    intent:    'draft_pub_section',
+    tenantId:  project?.tenantId ?? null,
+    projectId: job.data.projectId,
+    documentId: publicationId,
+  })
+
   const policy = await resolvePubPolicyForPublication(prisma, {
     docType,
     pubTypePolicyVersionAtCreate:     pub.pubTypePolicyVersionAtCreate,
@@ -286,11 +341,35 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
     log.info({ publicationId, policyId: policy.id, policyVersion: policy.version, guideline: policy.guidelineKey }, 'pub_ai_initial_draft: policy resolved')
   }
 
-  // Load source PDFs: for now, follow Publication.sourceDocumentId →
-  // Module A document's DocumentSource → DocumentUpload rows. When the
-  // publications module gains its own source-attach surface, that's a
-  // second branch here (unioned on uploadId).
+  // Load sources — two provenance paths unioned:
+  //   NEW (2026-12-04 wizard): pub.sourceDistillationIds → approved
+  //     ExampleDistillation rows → rendered as "STYLE REFERENCE ONLY"
+  //     text blocks (facts stripped). This is the canonical path going
+  //     forward — the wizard's source step picks from the distilled pool.
+  //   LEGACY: pub.sourceDocumentId → Module A DocumentSource → PDF bytes.
+  //     Kept for publications created before the wizard change. New
+  //     publications leave sourceDocumentId null.
   const sourcePdfs: SourcePdfPayload[] = []
+
+  // Distilled sources (the primary path for new publications).
+  if (pub.sourceDistillationIds.length > 0) {
+    const dists = await prisma.exampleDistillation.findMany({
+      where:  { id: { in: pub.sourceDistillationIds }, status: 'approved' },
+      select: { id: true, originalFileName: true, distilledJson: true },
+    })
+    for (const d of dists) {
+      const record = d.distilledJson as unknown as DistilledRecord | null
+      if (!record) {
+        log.warn({ publicationId, distillationId: d.id }, 'pub_ai_initial_draft: approved distillation has no distilledJson — skipped')
+        continue
+      }
+      const text = renderDistilledAsText(record, { fileName: d.originalFileName })
+      sourcePdfs.push({ title: d.originalFileName, bytes: Buffer.alloc(0), text })
+    }
+    log.info({ publicationId, distillationCount: dists.length, requested: pub.sourceDistillationIds.length }, 'pub_ai_initial_draft: loaded distilled sources')
+  }
+
+  // Legacy PDF path (kept for backwards compat with pre-wizard publications).
   if (process.env.ANTHROPIC_API_KEY?.trim() && pub.sourceDocumentId) {
     const links = await prisma.documentSource.findMany({
       where:  { documentId: pub.sourceDocumentId },
@@ -360,6 +439,8 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,
         sectionTemplateGuidance:     sec.templateGuidance     ?? null,
+        tracker,
+        publicationId,
       })
       await prisma.publicationSectionContent.update({
         where: { id: sec.id },

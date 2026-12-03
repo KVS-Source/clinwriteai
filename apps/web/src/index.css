@@ -101,11 +101,6 @@
 ::highlight(tbd-focus) {
   background-color: rgba(251, 191, 36, 0.55);
 }
-/* The one occurrence "Replace this one" would change. */
-::highlight(tbd-current) {
-  background-color: #f97316;
-  color: #ffffff;
-}
 /* Navigation sidebar: slim, dark scrollbar that matches the panel */
 .sidebar-scroll { scrollbar-width: thin; scrollbar-color: #475569 transparent; }
 .sidebar-scroll::-webkit-scrollbar { width: 6px; }

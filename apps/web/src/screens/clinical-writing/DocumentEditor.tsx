@@ -24,7 +24,7 @@ import { SectionAIPrompt } from './SectionAIPrompt'
 import { SourceReferencesPanel } from '../../panels/SourceReferencesPanel'
 import {
   applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, referenceAtPoint, spanOfRange, type LinkedRange,
-  clearFocusHighlight, findReplaceableRanges, findTextRangesAnyCase, showFocusHighlight,
+  clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
@@ -286,11 +286,8 @@ function DocumentEditorInner() {
     }
     const apply = () => {
       const ranges = findTextRangesAnyCase(root, pendingTbdFocus.placeholder)
-      const { placeholder, current } = pendingTbdFocus
-      const exact = current === undefined ? undefined : findReplaceableRanges(root, placeholder)[current]
-      const marked = exact && ranges.find(r => r.compareBoundaryPoints(Range.START_TO_START, exact) === 0)
-      showFocusHighlight(ranges, marked)
-      target = marked ?? ranges[0]
+      showFocusHighlight(ranges)
+      target = ranges[0]
       window.clearTimeout(timer)
       timer = window.setTimeout(reveal, 100)
     }

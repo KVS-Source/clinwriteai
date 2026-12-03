@@ -2,7 +2,7 @@
 
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
-import { buildSourceBlocks, inputUsage, SourcesTooLongError } from '../../../../../worker/src/jobs/source-blocks.js'
+import { buildCachedPdfBlocks, buildSourceBlocks, inputUsage, SourcesTooLongError } from '../../../../../worker/src/jobs/source-blocks.js'
 
 const MODEL = 'claude-sonnet-4-6'
 async function pdf(pages: number, text: (n: number) => string): Promise<Buffer> {
@@ -57,5 +57,62 @@ describe('buildSourceBlocks', () => {
   it('counts cached input as input', () => {
     expect(inputUsage({ input_tokens: 5, cache_creation_input_tokens: 20, cache_read_input_tokens: 100 })).toEqual({ inputTokens: 125, cachedTokens: 100 })
     expect(inputUsage(undefined)).toEqual({ inputTokens: 0, cachedTokens: 0 })
+  })
+
+  // Commit D — selective cache TTL. The last cached block carries the TTL
+  // when the caller asked for the 1h tier; a default call leaves it off so
+  // Anthropic applies its 5m default.
+  describe('cacheTtl option', () => {
+    it("default call leaves the cache_control's ttl unset (Anthropic's 5m default)", async () => {
+      const r = await buildSourceBlocks([{ title: 'A', bytes: Buffer.alloc(0, 0), text: 'x'.repeat(60_000) }], MODEL)
+      expect(r.blocks[0]!.cache_control).toEqual({ type: 'ephemeral' })
+    })
+
+    it("explicit cacheTtl '5m' also leaves the ttl field unset (keeps the call compact)", async () => {
+      const r = await buildSourceBlocks(
+        [{ title: 'A', bytes: Buffer.alloc(0, 0), text: 'x'.repeat(60_000) }],
+        MODEL,
+        { cacheTtl: '5m' },
+      )
+      expect(r.blocks[0]!.cache_control).toEqual({ type: 'ephemeral' })
+    })
+
+    it("cacheTtl '1h' sets ttl='1h' on the cached block", async () => {
+      const r = await buildSourceBlocks(
+        [{ title: 'A', bytes: Buffer.alloc(0, 0), text: 'x'.repeat(60_000) }],
+        MODEL,
+        { cacheTtl: '1h' },
+      )
+      expect(r.blocks[0]!.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' })
+    })
+  })
+})
+
+// Commit E — the modules B/C/D/E drafters + validators share this helper so
+// their attached-sources prefixes line up byte-for-byte across the chain.
+describe('buildCachedPdfBlocks', () => {
+  const pdf = (title: string, bytes: string) => ({ title, bytes: Buffer.from(bytes) })
+
+  it('returns an empty array when there are no sources', () => {
+    expect(buildCachedPdfBlocks([], { cacheTtl: '1h' })).toEqual([])
+  })
+
+  it('puts the cache_control marker on the LAST block only', () => {
+    const blocks = buildCachedPdfBlocks([pdf('A', 'alpha'), pdf('B', 'bravo'), pdf('C', 'charlie')], { cacheTtl: '1h' })
+    expect(blocks).toHaveLength(3)
+    expect(blocks[0]!.cache_control).toBeUndefined()
+    expect(blocks[1]!.cache_control).toBeUndefined()
+    expect(blocks[2]!.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' })
+  })
+
+  it("omits the ttl field for the default 5m (keeps requests compact)", () => {
+    const blocks = buildCachedPdfBlocks([pdf('A', 'alpha')])
+    expect(blocks[0]!.cache_control).toEqual({ type: 'ephemeral' })
+  })
+
+  it('emits identical blocks for identical inputs (drafter/validator prefix must match)', () => {
+    const left  = buildCachedPdfBlocks([pdf('A', 'alpha'), pdf('B', 'bravo')], { cacheTtl: '1h' })
+    const right = buildCachedPdfBlocks([pdf('A', 'alpha'), pdf('B', 'bravo')], { cacheTtl: '1h' })
+    expect(left).toEqual(right)
   })
 })

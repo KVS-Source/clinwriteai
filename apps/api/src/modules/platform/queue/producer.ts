@@ -65,6 +65,22 @@ export type QueueJobName =
   // seen on the platform.
   | 'clinical.classify_source'
   | 'clinical.distill_example'
+  // Master Library distillation (cost-optimisation Commit M, 2026-12-03).
+  // Enqueued from POST /library/upload for PDF uploads so Master Documents
+  // also populate an ExampleDistillation row keyed by content hash. Shares
+  // the hash namespace with clinical.distill_example — same file uploaded
+  // via either path distills once.
+  | 'platform.distill_master_doc'
+  // Upload text extraction (cost-optimisation Commit C, migration 118).
+  // Runs once per DocumentUpload: pdf-parse / mammoth → extractedText on
+  // the row. Hash-deduped so the same file uploaded twice parses once.
+  // source-blocks.ts reads the column instead of re-parsing on every call.
+  | 'clinical.extract_upload_text'
+  // Batch validator (cost-optimisation Commit F, 2026-12-03). Same shape
+  // as clinical.ai_validation_pass but submits the LLM check via the
+  // Anthropic Batch API (~50% off), then polls up to 30 min. Picked by
+  // the drafter when FEATURE_BATCH_VALIDATION is on.
+  | 'clinical.ai_validation_pass_batch'
   // BP distill queues retired — BP is author guidance now, not AI steering.
   // SectionTemplate (migration 90) carries the formatting rules the model
   // used to pick up from BP.

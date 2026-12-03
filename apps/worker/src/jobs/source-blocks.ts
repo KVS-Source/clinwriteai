@@ -26,13 +26,19 @@ export interface SourcePdf {
   example?: boolean
 }
 
+export type CacheTtl = '5m' | '1h'
+
 export type SourceBlock = {
   type:   'document'
   title:  string
   source:
     | { type: 'base64'; media_type: 'application/pdf'; data: string }
     | { type: 'text'; media_type: 'text/plain'; data: string }
-  cache_control?: { type: 'ephemeral' }
+  // Anthropic's cache_control takes an optional ttl. '5m' is the default
+  // and cheapest to write; '1h' costs ~1.6× the 5m write rate but is
+  // worth it when the same prefix will be hit many times per hour
+  // (e.g. a drafter + validator chain over a long document).
+  cache_control?: { type: 'ephemeral'; ttl?: CacheTtl }
 }
 
 export interface SourceBlocks {
@@ -71,7 +77,14 @@ const pdfBlock = (title: string, bytes: Buffer): SourceBlock => ({
   type: 'document', title, source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') },
 })
 
-export async function buildSourceBlocks(sources: SourcePdf[], model: string): Promise<SourceBlocks> {
+export interface BuildSourceBlocksOptions {
+  /** Cache TTL applied to the final attachment block when caching kicks in.
+   *  Default '5m'. Set '1h' for callers that know the same prefix will be
+   *  hit many times in an hour (drafter → validator chain, batched passes). */
+  cacheTtl?: CacheTtl
+}
+
+export async function buildSourceBlocks(sources: SourcePdf[], model: string, opts: BuildSourceBlocksOptions = {}): Promise<SourceBlocks> {
   // A file whose pages can't be read here is sent as it is; Claude may still read it.
   const texts: Array<string[] | null> = []
   for (const s of sources) texts.push(s.text !== undefined ? null : await pageTexts(s.bytes).catch(() => null))
@@ -128,8 +141,50 @@ export async function buildSourceBlocks(sources: SourcePdf[], model: string): Pr
 
   // Worth caching once there is a lot to resend for every section.
   const cached = asText.length > 0 || chars > 50_000
-  if (cached) blocks[blocks.length - 1]!.cache_control = { type: 'ephemeral' }
+  if (cached) {
+    const cacheControl: { type: 'ephemeral'; ttl?: CacheTtl } = { type: 'ephemeral' }
+    // Only emit the ttl field when the caller asked for a non-default
+    // value — Anthropic accepts the omitted form as '5m' and some
+    // snapshot-style tests check the control shape by equality.
+    if (opts.cacheTtl && opts.cacheTtl !== '5m') cacheControl.ttl = opts.cacheTtl
+    blocks[blocks.length - 1]!.cache_control = cacheControl
+  }
   return { blocks, cached, asText, pages: total }
+}
+
+/** A PDF document block with an optional cache_control marker — the exact
+ *  shape the Anthropic SDK accepts on messages.create. Emitted by
+ *  buildCachedPdfBlocks for the simpler drafters (Modules B/C/D/E) that
+ *  don't need the long-document text-conversion logic of buildSourceBlocks. */
+export interface CachedPdfBlock {
+  type:   'document'
+  source: { type: 'base64'; media_type: 'application/pdf'; data: string }
+  title:  string
+  cache_control?: { type: 'ephemeral'; ttl?: CacheTtl }
+}
+
+/** Build PDF content blocks for Anthropic's messages API with a cache
+ *  marker on the final block. Used by Modules B/C/D/E drafters + validators
+ *  so the attached-sources prefix cache-writes on the drafter's first call
+ *  and cache-reads on every subsequent section + the validator pass. The
+ *  Module A drafter uses buildSourceBlocks instead (which does text
+ *  conversion for long documents + sets the same marker on its own last
+ *  block). Cost-optimisation Commit E. */
+export function buildCachedPdfBlocks(
+  sourcePdfs: ReadonlyArray<{ title: string; bytes: Buffer }>,
+  opts: { cacheTtl?: CacheTtl } = {},
+): CachedPdfBlock[] {
+  const blocks: CachedPdfBlock[] = sourcePdfs.map(p => ({
+    type:   'document',
+    source: { type: 'base64', media_type: 'application/pdf', data: p.bytes.toString('base64') },
+    title:  p.title,
+  }))
+  if (blocks.length > 0) {
+    const cacheControl: { type: 'ephemeral'; ttl?: CacheTtl } = { type: 'ephemeral' }
+    if (opts.cacheTtl && opts.cacheTtl !== '5m') cacheControl.ttl = opts.cacheTtl
+    blocks[blocks.length - 1]!.cache_control = cacheControl
+  }
+  return blocks
 }
 
 /** All input tokens of a call, and how many of them came from the cache (Claude's input_tokens leaves both cache counts out). */

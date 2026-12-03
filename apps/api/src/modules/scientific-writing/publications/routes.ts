@@ -57,6 +57,17 @@ const createSchema = z.object({
   keyMessage: z.string().optional(),
   baaStatus: z.enum(['not_applicable', 'required', 'in_progress', 'executed']).default('not_applicable'),
   sourceDocumentId: z.string().optional(),
+  // New Publication wizard fields (2026-12-04). Optional + default for
+  // backwards compat with any legacy callers of this route (there are
+  // none in production, but tests + fixtures may still omit them).
+  //   sourceDistillationIds — the author's source picks from the unified
+  //     distilled pool; validated against ExampleDistillation by the
+  //     source-check preflight. Must all be status='approved' at submit.
+  //   aiInstructions         — free-text directives for the drafter.
+  //   aiDraft                — kick off the drafter chain on create? (CW parallels)
+  sourceDistillationIds: z.array(z.string()).default([]),
+  aiInstructions: z.string().max(2000).optional(),
+  aiDraft: z.boolean().default(true),
   teamRoles: z.array(z.object({
     userId: z.string(),
     raci: z.enum(['R', 'A', 'C', 'I']),
@@ -213,6 +224,28 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
       }
     }
 
+    // Preflight: every source-distillation id the author picked must still
+    // exist and be status='approved'. The wizard already called the
+    // source-check route before Submit, but we re-check at create-time to
+    // close the window where an admin retires a distillation between the
+    // wizard's preflight and the Submit.
+    if (parsed.data.sourceDistillationIds.length > 0) {
+      const dists = await app.prisma.exampleDistillation.findMany({
+        where:  { id: { in: parsed.data.sourceDistillationIds } },
+        select: { id: true, status: true },
+      })
+      const foundIds = new Set(dists.map(d => d.id))
+      const missing  = parsed.data.sourceDistillationIds.filter(id => !foundIds.has(id))
+      const nonApproved = dists.filter(d => d.status !== 'approved').map(d => d.id)
+      if (missing.length > 0 || nonApproved.length > 0) {
+        return reply.code(409).send({
+          error: 'sources_not_ready',
+          message: 'One or more selected sources are no longer approved for drafting. Please revisit the source step.',
+          details: { missing, nonApproved },
+        })
+      }
+    }
+
     const created = await app.prisma.$transaction(async (tx) => {
       const pub = await tx.publication.create({
         data: {
@@ -227,6 +260,9 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
           baaStatus: parsed.data.baaStatus,
           sourceDocumentId: parsed.data.sourceDocumentId ?? null,
           sourceDocumentLabel: sourceLabel,
+          // New wizard fields (2026-12-04)
+          sourceDistillationIds: parsed.data.sourceDistillationIds,
+          aiInstructions:        parsed.data.aiInstructions?.trim() || null,
           ownerId,
           createdBy: request.user!.id,
           // Phase M-B.1 pins
@@ -283,11 +319,38 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
       action: 'publication_created',
       entityType: 'publication',
       entityId: created.id,
-      details: { projectId, type: created.type, subtype: created.subtype, title: created.title },
+      details: {
+        projectId, type: created.type, subtype: created.subtype, title: created.title,
+        sourceCount: parsed.data.sourceDistillationIds.length,
+        aiDraft:     parsed.data.aiDraft,
+      },
       ipAddress: request.ip ?? null,
     })
 
-    return reply.code(201).send(created)
+    // Optional drafter kick-off (Publications wizard parallels CW).
+    // Only when aiDraft=true and ANTHROPIC_API_KEY is configured. Same
+    // jobId convention as the existing /ai-initial-draft route so retries
+    // from either path dedupe. Non-fatal — a failed enqueue still returns
+    // 201; author can retry via the editor's "Run AI draft" button.
+    let aiDraftState: 'idle' | 'pending' | 'not_configured' = 'idle'
+    if (parsed.data.aiDraft) {
+      if (!process.env.ANTHROPIC_API_KEY?.trim()) {
+        aiDraftState = 'not_configured'
+      } else {
+        try {
+          await app.queue.enqueue('publications.ai_initial_draft', {
+            publicationId: created.id,
+            projectId,
+            actorId: request.user!.id,
+          }, { jobId: `pub-ai-initial-draft-${created.id}` })
+          aiDraftState = 'pending'
+        } catch (err) {
+          request.log.warn({ err, publicationId: created.id }, 'publication_created: ai_initial_draft enqueue failed (non-fatal)')
+        }
+      }
+    }
+
+    return reply.code(201).send({ ...created, aiDraftState })
   })
 
   // --- Portfolio dashboard (API §24; Module B B10) -----------------------

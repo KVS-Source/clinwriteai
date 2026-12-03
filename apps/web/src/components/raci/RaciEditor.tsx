@@ -298,10 +298,14 @@ export function RaciEditor({ projectId, documentId, documentStatus, editable: ed
       await raciApi.remove(documentId, row.id)
       setConfirmingRemove(null)
       await refresh()
-      // Removing yourself can end your edit rights, and removing the assignee moves the document on.
+      // Removing yourself can end your edit rights, and removing the assignee moves the document on. Removing the
+      // last person still to act moves the document to its next stage (or signs it), so its signatures change too.
       qc.invalidateQueries({ queryKey: ['document-raci-can-edit', documentId] })
       qc.invalidateQueries({ queryKey: ['documents', projectId] })
       qc.invalidateQueries({ queryKey: ['document', documentId] })
+      for (const key of [['signatures', 'chains', documentId], ['signature-chains', documentId], ['signature-chains-list', documentId], ['signature-chain', documentId]]) {
+        qc.invalidateQueries({ queryKey: key })
+      }
       onChanged?.()
     } catch (e: unknown) {
       setConfirmingRemove(null)

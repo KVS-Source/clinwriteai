@@ -16,11 +16,10 @@ import { requireAuth, hasAnyRole, onlyRolesIn } from '../../../auth/rbac.js'
 import { validateRaciInsert, VALID_LETTERS, type RaciLetter } from './service.js'
 import { notifyRaciAssigned } from './notify-assigned.js'
 import { startChainWhenReviewDone } from '../../clinical-writing/signatures/auto-start.js'
-import { activeWorkflowChain, checkSignerCredential, hasSigned, notifyApproversReady, recordWorkflowSignature, signatureAuditEntry } from '../../clinical-writing/signatures/workflow-chain.js'
+import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry } from '../../clinical-writing/signatures/workflow-chain.js'
 import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { approvalRoundState,bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
-import { evaluateStageTransition, type RaciRowForEval } from './transition-engine.js'
-import { noteAuthoringStarted } from '../../projects/auto-status.js'
+import { advanceReviewStage, recheckRoundAfterRaciChange } from './round-recheck.js'
 import { canTransitionDocument, type DocumentStatus } from '../../clinical-writing/document-status.js'
 import { actorCanEditRaciAssignments, actorIsDocumentAuthor, commentsUnresolved, countUnresolvedComments, NUDGE_FORBIDDEN, RACI_LOCKED_ROLES, RACI_CHAIN_ACTIVE, signatureChainActive } from './access.js'
 import { DocumentService } from '../../clinical-writing/documents/service.js'
@@ -328,6 +327,10 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       }
     }
 
+    // Adding someone can't finish a round by itself, but checking keeps every RACI change on the same rule
+    // (round-recheck.ts). Someone added after their own step has passed takes part from the next round.
+    await recheckRoundAfterRaciChange(app, svc, { documentId, actorId: actor.id, ip: request.ip ?? null })
+
     if (isAdminSelfGrant) {
       await app.audit.append({
         timestamp: new Date().toISOString(),
@@ -407,6 +410,12 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       }
     }
 
+    // In a sequential review, whose turn it was before the removal (to tell whoever's turn it is after).
+    // Only for the notification: never fails the removal.
+    const turnBefore = existing.letter === 'C'
+      ? await reviewOrderRows(documentId).then(rows => new Set(reviewersWhoseTurnItIs(rows))).catch(() => null)
+      : null
+
     const removed = await app.prisma.documentRaci.update({
       where: { id: raciId },
       data: { removedAt: new Date() },
@@ -460,6 +469,22 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
         },
         ipAddress: request.ip ?? null,
       })
+    }
+
+    // Removing the last person still to act moves the document on, at any stage (SME decision, 2026-12-03).
+    const recheck = await recheckRoundAfterRaciChange(app, svc, { documentId, actorId: actor.id, ip: request.ip ?? null })
+    // A Reviewer removed from a sequential review: whoever's turn it now is hears so. Never fails the removal.
+    if (turnBefore && !recheck.movedTo) {
+      try {
+        const rows = await reviewOrderRows(documentId)
+        const doc = await app.prisma.document.findUnique({ where: { id: documentId }, select: { status: true, title: true, projectId: true } })
+        if (doc && (doc.status === 'in_review' || doc.status === 'crm_in_progress') && isSequentialReview(rows)) {
+          const turnAfter = reviewersWhoseTurnItIs(rows).filter(id => !turnBefore.has(id))
+          await notifyReviewTurn({ documentId, title: doc.title, projectId: doc.projectId, userIds: turnAfter, sequential: true })
+        }
+      } catch (err) {
+        app.log.warn({ err, documentId }, 'could not tell the next reviewer after a removal')
+      }
     }
 
     return reply.code(204).send()
@@ -679,92 +704,19 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       await notifyReviewTurn({ documentId, title: doc?.title ?? 'a document', projectId: doc?.projectId ?? '', userIds: after.filter(id => !turnBefore.has(id)), sequential: true })
     }
 
-    // Every Reviewer has now finished (done or returned) and at least one returned the document: it goes back to
-    // authoring, as if the last of them had returned it. (A document everyone approved carries on as before.)
-    if (row.letter === 'C' && (doc?.status === 'in_review' || doc?.status === 'crm_in_progress')) {
-      const state = await reviewRoundState(app.prisma, documentId)
-      if (state.allIn && state.rejected.length > 0) {
-        const trigger = state.rejected[state.rejected.length - 1]!
-        const { snap } = await bounceToAuthoring(app, svc, {
-          documentId, from: doc.status as DocumentStatus, actorId: actor.id, ip: request.ip ?? null,
-          returnedBy: { raciId: trigger.id, userId: trigger.userId, letter: 'C', sectionId: trigger.sectionId },
-          note: trigger.rejectionNote ?? 'Returned by a Reviewer',
-          doc: { title: doc.title, projectId: doc.projectId, assigneeId: doc.assigneeId },
-        })
-        return reply.send({
-          row: updated, transitioned: false, returnedToAuthoring: true,
-          document: { id: documentId, status: 'in_authoring' },
-          version:  { id: snap.version.id, versionNumber: snap.version.versionNumber },
-        })
-      }
-    }
-
-    // Evaluate the stage transition. If the gating cohort is complete AND
-    // the state machine permits the move, flip Document.status here. The
-    // canTransitionDocument guard preserves the Part 11-aware invariant:
-    // we never jump a stage, never move from a terminal state, never
-    // bypass the explicit edges in document-status.ts.
-    const allRows = await app.prisma.documentRaci.findMany({
-      where: { documentId },
-      select: {
-        letter: true, signatureRequired: true,
-        submittedAt: true, reviewedAt: true, approvedAt: true,
-        signatureId: true, rejectedAt: true, removedAt: true,
-      },
+    // Review over? Back to authoring when every Reviewer has finished and one returned it; otherwise on to the
+    // Approvers once every Reviewer is done (round-recheck.ts, shared with a RACI change).
+    const result = await advanceReviewStage(app, svc, {
+      documentId, doc: doc ?? null, actorId: actor.id, ip: request.ip ?? null, checkReturns: row.letter === 'C', raciId,
     })
-    const currentStatus = (doc?.status ?? 'not_started') as DocumentStatus
-    const evaluation = evaluateStageTransition(currentStatus, allRows as RaciRowForEval[])
-
-    // No CRM condition: once every Reviewer has finished the document goes to the Approvers, whether or
-    // not a CRM meeting was held or is still open.
-    let transitioned = false
-    if (
-      evaluation.cohortComplete &&
-      evaluation.nextStatus !== null &&
-      canTransitionDocument(currentStatus, evaluation.nextStatus)
-    ) {
-      await app.prisma.document.update({
-        where: { id: documentId },
-        data: { status: evaluation.nextStatus },
+    if (result.kind === 'returned') {
+      return reply.send({
+        row: updated, transitioned: false, returnedToAuthoring: true,
+        document: { id: documentId, status: 'in_authoring' },
+        version:  { id: result.snap.version.id, versionNumber: result.snap.version.versionNumber },
       })
-      transitioned = true
-
-      await app.audit.append({
-        timestamp: new Date().toISOString(),
-        actorId: actor.id,
-        action: 'document_status.auto_transition',
-        entityType: 'document',
-        entityId: documentId,
-        details: {
-          from: currentStatus,
-          to: evaluation.nextStatus,
-          gatingLetter: evaluation.gatingLetter,
-          cohortTotal: evaluation.cohortTotal,
-          trigger: 'raci_cohort_complete',
-          raciId,
-        },
-        ipAddress: request.ip ?? null,
-      })
-      if (currentStatus === 'not_started') {
-        await noteAuthoringStarted(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
-      }
-      // Every Reviewer is done. Signed as work finishes: the Approvers are told they can approve and sign.
-      // A document submitted before that flow: its chain opens now, Approvers first (Approve & E-sign).
-      // Never fails the status move; the E-Signature tab shows why if a gate holds the chain back.
-      if (evaluation.nextStatus === 'pending_signature') {
-        try {
-          if (await activeWorkflowChain(app.prisma, documentId)) {
-            await notifyApproversReady(app, documentId, actor.id)
-          } else {
-            await startChainWhenReviewDone(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
-          }
-        } catch (err) {
-          app.log.warn({ err, documentId }, 'signature step after review failed')
-        }
-      }
     }
-
-    return reply.send({ row: updated, transition: evaluation, transitioned })
+    return reply.send({ row: updated, transition: result.evaluation, transitioned: result.transitioned })
   })
 
   // --- Reject (return the document to authoring) -------------------------

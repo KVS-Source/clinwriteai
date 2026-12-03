@@ -53,6 +53,17 @@ import { swapExamplesForDistillations } from './source-distillation/render.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 
+// Cost-optimisation Commit F: when FEATURE_BATCH_VALIDATION is on, the
+// drafter chains to the batch-API validator queue (~50% off the LLM call)
+// instead of the sync validator. Read live so tests can flip the env var
+// after import; defaults off so existing deployments keep the sync path.
+function batchValidationEnabled(): boolean {
+  const v = (process.env.FEATURE_BATCH_VALIDATION ?? '').trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
+}
+const validationQueueName = (): 'clinical.ai_validation_pass_batch' | 'clinical.ai_validation_pass' =>
+  batchValidationEnabled() ? 'clinical.ai_validation_pass_batch' : 'clinical.ai_validation_pass'
+
 /** Feature flag — read from process.env on every draft so a tenant can flip
  *  it on without a worker restart (the Env schema caches at first load). */
 function sourceDistillationEnabled(): boolean {
@@ -493,7 +504,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     const state = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
     if (state === 'cancelled' || state === 'paused') return
     try {
-      await enqueue('clinical.ai_validation_pass', {
+      await enqueue(validationQueueName(), {
         documentId,
         versionId,
         projectId:       job.data.projectId,
@@ -818,7 +829,15 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // --- Any number of pages: long sources go as text ----------------------
   let sourceBlocks: SourceBlocks
   try {
-    sourceBlocks = await buildSourceBlocks(sourcePdfs.map(p => ({ ...p, example: isExample(p.role) })), resolvedModel)
+    // 1h cache TTL (Commit E): a long document takes >5 min to draft,
+    // and the validator pass runs after. Keep the cached prefix warm
+    // across the whole chain so every section call + the validator all
+    // cache-read the attached sources instead of re-writing them.
+    sourceBlocks = await buildSourceBlocks(
+      sourcePdfs.map(p => ({ ...p, example: isExample(p.role) })),
+      resolvedModel,
+      { cacheTtl: '1h' },
+    )
   } catch (err) {
     if (!(err instanceof SourcesTooLongError)) throw err
     log.error({ documentId, err: err.message }, 'ai_initial_draft: sources too long — stopped')
@@ -1257,7 +1276,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       log.warn({ err, documentId }, 'ai_initial_draft: could not set aiDraftState=validating')
     })
     try {
-      await enqueue('clinical.ai_validation_pass', {
+      await enqueue(validationQueueName(), {
         documentId,
         versionId,
         projectId:       job.data.projectId,

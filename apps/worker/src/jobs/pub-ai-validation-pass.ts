@@ -37,7 +37,20 @@ import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolvePubPolicyForPublication } from './pub-policy-prompt.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { buildCachedPdfBlocks } from './source-blocks.js'
+import { renderDistilledAsText } from './source-distillation/render.js'
+import type { DistilledRecord } from './source-distillation/validators.js'
 import type { JobHandler } from './types.js'
+
+// Cost-optimisation Commit F (Publications): same env flag the clinical
+// validator honours; read live so tests can flip mid-run. When on, the
+// LLM check submits via Anthropic's Batch API (~50% off) + polls up to
+// 30 min. See submitBatchAndPoll below for the shape.
+function batchValidationEnabled(): boolean {
+  const v = (process.env.FEATURE_BATCH_VALIDATION ?? '').trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
+}
 
 interface PubAiValidationPassPayload {
   publicationId: string
@@ -104,25 +117,54 @@ function stripTags(html: string): string {
 interface SourcePdfPayload {
   title: string
   bytes: Buffer
+  /** Distilled "STYLE REFERENCE ONLY" text block (new wizard path). When
+   *  set, the drafter + validator send this as a text document block
+   *  instead of a PDF block. MUST mirror the drafter's loader so the
+   *  attached-sources prefix is byte-for-byte identical — that's the
+   *  precondition for Anthropic's cache_read to hit (Commit E). */
+  text?: string
 }
 
-async function loadSourcePdfsFromSourceDoc(
+/** Loads the publication's sources in the SAME order + shape the drafter
+ *  uses. Both paths unioned: distilled text (new wizard) + legacy PDF
+ *  (pre-wizard sourceDocumentId). Keep the order aligned with
+ *  pub-ai-initial-draft.ts so the cached prefix is identical. */
+async function loadSourcesForPublication(
   prisma: Parameters<JobHandler>[1]['prisma'],
-  sourceDocumentId: string | null,
+  pub: { sourceDocumentId: string | null; sourceDistillationIds: string[] },
   log: Parameters<JobHandler>[1]['log'],
 ): Promise<SourcePdfPayload[]> {
-  if (!sourceDocumentId) return []
+  const out: SourcePdfPayload[] = []
+
+  // Distilled (wizard-era) sources first — matches the drafter's ordering.
+  if (pub.sourceDistillationIds.length > 0) {
+    const dists = await prisma.exampleDistillation.findMany({
+      where:  { id: { in: pub.sourceDistillationIds }, status: 'approved' },
+      select: { id: true, originalFileName: true, distilledJson: true },
+    })
+    for (const d of dists) {
+      const record = d.distilledJson as unknown as DistilledRecord | null
+      if (!record) continue
+      out.push({
+        title: d.originalFileName,
+        bytes: Buffer.alloc(0),
+        text:  renderDistilledAsText(record, { fileName: d.originalFileName }),
+      })
+    }
+  }
+
+  // Legacy PDF path.
+  if (!pub.sourceDocumentId) return out
   const links = await prisma.documentSource.findMany({
-    where: { documentId: sourceDocumentId },
+    where: { documentId: pub.sourceDocumentId },
     select: { uploadId: true },
   })
-  if (links.length === 0) return []
+  if (links.length === 0) return out
   const uploads = await prisma.documentUpload.findMany({
     where: { id: { in: links.map(l => l.uploadId) } },
     select: { id: true, title: true, fileName: true, blobKey: true, contentType: true },
   })
   const reader = createBlobReaderFromEnv()
-  const out: SourcePdfPayload[] = []
   for (const u of uploads) {
     if (u.contentType !== 'application/pdf') continue
     try {
@@ -159,6 +201,9 @@ async function runLlmChecks(args: {
   sections:      Array<{ id: string; number: string; title: string; html: string }>
   sourcePdfs:    SourcePdfPayload[]
   aiInstructions: string | null
+  tracker?:       ClaudeTracker
+  publicationId?: string
+  log?:           { info(obj: object, msg: string): void; warn(obj: object, msg: string): void }
 }): Promise<AiCheckFlag[]> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -193,22 +238,31 @@ async function runLlmChecks(args: {
     `  - Section ids MUST match the ones in the drafted-sections block exactly.`,
   ].join('\n')
 
-  const pdfBlocks = args.sourcePdfs.map(p => ({
-    type: 'document' as const,
-    source: {
-      type:       'base64' as const,
-      media_type: 'application/pdf' as const,
-      data:       p.bytes.toString('base64'),
-    },
-    title: p.title,
-  }))
+  // 1h cache TTL (Commit E) — the attached-sources prefix MUST mirror
+  // the drafter's call shape so this validator cache-reads what the
+  // drafter cache-wrote. Both sides partition into PDF-bytes and
+  // distilled-text blocks in the same order.
+  const pdfOnly  = args.sourcePdfs.filter(p => !p.text)
+  const textOnly = args.sourcePdfs.filter(p =>  p.text)
+  const pdfBlocks = buildCachedPdfBlocks(pdfOnly, { cacheTtl: '1h' })
+  const textBlocks = textOnly.map((p, i, arr) => {
+    const block: { type: 'document'; title: string; source: { type: 'text'; media_type: 'text/plain'; data: string }; cache_control?: { type: 'ephemeral'; ttl: '1h' } } = {
+      type:   'document',
+      title:  p.title,
+      source: { type: 'text', media_type: 'text/plain', data: p.text! },
+    }
+    if (pdfBlocks.length === 0 && i === arr.length - 1) {
+      block.cache_control = { type: 'ephemeral', ttl: '1h' }
+    }
+    return block
+  })
 
   const draftedBlock = args.sections.map(s =>
     `--- SECTION id=${s.id} · ${s.number} · ${s.title} ---\n${s.html || '(empty)'}`,
   ).join('\n\n')
 
   const userPrompt = [
-    `Attached source PDFs (if any) are the primary references.`,
+    `Attached sources (if any) are the primary references. Distilled style references are facts-stripped and must not be quoted as evidence.`,
     ``,
     `Drafted sections to evaluate:`,
     draftedBlock,
@@ -216,23 +270,41 @@ async function runLlmChecks(args: {
     `Return the JSON array now.`,
   ].join('\n')
 
-  const message = await client.messages.create({
+  const batchEnabled = batchValidationEnabled()
+  const params = {
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
     system,
     messages: [
       {
-        role: 'user',
+        role: 'user' as const,
         content: [
           ...pdfBlocks,
-          { type: 'text', text: userPrompt },
+          ...textBlocks,
+          { type: 'text' as const, text: userPrompt },
         ],
       },
     ],
-  })
+  }
 
-  const text = message.content
-    .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
+  const callStart = Date.now()
+  const message = batchEnabled
+    ? await submitBatchAndPoll(client, params, args.log)
+    : await client.messages.create(params)
+
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'publication', id: args.publicationId ?? null },
+      intent: batchEnabled ? 'pub_validation_pass_batch' : 'pub_validation_pass',
+    })
+  }
+
+  // Batch path returns a loosely-typed Message; sync path returns the
+  // SDK's strictly-typed one. Narrow here so the parse path is shared.
+  const content = (message as { content: Array<{ type: string; text?: string }> }).content
+  const text = content
+    .map(b => (b.type === 'text' ? (b.text ?? '') : ''))
     .join('\n')
     .trim()
   if (!text) return []
@@ -371,7 +443,9 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
       const pub = await prisma.publication.findUnique({
         where: { id: publicationId },
         select: {
-          type: true, subtype: true, sourceDocumentId: true, aiInstructions: true,
+          type: true, subtype: true, sourceDocumentId: true,
+          sourceDistillationIds: true,
+          aiInstructions: true,
           pubTypePolicyVersionAtCreate:    true,
           publicationAiPromptRecordId:     true,
           publicationBestPracticeRecordId: true,
@@ -385,7 +459,20 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           publicationAiPromptRecordId:      pub.publicationAiPromptRecordId,
           publicationBestPracticeRecordId:  pub.publicationBestPracticeRecordId,
         })
-        const sourcePdfs = await loadSourcePdfsFromSourceDoc(prisma, pub.sourceDocumentId, log)
+        const sourcePdfs = await loadSourcesForPublication(prisma, pub, log)
+
+        // Cost tracker (migration 117) for the LLM validation call. Tagged
+        // as entity 'publication' + publicationId so the dashboard rolls
+        // validator cost into the same publication bucket as the drafter.
+        const tracker = createClaudeTracker({
+          prisma, log,
+          actorId:   job.data.actorId,
+          module:    'B',
+          intent:    'pub_validation_pass',
+          tenantId:  project?.tenantId ?? null,
+          projectId: job.data.projectId,
+          documentId: publicationId,
+        })
 
         const aiFlagged = await runLlmChecks({
           apiKey,
@@ -395,6 +482,8 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           sections:      rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
           sourcePdfs,
           aiInstructions: pub.aiInstructions?.trim() || null,
+          tracker, publicationId,
+          log,
         })
         for (const flag of aiFlagged) {
           const bucket = flagsBySection.get(flag.sectionId)
@@ -522,3 +611,71 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
     status:            'chained',
   }
 }
+
+// ────────────────────────────────────────────────────────────────────────
+// Batch API submission + polling (cost-optimisation Commit F for
+// Publications). Shape + polling cadence mirrors the CW helper in
+// apps/worker/src/jobs/ai-validation-pass.ts — kept duplicated here
+// rather than extracted because the two modules may diverge on
+// quotas / retries / instrumentation and a shared helper would need
+// another module boundary this early in the Publications wizard rollout.
+
+const BATCH_POLL_MS     = 30_000
+const BATCH_MAX_POLL_MS = 30 * 60 * 1000
+
+interface BatchMessageShape {
+  content: Array<{ type: string; text?: string }>
+  usage?:  { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null } | null
+}
+interface AnthropicClientForBatch {
+  messages: {
+    create: (params: unknown) => Promise<unknown>
+    batches: {
+      create:   (params: unknown) => Promise<{ id: string; processing_status: string }>
+      retrieve: (id: string) => Promise<{ id: string; processing_status: string }>
+      results:  (id: string) => Promise<AsyncIterable<BatchResultLine>>
+    }
+  }
+}
+interface BatchResultLine {
+  custom_id: string
+  result:    {
+    type:    'succeeded' | 'errored' | 'canceled' | 'expired'
+    message?: BatchMessageShape
+    error?:   { type: string; message: string }
+  }
+}
+
+async function submitBatchAndPoll(
+  client: unknown,
+  params: Record<string, unknown>,
+  log?:    { info(obj: object, msg: string): void; warn(obj: object, msg: string): void },
+): Promise<BatchMessageShape> {
+  const c = client as AnthropicClientForBatch
+  const customId = `pub-validation-${Date.now()}`
+  const batch = await c.messages.batches.create({
+    requests: [{ custom_id: customId, params }],
+  })
+  log?.info({ batchId: batch.id, customId }, 'pub_ai_validation_pass: batch submitted')
+
+  const deadline = Date.now() + BATCH_MAX_POLL_MS
+  let status = batch.processing_status
+  while (status !== 'ended') {
+    if (Date.now() > deadline) {
+      throw new Error(`batch_timeout_after_${Math.round(BATCH_MAX_POLL_MS / 60_000)}min`)
+    }
+    await new Promise(r => setTimeout(r, BATCH_POLL_MS))
+    const latest = await c.messages.batches.retrieve(batch.id)
+    status = latest.processing_status
+  }
+
+  const stream = await c.messages.batches.results(batch.id)
+  for await (const line of stream) {
+    if (line.custom_id !== customId) continue
+    if (line.result.type === 'succeeded' && line.result.message) return line.result.message
+    throw new Error(`batch_request_${line.result.type}: ${line.result.error?.message ?? 'no message'}`)
+  }
+  throw new Error('batch_result_missing_for_custom_id')
+}
+
+export const __test__ = { submitBatchAndPoll, BATCH_POLL_MS, BATCH_MAX_POLL_MS, batchValidationEnabled }

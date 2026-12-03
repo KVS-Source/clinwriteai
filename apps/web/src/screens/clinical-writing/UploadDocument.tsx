@@ -238,12 +238,16 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
       setPending(uploadId, false)
       try {
         await documentsApi.saveSource(projectId, uploadId, {
-          title:     item.title.trim(),
-          category:  item.category,
-          origin:    item.origin.trim() || undefined,
-          version:   item.version.trim() || undefined,
-          role:      item.role,
-          overrides: Array.from(item.touched),
+          title:      item.title.trim(),
+          category:   item.category,
+          origin:     item.origin.trim() || undefined,
+          version:    item.version.trim() || undefined,
+          role:       item.role,
+          // sourceKind mirrors the PM's role choice. Separate field on the API
+          // because role is per-document (document_sources link) while sourceKind
+          // is per-upload (document_uploads.sourceKind) — see migration 114 (X-9).
+          sourceKind: item.role,
+          overrides:  Array.from(item.touched),
         })
         savedIds.push(uploadId)
         update(item.key, { status: 'saved' })

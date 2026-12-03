@@ -310,6 +310,21 @@ export function NewDocumentForm({
   const costLimitAmount = Number(costLimit)
   const costLimitValid = costLimit.trim() === '' || (Number.isFinite(costLimitAmount) && costLimitAmount > 0)
 
+  // Source distillation preflight (migration 114, X-9). When FEATURE_SOURCE_DISTILLATION
+  // is on server-side, this lists every example source on the project whose distillation
+  // is not yet approved. We surface the list as a step-4 warning so the author sees it
+  // before Create fires; the submit button text is adjusted ("Create anyway…") to make
+  // the one-way-door cost explicit. Feature off → 503, swallowed → empty held → no banner.
+  const distillationPreflight = useQuery({
+    queryKey: ['source-distillation-preflight', projectId],
+    queryFn:  () => platformApi.sourceDistillationPreflight(projectId),
+    enabled:  step === 4 && aiReady,
+    staleTime: 30_000,
+    retry:    false,
+  })
+  const preflightHeld = distillationPreflight.data?.held ?? []
+  const preflightBlocking = aiReady && preflightHeld.length > 0
+
   const create = useMutation({
     mutationFn: () => {
       const body: CreateDocumentBody = {
@@ -701,6 +716,33 @@ export function NewDocumentForm({
               </p>
             </div>
 
+            {/* Source-distillation preflight (migration 114, X-9). When one or more
+                example sources on this project are awaiting Author review (or have
+                never been distilled), the drafter will still run — but it will treat
+                those sources as plain PDFs and the result may bleed facts across
+                sections. There is no way to attach sources to this document after
+                drafting today, so the author should decide now: wait for approval,
+                or proceed knowing the quality cost. */}
+            {preflightBlocking && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-[12px] text-slate-800" data-distillation-preflight="held">
+                <p className="font-semibold text-amber-900">
+                  {preflightHeld.length} example source{preflightHeld.length === 1 ? '' : 's'} on this project {preflightHeld.length === 1 ? 'is' : 'are'} not yet approved for AI drafting:
+                </p>
+                <ul className="mt-2 ml-4 list-disc">
+                  {preflightHeld.map(h => (
+                    <li key={h.id ?? h.originalFileName}>
+                      <span className="font-mono text-[11px]">{h.originalFileName}</span>
+                      {' — '}
+                      <span className="rounded bg-amber-200 px-1 text-[10px] font-semibold uppercase tracking-widest text-amber-900">{h.status}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2">
+                  You can proceed anyway, but the drafter will skip these sources — expect gaps or style drift. There is currently no way to re-draft with newly-approved sources on this document (you would need to start a new one). Visit <a className="font-semibold text-amber-900 underline" href="/master-library/distillations" target="_blank" rel="noreferrer">Master Library → Distillations</a> to review them first.
+                </p>
+              </div>
+            )}
+
             {/* Author's prompt to the AI drafter — optional by default,
                 but policy.requirements.requirePurpose makes it a gate
                 on the Create button. The field itself renders the same;
@@ -781,9 +823,15 @@ export function NewDocumentForm({
               key="wizard-create"
               type="submit"
               disabled={!canSubmit}
-              className="rounded-md bg-blue-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+              data-distillation-held={preflightBlocking || undefined}
+              className={`rounded-md px-4 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300 ${preflightBlocking ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+              title={preflightBlocking ? `Proceeding will skip ${preflightHeld.length} unapproved example source${preflightHeld.length === 1 ? '' : 's'} during drafting.` : undefined}
             >
-              {create.isPending ? t('page.new_document.creating') : t('page.new_document.create_with_ai')}
+              {create.isPending
+                ? t('page.new_document.creating')
+                : preflightBlocking
+                  ? `Create anyway — skip ${preflightHeld.length} held example${preflightHeld.length === 1 ? '' : 's'}`
+                  : t('page.new_document.create_with_ai')}
             </button>
           )}
         </div>

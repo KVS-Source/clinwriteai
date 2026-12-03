@@ -188,6 +188,11 @@ export interface SaveSourceBody {
   overrides?: string[]
   /** Evidence or Example: the role a new document starts this source with. */
   role?: SourceRole
+  /** Source-distillation tag (migration 114, X-9). The 'example' side is sent
+   *  through the distillation pipeline when FEATURE_SOURCE_DISTILLATION is on
+   *  server-side. Usually mirrors `role` but is persisted on the upload row
+   *  (not the per-document link), so it carries across documents. */
+  sourceKind?: SourceRole
 }
 
 export interface ReturnBaseline {

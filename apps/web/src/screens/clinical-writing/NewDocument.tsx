@@ -101,9 +101,6 @@ export function NewDocumentForm({
   const [categoryFilter,       setCategoryFilter]       = useState<string>('all')
   const [roleFilter,           setRoleFilter]           = useState<'all' | SourceRole>('all')
   const [sourceSearch,         setSourceSearch]         = useState('')
-  // What each chosen source is for: evidence (this study's facts) or example (structure and wording only).
-  // Unset = the suggestion: example when the upload check found it looks like a sample, else evidence.
-  const [roles,                setRoles]                = useState<Record<string, SourceRole>>({})
   // Optional AI cost limit, in the install's currency (only when the policy shows the cost estimate).
   const [costLimit,            setCostLimit]            = useState('')
   // Step 4 — every new document is drafted by AI from its sources (CW-056: there is
@@ -145,9 +142,9 @@ export function NewDocumentForm({
   const allSources = sourcePage?.items ?? []
   const sources = useMemo(() => allSources.filter(aiCanRead), [allSources])
   const hiddenNonPdfCount = allSources.length - sources.length
-  // The writer's pick here; else the role chosen when the file was saved to the library; else a guess from the file.
+  // What each source is for: evidence (this study's facts) or example (structure and wording only).
+  // Set only when the file is uploaded; older uploads without one fall back to a guess from the file.
   const roleOf = (id: string): SourceRole => {
-    if (roles[id]) return roles[id]
     const check = sources.find(s => s.id === id)?.check
     return check?.sourceRole ?? (check?.looksLikeExample ? 'example' : 'evidence')
   }
@@ -606,7 +603,6 @@ export function NewDocumentForm({
                     selected={sourceIds.includes(src.id)}
                     role={roleOf(src.id)}
                     onToggle={() => toggleSource(src.id)}
-                    onRole={role => setRoles(cur => ({ ...cur, [src.id]: role }))}
                   />
                 ))}
               </div>
@@ -809,13 +805,12 @@ function aiCanRead(src: SourceDocument): boolean {
   return type === 'application/pdf' || ['pdf', 'docx', 'txt', 'csv', 'md'].includes(ext) || type.startsWith('text/')
 }
 
-/** One source in step 2: pick it, and say whether it is this study's evidence or only an example. */
-function SourcePickRow({ src, selected, role, onToggle, onRole }: {
+/** One source in step 2: pick it. Its Source Role (evidence / example) is shown read-only — it is set at upload. */
+function SourcePickRow({ src, selected, role, onToggle }: {
   src: SourceDocument
   selected: boolean
   role: SourceRole
   onToggle: () => void
-  onRole: (role: SourceRole) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -828,51 +823,27 @@ function SourcePickRow({ src, selected, role, onToggle, onRole }: {
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-slate-900">{src.title}</span>
-            {/* Its Source Role, visible without selecting it (once selected, the toggle below shows and changes it). */}
-            {!selected && (
-              <span
-                className={`flex-none rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                  role === 'evidence' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-700'
-                }`}
-                title={t(`page.new_document.role_${role}_hint`)}
-                data-source-role-badge={role}
-              >
-                {t(`page.new_document.role_${role}`)}
-              </span>
-            )}
+            {/* Its Source Role — set when the file was uploaded, not changeable here. */}
+            <span
+              className={`flex-none rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                role === 'evidence' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-700'
+              }`}
+              title={t(`page.new_document.role_${role}_hint`)}
+              data-source-role-badge={role}
+            >
+              {t(`page.new_document.role_${role}`)}
+            </span>
           </span>
           <span className="block truncate text-[11px] text-slate-500">
             {sourceCategoryLabel(src.category)} · {src.fileName}
           </span>
-          {src.check?.looksLikeExample && (
+          {src.check?.looksLikeExample && !src.check.sourceRole && (
             <span className="mt-0.5 block text-[11px] text-amber-700" data-looks-like-example>
               {t('page.new_document.looks_like_example', { reason: src.check.exampleReason ?? '' }).trim()}
             </span>
           )}
         </span>
       </label>
-      {selected && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 pl-6" role="radiogroup" aria-label={t('page.new_document.role_label', { title: src.title })}>
-          {(['evidence', 'example'] as const).map(r => (
-            <button
-              key={r}
-              type="button"
-              role="radio"
-              aria-checked={role === r}
-              onClick={() => onRole(r)}
-              data-source-role={r}
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                role === r
-                  ? r === 'evidence' ? 'border-blue-600 bg-blue-600 text-white' : 'border-amber-500 bg-amber-500 text-white'
-                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              {t(`page.new_document.role_${r}`)}
-            </button>
-          ))}
-          <span className="text-[11px] text-slate-500">{t(`page.new_document.role_${role}_hint`)}</span>
-        </div>
-      )}
     </div>
   )
 }

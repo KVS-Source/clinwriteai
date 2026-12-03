@@ -492,7 +492,26 @@ model AiCallRecord {
   model           String                                             // claude-opus-4-7 | claude-sonnet-4-6 | …
   inputTokens     Int                                                 // reported by the SDK
   outputTokens    Int
-  cachedTokens    Int      @default(0)                                // prompt-caching discount
+  cachedTokens    Int      @default(0)                                // DEPRECATED post-migration 117: kept for backward-compat. New rows SHOULD populate cacheWriteTokens + cacheReadTokens separately and set this to their sum. Cost dashboards built after 117 read the split columns.
+  // Prompt-cache split (migration 117). Writes cost ~12x reads on Sonnet 4.x
+  // ($3.75 vs $0.30 per MTok), so the old single `cachedTokens` column
+  // systematically mis-priced any call with caching activity. The shared
+  // callClaudeTracked() helper populates these from Anthropic's
+  // cache_creation_input_tokens + cache_read_input_tokens respectively.
+  cacheWriteTokens Int     @default(0)
+  cacheReadTokens  Int     @default(0)
+  // Context-window tier the call was priced at (migration 117). Sonnet 4.x
+  // doubles input + output prices above 200k input tokens on one call.
+  //   'le200k' | 'gt200k' | null (pre-117 / unknown)
+  contextTier     String?
+  // Entity tagging (migration 117). Lets cost dashboards slice by what the
+  // call was operating on without joining through AiSectionDraftTrace.
+  //   'document_section' | 'document' | 'template' | 'ai_prompt' | 'checklist'
+  //   | 'ich_framework' | 'example_distillation' | 'source_classifier'
+  //   | 'fact_sheet' | 'validation_pass' | 'master_document' | 'publication'
+  //   | 'med_content' | 'regulatory_document' | 'ideation_artefact' | 'slide' | 'other'
+  entityType      String?
+  entityId        String?
   // USD cost rolled up at write time from a per-model rate card; stable
   // across rate-card changes so historical totals don't shift.
   costUsd         Decimal  @db.Decimal(10, 6)
@@ -548,6 +567,8 @@ model AiCallRecord {
   @@index([actorId, createdAt])
   @@index([module, createdAt])
   @@index([documentId, sectionId, createdAt])
+  @@index([entityType, entityId])
+  @@index([contextTier])
 }
 
 // --------------------------------------------------------------------------
@@ -727,9 +748,19 @@ model RateCardEntry {
   id                String   @id @default(uuid())
   rateCardVersionId String
   model             String                                              // 'claude-opus-4-7' | ...
-  inputPer1M        Decimal  @db.Decimal(10, 4)                         // USD per 1M input tokens
-  outputPer1M       Decimal  @db.Decimal(10, 4)
-  cachedInputPer1M  Decimal  @db.Decimal(10, 4)
+  inputPer1M        Decimal  @db.Decimal(10, 4)                         // USD per 1M input tokens (standard tier, ≤200k context)
+  outputPer1M       Decimal  @db.Decimal(10, 4)                         // USD per 1M output tokens (standard tier, ≤200k context)
+  cachedInputPer1M  Decimal  @db.Decimal(10, 4)                         // DEPRECATED post-migration 117 — see cacheReadPer1M / cacheWritePer1M below. Kept for backward-compat; cost math falls back here when the new columns are null.
+  // Prompt-cache split (migration 117). Anthropic bills cache writes and
+  // reads at very different rates (Sonnet 4.x: ~$3.75 write vs ~$0.30 read
+  // per MTok — a 12x gap). Nullable: when both are null the cost helper
+  // falls back to cachedInputPer1M for both sides (old rate-card behaviour).
+  cacheWritePer1M   Decimal? @db.Decimal(10, 4)
+  cacheReadPer1M    Decimal? @db.Decimal(10, 4)
+  // Extended-context multiplier (migration 117). Sonnet 4.x doubles input +
+  // output prices when the call sends >200k input tokens. Default 1.0
+  // (no tier) so models without a tier price normally.
+  extendedContextMultiplier Decimal @default(1.0) @db.Decimal(5, 2)
 
   version           RateCardVersion @relation(fields: [rateCardVersionId], references: [id], onDelete: Cascade)
 

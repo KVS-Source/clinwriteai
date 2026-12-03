@@ -51,6 +51,7 @@ import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks }
 //   memory/project_source_distillation.md               (Phase 1.4 design)
 import { swapExamplesForDistillations } from './source-distillation/render.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 
 /** Feature flag — read from process.env on every draft so a tenant can flip
  *  it on without a worker restart (the Env schema caches at first load). */
@@ -221,6 +222,8 @@ async function draftSection(args: {
   planBlock?:   string
   apiKey:    string                                         // resolved at handler entry (DB first, env fallback)
   abortSignal?: AbortSignal                                 // flipped to aborted when writer hits Stop
+  /** Cost tracker (migration 117). Records each Claude call into ai_call_records. */
+  tracker?:   ClaudeTracker
 }): Promise<{ contentHtml: string; engine: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number }> {
   if (!args.apiKey) {
     // The caller checks aiConfigured() first, so this is only reached with the dev/CI flag on.
@@ -249,15 +252,27 @@ async function extractFactSheet(args: {
   fields: Array<{ key: string; label: string; hint?: string }>
   indexed: IndexedSource[]
   abortSignal?: AbortSignal
+  /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
+  tracker?: ClaudeTracker
+  /** For the tracker's entity tag — the document whose fact sheet this is. */
+  documentId?: string
 }): Promise<{ facts: FactSheet['facts']; inputTokens: number; cachedTokens: number; outputTokens: number }> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk')
   const client = new Anthropic({ apiKey: args.apiKey })
+  const callStart = Date.now()
   const message = await client.messages.create({
     model: args.model,
     max_tokens: 8000,
     system: CACHED_SYSTEM,
     messages: [{ role: 'user', content: [...args.sourceBlocks.blocks, { type: 'text', text: factSheetPrompt(args.fields, args.indexed) }] }],
   }, { signal: args.abortSignal })
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'fact_sheet', id: args.documentId ?? null },
+      intent: 'extract_fact_sheet',
+    })
+  }
   const text = message.content.map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : '')).join('\n')
   const answers = parseFactAnswer(text)
   if (answers.length === 0) throw new Error('the answer had no facts in the expected form')
@@ -295,6 +310,8 @@ async function draftWithClaude(args: {
   sectionTemplateGuidance:     string | null
   planBlock?:   string
   abortSignal?: AbortSignal                       // writer-triggered Stop aborts the in-flight call
+  /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
+  tracker?:   ClaudeTracker
 }): Promise<{ html: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number }> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -388,6 +405,7 @@ async function draftWithClaude(args: {
   // Long sources are cached between sections, which needs everything before them to be identical in every call: the
   // section's instructions go after the sources instead of in the system prompt.
   const { blocks, cached } = args.sourceBlocks
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_SECTION_OUTPUT_TOKENS,
@@ -404,6 +422,13 @@ async function draftWithClaude(args: {
       },
     ],
   }, { signal: args.abortSignal })
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'document_section', id: args.section.id },
+      intent: 'draft_section',
+    })
+  }
 
   // Response content is an array of blocks; concatenate text blocks.
   // Narrow via b.type instead of a predicate so we don't drag in the
@@ -559,6 +584,20 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     select: { tenantId: true },
   })
   const resolvedModel = await resolveDraftModel(prisma, project?.tenantId ?? null)
+
+  // Cost tracker (migration 117). Records every Claude call from this draft
+  // (section drafts + fact-sheet extraction) into ai_call_records so the DB
+  // dashboards see the real spend. Single tracker reused across every call
+  // in this job so actor / module / tenant / project only land in one place.
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   job.data.actorId,
+    module:    'A',
+    intent:    'draft_section',                                    // per-call override via tracker.record({ intent })
+    tenantId:  project?.tenantId ?? null,
+    projectId: job.data.projectId,
+    documentId,
+  })
 
   // --- Load the author's AI instructions (migration 58) -----------------
   // Flows into the Claude system prompt below so language / tone /
@@ -839,6 +878,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         const result = await extractFactSheet({
           apiKey, model: resolvedModel, sourceBlocks, fields: buildPlan.factSheet.fields, indexed,
           abortSignal: abortController.signal,
+          tracker, documentId,
         })
         costGuard?.add({ model: resolvedModel, inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens })
         factSheet = { extractedAt: new Date().toISOString(), model: resolvedModel, sourceIds: sourcePdfs.map(p => p.id), facts: result.facts }
@@ -1038,6 +1078,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         sectionTemplateGuidance,
         apiKey,
         abortSignal: abortController.signal,
+        tracker,
       })
       const sectionElapsedMs = Date.now() - sectionStartMs
       const tbdItems = extractMissingItems(contentHtml)

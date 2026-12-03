@@ -23,6 +23,7 @@ import {
   buildClassifierPrompt,
   parseClassifierResponse,
 } from './source-distillation/ai-prompts.js'
+import { createClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
 interface ClassifySourcePayload {
@@ -87,12 +88,24 @@ export const handleClassifySource: JobHandler<ClassifySourcePayload, Report> = a
     userDeclaredKind: userDeclared,
   }).slice(0, MAX_TEXT_INPUT)
 
+  // Cost tracker — records the call into ai_call_records so the Anthropic bill
+  // can be reconciled against the DB dashboard. Non-fatal write (see claude-tracked.ts).
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   upload.uploadedBy,
+    module:    'A',
+    intent:    'classify_source',
+    tenantId:  null,
+    projectId: upload.projectId ?? null,
+  })
+
   let rawResponse: string
   try {
     const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
       throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/worker.')
     })
     const client = new Anthropic({ apiKey })
+    const callStart = Date.now()
     const message = await client.messages.create({
       model,
       max_tokens: 500,
@@ -111,6 +124,10 @@ export const handleClassifySource: JobHandler<ClassifySourcePayload, Report> = a
           { type: 'text', text: promptText },
         ],
       }],
+    })
+    await tracker.record({
+      model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'source_classifier', id: uploadId },
     })
     rawResponse = message.content
       .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))

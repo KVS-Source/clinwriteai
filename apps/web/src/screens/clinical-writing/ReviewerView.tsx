@@ -591,7 +591,7 @@ export function ReviewerView() {
         <div className="relative flex min-w-0 flex-1 flex-col bg-white">
           <ReviewerToolbar
             onAddComment={canComment === true ? openComposer : undefined}
-            onFlagSection={canGiveVerdict && !commentsClosedAfterSigning ? handleFlagSection : undefined}
+            onFlagSection={canGiveVerdict && !approverOnly && !commentsClosedAfterSigning ? handleFlagSection : undefined}
             canViewChecklist={canViewChecklist}
             roleLabel={reviewer.role}
             openCommentCount={openCommentCount}

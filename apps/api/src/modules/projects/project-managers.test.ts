@@ -41,7 +41,9 @@ async function build(actor: Partial<AuthenticatedUser> = {}, opts: { onProject?:
       findMany: async ({ where }: Row) => members
         .filter(m => (!where.projectId || m.projectId === where.projectId) && (!where.userId || m.userId === where.userId) && (where.removedAt !== null || !m.removedAt))
         .map(m => ({ ...m, user: users.find(u => u.id === m.userId) }))
-        .filter(m => !where.user || m.user?.role === where.user.role),
+        // where.user is { role } or { OR: [{ role }, { additionalRoles: { has } }] }.
+        .filter(m => !where.user || ((where.user.OR as Row[] | undefined) ?? [where.user]).some(c =>
+          c.role ? m.user?.role === c.role : (m.user?.additionalRoles ?? []).includes(c.additionalRoles.has))),
       findUnique: async ({ where }: Row) => members.find(m => m.id === where.id || (m.projectId === where.projectId_userId?.projectId && m.userId === where.projectId_userId?.userId)) ?? null,
       create: async ({ data }: Row) => { const m = { id: `m-${members.length}`, addedAt: new Date(), removedAt: null, ...data }; members.push(m); return m },
       update: async ({ where, data }: Row) => Object.assign(members.find(m => m.id === where.id)!, data),
@@ -338,5 +340,15 @@ describe('the list of PMs', () => {
     expect(ids).toContain('u-both')
     expect(ids).toContain('u-boss')
     expect(ids).not.toContain('u-writer')
+  })
+
+  it("on a project: someone added who holds PM as an additional role is listed", async () => {
+    const t = await build()
+    t.users.push(user('u-both', { role: 'contributor', additionalRoles: ['pm'] }))
+    const res = await post(t.app, `/projects/${P}/managers`, { userId: 'u-both' })
+    expect(res.statusCode).toBe(201)
+    expect(res.json().managers.map((m: Row) => m.id)).toEqual(['u-me', 'u-both'])
+    const list = await t.app.inject({ method: 'GET', url: `/projects/${P}/managers` })
+    expect(list.json().map((m: Row) => m.id)).toEqual(['u-me', 'u-both'])
   })
 })

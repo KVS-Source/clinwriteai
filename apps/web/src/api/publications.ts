@@ -253,6 +253,17 @@ export const publicationsApi = {
       requiresSubtype:  boolean
     }>>('/publications/type-cards'),
 
+  // Journal profiles — DB-driven list for the wizard's Step 4 journal
+  // datalist + preview of applicable format rules.
+  getJournalProfiles: () =>
+    api.get<Array<{
+      id:              string
+      name:            string
+      formatRules:     string
+      wordCountCaps:   { abstract?: number; manuscript?: number; discussion?: number } | null
+      submissionNotes: string | null
+    }>>('/publications/journal-profiles'),
+
   getSourcePool: (projectId: string) =>
     api.get<Array<{
       distillationId:   string

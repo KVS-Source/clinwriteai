@@ -773,3 +773,31 @@ model PublicationSectionComment {
   @@index([publicationId, sectionId])
   @@index([parentCommentId])
 }
+
+// --------------------------------------------------------------------------
+// JournalProfile — per-journal format rules (migration 120, 2026-12-04).
+//
+// Before this: Publication.journal was free text, captured but unused.
+// Now the drafter looks up a JournalProfile by case-insensitive name
+// match on Publication.journal and injects the profile's formatRules
+// into its system prompt so output targets that journal's house style
+// (word caps, abstract shape, citation style, mandatory subsections).
+//
+// Admin-maintained (no UI shipped yet — populate via the wizard API or
+// a seed script). Four well-known targets (NEJM / Lancet / JAMA / BMJ)
+// are seeded in migration 120.
+// --------------------------------------------------------------------------
+
+model JournalProfile {
+  id                String    @id
+  name              String                                                 // human-facing journal name — case-insensitive unique
+  formatRules       String                                                 // short NL rules fed into every drafter call for this journal
+  // Optional per-section word caps: { abstract?: number; manuscript?: number; discussion?: number }
+  wordCountCaps     Json?
+  // Author-facing notes shown in the wizard preview (word caps, portal, registration reminders).
+  submissionNotes   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("journal_profiles")
+}

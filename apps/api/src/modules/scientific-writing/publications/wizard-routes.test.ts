@@ -205,6 +205,29 @@ describe('POST template-check', () => {
 })
 
 // ---------------------------------------------------------------------------
+// GET /publications/journal-profiles
+// ---------------------------------------------------------------------------
+
+describe('GET journal-profiles', () => {
+  it('returns the seeded journal profiles for the wizard datalist', async () => {
+    const prisma = {
+      journalProfile: {
+        findMany: vi.fn(async () => [
+          { id: 'jp-nejm',  name: 'New England Journal of Medicine', formatRules: 'NEJM style…', wordCountCaps: { abstract: 350, manuscript: 3500 }, submissionNotes: '≤ 3500 words.' },
+          { id: 'jp-lancet', name: 'The Lancet',                      formatRules: 'Lancet style…', wordCountCaps: { abstract: 300 }, submissionNotes: null },
+        ]),
+      },
+    }
+    const app = await build(prisma); current = app
+    const res = await app.inject({ method: 'GET', url: '/publications/journal-profiles' })
+    expect(res.statusCode).toBe(200)
+    const body = res.json() as Array<{ id: string; name: string }>
+    expect(body).toHaveLength(2)
+    expect(body[0]!.name).toBe('New England Journal of Medicine')
+  })
+})
+
+// ---------------------------------------------------------------------------
 // GET /publications/type-cards
 // ---------------------------------------------------------------------------
 

@@ -127,6 +127,21 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
     enabled:  !!projectId,
   })
 
+  // Journal profiles — DB-seeded list of known journals + per-journal
+  // format rules the drafter weaves into its system prompt. Fetched once
+  // and cached; the wizard uses it for the datalist autocomplete + the
+  // preview card beneath the journal field.
+  const journalsQ = useQuery({
+    queryKey: ['publication-journal-profiles'],
+    queryFn:  () => publicationsApi.getJournalProfiles(),
+    staleTime: 5 * 60_000,
+  })
+  const matchedJournalProfile = useMemo(() => {
+    if (!journal.trim() || !journalsQ.data) return null
+    const q = journal.trim().toLowerCase()
+    return journalsQ.data.find(p => p.name.toLowerCase() === q) ?? null
+  }, [journal, journalsQ.data])
+
   // Seed the current user as the first author on first open. Keep stable
   // if the user navigates between steps so their picks persist.
   useEffect(() => {
@@ -214,7 +229,7 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
         {step === 1 && <Step1Type cards={typeCardsQ.data ?? []} loading={typeCardsQ.isLoading} error={typeCardsQ.isError} selected={selectedDocType} onSelect={setSelectedDocType} templateCheck={templateCheckQ.data} templateChecking={templateCheckQ.isPending && !!selectedDocType} />}
         {step === 2 && <Step2Sources pool={sourcePoolQ.data ?? []} loading={sourcePoolQ.isLoading} error={sourcePoolQ.isError} selected={selectedDistillationIds} onToggle={id => setSelectedDistillationIds(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])} />}
         {step === 3 && <Step3Authors authors={authors} setAuthors={setAuthors} candidates={assignableQ.data ?? []} />}
-        {step === 4 && <Step4Details title={title} setTitle={setTitle} journal={journal} setJournal={setJournal} targetSubmissionDate={targetSubmissionDate} setTargetSubmissionDate={setTargetSubmissionDate} keyMessage={keyMessage} setKeyMessage={setKeyMessage} />}
+        {step === 4 && <Step4Details title={title} setTitle={setTitle} journal={journal} setJournal={setJournal} targetSubmissionDate={targetSubmissionDate} setTargetSubmissionDate={setTargetSubmissionDate} keyMessage={keyMessage} setKeyMessage={setKeyMessage} journalProfiles={journalsQ.data ?? []} matchedProfile={matchedJournalProfile} />}
         {step === 5 && <Step5Ai aiDraft={aiDraft} setAiDraft={setAiDraft} aiInstructions={aiInstructions} setAiInstructions={setAiInstructions} costEstimate={costEstimateQ.data} card={selectedCard} />}
 
         {submitError && (
@@ -498,11 +513,14 @@ function Step3Authors({
 
 function Step4Details({
   title, setTitle, journal, setJournal, targetSubmissionDate, setTargetSubmissionDate, keyMessage, setKeyMessage,
+  journalProfiles, matchedProfile,
 }: {
   title: string; setTitle: (v: string) => void
   journal: string; setJournal: (v: string) => void
   targetSubmissionDate: string; setTargetSubmissionDate: (v: string) => void
   keyMessage: string; setKeyMessage: (v: string) => void
+  journalProfiles: Array<{ id: string; name: string; formatRules: string; wordCountCaps: { abstract?: number; manuscript?: number; discussion?: number } | null; submissionNotes: string | null }>
+  matchedProfile: { id: string; name: string; formatRules: string; wordCountCaps: { abstract?: number; manuscript?: number; discussion?: number } | null; submissionNotes: string | null } | null
 }) {
   const past = targetSubmissionDate && isPastDate(targetSubmissionDate)
   return (
@@ -515,7 +533,29 @@ function Step4Details({
       <div>
         <label className="text-xs font-medium text-slate-700" htmlFor="pub-journal">Target journal</label>
         <input id="pub-journal" name="journal" type="text" value={journal} onChange={e => setJournal(e.target.value)} placeholder="e.g. New England Journal of Medicine"
+          list="pub-journal-options"
+          autoComplete="off"
           className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+        <datalist id="pub-journal-options">
+          {journalProfiles.map(p => <option key={p.id} value={p.name} />)}
+        </datalist>
+        {matchedProfile && (
+          <div className="mt-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" data-journal-profile={matchedProfile.id}>
+            <div className="font-semibold">House style for {matchedProfile.name}</div>
+            <div className="mt-1 whitespace-pre-line">{matchedProfile.formatRules}</div>
+            {matchedProfile.wordCountCaps && (
+              <div className="mt-1">
+                Word caps:
+                {matchedProfile.wordCountCaps.abstract   && <> abstract ≤ {matchedProfile.wordCountCaps.abstract},</>}
+                {matchedProfile.wordCountCaps.manuscript && <> manuscript ≤ {matchedProfile.wordCountCaps.manuscript},</>}
+                {matchedProfile.wordCountCaps.discussion && <> discussion ≤ {matchedProfile.wordCountCaps.discussion}.</>}
+              </div>
+            )}
+            {matchedProfile.submissionNotes && (
+              <div className="mt-1 italic">{matchedProfile.submissionNotes}</div>
+            )}
+          </div>
+        )}
       </div>
       <div>
         <label className="text-xs font-medium text-slate-700" htmlFor="pub-target-date">Target submission date</label>

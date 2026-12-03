@@ -322,6 +322,22 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
 
 export const publicationsWizardRoutes: FastifyPluginAsync = async (app) => {
 
+  // GET /publications/journal-profiles
+  // Returns every JournalProfile row for the wizard's Step 4. The author
+  // types / picks a journal; the wizard previews the matched profile's
+  // formatRules + wordCountCaps + submissionNotes before Submit. The
+  // drafter does an independent lookup at draft time (case-insensitive
+  // name match) so stale profiles get picked up.
+  app.get('/journal-profiles', { preHandler: requireAuth({ modules: ['B'] }) }, async (_request, _reply) => {
+    const rows = await app.prisma.journalProfile.findMany({
+      orderBy: { name: 'asc' },
+      select: {
+        id: true, name: true, formatRules: true, wordCountCaps: true, submissionNotes: true,
+      },
+    })
+    return rows
+  })
+
   // GET /publications/type-cards
   // DB-driven type cards for the wizard's Step 1. Reads PublicationTypePolicy
   // isCurrent rows; derives the display label from the docType slug; flags

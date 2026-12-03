@@ -469,20 +469,34 @@ async function loadSourcePdfsForJob(
   const [uploads, links] = await Promise.all([
     prisma.documentUpload.findMany({
       where: { id: { in: sourceUploadIds } },
-      select: { id: true, title: true, fileName: true, blobKey: true, contentType: true },
+      select: {
+        id: true, title: true, fileName: true, blobKey: true, contentType: true,
+        // Migration 118 / Commit C reader fast-path — same shape as the
+        // drafter uses. MUST match the drafter's ordering + .text values
+        // so the cache_read prefix (Commit E, 1h TTL) hits byte-for-byte.
+        extractedText: true, extractedTextChars: true,
+      },
     }),
     prisma.documentSource.findMany({ where: { documentId }, select: { uploadId: true, role: true } }).catch(() => []),
   ])
+  const MIN_EXTRACTED_CHARS = 500
   const reader = createBlobReaderFromEnv()
   const out: SourcePdfPayload[] = []
   for (const u of uploads) {
     const kind = sourceKind(u.fileName, u.contentType)
     if (kind === 'other') continue
+    const example = isExample(links.find(l => l.uploadId === u.id)?.role)
+    // Cache hit — skip blob read + pdf-parse and use the pre-extracted
+    // text the extract-upload-text worker stamped at upload time.
+    if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+      out.push({ title: u.title ?? u.fileName, bytes: Buffer.alloc(0), text: u.extractedText, example })
+      continue
+    }
     try {
       const { bytes } = await reader.read('documents', u.blobKey)
       if (bytes.length > MAX_SOURCE_BYTES_PER_DOC) continue
       const text = kind === 'pdf' ? undefined : await readSourceText(bytes, kind)
-      out.push({ title: u.title ?? u.fileName, bytes, text, example: isExample(links.find(l => l.uploadId === u.id)?.role) })
+      out.push({ title: u.title ?? u.fileName, bytes, text, example })
     } catch (err) {
       log.warn({ sourceId: u.id, err: err instanceof Error ? err.message : String(err) }, 'validation: could not read source blob')
     }
@@ -711,7 +725,7 @@ async function submitBatchAndPoll(
   throw new Error('batch_result_missing_for_custom_id')
 }
 
-export const __test__ = { submitBatchAndPoll, BATCH_POLL_MS, BATCH_MAX_POLL_MS }
+export const __test__ = { submitBatchAndPoll, BATCH_POLL_MS, BATCH_MAX_POLL_MS, loadSourcePdfsForJob }
 
 /** Section numbers the document's build plan keeps out of AI drafting (main headings, code-built); empty without a plan. */
 async function sectionsNotDraftedByAi(

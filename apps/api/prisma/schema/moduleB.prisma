@@ -104,6 +104,13 @@ model Publication {
   // stripped). Empty for pre-wizard legacy rows.
   sourceDistillationIds String[] @default([]) @map("source_distillation_ids")
 
+  // ---- Batch-validation toggle (migration 121, 2026-12-04) ----
+  // Per-publication override for FEATURE_BATCH_VALIDATION. Null = fall
+  // back to the env flag; true/false = force the path for this row.
+  // The validator (pub-ai-validation-pass.ts) reads this before deciding
+  // whether to submit via Anthropic's Batch API (~50% off, 30-min cap).
+  useBatchValidation    Boolean? @map("use_batch_validation")
+
   @@map("publications")
   @@index([projectId])
   @@index([stage])

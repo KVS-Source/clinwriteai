@@ -204,6 +204,9 @@ async function runLlmChecks(args: {
   tracker?:       ClaudeTracker
   publicationId?: string
   log?:           { info(obj: object, msg: string): void; warn(obj: object, msg: string): void }
+  /** Per-publication override of FEATURE_BATCH_VALIDATION (deferred #3,
+   *  2026-12-04). Undefined = use env flag; true/false = force the path. */
+  useBatchApi?:   boolean
 }): Promise<AiCheckFlag[]> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -270,7 +273,9 @@ async function runLlmChecks(args: {
     `Return the JSON array now.`,
   ].join('\n')
 
-  const batchEnabled = batchValidationEnabled()
+  // Per-publication override wins; fall back to the env flag when the
+  // publication hasn't set a preference (deferred #3, 2026-12-04).
+  const batchEnabled = args.useBatchApi ?? batchValidationEnabled()
   const params = {
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
@@ -445,7 +450,7 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
         select: {
           type: true, subtype: true, sourceDocumentId: true,
           sourceDistillationIds: true,
-          aiInstructions: true,
+          aiInstructions: true, useBatchValidation: true,
           pubTypePolicyVersionAtCreate:    true,
           publicationAiPromptRecordId:     true,
           publicationBestPracticeRecordId: true,
@@ -484,6 +489,9 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           aiInstructions: pub.aiInstructions?.trim() || null,
           tracker, publicationId,
           log,
+          // Per-publication override (deferred #3, 2026-12-04). Null =
+          // fall back to FEATURE_BATCH_VALIDATION env flag at runtime.
+          useBatchApi: pub.useBatchValidation ?? undefined,
         })
         for (const flag of aiFlagged) {
           const bucket = flagsBySection.get(flag.sectionId)

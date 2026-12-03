@@ -79,6 +79,9 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
   // Step 5 — AI
   const [aiDraft, setAiDraft]             = useState(true)
   const [aiInstructions, setAiInstructions] = useState('')
+  // Deferred #3 (2026-12-04): per-publication override of
+  // FEATURE_BATCH_VALIDATION. null = defer to the env flag.
+  const [useBatchValidation, setUseBatchValidation] = useState<boolean | null>(null)
 
   // Error surfacing (per-step)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -201,6 +204,7 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
         sourceDistillationIds: selectedDistillationIds,
         ...(aiInstructions.trim() ? { aiInstructions: aiInstructions.trim() } : {}),
         aiDraft,
+        ...(useBatchValidation !== null ? { useBatchValidation } : {}),
         teamRoles: authors.map(a => ({ userId: a.userId, raci: a.raci })),
         ownerId:   responsible.userId,
       }
@@ -241,7 +245,7 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
         {step === 2 && <Step2Sources pool={sourcePoolQ.data ?? []} loading={sourcePoolQ.isLoading} error={sourcePoolQ.isError} selected={selectedDistillationIds} onToggle={id => setSelectedDistillationIds(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])} />}
         {step === 3 && <Step3Authors authors={authors} setAuthors={setAuthors} candidates={assignableQ.data ?? []} />}
         {step === 4 && <Step4Details title={title} setTitle={setTitle} journal={journal} setJournal={setJournal} targetSubmissionDate={targetSubmissionDate} setTargetSubmissionDate={setTargetSubmissionDate} keyMessage={keyMessage} setKeyMessage={setKeyMessage} journalProfiles={journalsQ.data ?? []} matchedProfile={matchedJournalProfile} />}
-        {step === 5 && <Step5Ai aiDraft={aiDraft} setAiDraft={setAiDraft} aiInstructions={aiInstructions} setAiInstructions={setAiInstructions} costEstimate={costEstimateQ.data} card={selectedCard} />}
+        {step === 5 && <Step5Ai aiDraft={aiDraft} setAiDraft={setAiDraft} aiInstructions={aiInstructions} setAiInstructions={setAiInstructions} costEstimate={costEstimateQ.data} card={selectedCard} useBatchValidation={useBatchValidation} setUseBatchValidation={setUseBatchValidation} />}
 
         {submitError && (
           <div className="mt-6 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert" data-error="submit">
@@ -640,13 +644,17 @@ function Step4Details({
 
 function Step5Ai({
   aiDraft, setAiDraft, aiInstructions, setAiInstructions, costEstimate, card,
+  useBatchValidation, setUseBatchValidation,
 }: {
   aiDraft: boolean; setAiDraft: (v: boolean) => void
   aiInstructions: string; setAiInstructions: (v: string) => void
   costEstimate: Awaited<ReturnType<typeof publicationsApi.costEstimate>> | undefined
   card: { costLimitEnabled: boolean } | null
+  useBatchValidation: boolean | null
+  setUseBatchValidation: (v: boolean | null) => void
 }) {
   const over = aiInstructions.length > 1900
+  const batchLabel = useBatchValidation === null ? 'default' : useBatchValidation ? 'on' : 'off'
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
@@ -664,6 +672,29 @@ function Step5Ai({
         <div className={`mt-1 text-xs ${over ? 'text-amber-700' : 'text-slate-500'}`}>
           {aiInstructions.length} / 2000 characters
         </div>
+      </div>
+
+      {/* Deferred #3 (2026-12-04) — per-publication batch-validation override. */}
+      <div className="rounded-md border border-slate-200 bg-white px-4 py-3" data-field="batch-validation">
+        <label className="text-xs font-medium text-slate-700" htmlFor="pub-batch-validation">Validator pass mode</label>
+        <select
+          id="pub-batch-validation" name="useBatchValidation"
+          value={useBatchValidation === null ? '' : useBatchValidation ? 'true' : 'false'}
+          onChange={e => setUseBatchValidation(e.target.value === '' ? null : e.target.value === 'true')}
+          disabled={!aiDraft}
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm disabled:bg-slate-50 disabled:text-slate-400"
+        >
+          <option value="">Use deployment default</option>
+          <option value="true">Batch API — ~50% off, polls up to 30 min</option>
+          <option value="false">Synchronous — faster, full price</option>
+        </select>
+        <p className="mt-1 text-xs text-slate-500" data-value={batchLabel}>
+          {useBatchValidation === null
+            ? 'The validator pass follows the deployment-wide FEATURE_BATCH_VALIDATION flag.'
+            : useBatchValidation
+              ? 'Validator submits via the Anthropic Batch API. Holds a worker slot while polling; use when cost matters more than wall-clock time.'
+              : 'Validator runs synchronously. Faster chain end-to-end; full input/output pricing.'}
+        </p>
       </div>
 
       {card?.costLimitEnabled && costEstimate?.enabled && (

@@ -58,4 +58,32 @@ describe('buildSourceBlocks', () => {
     expect(inputUsage({ input_tokens: 5, cache_creation_input_tokens: 20, cache_read_input_tokens: 100 })).toEqual({ inputTokens: 125, cachedTokens: 100 })
     expect(inputUsage(undefined)).toEqual({ inputTokens: 0, cachedTokens: 0 })
   })
+
+  // Commit D — selective cache TTL. The last cached block carries the TTL
+  // when the caller asked for the 1h tier; a default call leaves it off so
+  // Anthropic applies its 5m default.
+  describe('cacheTtl option', () => {
+    it("default call leaves the cache_control's ttl unset (Anthropic's 5m default)", async () => {
+      const r = await buildSourceBlocks([{ title: 'A', bytes: Buffer.alloc(0, 0), text: 'x'.repeat(60_000) }], MODEL)
+      expect(r.blocks[0]!.cache_control).toEqual({ type: 'ephemeral' })
+    })
+
+    it("explicit cacheTtl '5m' also leaves the ttl field unset (keeps the call compact)", async () => {
+      const r = await buildSourceBlocks(
+        [{ title: 'A', bytes: Buffer.alloc(0, 0), text: 'x'.repeat(60_000) }],
+        MODEL,
+        { cacheTtl: '5m' },
+      )
+      expect(r.blocks[0]!.cache_control).toEqual({ type: 'ephemeral' })
+    })
+
+    it("cacheTtl '1h' sets ttl='1h' on the cached block", async () => {
+      const r = await buildSourceBlocks(
+        [{ title: 'A', bytes: Buffer.alloc(0, 0), text: 'x'.repeat(60_000) }],
+        MODEL,
+        { cacheTtl: '1h' },
+      )
+      expect(r.blocks[0]!.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' })
+    })
+  })
 })

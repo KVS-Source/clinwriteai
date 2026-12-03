@@ -59,6 +59,12 @@ export type QueueJobName =
   // Module E — ideation-publishing initial draft + 85% loop (M-E.3).
   | 'ideation.ai_initial_draft'
   | 'ideation.ai_validation_pass'
+  // Source distillation (migration 114, X-9). classify_source runs on every
+  // new PDF upload to cross-check the PM's evidence/example tag; distill_example
+  // runs on every example-tagged upload the first time its content hash is
+  // seen on the platform.
+  | 'clinical.classify_source'
+  | 'clinical.distill_example'
   // BP distill queues retired — BP is author guidance now, not AI steering.
   // SectionTemplate (migration 90) carries the formatting rules the model
   // used to pick up from BP.

@@ -18,6 +18,14 @@ import type { FastifyPluginAsync } from 'fastify'
 import type { MultipartFile } from '@fastify/multipart'
 import { z } from 'zod'
 import { requireAuth } from '../../../auth/rbac.js'
+
+// Source-distillation feature flag — read directly from process.env so the
+// gate is live (config/env is cached at first load, tests can flip this).
+// Defaults OFF. See apps/api/src/modules/clinical-writing/source-distillation/routes.ts.
+function sourceDistillationEnabled(): boolean {
+  const v = (process.env.FEATURE_SOURCE_DISTILLATION ?? '').trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
+}
 import { actorCanChangeSource, actorCanUploadSources, ASSIGNEE_NOT_ELIGIBLE, SOURCE_EDIT_FORBIDDEN, userCanBeAssignee } from '../../platform/document-raci/access.js'
 import { findActiveTaLabel, invalidTaBody, sameTa } from '../../platform/taxonomy/validate.js'
 import { templateSections } from './templates.js'
@@ -51,6 +59,10 @@ const saveSchema = z.object({
   /** Evidence (facts are drafted from it and cited) or Example (layout and wording only). Kept in `classification`
    *  as `sourceRole`; a new document starts each source with this role (the writer can still change it there). */
   role: z.enum(SOURCE_ROLES).optional(),
+  /** Source-distillation tag (migration 114, X-9). 'evidence' = sent full-fidelity to the drafter; 'example' =
+   *  distilled once per unique file (hash-shared) into a structural / style record. Controls which queue job
+   *  the save route enqueues on success (behind FEATURE_SOURCE_DISTILLATION). Optional for legacy clients. */
+  sourceKind: z.enum(['evidence', 'example']).optional(),
 })
 
 // Heuristic-based classification. Returns a reasonable guess based on the filename.
@@ -217,6 +229,7 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
         sourceCategory: parsed.data.category,
         origin: parsed.data.origin || null,
         version: parsed.data.version || null,
+        ...(parsed.data.sourceKind ? { sourceKind: parsed.data.sourceKind } : {}),
         ...(parsed.data.role ? {
           classification: { ...((upload.classification && typeof upload.classification === 'object' && !Array.isArray(upload.classification)) ? upload.classification as Record<string, unknown> : {}), sourceRole: parsed.data.role },
         } : {}),
@@ -235,13 +248,34 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
         category: parsed.data.category,
         origin: parsed.data.origin ?? null,
         role: parsed.data.role ?? null,
+        sourceKind: parsed.data.sourceKind ?? null,
         originalClassification: upload.classification,
         overrides: parsed.data.overrides,
       },
       ipAddress: request.ip ?? null,
     })
 
-    return reply.code(200).send({ id: saved.id, title: saved.title, category: saved.sourceCategory, origin: saved.origin, version: saved.version, role: parsed.data.role ?? null })
+    // Source-distillation enqueue (migration 114, X-9). Behind FEATURE_SOURCE_DISTILLATION
+    // — off by default across deployments so this is a no-op until a tenant flips it on.
+    //   - classify_source always runs so the Author UI has the AI cross-check of the PM's tag.
+    //   - distill_example only runs when the PM has explicitly flagged the file as 'example';
+    //     the distiller skips non-examples anyway, but gating here avoids the dead enqueue.
+    // PDF-only — the classifier/distiller handlers skip non-PDFs, but gating on contentType
+    // here keeps the queue traffic honest.
+    if (sourceDistillationEnabled() && (saved.contentType ?? '').toLowerCase() === 'application/pdf') {
+      try {
+        await app.queue.enqueue('clinical.classify_source', { uploadId: saved.id }, { jobId: `classify-source-${saved.id}` })
+        if (parsed.data.sourceKind === 'example') {
+          await app.queue.enqueue('clinical.distill_example', { uploadId: saved.id }, { jobId: `distill-example-${saved.id}` })
+        }
+      } catch (err) {
+        // Non-fatal — the save succeeded; only the follow-up enqueue failed. The backfill
+        // job (Phase 1.6) can catch any upload that slipped through without a distillation.
+        app.log.warn({ err, uploadId: saved.id }, 'source_document_saved: distillation enqueue failed (non-fatal)')
+      }
+    }
+
+    return reply.code(200).send({ id: saved.id, title: saved.title, category: saved.sourceCategory, origin: saved.origin, version: saved.version, role: parsed.data.role ?? null, sourceKind: parsed.data.sourceKind ?? null })
   })
 
   app.post('/:projectId/documents/confirm-classification', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {

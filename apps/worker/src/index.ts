@@ -39,6 +39,13 @@ import { handleIndexCsrSource } from './jobs/index-csr-source.js'
 import { handleGenerateMedSlide } from './jobs/generate-med-slide.js'
 import { handlePresenceReaper } from './jobs/presence-reaper.js'
 import { handleAccessReviewCron } from './jobs/access-review-cron.js'
+// Source distillation (migration 114, X-9) — one-off per uploaded source:
+// the classifier cross-checks the PM's evidence/example tag, and the
+// distiller ingests example PDFs into a per-section structural + style
+// record stripped of facts. The drafter (Phase 1.4) consumes approved
+// distillations instead of raw example pages.
+import { handleClassifySource } from './jobs/classify-source.js'
+import { handleDistillExample } from './jobs/distill-example.js'
 
 // Local/dev convenience: pick up the API's env files when present. Existing
 // process env always wins (loadEnvFile never overrides), so systemd/CI
@@ -160,6 +167,11 @@ const handlers = {
   // Module C — one slide inserted into a MedSlideDeckJob via Claude.
   // Enqueued from the Content Editor's "+ New slide with AI" button.
   'med_content.ai_slide_draft': handleGenerateMedSlide,
+  // Source distillation (X-9) — one classifier call per uploaded source,
+  // one distillation call per unique example source (hash-shared across
+  // every project that uploads the same file).
+  'clinical.classify_source':   handleClassifySource,
+  'clinical.distill_example':   handleDistillExample,
 } as const
 type JobName = keyof typeof handlers
 
@@ -218,6 +230,13 @@ const concurrency: Record<JobName, number> = {
   // Access review is a once-a-month fan-out; concurrency=1 prevents a
   // double-notification race if two schedulers tick at the same minute.
   'compliance.access_review': 1,
+  // Source distillation (X-9):
+  //   classify_source — one short Claude call per upload; parallelise modestly.
+  //   distill_example — one or two Claude calls per unique source file; serial
+  //                     to keep provider pressure predictable + avoid parallel
+  //                     races on the hash-dedup unique index.
+  'clinical.classify_source':   3,
+  'clinical.distill_example':   1,
 }
 
 const workers: Worker[] = []

@@ -2,7 +2,7 @@
 
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
-import { buildSourceBlocks, inputUsage, SourcesTooLongError } from '../../../../../worker/src/jobs/source-blocks.js'
+import { buildCachedPdfBlocks, buildSourceBlocks, inputUsage, SourcesTooLongError } from '../../../../../worker/src/jobs/source-blocks.js'
 
 const MODEL = 'claude-sonnet-4-6'
 async function pdf(pages: number, text: (n: number) => string): Promise<Buffer> {
@@ -85,5 +85,34 @@ describe('buildSourceBlocks', () => {
       )
       expect(r.blocks[0]!.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' })
     })
+  })
+})
+
+// Commit E — the modules B/C/D/E drafters + validators share this helper so
+// their attached-sources prefixes line up byte-for-byte across the chain.
+describe('buildCachedPdfBlocks', () => {
+  const pdf = (title: string, bytes: string) => ({ title, bytes: Buffer.from(bytes) })
+
+  it('returns an empty array when there are no sources', () => {
+    expect(buildCachedPdfBlocks([], { cacheTtl: '1h' })).toEqual([])
+  })
+
+  it('puts the cache_control marker on the LAST block only', () => {
+    const blocks = buildCachedPdfBlocks([pdf('A', 'alpha'), pdf('B', 'bravo'), pdf('C', 'charlie')], { cacheTtl: '1h' })
+    expect(blocks).toHaveLength(3)
+    expect(blocks[0]!.cache_control).toBeUndefined()
+    expect(blocks[1]!.cache_control).toBeUndefined()
+    expect(blocks[2]!.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' })
+  })
+
+  it("omits the ttl field for the default 5m (keeps requests compact)", () => {
+    const blocks = buildCachedPdfBlocks([pdf('A', 'alpha')])
+    expect(blocks[0]!.cache_control).toEqual({ type: 'ephemeral' })
+  })
+
+  it('emits identical blocks for identical inputs (drafter/validator prefix must match)', () => {
+    const left  = buildCachedPdfBlocks([pdf('A', 'alpha'), pdf('B', 'bravo')], { cacheTtl: '1h' })
+    const right = buildCachedPdfBlocks([pdf('A', 'alpha'), pdf('B', 'bravo')], { cacheTtl: '1h' })
+    expect(left).toEqual(right)
   })
 })

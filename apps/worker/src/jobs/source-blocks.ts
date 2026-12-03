@@ -152,6 +152,41 @@ export async function buildSourceBlocks(sources: SourcePdf[], model: string, opt
   return { blocks, cached, asText, pages: total }
 }
 
+/** A PDF document block with an optional cache_control marker — the exact
+ *  shape the Anthropic SDK accepts on messages.create. Emitted by
+ *  buildCachedPdfBlocks for the simpler drafters (Modules B/C/D/E) that
+ *  don't need the long-document text-conversion logic of buildSourceBlocks. */
+export interface CachedPdfBlock {
+  type:   'document'
+  source: { type: 'base64'; media_type: 'application/pdf'; data: string }
+  title:  string
+  cache_control?: { type: 'ephemeral'; ttl?: CacheTtl }
+}
+
+/** Build PDF content blocks for Anthropic's messages API with a cache
+ *  marker on the final block. Used by Modules B/C/D/E drafters + validators
+ *  so the attached-sources prefix cache-writes on the drafter's first call
+ *  and cache-reads on every subsequent section + the validator pass. The
+ *  Module A drafter uses buildSourceBlocks instead (which does text
+ *  conversion for long documents + sets the same marker on its own last
+ *  block). Cost-optimisation Commit E. */
+export function buildCachedPdfBlocks(
+  sourcePdfs: ReadonlyArray<{ title: string; bytes: Buffer }>,
+  opts: { cacheTtl?: CacheTtl } = {},
+): CachedPdfBlock[] {
+  const blocks: CachedPdfBlock[] = sourcePdfs.map(p => ({
+    type:   'document',
+    source: { type: 'base64', media_type: 'application/pdf', data: p.bytes.toString('base64') },
+    title:  p.title,
+  }))
+  if (blocks.length > 0) {
+    const cacheControl: { type: 'ephemeral'; ttl?: CacheTtl } = { type: 'ephemeral' }
+    if (opts.cacheTtl && opts.cacheTtl !== '5m') cacheControl.ttl = opts.cacheTtl
+    blocks[blocks.length - 1]!.cache_control = cacheControl
+  }
+  return blocks
+}
+
 /** All input tokens of a call, and how many of them came from the cache (Claude's input_tokens leaves both cache counts out). */
 export function inputUsage(usage: { input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null } | undefined): { inputTokens: number; cachedTokens: number } {
   const cachedTokens = usage?.cache_read_input_tokens ?? 0

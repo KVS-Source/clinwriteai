@@ -20,6 +20,7 @@ import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolveRegPolicyForDocument } from './regulatory-policy-prompt.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { buildCachedPdfBlocks } from './source-blocks.js'
 import type { JobHandler } from './types.js'
 
 interface RegAiValidationPassPayload {
@@ -156,11 +157,9 @@ async function runLlmChecks(args: {
     `  - Section ids MUST match the ones in the drafted-sections block exactly.`,
   ].join('\n')
 
-  const pdfBlocks = args.sourcePdfs.map(p => ({
-    type: 'document' as const,
-    source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: p.bytes.toString('base64') },
-    title: p.title,
-  }))
+  // Mirrors the drafter's call shape so the validator cache-reads the
+  // attached-sources prefix (Commit E).
+  const pdfBlocks = buildCachedPdfBlocks(args.sourcePdfs, { cacheTtl: '1h' })
 
   const draftedBlock = args.sections.map(s =>
     `--- SECTION id=${s.id} · ${s.number} · ${s.title} ---\n${s.html || '(empty)'}`,

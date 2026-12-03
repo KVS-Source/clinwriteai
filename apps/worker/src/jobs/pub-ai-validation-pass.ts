@@ -38,6 +38,7 @@ import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolvePubPolicyForPublication } from './pub-policy-prompt.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { buildCachedPdfBlocks } from './source-blocks.js'
 import type { JobHandler } from './types.js'
 
 interface PubAiValidationPassPayload {
@@ -196,15 +197,10 @@ async function runLlmChecks(args: {
     `  - Section ids MUST match the ones in the drafted-sections block exactly.`,
   ].join('\n')
 
-  const pdfBlocks = args.sourcePdfs.map(p => ({
-    type: 'document' as const,
-    source: {
-      type:       'base64' as const,
-      media_type: 'application/pdf' as const,
-      data:       p.bytes.toString('base64'),
-    },
-    title: p.title,
-  }))
+  // 1h cache TTL (Commit E) — must mirror the drafter's buildCachedPdfBlocks
+  // call so the validator cache-reads the attached-sources prefix the drafter
+  // cache-wrote. Both sides see identical pdfBlocks byte-for-byte.
+  const pdfBlocks = buildCachedPdfBlocks(args.sourcePdfs, { cacheTtl: '1h' })
 
   const draftedBlock = args.sections.map(s =>
     `--- SECTION id=${s.id} · ${s.number} · ${s.title} ---\n${s.html || '(empty)'}`,

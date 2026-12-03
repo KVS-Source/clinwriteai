@@ -4,7 +4,7 @@
 // by placeholder text, with per-group:
 //   - total occurrence badge
 //   - expandable list of sections it appears in (click a chip → jump + focus)
-//   - "Replace with": this one occurrence, this section, or everywhere, after a
+//   - "Replace with": this section or everywhere, after a
 //     confirmation — POST /documents/:id/tbd-replace
 //   - undo of the last replace as a whole
 //
@@ -18,7 +18,6 @@ import { useMutation, useQueryClient, useIsFetching } from '@tanstack/react-quer
 import type { Section } from '@platform/types'
 import { documentsApi } from '../../api/documents'
 import { ApiError } from '../../api/client'
-import { findReplaceableRanges } from './referenceHighlights'
 import { useDocumentStore } from '../../store'
 import { placeholderPattern, scanDocumentForTbds, type TbdGroup } from './tbd-scanner'
 
@@ -228,7 +227,7 @@ interface RowProps {
   onToggle:    () => void
 }
 
-type Scope = 'one' | 'section' | 'all'
+type Scope = 'section' | 'all'
 
 /** How many times a replace would change the placeholder in this HTML. */
 const countIn = (html: string, placeholder: string) => html.match(placeholderPattern(placeholder))?.length ?? 0
@@ -245,25 +244,18 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [scope,        setScope]        = useState<Scope>('all')
   const [pickedId,     setPickedId]     = useState<string | null>(null)   // the section chip last clicked
-  const [index,        setIndex]        = useState(0)                     // which occurrence in it, from 0
   const [confirming,   setConfirming]   = useState(false)
 
   const picked = group.occurrences.find(o => o.sectionId === pickedId)
   const pickedHtml = sections.find(s => s.id === picked?.sectionId)?.contentHtml ?? ''
   const inSection = picked ? countIn(pickedHtml, group.placeholder) : 0
-  const current = Math.min(index, Math.max(0, inSection - 1))
-  // "This one" needs the occurrences on screen to line up with the ones the server counts.
-  const canPickOne = useMemo(
-    () => inSection > 0 && findReplaceableRanges(new DOMParser().parseFromString(pickedHtml, 'text/html').body, group.placeholder).length === inSection,
-    [pickedHtml, inSection, group.placeholder],
-  )
   const matchesPerSection = sections.map(s => countIn(s.contentHtml || '', group.placeholder))
   const everywhere = matchesPerSection.reduce((a, b) => a + b, 0)
 
   // What the chosen scope would change.
   const target = scope === 'all'
     ? { count: everywhere, sectionCount: matchesPerSection.filter(Boolean).length }
-    : { count: scope === 'one' ? Number(canPickOne) : inSection, sectionCount: 1 }
+    : { count: inSection, sectionCount: 1 }
 
   const replace = useMutation({
     mutationFn: async (next: string) =>
@@ -271,7 +263,6 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
         find: group.placeholder,
         replace: next,
         ...(scope !== 'all' && picked && { sectionId: picked.sectionId, expected: inSection }),
-        ...(scope === 'one' && { occurrence: current }),
       }),
     onSuccess: (res) => {
       setReplacement('')
@@ -281,8 +272,7 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
         setLastReplace({ documentId, historyIds, occurrences: res.totalOccurrences, sections: res.sectionsAffected })
       }
       onNotice({ text: t('page.tbds_panel.replaced', { occurrences: res.totalOccurrences, sections: res.sectionsAffected }) })
-      // After replacing one, stay on the section: the mark moves to the next one.
-      if (scope !== 'one') clearTbdFocus()
+      clearTbdFocus()
       refreshAfterEdit()
     },
     onError: (err: unknown) => {
@@ -291,30 +281,21 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
     },
   })
 
-  function show(sectionId: string, nextScope: Scope, nextIndex: number) {
+  function show(sectionId: string) {
     setActiveSection(sectionId)
-    focusTbd(sectionId, group.placeholder, nextScope === 'one' ? nextIndex : undefined)
+    focusTbd(sectionId, group.placeholder)
   }
 
   function handleSectionClick(sectionId: string) {
     setPickedId(sectionId)
-    setIndex(0)
     setConfirming(false)
-    show(sectionId, scope, 0)
+    show(sectionId)
   }
 
   function handleScope(next: Scope) {
     setScope(next)
     setConfirming(false)
-    if (picked) show(picked.sectionId, next, current)
-  }
-
-  function step(by: number) {
-    if (!picked || inSection === 0) return
-    const next = (current + by + inSection) % inSection
-    setIndex(next)
-    setConfirming(false)
-    show(picked.sectionId, 'one', next)
+    if (picked) show(picked.sectionId)
   }
 
   function askToReplace() {
@@ -333,8 +314,7 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
   }
 
   const where = picked?.sectionNumber ?? ''
-  const buttonLabel = scope === 'one' ? t('page.tbds_panel.replace_one')
-    : scope === 'section' ? t('page.tbds_panel.replace_section', { count: target.count, section: where })
+  const buttonLabel = scope === 'section' ? t('page.tbds_panel.replace_section', { count: target.count, section: where })
     : t('page.tbds_panel.replace_all', { count: target.count })
 
   return (
@@ -406,7 +386,7 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
               />
 
               <fieldset className="flex flex-col gap-0.5 py-0.5 text-[11px] text-slate-700">
-                {(['one', 'section', 'all'] as const).map(option => (
+                {(['section', 'all'] as const).map(option => (
                   <label key={option} className={`flex items-center gap-1.5 ${option !== 'all' && !picked ? 'text-slate-400' : ''}`}>
                     <input
                       type="radio"
@@ -422,22 +402,10 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
                 {!picked && <span className="text-[10px] text-slate-400">{t('page.tbds_panel.pick_section')}</span>}
               </fieldset>
 
-              {scope === 'one' && picked && canPickOne && (
-                <div className="flex items-center justify-between gap-1 text-[11px] text-slate-700">
-                  <button type="button" onClick={() => step(-1)} aria-label={t('page.tbds_panel.previous')} className="rounded border border-slate-300 bg-white px-2 hover:border-blue-400">‹</button>
-                  <button type="button" onClick={() => show(picked.sectionId, 'one', current)} data-tbd-position className="flex-1 hover:text-blue-700">
-                    {t('page.tbds_panel.position', { index: current + 1, count: inSection, section: where })}
-                  </button>
-                  <button type="button" onClick={() => step(1)} aria-label={t('page.tbds_panel.next')} className="rounded border border-slate-300 bg-white px-2 hover:border-blue-400">›</button>
-                </div>
-              )}
-
               {confirming ? (
                 <div className="flex flex-col gap-1.5 rounded border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900" data-tbd-confirm>
                   <p className="break-words">
-                    {scope === 'one'
-                      ? t('page.tbds_panel.confirm_one', { index: current + 1, section: where, value: replacement.trim() })
-                      : scope === 'section'
+                    {scope === 'section'
                         ? t('page.tbds_panel.confirm_section', { count: target.count, section: where, value: replacement.trim() })
                         : t('page.tbds_panel.confirm_all', { count: target.count, sections: target.sectionCount, value: replacement.trim() })}
                   </p>

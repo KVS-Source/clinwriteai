@@ -558,7 +558,7 @@ export const documentsApi = {
   getProjectComments: (projectId: string) =>
     api.get<Comment[]>(`/projects/${projectId}/comments`),
   getCommentAccess: (documentId: string) =>
-    api.get<{ canAdd: boolean }>(`/documents/${documentId}/comments/access`),
+    api.get<{ canAdd: boolean; closedAfterSigning?: boolean }>(`/documents/${documentId}/comments/access`),
   // People who can be @mentioned in a comment on this document (its project's people, not you).
   getMentionable: (documentId: string) =>
     api.get<MentionablePerson[]>(`/documents/${documentId}/comments/mentionable`),

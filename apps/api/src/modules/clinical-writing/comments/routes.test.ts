@@ -31,7 +31,7 @@ async function buildApp(seed: Row[]) {
     document: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })) },
     comment,
     // The caller is the document's Reviewer (C), so the comment gate lets them in.
-    documentRaci: { findFirst: vi.fn(async () => ({ id: 'raci-c' })) },
+    documentRaci: { findFirst: vi.fn(async () => ({ id: 'raci-c' })), findMany: vi.fn(async () => []) },
     user: { findUnique: vi.fn(async () => ({ name: 'Reviewer', initials: 'RV' })) },
   } as never)
   app.decorate('audit', { append: vi.fn(async () => undefined) } as never)
@@ -105,7 +105,7 @@ describe('POST /documents/:id/comments — approving a returned section', () => 
           return row
         }),
       },
-      documentRaci: { findFirst: vi.fn(async () => ({ id: 'raci-c' })) },
+      documentRaci: { findFirst: vi.fn(async () => ({ id: 'raci-c' })), findMany: vi.fn(async () => []) },
       user: { findUnique: vi.fn(async () => ({ name: 'Reviewer', initials: 'RV' })) },
     } as never)
     app.decorate('audit', { append: vi.fn(async () => undefined) } as never)
@@ -150,6 +150,7 @@ describe('POST /documents/:id/comments — who may comment (action table row 15)
       documentRaci: {
         findFirst: vi.fn(async ({ where }: { where: { letter: { in: string[] } } }) =>
           (opts.letter && where.letter.in.includes(opts.letter) ? { id: `raci-${opts.letter}` } : null)),
+        findMany: vi.fn(async () => (opts.letter ? [{ letter: opts.letter, reviewedAt: null, documentApprovedAt: null, rejectedAt: null }] : [])),
       },
       comment: {
         findFirst: vi.fn(async () => null),   // no earlier return verdict on the section

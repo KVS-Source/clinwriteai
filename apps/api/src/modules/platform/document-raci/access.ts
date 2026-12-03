@@ -138,6 +138,27 @@ export async function actorCanAddComment(
   return row !== null || (!!doc && doc.assigneeId === actor.id)
 }
 
+// A Reviewer who has marked their review done, or an Approver who has approved (signed), has given their verdict for
+// this round: they add no more comments until the next round (SME decision, 2026-12-03, option a). Their signature
+// says the review is finished, and a later comment would hold up everyone else. Only when every part they hold on the
+// document is finished: an Author (R) or QC (Q) part, or a C / A part still to finish, still lets them comment. A
+// return to authoring starts a new round (resetRaciRound clears reviewedAt and documentApprovedAt).
+export async function actorSignedOffThisRound(prisma: PrismaClient, actorId: string, documentId: string): Promise<boolean> {
+  const rows = await prisma.documentRaci.findMany({
+    where:  { documentId, userId: actorId, letter: { in: COMMENT_LETTERS }, removedAt: null },
+    select: { letter: true, reviewedAt: true, documentApprovedAt: true, rejectedAt: true },
+  })
+  const finished = (r: (typeof rows)[number]) =>
+    (r.letter === 'C' && !!r.reviewedAt && !r.rejectedAt) || (r.letter === 'A' && !!r.documentApprovedAt)
+  return rows.length > 0 && rows.every(finished)
+}
+
+export const COMMENTS_CLOSED_AFTER_SIGNING = {
+  error:   'comments_closed_after_signing',
+  message: 'You have signed off this round (review done or approved), so you can no longer add comments. '
+    + 'Raise anything further with the Author or another Reviewer, or an Approver can return the document.',
+} as const
+
 // Informed (I) reads the document and signs it if named, and changes nothing else. True for someone
 // whose only part on the document is I. Holding any other letter, being the assignee, or a role with
 // its own rules (PM, admin, auditor) is decided elsewhere. Used on the routes that have no other check

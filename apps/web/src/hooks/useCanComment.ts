@@ -1,15 +1,24 @@
 import { useQuery } from '@tanstack/react-query'
 import { documentsApi } from '../api/documents'
 
-// Whether the signed-in user may add comments on this document (R, C, Q or A; the
-// server rule behind the comment route). undefined until the answer arrives, so
-// screens can leave the composer out rather than flash it at someone who can't use it.
+const commentAccessQuery = (documentId: string | undefined) => ({
+  queryKey:  ['document-comment-access', documentId],
+  queryFn:   () => documentsApi.getCommentAccess(documentId!),
+  enabled:   !!documentId,
+  staleTime: 30_000,
+})
+
+// Whether the signed-in user may add comments on this document (R, C, Q or A, and not signed off this round; the
+// server rule behind the comment route). undefined until the answer arrives, so screens can leave the composer out
+// rather than flash it at someone who can't use it.
 export function useCanComment(documentId: string | undefined): boolean | undefined {
-  const { data } = useQuery({
-    queryKey:  ['document-comment-access', documentId],
-    queryFn:   () => documentsApi.getCommentAccess(documentId!),
-    enabled:   !!documentId,
-    staleTime: 30_000,
-  })
+  const { data } = useQuery(commentAccessQuery(documentId))
   return data?.canAdd
+}
+
+// A Reviewer who marked their review done, or an Approver who signed, adds no more comments this round
+// (SME decision, 2026-12-03): the screens say so instead of the composer.
+export function useCommentsClosedAfterSigning(documentId: string | undefined): boolean {
+  const { data } = useQuery(commentAccessQuery(documentId))
+  return data?.closedAfterSigning === true
 }

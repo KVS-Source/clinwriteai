@@ -44,7 +44,8 @@ const avatarColour = (initials: string) =>
   AVATAR_PALETTE[[...initials].reduce((h, ch) => h + ch.charCodeAt(0), 0) % AVATAR_PALETTE.length]!
 
 // 'you' = awaiting and yours to sign; 'awaiting' = awaiting someone else.
-type RowState = 'signed' | 'you' | 'awaiting' | 'queued'
+// 'returned' = an Approver who returned the document (signed as work finishes); it goes back once every Approver has acted.
+type RowState = 'signed' | 'you' | 'awaiting' | 'queued' | 'returned'
 
 const MEANING_KEY: Record<ChainRecord['meaning'], string> = {
   authored: 'page.e_signature.meaning_authored',
@@ -149,6 +150,7 @@ function StatePill({ state }: { state: RowState }) {
     you:      { label: t('page.e_signature.state_you'),      bg: '#EFF6FF', fg: '#2563EB', border: 'none' },
     awaiting: { label: t('page.e_signature.state_awaiting'), bg: '#FFFBEB', fg: '#B45309', border: '1px solid #FDE68A' },
     queued:   { label: t('page.e_signature.state_queued'),   bg: '#F8FAFC', fg: '#64748B', border: '1px solid #E2E8F0' },
+    returned: { label: t('page.e_signature.state_returned'), bg: '#FEF2F2', fg: '#B91C1C', border: '1px solid #FECACA' },
   }[state]
   return (
     <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: map.bg, color: map.fg, border: map.border }}>
@@ -183,12 +185,14 @@ function SignerRow({ record, state, isSelected, onSelect, grouped }: { record: C
     state === 'signed' ? { border: '1px solid #BBF7D0', borderLeft: '4px solid #16A34A', backgroundColor: '#F0FDF4' }
     : state === 'you'  ? { border: '2px solid #2563EB', backgroundColor: '#FFFFFF', boxShadow: '0 0 0 3px rgba(37,99,235,0.10)' }
     : state === 'awaiting' ? { border: '1px solid #FDE68A', backgroundColor: '#FFFFFF' }
+    : state === 'returned' ? { border: '1px solid #FECACA', borderLeft: '4px solid #DC2626', backgroundColor: '#FEF2F2' }
     : { border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', opacity: 0.6 }
 
   const meta =
     state === 'signed'   ? t('page.e_signature.row_signed', { time: fmtUtc(record.timestampUtc) })
     : state === 'you'    ? t('page.e_signature.row_you')
     : state === 'awaiting' ? t('page.e_signature.row_awaiting')
+    : state === 'returned' ? t('page.e_signature.row_returned', { time: fmtUtc(record.returnedAt ?? null) })
     : grouped ? t('page.e_signature.row_queued_grouped') : t('page.e_signature.row_queued')
 
   return (
@@ -274,6 +278,24 @@ function PendingPanel({ record, previous, state, waitingOn }: { record: ChainRec
       <p className="text-[11px] italic leading-relaxed text-slate-500">
         {t('page.e_signature.only_signer', { name: record.signerName })}
       </p>
+    </div>
+  )
+}
+
+// An Approver who returned the document: their reason, and that the document goes back once the others have acted.
+function ReturnedPanel({ record }: { record: ChainRecord }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex flex-col gap-4" data-returned-panel>
+      <div className="rounded-lg border border-red-200 p-3 pl-3.5" style={{ backgroundColor: '#FEF2F2' }}>
+        <MonoLabel color="#B91C1C">{t('page.e_signature.returned_reason_label')}</MonoLabel>
+        <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-900">{record.returnNote?.trim() || t('page.e_signature.returned_no_note')}</p>
+      </div>
+      <div className="mt-1.5">
+        <KVRow label={t('page.e_signature.field_status')} value={t('page.e_signature.returned_name', { name: record.signerName })} />
+        <KVRow label={t('page.e_signature.returned_at_label')} value={fmtUtc(record.returnedAt ?? null)} />
+      </div>
+      <p className="text-[11px] italic leading-relaxed text-slate-500">{t('page.e_signature.returned_explain')}</p>
     </div>
   )
 }
@@ -393,7 +415,8 @@ export function ESignature() {
     const pending: ChainRecord[] = (chain?.pendingSigners ?? []).map((p, i) => ({
       id: `pending-${p.userId}-${p.meaning}`, chainId: chain!.id, signerId: p.userId, signerName: p.name,
       signerRole: p.meaning === 'authored' ? 'Author' : p.meaning === 'reviewed' ? 'Reviewer' : 'Approver',
-      step: signed.length + i + 1, meaning: p.meaning, status: 'awaiting', scopeSections: [],
+      step: signed.length + i + 1, meaning: p.meaning, status: p.returnedAt ? 'returned' : 'awaiting', scopeSections: [],
+      returnedAt: p.returnedAt ?? null, returnNote: p.returnNote ?? null,
       documentHash: null, versionAtSigning: null, timestampUtc: null, localTime: null, timeSource: null, authMethod: null,
     }))
     return [...signed, ...pending]
@@ -405,6 +428,7 @@ export function ESignature() {
   const approverMaySign = document?.status === 'pending-signature'
   const states: RowState[] = useMemo(() => records.map(r =>
     r.status === 'signed' ? 'signed'
+    : r.status === 'returned' ? 'returned'
     : r.status === 'awaiting' ? (r.signerId === me?.id && chainActive && (!workflow || (r.meaning === 'approved' && approverMaySign)) ? 'you' : 'awaiting')
     : 'queued'), [records, me?.id, chainActive, workflow, approverMaySign])
 
@@ -834,6 +858,7 @@ export function ESignature() {
               </div>
 
               {selectedState === 'signed' && <SignedPanel record={selected} />}
+              {selectedState === 'returned' && <ReturnedPanel record={selected} />}
               {(selectedState === 'awaiting' || selectedState === 'queued') && (
                 <PendingPanel record={selected} previous={records[selectedIndex! - 1]} state={selectedState} waitingOn={groupedWaitingOn(chain.chainType, records, selected)} />
               )}

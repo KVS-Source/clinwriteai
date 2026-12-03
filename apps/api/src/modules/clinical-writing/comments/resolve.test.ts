@@ -86,9 +86,9 @@ describe('POST /documents/:id/comments', () => {
   })
 
   it('reports the same answer on the access probe', async () => {
-    expect((await (await setup()).app.inject({ method: 'GET', url: '/documents/doc-b/comments/access' })).json()).toEqual({ canAdd: true })
+    expect((await (await setup()).app.inject({ method: 'GET', url: '/documents/doc-b/comments/access' })).json()).toEqual({ canAdd: true, closedAfterSigning: false })
     await current?.close()
-    expect((await (await setup({ canResolve: false })).app.inject({ method: 'GET', url: '/documents/doc-b/comments/access' })).json()).toEqual({ canAdd: false })
+    expect((await (await setup({ canResolve: false })).app.inject({ method: 'GET', url: '/documents/doc-b/comments/access' })).json()).toEqual({ canAdd: false, closedAfterSigning: false })
   })
 
   it('allows an empty text for a bare verdict', async () => {

@@ -206,7 +206,20 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
     // Signed as work finishes: records are added as people sign, so the running chain also lists who is still
     // to sign, from the document's RACI as it is now.
     const running = chains.find(c => c.chainType === WORKFLOW_CHAIN_TYPE && (c.status === 'in_progress' || c.status === 'initiated'))
-    const pendingSigners = running ? (await workflowSigningState(app.prisma, doc, running.records)).pending : []
+    const pending = running ? (await workflowSigningState(app.prisma, doc, running.records)).pending : []
+    // An Approver who returned the document has acted: the return waits for the other Approvers, so they show as
+    // returned (with their reason), not as still to sign.
+    const returnedRows = pending.some(p => p.meaning === 'approved')
+      ? await app.prisma.documentRaci.findMany({
+        where:  { documentId, letter: 'A', removedAt: null, rejectedAt: { not: null } },
+        select: { userId: true, rejectedAt: true, rejectionNote: true },
+      })
+      : []
+    const returnedBy = new Map(returnedRows.map(r => [r.userId, r]))
+    const pendingSigners = pending.map(p => {
+      const ret = p.meaning === 'approved' ? returnedBy.get(p.userId) : undefined
+      return ret ? { ...p, returnedAt: ret.rejectedAt, returnNote: ret.rejectionNote ?? null } : p
+    })
     return chains.map(c => ({
       ...c,
       ...(c === running ? { pendingSigners } : {}),
@@ -671,11 +684,29 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
       await notifyInformedSigned(app, doc, chain.id)
     }
 
+    // Every Approver has now finished (signed or returned) and at least one returned the document: it goes back to
+    // authoring, as if the last of them had returned it, and the chain is cancelled. The signature stays on the trail.
+    let returnedToAuthoring = false
+    if (!complete) {
+      const state = await approvalRoundState(app.prisma, documentId)
+      if (state.allIn && state.rejected.length > 0) {
+        const trigger = state.rejected[state.rejected.length - 1]!
+        await bounceToAuthoring(app, new DocumentService(app.prisma), {
+          documentId, from: 'pending_signature', actorId: actor.id, ip: request.ip ?? null,
+          returnedBy: { raciId: trigger.id, userId: trigger.userId, letter: 'A', sectionId: trigger.sectionId },
+          note: trigger.rejectionNote ?? 'Returned by an Approver',
+          doc: { title: doc.title, projectId: doc.projectId, assigneeId: doc.assigneeId },
+        })
+        returnedToAuthoring = true
+      }
+    }
+
     return {
       ...signed.record, credentialHash: undefined,
       auditEntryId:   auditEntry ? String(auditEntry.id) : null,
       documentSigned: complete,
-      pendingSigners: after.pending,
+      pendingSigners: returnedToAuthoring ? [] : after.pending,
+      ...(returnedToAuthoring && { returnedToAuthoring: true }),
     }
   })
 

@@ -101,6 +101,7 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
       // The last person finishing can move the document on, so status and tabs refresh too.
       qc.invalidateQueries({ queryKey: documentRaciKey(documentId) })
       qc.invalidateQueries({ queryKey: ['document', documentId] })
+      qc.invalidateQueries({ queryKey: ['document-comment-access', documentId] })   // signed off: comments close
       qc.invalidateQueries({ queryKey: ['document-audit', documentId] })
       qc.invalidateQueries({ queryKey: ['signature-chains-list', documentId] })
       qc.invalidateQueries({ queryKey: ['signatures', 'chains', documentId] })   // the E-Signature page's list

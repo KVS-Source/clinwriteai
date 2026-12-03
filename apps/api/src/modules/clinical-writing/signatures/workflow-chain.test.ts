@@ -9,6 +9,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../platform/library/auto-push.js', () => ({ autoPushSignedDocument: vi.fn(async () => ({ state: 'pushed' })) }))
 vi.mock('../checklist/auto-complete.js', () => ({ fireAutoComplete: vi.fn(async () => ({ completedCount: 0 })) }))
+// The return itself (snapshot, new round, notifications) is covered by reject-route.test.ts; here only that it happens.
+const bounce = vi.hoisted(() => vi.fn(async () => ({ row: {}, snap: { version: { id: 'v', versionNumber: 'v0.3' } } })))
+vi.mock('../../platform/document-raci/return-to-authoring.js', async (original) => ({
+  ...(await original<object>()), bounceToAuthoring: bounce,
+}))
 
 import { signatureRoutes } from './routes.js'
 import { recordWorkflowSignature, workflowSigningState, WORKFLOW_CHAIN_TYPE } from './workflow-chain.js'
@@ -162,10 +167,55 @@ describe('Approve & E-sign', () => {
     expect(w.document.status).toBe('signed')
   })
 
+  it('another Approver returned it: the last Approver to sign sends it back to authoring instead of signing it (2026-12-03)', async () => {
+    bounce.mockClear()
+    const w = world({ raci: [...RACI, { userId: 'u-app2', letter: 'A', rejectedAt: new Date(), rejectionNote: 'Wrong dose table.' }], signed: [{ signerId: 'u-author', meaning: 'authored' }, { signerId: 'u-rev', meaning: 'reviewed' }] })
+    const res = await approve(w)
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ meaning: 'approved', documentSigned: false, returnedToAuthoring: true, pendingSigners: [] })
+    expect(bounce).toHaveBeenCalledTimes(1)
+    expect((bounce.mock.calls[0] as unknown[])[2]).toMatchObject({
+      documentId: DOC, from: 'pending_signature',
+      returnedBy: { raciId: 'raci-3', userId: 'u-app2', letter: 'A' }, note: 'Wrong dose table.',
+    })
+    expect(w.chains[0].status).toBe('in_progress')   // cancelled by the return itself (mocked here)
+  })
+
+  it('another Approver returned it but a third has not decided: the signature counts and the document keeps waiting', async () => {
+    bounce.mockClear()
+    const w = world({
+      raci: [...RACI, { userId: 'u-app2', letter: 'A', rejectedAt: new Date(), rejectionNote: 'No.' }, { userId: 'u-rev', letter: 'A' }],
+      signed: [{ signerId: 'u-author', meaning: 'authored' }, { signerId: 'u-rev', meaning: 'reviewed' }],
+    })
+    const res = await approve(w)
+    expect(res.json()).toMatchObject({ documentSigned: false })
+    expect(res.json().returnedToAuthoring).toBeUndefined()
+    expect(bounce).not.toHaveBeenCalled()
+    expect(w.document.status).toBe('pending_signature')
+  })
+
   it('someone who is not an Approver on the document cannot use it', async () => {
     const w = world({ raci: RACI, signed: [{ signerId: 'u-author', meaning: 'authored' }, { signerId: 'u-rev', meaning: 'reviewed' }] })
     w.as('u-rev')
     expect((await approve(w)).statusCode).toBe(403)
+  })
+})
+
+describe('who still has to sign, as the E-Signature page shows it', () => {
+  it('an Approver who returned the document is marked returned, with their reason, not still to sign', async () => {
+    const returnedAt = new Date('2026-12-03T09:00:00Z')
+    const w = world({
+      raci: [...RACI, { userId: 'u-app2', letter: 'A', rejectedAt: returnedAt, rejectionNote: 'Wrong dose table.' }],
+      signed: [{ signerId: 'u-author', meaning: 'authored' }, { signerId: 'u-rev', meaning: 'reviewed' }],
+    })
+    w.as('u-author')
+    const res = await w.app.inject({ method: 'GET', url: `/documents/${DOC}/signature-chains` })
+    expect(res.statusCode).toBe(200)
+    const pending = res.json()[0].pendingSigners as Array<Record<string, unknown>>
+    expect(pending).toEqual([
+      { userId: 'u-app', name: 'Name u-app', meaning: 'approved' },
+      { userId: 'u-app2', name: 'Name u-app2', meaning: 'approved', returnedAt: returnedAt.toISOString(), returnNote: 'Wrong dose table.' },
+    ])
   })
 })
 

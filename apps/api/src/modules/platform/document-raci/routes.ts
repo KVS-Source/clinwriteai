@@ -832,9 +832,9 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     // has finished: Reviewers by marking their review done or returning it, Approvers by approving (signing) or
     // returning it. One return among otherwise-approving people still sends it back, after everyone is done.
     const reviewerHold = row.letter === 'C' && (from === 'in_review' || from === 'crm_in_progress')
-    // Signed as work finishes, an Approver's return sends the document back at once and cancels the chain
-    // (SME decision, 2026-12-01); only an older chain still waits for every Approver.
-    const approverHold = row.letter === 'A' && from === 'pending_signature' && !(await activeWorkflowChain(app.prisma, documentId))
+    // The same whether the document signs Approvers first or as work finishes (decision, 2026-12-03): an Approver's
+    // return waits for every other Approver to sign or return it; then the document goes back and the chain is cancelled.
+    const approverHold = row.letter === 'A' && from === 'pending_signature'
     if (reviewerHold || approverHold) {
       const recorded = await app.prisma.documentRaci.update({ where: { id: raciId }, data: { rejectedAt: new Date(), rejectionNote: note } })
       await app.audit.append({

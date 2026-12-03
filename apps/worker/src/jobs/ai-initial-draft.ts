@@ -42,6 +42,22 @@ import { isListOfTablesTitle, isTableOfContentsTitle } from './finishing.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { onlyPages } from './source-blocks.js'
 import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks } from './source-blocks.js'
+// Source distillation integration (migration 114, X-9). Before per-section
+// drafting, if FEATURE_SOURCE_DISTILLATION is on, every example source with
+// an APPROVED ExampleDistillation for its contentHash has its PDF bytes
+// swapped out for a compact text-only "STYLE REFERENCE" block. Evidence
+// sources are untouched — full fidelity to every section. See:
+//   apps/worker/src/jobs/source-distillation/render.ts  (pure helpers)
+//   memory/project_source_distillation.md               (Phase 1.4 design)
+import { swapExamplesForDistillations } from './source-distillation/render.js'
+import type { DistilledRecord } from './source-distillation/validators.js'
+
+/** Feature flag — read from process.env on every draft so a tenant can flip
+ *  it on without a worker restart (the Env schema caches at first load). */
+function sourceDistillationEnabled(): boolean {
+  const v = (process.env.FEATURE_SOURCE_DISTILLATION ?? '').trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
+}
 import { extractSourceUsage, sourceUsageInstruction } from './source-usage.js'
 import { stripOwnHeading } from './strip-own-heading.js'
 import { resolveForDocument, renderPolicyPromptBlock, SECTION_GROUNDING_RULES, type PolicyRowForAi } from './policy-prompt.js'
@@ -103,6 +119,9 @@ interface SourceSummary {
   category:    string | null
   blobKey:     string
   contentType: string
+  // Source-distillation (migration 114, X-9). SHA-256 of the file bytes. Null for
+  // uploads that pre-date the column, or were saved by a client without the field.
+  contentHash: string | null
 }
 
 interface SourcePdfPayload {
@@ -110,10 +129,16 @@ interface SourcePdfPayload {
   title:    string
   category: string | null
   bytes:    Buffer
-  /** Word / plain-text sources: their text (sent as text, not as a PDF). */
+  /** Word / plain-text sources: their text (sent as text, not as a PDF). Also set by the
+   *  Phase 1.4 source-distillation hook when swapping an example source for its
+   *  approved distilled JSON (see swapExamplesForDistillations). */
   text?:    string
   /** evidence = this study's facts; example = structure and wording only (document_sources.role). */
   role:     SourceRole
+  /** SHA-256 hex of the file bytes (migration 114, X-9). Null for uploads that
+   *  pre-date the column. Used to look up an approved ExampleDistillation
+   *  before per-section calls. */
+  contentHash: string | null
 }
 
 // Only ever written when AI_ALLOW_STUB=1 (dev/CI). Matched by the API's placeholder guard.
@@ -627,7 +652,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         where: { id: { in: sourceUploadIds } },
         select: {
           id: true, title: true, fileName: true, sourceCategory: true,
-          blobKey: true, contentType: true,
+          blobKey: true, contentType: true, contentHash: true,
         },
       })).map(u => ({
         id: u.id,
@@ -636,6 +661,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         category: u.sourceCategory,
         blobKey: u.blobKey,
         contentType: u.contentType,
+        contentHash: u.contentHash,
       }))
 
   // --- Load source PDF bytes once (reused across every section call) ----
@@ -671,7 +697,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         }
         const role = roleOf(src.id)
         const text = kind === 'pdf' ? undefined : await readSourceText(bytes, kind)
-        sourcePdfs.push({ id: src.id, title, category: src.category, bytes, text, role })
+        sourcePdfs.push({ id: src.id, title, category: src.category, bytes, text, role, contentHash: src.contentHash })
         await steps.emit('source_loaded',
           `Loaded "${title}" (${(bytes.length / 1024).toFixed(0)}KB${text !== undefined ? ', as text' : ''}) as ${role === 'example' ? 'an EXAMPLE — structure and wording only, no facts' : 'evidence'} — attached to every section call.`, {
             details: { sourceId: src.id, bytes: bytes.length, category: src.category, role, asText: text !== undefined },
@@ -704,6 +730,50 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       }).catch(() => undefined)
     }
     return { skipped: 'sources_unreadable', unreadable }
+  }
+
+  // --- Source distillation swap (migration 114, X-9) ---------------------
+  // Behind FEATURE_SOURCE_DISTILLATION. For example sources whose contentHash
+  // matches an APPROVED ExampleDistillation row, swap the raw PDF out for the
+  // distilled per-section style JSON. Evidence sources keep full-fidelity.
+  // Swap is skipped silently when the feature is off OR when no example
+  // sources are attached — so the legacy behaviour is reached by the same
+  // code path, no branching below this point.
+  if (sourceDistillationEnabled()) {
+    const exampleHashes = Array.from(new Set(
+      sourcePdfs.filter(p => p.role === 'example' && p.contentHash).map(p => p.contentHash as string),
+    ))
+    if (exampleHashes.length > 0) {
+      const approved = await prisma.exampleDistillation.findMany({
+        where:  { sourceContentHash: { in: exampleHashes }, status: 'approved' },
+        select: { sourceContentHash: true, distilledJson: true },
+      }).catch(() => [] as Array<{ sourceContentHash: string; distilledJson: unknown }>)
+      const distilledByHash = new Map<string, DistilledRecord>()
+      for (const row of approved) {
+        if (row.distilledJson && typeof row.distilledJson === 'object') {
+          distilledByHash.set(row.sourceContentHash, row.distilledJson as unknown as DistilledRecord)
+        }
+      }
+      if (distilledByHash.size > 0) {
+        const swap = swapExamplesForDistillations({
+          sources:         sourcePdfs.map(p => ({ id: p.id, title: p.title, role: p.role, contentHash: p.contentHash })),
+          distilledByHash,
+        })
+        // Apply patches in place — set `text` on each matching source so
+        // buildSourceBlocks sends the style reference as text and skips the PDF.
+        const byId = new Map(sourcePdfs.map(p => [p.id, p]))
+        for (const patch of swap.patches) {
+          const src = byId.get(patch.sourceId)
+          if (src) src.text = patch.text
+        }
+        await steps.emit(
+          'source_distillation_swapped',
+          `Swapped ${swap.provenance.swappedSourceIds.length} example source${swap.provenance.swappedSourceIds.length === 1 ? '' : 's'} for their distilled style references (facts stripped). ${swap.provenance.unchangedExampleSourceIds.length} example source${swap.provenance.unchangedExampleSourceIds.length === 1 ? ' still carries its PDF (no approved distillation for its hash)' : 's still carry PDFs (no approved distillation for their hashes)'}.`,
+          { details: swap.provenance },
+        )
+        log.info({ documentId, ...swap.provenance }, 'ai_initial_draft: source distillation swap applied')
+      }
+    }
   }
 
   // --- Any number of pages: long sources go as text ----------------------

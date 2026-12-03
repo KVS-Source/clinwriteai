@@ -63,6 +63,12 @@ export const MASTER_LIBRARY_TABS: Tab[] = [
   // Phase M-E.1 — ideation / KOL engagement policy admin. PM-only
   // writes; reads allowed for any authed Module-E user.
   { slug: 'ideation-policies',     label: 'Ideation Policies' },
+  // Source distillation (migration 114, X-9) — Author review queue for
+  // example-source distillations. Tab is visible per the PM-only rule so
+  // tenants that haven't enabled FEATURE_SOURCE_DISTILLATION just see a
+  // 503 feature_off banner on open. Count is the awaiting_review bucket
+  // only (the queue size), not the total row count.
+  { slug: 'distillations',         label: 'Distillations' },
 ]
 
 // Tabs everyone can see; the rest are for the Project Manager only.
@@ -101,6 +107,14 @@ function useTabCounts(isPm: boolean): Partial<Record<string, number>> {
   // section-templates query retired with migration 94 — formatRules live in Templates now.
   const checklists = useQuery({ queryKey: ['checklist-templates'], queryFn: () => documentsApi.listChecklistTemplates(), ...pmOpts })
   const frameworks = useQuery({ queryKey: ['regulatory-frameworks'], queryFn: () => platformApi.listFrameworks(), ...pmOpts })
+  // Distillations tab count = the awaiting_review bucket only; this is the
+  // queue size the Author cares about. A 503 feature_off from the list
+  // endpoint shows no count (not zero) — the error on retry is silent.
+  const distillationHoldCount = useQuery({
+    queryKey: ['source-distillations', 'awaiting_review'],
+    queryFn:  () => platformApi.listSourceDistillations({ status: 'awaiting_review' }),
+    ...pmOpts,
+  })
   return {
     documents:        typeof documents.data === 'number' ? documents.data : undefined,
     'best-practices': Array.isArray(bestPractices.data)
@@ -116,6 +130,7 @@ function useTabCounts(isPm: boolean): Partial<Record<string, number>> {
     'med-content-policies': countOf(medPolicies.data?.policies),
     'regulatory-policies':  countOf(regPolicies.data?.policies),
     'ideation-policies':    countOf(ideaPolicies.data?.policies),
+    'distillations':        typeof distillationHoldCount.data?.total === 'number' ? distillationHoldCount.data.total : undefined,
   }
 }
 

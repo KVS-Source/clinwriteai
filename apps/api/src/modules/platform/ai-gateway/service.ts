@@ -310,6 +310,11 @@ export class AiGatewayService {
           inputTokens: 0,
           outputTokens: 0,
           cachedTokens: 0,
+          cacheWriteTokens: 0,
+          cacheReadTokens:  0,
+          contextTier: 'le200k',                                         // rejected before the call; no real token count
+          entityType: null,
+          entityId:   null,
           costUsd: 0,
           latencyMs: Date.now() - start,
           limitDecision,
@@ -360,6 +365,13 @@ export class AiGatewayService {
       // active rate card (DB-backed); tagged with its version id so the
       // audit trail shows which rates applied to this row.
       const cost = computeCostUsdWithCard(rateCard.rates, { model: args.model, inputTokens, outputTokens })
+      // Migration 117: context tier (le200k vs gt200k) derived inline. The gateway
+      // path currently doesn't use caching (AnthropicLlmClient has no cache_control),
+      // so cacheWriteTokens / cacheReadTokens default to 0. entityType defaults to
+      // null here — the gateway's callers can populate it via args.intent-driven
+      // mapping in a Phase A2 follow-up if needed. The important thing today is
+      // that the gateway path at least records the context tier accurately.
+      const contextTier: 'le200k' | 'gt200k' = inputTokens > 200_000 ? 'gt200k' : 'le200k'
       const record = await this.prisma.aiCallRecord.create({
         data: {
           tenantId: args.tenantId,
@@ -371,6 +383,11 @@ export class AiGatewayService {
           inputTokens,
           outputTokens,
           cachedTokens: 0,
+          cacheWriteTokens: 0,
+          cacheReadTokens:  0,
+          contextTier,
+          entityType: null,
+          entityId:   null,
           costUsd: cost,
           latencyMs: Date.now() - start,
           limitDecision,

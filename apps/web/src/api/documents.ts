@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { SourceCategoryOption } from '../utils/sourceCategories'
 import type { ChecklistStageKey } from '../utils/checklistStage'
 import type {
 
@@ -188,6 +189,11 @@ export interface SaveSourceBody {
   overrides?: string[]
   /** Evidence or Example: the role a new document starts this source with. */
   role?: SourceRole
+  /** Source-distillation tag (migration 114, X-9). The 'example' side is sent
+   *  through the distillation pipeline when FEATURE_SOURCE_DISTILLATION is on
+   *  server-side. Usually mirrors `role` but is persisted on the upload row
+   *  (not the per-document link), so it carries across documents. */
+  sourceKind?: SourceRole
 }
 
 export interface ReturnBaseline {
@@ -222,6 +228,12 @@ export const documentsApi = {
   // PDF / image bytes for the viewer panel. `fromDocumentId` puts the view on that document's audit trail.
   previewSource: (projectId: string, uploadId: string, fromDocumentId?: string) =>
     api.download(`/projects/${projectId}/source-documents/${encodeURIComponent(uploadId)}/preview${fromDocumentId ? `?documentId=${encodeURIComponent(fromDocumentId)}` : ''}`),
+
+  // Source-document categories: the built-ins plus the organisation's own (a PM adds them).
+  listSourceCategories: () =>
+    api.get<{ items: SourceCategoryOption[] }>('/source-categories'),
+  addSourceCategory: (label: string) =>
+    api.post<SourceCategoryOption>('/source-categories', { label }),
 
   // Source documents
   getSourceAccess: (projectId: string) =>
@@ -558,7 +570,7 @@ export const documentsApi = {
   getProjectComments: (projectId: string) =>
     api.get<Comment[]>(`/projects/${projectId}/comments`),
   getCommentAccess: (documentId: string) =>
-    api.get<{ canAdd: boolean }>(`/documents/${documentId}/comments/access`),
+    api.get<{ canAdd: boolean; closedAfterSigning?: boolean }>(`/documents/${documentId}/comments/access`),
   // People who can be @mentioned in a comment on this document (its project's people, not you).
   getMentionable: (documentId: string) =>
     api.get<MentionablePerson[]>(`/documents/${documentId}/comments/mentionable`),

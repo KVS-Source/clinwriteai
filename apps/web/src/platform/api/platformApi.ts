@@ -932,6 +932,81 @@ export const platformApi = {
       sizeBytes:  number
     }>(`/document-templates/parse-file?${qs.toString()}`, form)
   },
+
+  // Source distillation (migration 114, X-9) — Author review queue + wizard
+  // preflight. When FEATURE_SOURCE_DISTILLATION is off server-side, every call
+  // here returns 503 feature_off; the UI should surface that gracefully.
+  listSourceDistillations: (q?: { status?: DistillationStatus; reviewerId?: string; contentHash?: string; limit?: number; offset?: number }) => {
+    const params = new URLSearchParams()
+    if (q?.status)      params.set('status', q.status)
+    if (q?.reviewerId)  params.set('reviewerId', q.reviewerId)
+    if (q?.contentHash) params.set('contentHash', q.contentHash)
+    if (q?.limit)       params.set('limit', String(q.limit))
+    if (q?.offset)      params.set('offset', String(q.offset))
+    const qs = params.toString()
+    return api.get<SourceDistillationListResponse>(`/source-distillations${qs ? `?${qs}` : ''}`)
+  },
+  getSourceDistillation: (id: string) =>
+    api.get<SourceDistillationRow>(`/source-distillations/${encodeURIComponent(id)}`),
+  approveSourceDistillation: (id: string, body?: { note?: string }) =>
+    api.post<SourceDistillationRow>(`/source-distillations/${encodeURIComponent(id)}/approve`, body ?? {}),
+  rejectSourceDistillation: (id: string, body: { reason: string }) =>
+    api.post<SourceDistillationRow>(`/source-distillations/${encodeURIComponent(id)}/reject`, body),
+  reDistillSource: (id: string) =>
+    api.post<{ jobId: string; uploadId: string; supersededId: string }>(`/source-distillations/${encodeURIComponent(id)}/re-distill`, {}),
+  sourceDistillationPreflight: (projectId: string) =>
+    api.get<SourceDistillationPreflight>(`/source-distillations/preflight?projectId=${encodeURIComponent(projectId)}`),
+}
+
+// Source distillation (migration 114, X-9). The server-side design + the full
+// lifecycle are in memory `project-source-distillation`. See
+// apps/api/src/modules/clinical-writing/source-distillation/routes.ts for the
+// authoritative shapes; these interfaces mirror toApiShape.
+export type DistillationStatus = 'distilling' | 'awaiting_review' | 'approved' | 'rejected' | 'superseded'
+
+export interface SourceDistillationRow {
+  id:                  string
+  sourceContentHash:   string
+  originalFileName:    string
+  originalPageCount:   number | null
+  status:              DistillationStatus
+  distilledJson:       unknown | null
+  classifierDecision:  unknown | null
+  layerAResults:       unknown | null
+  layerBResults:       unknown | null
+  layerCResults:       unknown | null
+  distilledWith:       string | null
+  supersededById:      string | null
+  supersededAt:        string | null
+  reviewedById:        string | null
+  reviewedAt:          string | null
+  reviewerNote:        string | null
+  rejectionReason:     string | null
+  createdBy:           string
+  createdAt:           string
+  updatedAt:           string
+}
+
+export interface SourceDistillationListResponse {
+  total:  number
+  limit:  number
+  offset: number
+  rows:   SourceDistillationRow[]
+}
+
+export interface SourceDistillationPreflightHeldEntry {
+  id:                string | null                       // null when status='not_distilled' (no row exists)
+  status:            DistillationStatus | 'not_distilled'
+  originalFileName:  string
+  reviewerId:        string | null
+  reviewedAt:        string | null
+  uploads:           Array<{ id: string; projectId: string | null; title: string }>
+}
+
+export interface SourceDistillationPreflight {
+  projectId: string
+  held:      SourceDistillationPreflightHeldEntry[]
+  okToDraft: boolean
 }
 
 export interface ExternalApiCredentialRow {

@@ -46,6 +46,7 @@ import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
 import { recordAiCall } from './ai-call-record.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
 interface AiValidationPassPayload {
@@ -230,6 +231,17 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         select: { aiInstructions: true, factSheet: true },
       })
       const aiInstructions = docRow?.aiInstructions?.trim() || null
+      // Cost tracker (migration 117) — records the successful critique call into ai_call_records.
+      // A failed call is recorded below with recordAiCall (the tracker only records answers).
+      const tracker = createClaudeTracker({
+        prisma, log,
+        actorId:   job.data.actorId,
+        module:    'A',
+        intent:    'validation_pass',
+        tenantId,
+        projectId: job.data.projectId,
+        documentId,
+      })
       critiqueStartMs = Date.now()
       const { flags: aiFlagged, inputTokens: inTok, outputTokens: outTok } = await runLlmChecks({
         apiKey,
@@ -239,13 +251,9 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         sourcePdfs,
         aiInstructions,
         factSheet: asFactSheet(docRow?.factSheet),
+        tracker, documentId,
       })
-      critiqueRecorded = true
-      await recordAiCall(prisma, log, {
-        documentId, projectId: job.data.projectId, actorId: job.data.actorId, documentVersionId: versionId ?? null,
-        intent: 'validation_critique', model: modelUsed, latencyMs: Date.now() - critiqueStartMs,
-        inputTokens: inTok, outputTokens: outTok,
-      })
+      critiqueRecorded = true   // the tracker wrote the row
       for (const flag of aiFlagged) {
         const bucket = flagsBySection.get(flag.sectionId)
         if (!bucket) continue
@@ -270,7 +278,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
       if (critiqueStartMs && !critiqueRecorded && modelUsed) {
         await recordAiCall(prisma, log, {
           documentId, projectId: job.data.projectId, actorId: job.data.actorId, documentVersionId: versionId ?? null,
-          intent: 'validation_critique', model: modelUsed, latencyMs: Date.now() - critiqueStartMs, errorCode: 'provider_err',
+          intent: 'validation_pass', model: modelUsed, latencyMs: Date.now() - critiqueStartMs, errorCode: 'provider_err',
         })
       }
       const message = err instanceof Error ? err.message : String(err)
@@ -535,6 +543,9 @@ async function runLlmChecks(args: {
   aiInstructions: string | null
   /** The study fact sheet the sections were drafted with, when there is one. */
   factSheet?: FactSheet | null
+  /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
+  tracker?: ClaudeTracker
+  documentId?: string
 }): Promise<{ flags: AiCheckFlag[]; inputTokens: number; outputTokens: number }> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -588,6 +599,7 @@ async function runLlmChecks(args: {
     `Return the JSON array of sections that need revision.`,
   ].join('\n')
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
@@ -603,6 +615,13 @@ async function runLlmChecks(args: {
     ],
   })
 
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'validation_pass', id: args.documentId ?? null },
+      intent: 'validation_pass',
+    })
+  }
   const { inputTokens } = inputUsage(message.usage)
   const outputTokens = typeof (message.usage?.output_tokens) === 'number' ? message.usage.output_tokens : 0
 

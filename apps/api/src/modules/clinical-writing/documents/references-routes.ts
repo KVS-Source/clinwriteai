@@ -199,7 +199,7 @@ export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
         uploadId,
         title: u.title ?? stripExt(u.fileName),
         fileName: u.fileName,
-        category: u.sourceCategory ?? suggestSourceCategory(u.fileName).category,
+        category: u.sourceCategory ?? suggestSourceCategory(u.fileName).category ?? 'other',
         origin: u.origin,
         version: u.version,
         contentType: u.contentType,

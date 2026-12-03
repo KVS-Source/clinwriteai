@@ -226,14 +226,16 @@ describe('several Approvers: the document moves only when all have finished', ()
     expect(t.rows.find(r => r.id === 'a-1')).toMatchObject({ rejectedAt: expect.any(Date), rejectionNote: 'Wrong signatory.' })
   })
 
-  it('signed as work finishes: one Approver return sends it back at once and cancels the chain (2026-12-01)', async () => {
+  it('signed as work finishes: one Approver return also waits for the other Approvers (2026-12-03)', async () => {
     const t = await twoApprovers()
     Object.assign(t.chains.find(c => c.id === 'ch-open')!, { chainType: 'as_work_finishes' })
     const res = await t.reject('a-1', { note: 'Wrong signatory.' }, 'u-app')
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toMatchObject({ document: { status: 'in_authoring' } })
-    expect(res.json().deferred).toBeUndefined()
-    expect(t.doc.status).toBe('in_authoring')
+    expect(res.json()).toMatchObject({ deferred: true, document: { status: 'pending_signature' } })
+    expect(t.doc.status).toBe('pending_signature')
+    expect(t.chains.find(c => c.id === 'ch-open')).toMatchObject({ status: 'in_progress' })
+    // The last Approver returns it too: now it goes back, and the chain is cancelled.
+    expect((await t.reject('a-2', { note: 'Agree.' }, 'u-app2')).json()).toMatchObject({ document: { status: 'in_authoring' } })
     expect(t.chains.find(c => c.id === 'ch-open')).toMatchObject({ status: 'cancelled' })
   })
 

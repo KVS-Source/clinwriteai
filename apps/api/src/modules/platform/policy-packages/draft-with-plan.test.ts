@@ -131,10 +131,11 @@ describe('drafting with the Protocol build plan', () => {
     state.factAnswer = JSON.stringify([{ key: 'protocol_number', value: 'MP-301', source: 1, page: 1, quote: 'Protocol MP-301 is a study of Moonazumab' }])
     const ok = run(2)
     await ok.done
-    const facts = ok.aiCalls.filter(c => c.intent === 'draft_fact_sheet')
+    // One row per call (the cost tracker's), not one from the tracker and another from ai-call-record.ts.
+    const facts = ok.aiCalls.filter(c => c.intent === 'extract_fact_sheet')
     expect(facts).toHaveLength(1)
-    // 100 in / 50 out on claude-sonnet-4-6 at $3 / $15 per 1M.
-    expect(facts[0]).toMatchObject({ module: 'A', projectId: 'p', actorId: 'u', documentId: 'd', documentVersionId: 'v', model: 'claude-sonnet-4-6', inputTokens: 100, outputTokens: 50, costUsd: 0.00105, errorCode: null, rateCardVersionId: 'rc' })
+    expect(facts[0]).toMatchObject({ module: 'A', projectId: 'p', actorId: 'u', documentId: 'd', model: 'claude-sonnet-4-6', inputTokens: 100, outputTokens: 50, errorCode: null, rateCardVersionId: 'rc' })
+    expect(Number(facts[0]!.costUsd)).toBe(0.00105)   // 100 in / 50 out on claude-sonnet-4-6 at $3 / $15 per 1M
     const sections = ok.aiCalls.filter(c => c.intent === 'draft_section')
     // One per section the AI drafted: of the 54 written, the table of contents and the list of tables are built by
     // code (no AI call, so no record).

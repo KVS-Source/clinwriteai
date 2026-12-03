@@ -50,7 +50,7 @@ export function ApproveAndSign({ documentId, record, workflow, onSigned }: {
       setComment('')
       setPassword('')
       // ['signatures', 'chains'] is the E-Signature page's copy (useSignatureChains).
-      for (const key of [['signatures', 'chains', documentId], ['signature-chains', documentId], ['signature-chains-list', documentId], ['signature-chain', documentId],['document', documentId], ['document-raci', documentId], ['comments', documentId], ['documents']]) {
+      for (const key of [['signatures', 'chains', documentId], ['signature-chains', documentId], ['signature-chains-list', documentId], ['signature-chain', documentId],['document', documentId], ['document-raci', documentId], ['comments', documentId], ['document-comment-access', documentId], ['documents']]) {
         qc.invalidateQueries({ queryKey: key })
       }
       onSigned(!!(res as { returnedToAuthoring?: boolean }).returnedToAuthoring)

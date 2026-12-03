@@ -11,7 +11,12 @@ export interface SignatureRecord {
   signerRole: string
   step: number
   meaning: 'authored' | 'reviewed' | 'approved' | 'acknowledged'
-  status: 'queued' | 'awaiting' | 'signed'
+  // 'returned' is never stored: the E-Signature page shows an Approver who returned the document (as_work_finishes)
+  // that way until every other Approver has acted.
+  status: 'queued' | 'awaiting' | 'signed' | 'returned'
+  /** 'returned' rows only: when and why the Approver returned the document. */
+  returnedAt?: string | null
+  returnNote?: string | null
   scopeSections: string[]
   documentHash: string | null
   versionAtSigning: string | null
@@ -39,8 +44,12 @@ export interface SignatureChain {
   cancelledAt: string | null
   cancelReason: string | null
   records: SignatureRecord[]
-  /** as_work_finishes, while running: who is still to sign, from the document's RACI as it is now. */
-  pendingSigners?: Array<{ userId: string; name: string; meaning: 'authored' | 'reviewed' | 'approved' }>
+  /** as_work_finishes, while running: who is still to sign, from the document's RACI as it is now. An Approver who
+   *  returned the document carries `returnedAt` (and their note): they have acted, and won't sign this round. */
+  pendingSigners?: Array<{
+    userId: string; name: string; meaning: 'authored' | 'reviewed' | 'approved'
+    returnedAt?: string | null; returnNote?: string | null
+  }>
 }
 
 /** A running chain that signs as each person's work finishes, or undefined. */

@@ -37,10 +37,13 @@ const REPORT_TYPES = REPORTS.map(r => r.type) as [ReportType, ...ReportType[]]
 // AI calls made in Clinical Writing (AiCallRecord.module).
 const CLINICAL_WRITING_AI = { module: 'A' }
 
-// AI Usage Report: the drafter's own calls (apps/worker ai-call-record.ts) in words; other purposes show as stored.
+// AI Usage Report: the drafter's own calls (apps/worker claude-tracked.ts / ai-call-record.ts) in words; other
+// purposes show as stored. draft_fact_sheet / validation_critique are the names rows written before 2026-12-03 carry.
 const AI_PURPOSE: Record<string, string> = {
   draft_section:       'section draft',
+  extract_fact_sheet:  'study fact sheet',
   draft_fact_sheet:    'study fact sheet',
+  validation_pass:     'validation check',
   validation_critique: 'validation check',
 }
 

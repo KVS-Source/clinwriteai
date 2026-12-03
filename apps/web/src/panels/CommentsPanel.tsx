@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { Comment, ResolutionType } from '@platform/types'
 import { documentsApi, describeApiError } from '../api'
-import { useCanComment } from '../hooks/useCanComment'
+import { useCanComment, useCommentsClosedAfterSigning } from '../hooks/useCanComment'
 import { ResolveForm, parseResolutionNote } from './ResolveCommentForm'
 import { CommentComposer, cleanSectionRef, sectionOfRef, withSectionMark, type ComposerSection } from './CommentComposer'
 
@@ -273,6 +273,7 @@ export function CommentsPanel({ documentId, sections = [], activeSectionId = nul
   const { t } = useTranslation()
   const qc = useQueryClient()
   const canComment = useCanComment(documentId)
+  const commentsClosedAfterSigning = useCommentsClosedAfterSigning(documentId)
   const [resolvingId, setResolvingId] = useState<string | null>(null)
   const [composing, setComposing] = useState(composeRequest > 0)
   const [postedNote, setPostedNote] = useState<string | null>(null)
@@ -438,6 +439,12 @@ export function CommentsPanel({ documentId, sections = [], activeSectionId = nul
           </p>
           {approvals.map((c: Comment) => <ApprovalCard key={c.id} comment={c} />)}
         </div>
+      )}
+
+      {commentsClosedAfterSigning && (
+        <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-600" data-comments-closed-after-signing>
+          {t('page.reviewer_view.comments_closed_after_signing')}
+        </p>
       )}
 
       {/* A screen with its own composer (Reviewer View) already has an Add comment entry point. */}

@@ -10,6 +10,7 @@ import { documentsUploadRoutes } from '../modules/clinical-writing/documents/upl
 import { documentsSourceRoutes } from '../modules/clinical-writing/documents/source-routes.js'
 import { documentsReferencesRoutes } from '../modules/clinical-writing/documents/references-routes.js'
 import { documentTemplatesRoutes } from '../modules/clinical-writing/document-templates/routes.js'
+import { sourceDistillationRoutes } from '../modules/clinical-writing/source-distillation/routes.js'
 import { voiceNotesRoutes } from '../modules/clinical-writing/voice-notes/routes.js'
 import { presenceRoutes } from '../modules/clinical-writing/presence/routes.js'
 import { sectionLockRoutes } from '../modules/clinical-writing/section-locks/routes.js'
@@ -42,6 +43,7 @@ async function buildAll(role: Role) {
   await app.register(documentsProjectScopedRoutes, { prefix: '/projects' })
   await app.register(documentsRoutes, { prefix: '/documents' })
   await app.register(documentTemplatesRoutes, { prefix: '/document-templates' })
+  await app.register(sourceDistillationRoutes, { prefix: '/source-distillations' })
   await app.register(documentsUploadRoutes, { prefix: '/projects' })
   await app.register(documentsSourceRoutes, { prefix: '/projects' })
   await app.register(documentsReferencesRoutes, { prefix: '/documents' })

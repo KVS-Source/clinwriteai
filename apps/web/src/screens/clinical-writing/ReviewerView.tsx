@@ -16,7 +16,7 @@ import { raciApi } from '../../api/raci'
 import { useDocumentTabAccess } from '../../hooks/useDocumentTabAccess'
 import { useCurrentUser } from '../../hooks'
 import { useDocumentPresence } from '../../hooks/usePresence'
-import { useCanComment } from '../../hooks/useCanComment'
+import { useCanComment, useCommentsClosedAfterSigning } from '../../hooks/useCanComment'
 import { useCanViewChecklist } from '../../hooks/useCanViewChecklist'
 import { useMyRaciLetters } from '../../hooks/useMyRaciLetters'
 import { withSectionMark } from '../../panels/CommentComposer'
@@ -202,6 +202,8 @@ export function ReviewerView() {
 
   // Comments and the Approve / Return verdicts share one server rule: R, C, Q or A on this document.
   const canComment = useCanComment(documentId)
+  // Signed off this round (review done, or approved and signed): no more comments or section flags until a new round.
+  const commentsClosedAfterSigning = useCommentsClosedAfterSigning(documentId)
   const canViewChecklist = useCanViewChecklist(documentId)
   // Starting the signature chain belongs to the Author (R) and the Approver (A) (action table row 27).
   const myLetters = useMyRaciLetters(documentId)
@@ -589,7 +591,7 @@ export function ReviewerView() {
         <div className="relative flex min-w-0 flex-1 flex-col bg-white">
           <ReviewerToolbar
             onAddComment={canComment === true ? openComposer : undefined}
-            onFlagSection={canGiveVerdict ? handleFlagSection : undefined}
+            onFlagSection={canGiveVerdict && !approverOnly && !commentsClosedAfterSigning ? handleFlagSection : undefined}
             canViewChecklist={canViewChecklist}
             roleLabel={reviewer.role}
             openCommentCount={openCommentCount}
@@ -631,7 +633,7 @@ export function ReviewerView() {
 
               {canComment === false && (
                 <p className="mt-4 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-600" data-comment-not-allowed>
-                  {t('page.reviewer_view.comment_not_allowed')}
+                  {t(commentsClosedAfterSigning ? 'page.reviewer_view.comments_closed_after_signing' : 'page.reviewer_view.comment_not_allowed')}
                 </p>
               )}
 

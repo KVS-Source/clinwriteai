@@ -41,6 +41,10 @@ export type AiDraftStepKind =
   | 'manifest_extracted'
   | 'validator_check_result'
   | 'validator_retry'
+  // Source distillation swap (migration 114, X-9) — fired at most once per draft when
+  // FEATURE_SOURCE_DISTILLATION is on AND at least one example source had an approved
+  // ExampleDistillation for its contentHash. Carries the swap provenance.
+  | 'source_distillation_swapped'
 
 export interface StepEmitOptions {
   sectionId?: string | null

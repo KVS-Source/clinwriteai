@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import type { Document } from '@platform/types'
 import { SlidePanel, StatusPill } from '../../components/ui'
 import { documentsApi, type DocumentSourceLink } from '../../api/documents'
-import { sourceCategoryLabel } from '../../utils/sourceCategories'
+import { useSourceCategories } from './useSourceCategories'
 import { downloadSourceFile, sourceErrorMessage } from '../../utils/openSource'
 import { SourceViewer } from '../../panels/SourceReferencesPanel'
 import { EyeIcon, MetaRow, MetaSection, fmtDate } from './detailPanelParts'
@@ -39,6 +39,7 @@ interface Props {
 
 export function DocumentDetailPanel({ projectId, doc, typeLabel, stageLabel, assigneeName, onClose, onOpen, onOpenRaci }: Props) {
   const { t } = useTranslation()
+  const { label: sourceCategoryLabel } = useSourceCategories()
   const [viewError, setViewError] = useState<string | null>(null)
   const [downloading, setDownloading] = useState<string | null>(null)
   // The source shown inside the panel (PDF / image) instead of the document's details

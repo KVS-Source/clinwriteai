@@ -21,7 +21,8 @@ const FALLBACK_RATES: Rate[] = [
   { model: 'unknown', inputPer1M: 5.0, outputPer1M: 25.0, cachedInputPer1M: 0.5 },
 ]
 
-export type DrafterIntent = 'draft_fact_sheet' | 'draft_section' | 'validation_critique'
+// Same intents as the cost tracker (claude-tracked.ts) writes for the successful calls, so a failed call groups with them.
+export type DrafterIntent = 'extract_fact_sheet' | 'draft_section' | 'validation_pass'
 
 export interface AiCallUsage {
   documentId: string

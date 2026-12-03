@@ -37,6 +37,7 @@ import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolvePubPolicyForPublication } from './pub-policy-prompt.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
 interface PubAiValidationPassPayload {
@@ -159,6 +160,8 @@ async function runLlmChecks(args: {
   sections:      Array<{ id: string; number: string; title: string; html: string }>
   sourcePdfs:    SourcePdfPayload[]
   aiInstructions: string | null
+  tracker?:       ClaudeTracker
+  publicationId?: string
 }): Promise<AiCheckFlag[]> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -216,6 +219,7 @@ async function runLlmChecks(args: {
     `Return the JSON array now.`,
   ].join('\n')
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
@@ -230,6 +234,14 @@ async function runLlmChecks(args: {
       },
     ],
   })
+
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'publication', id: args.publicationId ?? null },
+      intent: 'pub_validation_pass',
+    })
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
@@ -387,6 +399,19 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
         })
         const sourcePdfs = await loadSourcePdfsFromSourceDoc(prisma, pub.sourceDocumentId, log)
 
+        // Cost tracker (migration 117) for the LLM validation call. Tagged
+        // as entity 'publication' + publicationId so the dashboard rolls
+        // validator cost into the same publication bucket as the drafter.
+        const tracker = createClaudeTracker({
+          prisma, log,
+          actorId:   job.data.actorId,
+          module:    'B',
+          intent:    'pub_validation_pass',
+          tenantId:  project?.tenantId ?? null,
+          projectId: job.data.projectId,
+          documentId: publicationId,
+        })
+
         const aiFlagged = await runLlmChecks({
           apiKey,
           model:         modelUsed,
@@ -395,6 +420,7 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           sections:      rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
           sourcePdfs,
           aiInstructions: pub.aiInstructions?.trim() || null,
+          tracker, publicationId,
         })
         for (const flag of aiFlagged) {
           const bucket = flagsBySection.get(flag.sectionId)

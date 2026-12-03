@@ -43,6 +43,23 @@ import { isListOfTablesTitle, isTableOfContentsTitle } from './finishing.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { onlyPages } from './source-blocks.js'
 import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks } from './source-blocks.js'
+// Source distillation integration (migration 114, X-9). Before per-section
+// drafting, if FEATURE_SOURCE_DISTILLATION is on, every example source with
+// an APPROVED ExampleDistillation for its contentHash has its PDF bytes
+// swapped out for a compact text-only "STYLE REFERENCE" block. Evidence
+// sources are untouched — full fidelity to every section. See:
+//   apps/worker/src/jobs/source-distillation/render.ts  (pure helpers)
+//   memory/project_source_distillation.md               (Phase 1.4 design)
+import { swapExamplesForDistillations } from './source-distillation/render.js'
+import type { DistilledRecord } from './source-distillation/validators.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+
+/** Feature flag — read from process.env on every draft so a tenant can flip
+ *  it on without a worker restart (the Env schema caches at first load). */
+function sourceDistillationEnabled(): boolean {
+  const v = (process.env.FEATURE_SOURCE_DISTILLATION ?? '').trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
+}
 import { extractSourceUsage, sourceUsageInstruction } from './source-usage.js'
 import { stripOwnHeading } from './strip-own-heading.js'
 import { resolveForDocument, renderPolicyPromptBlock, SECTION_GROUNDING_RULES, type PolicyRowForAi } from './policy-prompt.js'
@@ -105,6 +122,9 @@ interface SourceSummary {
   category:    string | null
   blobKey:     string
   contentType: string
+  // Source-distillation (migration 114, X-9). SHA-256 of the file bytes. Null for
+  // uploads that pre-date the column, or were saved by a client without the field.
+  contentHash: string | null
 }
 
 interface SourcePdfPayload {
@@ -112,10 +132,16 @@ interface SourcePdfPayload {
   title:    string
   category: string | null
   bytes:    Buffer
-  /** Word / plain-text sources: their text (sent as text, not as a PDF). */
+  /** Word / plain-text sources: their text (sent as text, not as a PDF). Also set by the
+   *  Phase 1.4 source-distillation hook when swapping an example source for its
+   *  approved distilled JSON (see swapExamplesForDistillations). */
   text?:    string
   /** evidence = this study's facts; example = structure and wording only (document_sources.role). */
   role:     SourceRole
+  /** SHA-256 hex of the file bytes (migration 114, X-9). Null for uploads that
+   *  pre-date the column. Used to look up an approved ExampleDistillation
+   *  before per-section calls. */
+  contentHash: string | null
 }
 
 // Only ever written when AI_ALLOW_STUB=1 (dev/CI). Matched by the API's placeholder guard.
@@ -198,6 +224,8 @@ async function draftSection(args: {
   planBlock?:   string
   apiKey:    string                                         // resolved at handler entry (DB first, env fallback)
   abortSignal?: AbortSignal                                 // flipped to aborted when writer hits Stop
+  /** Cost tracker (migration 117). Records each Claude call into ai_call_records. */
+  tracker?:   ClaudeTracker
 }): Promise<{ contentHtml: string; engine: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number }> {
   if (!args.apiKey) {
     // The caller checks aiConfigured() first, so this is only reached with the dev/CI flag on.
@@ -226,15 +254,27 @@ async function extractFactSheet(args: {
   fields: Array<{ key: string; label: string; hint?: string }>
   indexed: IndexedSource[]
   abortSignal?: AbortSignal
+  /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
+  tracker?: ClaudeTracker
+  /** For the tracker's entity tag — the document whose fact sheet this is. */
+  documentId?: string
 }): Promise<{ facts: FactSheet['facts']; inputTokens: number; cachedTokens: number; outputTokens: number }> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk')
   const client = new Anthropic({ apiKey: args.apiKey })
+  const callStart = Date.now()
   const message = await client.messages.create({
     model: args.model,
     max_tokens: 8000,
     system: CACHED_SYSTEM,
     messages: [{ role: 'user', content: [...args.sourceBlocks.blocks, { type: 'text', text: factSheetPrompt(args.fields, args.indexed) }] }],
   }, { signal: args.abortSignal })
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'fact_sheet', id: args.documentId ?? null },
+      intent: 'extract_fact_sheet',
+    })
+  }
   const text = message.content.map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : '')).join('\n')
   const answers = parseFactAnswer(text)
   if (answers.length === 0) throw new Error('the answer had no facts in the expected form')
@@ -272,6 +312,8 @@ async function draftWithClaude(args: {
   sectionTemplateGuidance:     string | null
   planBlock?:   string
   abortSignal?: AbortSignal                       // writer-triggered Stop aborts the in-flight call
+  /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
+  tracker?:   ClaudeTracker
 }): Promise<{ html: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number }> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -365,6 +407,7 @@ async function draftWithClaude(args: {
   // Long sources are cached between sections, which needs everything before them to be identical in every call: the
   // section's instructions go after the sources instead of in the system prompt.
   const { blocks, cached } = args.sourceBlocks
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_SECTION_OUTPUT_TOKENS,
@@ -381,6 +424,13 @@ async function draftWithClaude(args: {
       },
     ],
   }, { signal: args.abortSignal })
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'document_section', id: args.section.id },
+      intent: 'draft_section',
+    })
+  }
 
   // Response content is an array of blocks; concatenate text blocks.
   // Narrow via b.type instead of a predicate so we don't drag in the
@@ -536,6 +586,20 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // --- Resolve the drafting model: the company's Claude model (Admin Panel -> AI engine) → env → hardcode ----
   const resolvedModel = await resolveDraftModel(prisma, tenantId)
 
+  // Cost tracker (migration 117). Records every Claude call from this draft
+  // (section drafts + fact-sheet extraction) into ai_call_records so the DB
+  // dashboards see the real spend. Single tracker reused across every call
+  // in this job so actor / module / tenant / project only land in one place.
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   job.data.actorId,
+    module:    'A',
+    intent:    'draft_section',                                    // per-call override via tracker.record({ intent })
+    tenantId,
+    projectId: job.data.projectId,
+    documentId,
+  })
+
   // --- Load the author's AI instructions (migration 58) -----------------
   // Flows into the Claude system prompt below so language / tone /
   // structure directives steer every section. Null = default behaviour.
@@ -628,7 +692,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         where: { id: { in: sourceUploadIds } },
         select: {
           id: true, title: true, fileName: true, sourceCategory: true,
-          blobKey: true, contentType: true,
+          blobKey: true, contentType: true, contentHash: true,
         },
       })).map(u => ({
         id: u.id,
@@ -637,6 +701,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         category: u.sourceCategory,
         blobKey: u.blobKey,
         contentType: u.contentType,
+        contentHash: u.contentHash,
       }))
 
   // --- Load source PDF bytes once (reused across every section call) ----
@@ -672,7 +737,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         }
         const role = roleOf(src.id)
         const text = kind === 'pdf' ? undefined : await readSourceText(bytes, kind)
-        sourcePdfs.push({ id: src.id, title, category: src.category, bytes, text, role })
+        sourcePdfs.push({ id: src.id, title, category: src.category, bytes, text, role, contentHash: src.contentHash })
         await steps.emit('source_loaded',
           `Loaded "${title}" (${(bytes.length / 1024).toFixed(0)}KB${text !== undefined ? ', as text' : ''}) as ${role === 'example' ? 'an EXAMPLE — structure and wording only, no facts' : 'evidence'} — attached to every section call.`, {
             details: { sourceId: src.id, bytes: bytes.length, category: src.category, role, asText: text !== undefined },
@@ -705,6 +770,50 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       }).catch(() => undefined)
     }
     return { skipped: 'sources_unreadable', unreadable }
+  }
+
+  // --- Source distillation swap (migration 114, X-9) ---------------------
+  // Behind FEATURE_SOURCE_DISTILLATION. For example sources whose contentHash
+  // matches an APPROVED ExampleDistillation row, swap the raw PDF out for the
+  // distilled per-section style JSON. Evidence sources keep full-fidelity.
+  // Swap is skipped silently when the feature is off OR when no example
+  // sources are attached — so the legacy behaviour is reached by the same
+  // code path, no branching below this point.
+  if (sourceDistillationEnabled()) {
+    const exampleHashes = Array.from(new Set(
+      sourcePdfs.filter(p => p.role === 'example' && p.contentHash).map(p => p.contentHash as string),
+    ))
+    if (exampleHashes.length > 0) {
+      const approved = await prisma.exampleDistillation.findMany({
+        where:  { sourceContentHash: { in: exampleHashes }, status: 'approved' },
+        select: { sourceContentHash: true, distilledJson: true },
+      }).catch(() => [] as Array<{ sourceContentHash: string; distilledJson: unknown }>)
+      const distilledByHash = new Map<string, DistilledRecord>()
+      for (const row of approved) {
+        if (row.distilledJson && typeof row.distilledJson === 'object') {
+          distilledByHash.set(row.sourceContentHash, row.distilledJson as unknown as DistilledRecord)
+        }
+      }
+      if (distilledByHash.size > 0) {
+        const swap = swapExamplesForDistillations({
+          sources:         sourcePdfs.map(p => ({ id: p.id, title: p.title, role: p.role, contentHash: p.contentHash })),
+          distilledByHash,
+        })
+        // Apply patches in place — set `text` on each matching source so
+        // buildSourceBlocks sends the style reference as text and skips the PDF.
+        const byId = new Map(sourcePdfs.map(p => [p.id, p]))
+        for (const patch of swap.patches) {
+          const src = byId.get(patch.sourceId)
+          if (src) src.text = patch.text
+        }
+        await steps.emit(
+          'source_distillation_swapped',
+          `Swapped ${swap.provenance.swappedSourceIds.length} example source${swap.provenance.swappedSourceIds.length === 1 ? '' : 's'} for their distilled style references (facts stripped). ${swap.provenance.unchangedExampleSourceIds.length} example source${swap.provenance.unchangedExampleSourceIds.length === 1 ? ' still carries its PDF (no approved distillation for its hash)' : 's still carry PDFs (no approved distillation for their hashes)'}.`,
+          { details: swap.provenance },
+        )
+        log.info({ documentId, ...swap.provenance }, 'ai_initial_draft: source distillation swap applied')
+      }
+    }
   }
 
   // --- Any number of pages: long sources go as text ----------------------
@@ -776,12 +885,9 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         const result = await extractFactSheet({
           apiKey, model: resolvedModel, sourceBlocks, fields: buildPlan.factSheet.fields, indexed,
           abortSignal: abortController.signal,
+          tracker, documentId,
         })
-        factCallRecorded = true
-        await recordAiCall(prisma, log, {
-          ...callScope, intent: 'draft_fact_sheet', model: resolvedModel, latencyMs: Date.now() - factCallStartMs,
-          inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens,
-        })
+        factCallRecorded = true   // the tracker wrote the row; a failed call is recorded below
         costGuard?.add({ model: resolvedModel, inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens })
         factSheet = { extractedAt: new Date().toISOString(), model: resolvedModel, sourceIds: sourcePdfs.map(p => p.id), facts: result.facts }
         await prisma.document.update({ where: { id: documentId }, data: { factSheet: factSheet as unknown as object } })
@@ -794,7 +900,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       } catch (err) {
         if (!factCallRecorded) {
           await recordAiCall(prisma, log, {
-            ...callScope, intent: 'draft_fact_sheet', model: resolvedModel, latencyMs: Date.now() - factCallStartMs,
+            ...callScope, intent: 'extract_fact_sheet', model: resolvedModel, latencyMs: Date.now() - factCallStartMs,
             errorCode: abortController.signal.aborted ? 'cancelled' : 'provider_err',
           })
         }
@@ -990,15 +1096,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         sectionTemplateGuidance,
         apiKey,
         abortSignal: abortController.signal,
+        tracker,
       })
       const sectionElapsedMs = Date.now() - sectionStartMs
-      sectionCallRecorded = true
-      if (engine !== 'stub') {
-        await recordAiCall(prisma, log, {
-          ...callScope, intent: 'draft_section', model: resolvedModel, sectionId: sec.id, latencyMs: sectionElapsedMs,
-          inputTokens, cachedTokens, outputTokens,
-        })
-      }
+      sectionCallRecorded = true   // the tracker wrote the row; a failed call is recorded below
       const tbdItems = extractMissingItems(contentHtml)
       await steps.emit('section_response',
         `§${sec.number} drafted in ${(sectionElapsedMs / 1000).toFixed(1)}s — ${contentHtml.length.toLocaleString()} chars${tbdItems.length ? `, ${tbdItems.length} TBD${tbdItems.length === 1 ? '' : 's'} left` : ', no TBDs'}. Tokens: ${inputTokens.toLocaleString()} in / ${outputTokens.toLocaleString()} out.`, {

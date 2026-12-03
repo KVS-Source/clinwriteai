@@ -29,6 +29,7 @@
 
 import { resolveForDocument, renderPolicyPromptBlock, type PolicyRowForAi } from './policy-prompt.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
 interface AiSlidePayload {
@@ -120,6 +121,8 @@ async function generateWithClaude(args: {
   policyBlock:  string                                    // from renderPolicyPromptBlock
   model:        string
   apiKey:       string
+  tracker?:     ClaudeTracker
+  deckJobId?:   string
 }): Promise<SlideDraft> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -164,12 +167,21 @@ async function generateWithClaude(args: {
     `Return the JSON object only.`,
   ].join('\n')
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_SLIDE_OUTPUT_TOKENS,
     system,
     messages: [{ role: 'user', content: [{ type: 'text', text: userPrompt }] }],
   })
+
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'slide', id: args.deckJobId ?? null },
+      intent: 'generate_med_slide',
+    })
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
@@ -226,6 +238,17 @@ export const handleGenerateMedSlide: JobHandler<AiSlidePayload, Report> = async 
   // 4. Call Claude (or the dev stub).
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
   const model  = await resolveDraftModel(prisma, null)
+
+  // Cost tracker (migration 117) — tags cost against this deck job.
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   actorId,
+    module:    'C',
+    intent:    'generate_med_slide',
+    tenantId:  null,
+    documentId: deck.contentItemId,
+  })
+
   let draft: SlideDraft
   let engine = model
   try {
@@ -240,6 +263,8 @@ export const handleGenerateMedSlide: JobHandler<AiSlidePayload, Report> = async 
         policyBlock:  renderPolicyPromptBlock(policy),
         model,
         apiKey,
+        tracker,
+        deckJobId,
       })
     } else if (stubAllowed()) {
       draft = buildStubSlide({ prompt, position })

@@ -539,6 +539,19 @@ model VoiceNote {
 // are retained for compliance (never hard-deleted; retention cron handles
 // eventual purge).
 
+model SourceCategory {
+  id        String   @id @default(uuid())
+  tenantId  String?                                          // null + no createdBy = built-in; null + createdBy = added by an unlinked account
+  key       String   @unique                                 // stored on document_uploads.sourceCategory
+  label     String                                           // unique per organisation, ignoring case (migration 116)
+  sortOrder Int      @default(1000)                          // built-ins keep their order; added ones follow
+  createdBy String?                                          // User.id of the Project Manager who added it
+  createdAt DateTime @default(now())
+
+  @@map("source_categories")
+  @@index([tenantId])
+}
+
 model DocumentUpload {
   id                   String   @id @default(uuid())
   // Nullable after migration 66 to carry platform-level uploads (e.g. the
@@ -557,7 +570,7 @@ model DocumentUpload {
   documentId           String?                                          // set once /confirm-classification creates the Document
   rejectionReason      String?
   title                String?                                          // library title; defaults to the file name
-  sourceCategory       String?                                          // protocol | sap | tlf | … | other (source-categories.ts)
+  sourceCategory       String?                                          // source_categories.key ('other' only on files saved before migration 116)
   origin               String?                                          // free text: system / party it came from
   version              String?
 

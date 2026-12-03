@@ -48,6 +48,7 @@ import {
   supersedeActive,
 } from './source-distillation/service.js'
 import { runLayerA } from './source-distillation/validators.js'
+import { createClaudeTracker, type ClaudeTracker, type EntityType } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
 interface DistillExamplePayload {
@@ -136,6 +137,17 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
     return { status: 'ok', distillationId: existing2.id, nextStatus: existing2.status as 'approved' | 'awaiting_review' }
   }
 
+  // Cost tracker — records both the distillation + the Layer B verifier calls
+  // into ai_call_records so the Anthropic bill can be reconciled against the DB.
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   upload.uploadedBy,
+    module:    'A',
+    intent:    'distill_example',
+    tenantId:  null,
+    projectId: upload.projectId ?? null,
+  })
+
   // --- Call Claude for distillation ---
   let distillationRaw: string
   try {
@@ -143,7 +155,10 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
       fileName: upload.fileName,
       tocEntries: [],                                                           // Phase 2: deterministic TOC extraction
       sampleText: '',                                                           // Claude reads the PDF directly
-    }), 12_000)
+    }), 12_000, {
+      tracker, intent: 'distill_example',
+      entity: { type: 'example_distillation', id: distillationId },
+    })
   } catch (err) {
     log.warn({ err, uploadId, distillationId }, 'distill-example: Claude distillation call failed')
     await markRejected(prisma, { id: distillationId, reason: 'distillation_call_failed' })
@@ -175,7 +190,7 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
   let layerBReport: VerifierReport | null = null
   if (claims.length > 0) {
     try {
-      layerBReport = await runLayerB({ apiKey, model, pdfBytes, distilled: layerA.value, claims })
+      layerBReport = await runLayerB({ apiKey, model, pdfBytes, distilled: layerA.value, claims, tracker, distillationId })
     } catch (err) {
       // Non-fatal — route to hold-for-review with Layer B skipped recorded.
       log.warn({ err, uploadId, distillationId }, 'distill-example: Layer B call failed (non-fatal, route to review)')
@@ -238,11 +253,16 @@ async function runLayerB(args: {
   pdfBytes:  Buffer
   distilled: Parameters<typeof buildVerifierPrompt>[0]['distilled']
   claims:    ReturnType<typeof flattenDistilledToClaims>
+  tracker:   ClaudeTracker
+  distillationId: string
 }): Promise<VerifierReport> {
   const raw = await callClaudeWithPdf(args.apiKey, args.model, args.pdfBytes, buildVerifierPrompt({
     distilled:  args.distilled,
     sourceText: '',           // Claude reads the PDF directly
-  }), 4_000)
+  }), 4_000, {
+    tracker: args.tracker, intent: 'distill_example_verifier',
+    entity: { type: 'example_distillation', id: args.distillationId },
+  })
   const parsed = parseVerifierResponse(raw, args.claims)
   if ('fail' in parsed) {
     throw new Error(`layer_b_parse_${parsed.fail}`)
@@ -250,11 +270,18 @@ async function runLayerB(args: {
   return parsed.ok
 }
 
-async function callClaudeWithPdf(apiKey: string, model: string, pdfBytes: Buffer, promptText: string, maxTokens: number): Promise<string> {
+interface TrackOpts {
+  tracker: ClaudeTracker
+  intent:  string
+  entity:  { type: EntityType; id: string | null }
+}
+
+async function callClaudeWithPdf(apiKey: string, model: string, pdfBytes: Buffer, promptText: string, maxTokens: number, track: TrackOpts): Promise<string> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/worker.')
   })
   const client = new Anthropic({ apiKey })
+  const callStart = Date.now()
   const message = await client.messages.create({
     model,
     max_tokens: maxTokens,
@@ -273,6 +300,10 @@ async function callClaudeWithPdf(apiKey: string, model: string, pdfBytes: Buffer
         { type: 'text', text: promptText },
       ],
     }],
+  })
+  await track.tracker.record({
+    model, message, latencyMs: Date.now() - callStart,
+    entity: track.entity, intent: track.intent,
   })
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))

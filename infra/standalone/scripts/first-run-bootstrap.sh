@@ -118,6 +118,7 @@ if [[ ${NEED_ENV_REGEN} -eq 1 ]]; then
   log "F. generating ${ENV_FILE} + ${DOTENV_FILE}"
   JWT_SECRET=$(openssl rand -hex 32)
   AUDIT_HASH_SECRET=$(openssl rand -hex 32)
+  COLUMN_ENC_KEY=$(openssl rand -hex 32)
   BLOB_SIGNING_KEY=$(openssl rand -hex 32)
   # Shared secret between the API + Yjs collab sidecar (Phase 2.3). The
   # sidecar sends it on X-System-Token when persisting section HTML via
@@ -138,6 +139,7 @@ DATABASE_URL=postgresql://platform:${PG_PASSWORD}@127.0.0.1:5432/platform?schema
 REDIS_URL=redis://:${REDIS_PWD}@127.0.0.1:6379
 JWT_SECRET=${JWT_SECRET}
 AUDIT_HASH_SECRET=${AUDIT_HASH_SECRET}
+COLUMN_ENC_KEY=${COLUMN_ENC_KEY}
 S3_DOCUMENTS_BUCKET=platform-documents
 BLOB_PROVIDER=local
 BLOB_LOCAL_ROOT_DIR=/opt/platform/data/blob
@@ -172,6 +174,16 @@ MINIO_ROOT_USER=platform
 MINIO_ROOT_PASSWORD=${MINIO_PWD}
 GRAFANA_ADMIN_PASSWORD=${GRAFANA_PWD}
 DOTENV
+fi
+
+# Upgrade-path guard for installs predating COLUMN_ENC_KEY (2026-12-04).
+# The API refuses to boot in production without this key, so append a fresh
+# one to an existing env file that's missing it rather than letting systemd
+# crash-loop. Existing kol/ma mobile_encrypted rows are plaintext for those
+# installs (no prior encryption key), so decryptColumn() passes them through.
+if [[ -f "${ENV_FILE}" ]] && ! grep -q "^COLUMN_ENC_KEY=" "${ENV_FILE}"; then
+  log "F. appending COLUMN_ENC_KEY to existing ${ENV_FILE} (upgrade path)"
+  echo "COLUMN_ENC_KEY=$(openssl rand -hex 32)" >> "${ENV_FILE}"
 fi
 
 # Always-run perms + ownership (fix any stale root-owned files from

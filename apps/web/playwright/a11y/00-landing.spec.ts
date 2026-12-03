@@ -9,6 +9,11 @@
 // Failure mode: a violation prints rule id + impact + help URL + first 3
 // offending nodes. Enough to triage without opening the HTML report.
 // For richer debugging run `npx playwright show-report`.
+//
+// Scope (post Arc-11, 2026-10-08): modules B/C/D/E are live. Each module
+// gets its home page + one deep page covered here. The deep page is the
+// screen a PM is likeliest to open after the home; sibling tabs can be
+// added as they ship.
 
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
@@ -44,27 +49,44 @@ test('landing (/projects) has no WCAG 2.1 AA violations', async ({ page }) => {
   await assertNoA11yViolations(page, '/projects')
 })
 
+// ---- Clinical Writing (Module A) ---------------------------------------
 test('clinical writing home has no WCAG 2.1 AA violations', async ({ page }) => {
   await assertNoA11yViolations(page, `${PROJECT_PATH}/clinical-writing`)
 })
 
-// Modules B/C/D/E are frozen under the 2026-10-06 pivot (docs/pivot-plan.md
-// Arc 1) and render ModuleDisabledScreen. That screen is tiny + semantic;
-// it still gets a WCAG check so we don't regress accessibility on it, but
-// the real per-module home checks resume when the modules unfreeze (Arc 7).
-test('scientific writing (frozen) has no WCAG 2.1 AA violations', async ({ page }) => {
+// ---- Scientific Writing (Module B, Arc 11) -----------------------------
+test('scientific writing home has no WCAG 2.1 AA violations', async ({ page }) => {
   await assertNoA11yViolations(page, `${PROJECT_PATH}/scientific-writing`)
 })
 
-test('medical writing (frozen) has no WCAG 2.1 AA violations', async ({ page }) => {
+test('scientific writing portfolio has no WCAG 2.1 AA violations', async ({ page }) => {
+  await assertNoA11yViolations(page, `${PROJECT_PATH}/scientific-writing/portfolio`)
+})
+
+// ---- Medical Writing (Module C, Arc 11) --------------------------------
+test('medical writing home has no WCAG 2.1 AA violations', async ({ page }) => {
   await assertNoA11yViolations(page, `${PROJECT_PATH}/medical-writing`)
 })
 
-test('regulatory writing (frozen) has no WCAG 2.1 AA violations', async ({ page }) => {
+test('medical writing portfolio has no WCAG 2.1 AA violations', async ({ page }) => {
+  await assertNoA11yViolations(page, `${PROJECT_PATH}/medical-writing/portfolio`)
+})
+
+// ---- Regulatory Writing (Module D, Arc 11) -----------------------------
+test('regulatory writing home has no WCAG 2.1 AA violations', async ({ page }) => {
   await assertNoA11yViolations(page, `${PROJECT_PATH}/regulatory-writing`)
 })
 
-test('ideation-publishing (frozen) has no WCAG 2.1 AA violations', async ({ page }) => {
+test('regulatory intelligence has no WCAG 2.1 AA violations', async ({ page }) => {
+  await assertNoA11yViolations(page, `${PROJECT_PATH}/regulatory-writing/intelligence`)
+})
+
+// ---- Ideation & Publishing (Module E, Arc 11) --------------------------
+test('ideation-publishing home has no WCAG 2.1 AA violations', async ({ page }) => {
   // Prototype router mounts the module at 'ideation-publishing', not 'ideation'.
   await assertNoA11yViolations(page, `${PROJECT_PATH}/ideation-publishing`)
+})
+
+test('ideation-publishing calendar has no WCAG 2.1 AA violations', async ({ page }) => {
+  await assertNoA11yViolations(page, `${PROJECT_PATH}/ideation-publishing/calendar`)
 })

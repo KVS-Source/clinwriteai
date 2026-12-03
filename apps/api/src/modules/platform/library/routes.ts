@@ -40,6 +40,14 @@ import {
   type LibraryContext, type SectionRow,
 } from './shape.js'
 
+// Read at call time (not at module load) so tests that flip the env var
+// after import still see the current value — same shape as the helper
+// used by the clinical-writing upload route.
+function sourceDistillationEnabled(): boolean {
+  const v = (process.env.FEATURE_SOURCE_DISTILLATION ?? '').trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
+}
+
 const createSchema = z.object({
   title: z.string().min(1),
   body: z.string().min(1),
@@ -680,6 +688,19 @@ export const libraryRoutes: FastifyPluginAsync = async (app) => {
       details: { ...(project && { projectId: project.id }), title: b.title, docType: b.docType, taTag, fileName: file.filename, fileSizeBytes: buf.length, libraryVersion: created.version, confirmedFinal: true, ...(earlier && { supersedes: earlier.id }) },
       ipAddress: request.ip ?? null,
     })
+
+    // Source distillation (cost-optimisation Commit M, 2026-12-03).
+    // Behind FEATURE_SOURCE_DISTILLATION — no-op until a tenant flips it
+    // on. PDF only; the distiller skips Word docs anyway (Claude's
+    // document block is PDF-only). Non-fatal — the upload already landed.
+    if (sourceDistillationEnabled() && UPLOAD_EXTENSIONS[ext] === UPLOAD_EXTENSIONS.pdf) {
+      try {
+        await app.queue.enqueue('platform.distill_master_doc', { librarySectionId: created.id }, { jobId: `distill-master-doc-${created.id}` })
+      } catch (err) {
+        app.log.warn({ err, librarySectionId: created.id }, 'library_uploaded: distill_master_doc enqueue failed (non-fatal)')
+      }
+    }
+
     const ctx = await fetchContext([created])
     return reply.code(201).send(sectionToItem(created, ctx))
   })

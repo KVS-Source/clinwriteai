@@ -67,7 +67,8 @@ export const projectMembersRoutes: FastifyPluginAsync = async (app) => {
   // The managers of a project a PM works on: every PM's name and status, and who added them.
   const managersOf = async (projectId: string) => {
     const rows = await app.prisma.projectMember.findMany({
-      where: { projectId, removedAt: null, user: { role: 'pm' } },
+      // A PM holds the role as their primary or their additional role (as in the PM directory).
+      where: { projectId, removedAt: null, user: { OR: [{ role: 'pm' }, { additionalRoles: { has: 'pm' } }] } },
       orderBy: { addedAt: 'asc' },
       select: { addedBy: true, addedAt: true, user: { select: { id: true, name: true, email: true, status: true } } },
     })

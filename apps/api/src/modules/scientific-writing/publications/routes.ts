@@ -313,6 +313,8 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
       return pub
     })
 
+    const pinnedGuideline = policy?.guidelineKey ?? null
+    const guidelineOverridden = pinnedGuideline !== null && pinnedGuideline !== parsed.data.guideline
     await app.audit.append({
       timestamp: new Date().toISOString(),
       actorId: request.user!.id,
@@ -323,6 +325,12 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
         projectId, type: created.type, subtype: created.subtype, title: created.title,
         sourceCount: parsed.data.sourceDistillationIds.length,
         aiDraft:     parsed.data.aiDraft,
+        guideline:   parsed.data.guideline,
+        // Deferred #2 (2026-12-04): author override of the policy-pinned
+        // guidelineKey. Captured here so audit trails show per-publication
+        // why a specific checklist attached (e.g. STROBE instead of the
+        // CONSORT the policy pins).
+        ...(guidelineOverridden ? { pinnedGuideline, guidelineOverridden: true } : {}),
       },
       ipAddress: request.ip ?? null,
     })

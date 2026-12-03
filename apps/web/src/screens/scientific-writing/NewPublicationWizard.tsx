@@ -58,8 +58,11 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
   // Wizard state -------------------------------------------------------------
   const [step, setStep] = useState<Step>(1)
 
-  // Step 1 — type
+  // Step 1 — type + optional guideline override (deferred #2, 2026-12-04).
+  // Defaults to the type-card's pinned guidelineKey; user can override
+  // before Submit. Server audits the override in publication_created.
   const [selectedDocType, setSelectedDocType] = useState<string | null>(null)
+  const [guidelineOverride, setGuidelineOverride] = useState<string | null>(null)
 
   // Step 2 — sources
   const [selectedDistillationIds, setSelectedDistillationIds] = useState<string[]>([])
@@ -151,6 +154,14 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
     setAuthors([{ userId: first.id, name: first.name ?? first.email ?? 'me', raci: 'R' }])
   }, [assignableQ.data, authors.length])
 
+  // Reset the guideline override when the user picks a different type.
+  // Prevents a stale override from leaking across type selections.
+  useEffect(() => { setGuidelineOverride(null) }, [selectedDocType])
+
+  // Effective guideline sent on submit — user override wins over the
+  // card's pinned key, with a safe final fallback to CONSORT.
+  const effectiveGuideline = guidelineOverride ?? selectedCard?.guidelineKey ?? 'CONSORT'
+
   // Gating -------------------------------------------------------------------
 
   const step1Ready = !!selectedDocType && templateCheckQ.data?.ok !== false
@@ -182,7 +193,7 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
         type:      docTypeParts.type,
         ...(docTypeParts.subtype ? { subtype: docTypeParts.subtype } : {}),
         title:     title.trim(),
-        guideline: selectedCard.guidelineKey ?? 'CONSORT',
+        guideline: effectiveGuideline,
         ...(journal.trim() ? { journal: journal.trim() } : {}),
         ...(targetSubmissionDate ? { targetSubmissionDate: new Date(targetSubmissionDate).toISOString() } : {}),
         ...(keyMessage.trim() ? { keyMessage: keyMessage.trim() } : {}),
@@ -226,7 +237,7 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
       <ProgressBar step={step} />
 
       <div className="flex-1 overflow-y-auto px-8 py-6" data-step-body={step}>
-        {step === 1 && <Step1Type cards={typeCardsQ.data ?? []} loading={typeCardsQ.isLoading} error={typeCardsQ.isError} selected={selectedDocType} onSelect={setSelectedDocType} templateCheck={templateCheckQ.data} templateChecking={templateCheckQ.isPending && !!selectedDocType} />}
+        {step === 1 && <Step1Type cards={typeCardsQ.data ?? []} loading={typeCardsQ.isLoading} error={typeCardsQ.isError} selected={selectedDocType} onSelect={setSelectedDocType} templateCheck={templateCheckQ.data} templateChecking={templateCheckQ.isPending && !!selectedDocType} pinnedGuideline={selectedCard?.guidelineKey ?? null} guidelineOverride={guidelineOverride} setGuidelineOverride={setGuidelineOverride} />}
         {step === 2 && <Step2Sources pool={sourcePoolQ.data ?? []} loading={sourcePoolQ.isLoading} error={sourcePoolQ.isError} selected={selectedDistillationIds} onToggle={id => setSelectedDistillationIds(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])} />}
         {step === 3 && <Step3Authors authors={authors} setAuthors={setAuthors} candidates={assignableQ.data ?? []} />}
         {step === 4 && <Step4Details title={title} setTitle={setTitle} journal={journal} setJournal={setJournal} targetSubmissionDate={targetSubmissionDate} setTargetSubmissionDate={setTargetSubmissionDate} keyMessage={keyMessage} setKeyMessage={setKeyMessage} journalProfiles={journalsQ.data ?? []} matchedProfile={matchedJournalProfile} />}
@@ -308,8 +319,15 @@ function FooterNav({
 
 // --- Step 1: Type ------------------------------------------------------------
 
+// Common EQUATOR / ICMJE guidelines offered in the override dropdown.
+// Admins can still pin any value in PublicationTypePolicy.guidelineKey;
+// this list is just the UI's "well-known" options. The server accepts
+// any non-empty string in Publication.guideline.
+const KNOWN_GUIDELINES = ['CONSORT', 'STROBE', 'PRISMA', 'MOOSE', 'CARE', 'SPIRIT', 'ARRIVE', 'ICMJE'] as const
+
 function Step1Type({
   cards, loading, error, selected, onSelect, templateCheck, templateChecking,
+  pinnedGuideline, guidelineOverride, setGuidelineOverride,
 }: {
   cards: Array<{ docType: string; label: string; guidelineKey: string | null; templateId: string | null; policyVersion: number; policyId: string; costLimitEnabled: boolean; requiresSubtype: boolean }>
   loading:  boolean
@@ -318,6 +336,9 @@ function Step1Type({
   onSelect: (v: string) => void
   templateCheck: Awaited<ReturnType<typeof publicationsApi.templateCheck>> | undefined
   templateChecking: boolean
+  pinnedGuideline:   string | null
+  guidelineOverride: string | null
+  setGuidelineOverride: (v: string | null) => void
 }) {
   if (loading) return <p className="text-sm text-slate-500" data-loading="type-cards">Loading publication types…</p>
   if (error) {
@@ -365,6 +386,47 @@ function Step1Type({
           <strong>Template not ready.</strong>{' '}
           {('message' in templateCheck && templateCheck.message)
             || ('reason' in templateCheck ? templateCheck.reason : 'The formatting template for this publication type has not been parsed yet. Ask an admin to upload and parse the template.')}
+        </div>
+      )}
+
+      {selected && (
+        <div className="mt-6 rounded-md border border-slate-200 bg-white px-4 py-3" data-field="guideline-override">
+          <label className="text-xs font-medium text-slate-700" htmlFor="pub-guideline">Reporting guideline</label>
+          <div className="mt-1 flex items-center gap-2">
+            <select
+              id="pub-guideline" name="guideline"
+              value={guidelineOverride ?? pinnedGuideline ?? ''}
+              onChange={e => {
+                const v = e.target.value || null
+                setGuidelineOverride(v === pinnedGuideline ? null : v)
+              }}
+              className="flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm"
+            >
+              {(!pinnedGuideline || !KNOWN_GUIDELINES.includes(pinnedGuideline as typeof KNOWN_GUIDELINES[number])) && pinnedGuideline && (
+                <option value={pinnedGuideline}>{pinnedGuideline} (pinned)</option>
+              )}
+              {KNOWN_GUIDELINES.map(g => (
+                <option key={g} value={g}>{g}{g === pinnedGuideline ? ' (pinned)' : ''}</option>
+              ))}
+            </select>
+            {guidelineOverride && (
+              <button
+                type="button"
+                onClick={() => setGuidelineOverride(null)}
+                className="text-xs text-indigo-700 hover:underline"
+                data-action="reset-guideline"
+              >
+                Reset to pinned
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            {pinnedGuideline
+              ? guidelineOverride && guidelineOverride !== pinnedGuideline
+                ? <>Overriding the policy-pinned <strong>{pinnedGuideline}</strong>. The override is audited on create.</>
+                : <>Pinned by the publication type policy. Change here only if your study warrants a different checklist.</>
+              : 'No guideline pinned for this type — pick one that matches your study design.'}
+          </p>
         </div>
       )}
     </div>

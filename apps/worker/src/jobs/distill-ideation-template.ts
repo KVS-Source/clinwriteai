@@ -29,6 +29,7 @@ import {
   mergeGuidanceIntoSections,
   FORMAT_CONFIDENCE_TARGET,
 } from './template-distill-common.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
 interface DistillIdeationTemplatePayload {
@@ -68,6 +69,8 @@ async function parseWithClaude(args: {
   apiKey:      string
   docType:     string
   channelHint: string | null
+  tracker?:    ClaudeTracker
+  templateId?: string
 }): Promise<ParsedSection[]> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -109,6 +112,7 @@ async function parseWithClaude(args: {
 
   const userPrompt = `Extract the section outline from the attached ${args.docType} exemplar. Return the JSON object only.`
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_OUTPUT_TOKENS,
@@ -123,6 +127,13 @@ async function parseWithClaude(args: {
       },
     ],
   })
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'template', id: args.templateId ?? null },
+      intent: 'distill_idea_template_structure',
+    })
+  }
   const text = message.content.map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : '')).join('\n').trim()
   if (!text) throw new Error('Claude returned no text content')
   const parsed = parseSectionsResponse(text)
@@ -140,6 +151,8 @@ async function extractFormatRulesWithClaude(args: {
   apiKey:      string
   docType:     string
   channelHint: string | null
+  tracker?:    ClaudeTracker
+  templateId?: string
 }): Promise<Record<string, string>> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => { throw new Error('@anthropic-ai/sdk is not installed in apps/worker.') })
   const client = new Anthropic({ apiKey: args.apiKey })
@@ -170,6 +183,7 @@ async function extractFormatRulesWithClaude(args: {
     `5. Keep each section's rules short — prefer 3–8 lines over long prose.`,
   ].join('\n')
   const userPrompt = `Extract the per-section formatting rules from the attached ${args.docType} exemplar. Return the JSON object only.`
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_FORMAT_OUTPUT_TOKENS,
@@ -184,6 +198,13 @@ async function extractFormatRulesWithClaude(args: {
       },
     ],
   })
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'template', id: args.templateId ?? null },
+      intent: 'distill_idea_template_format_rules',
+    })
+  }
   const text = message.content.map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : '')).join('\n').trim()
   if (!text) throw new Error('Claude returned no text content (format extract)')
   const parsed = parseFormatRulesResponse(text)
@@ -198,6 +219,8 @@ async function refineFormatRulesWithClaude(args: {
   apiKey:      string
   docType:     string
   weakEntries: Array<{ sectionId: string; flags: string[]; currentRules: string }>
+  tracker?:    ClaudeTracker
+  templateId?: string
 }): Promise<Record<string, string>> {
   if (args.weakEntries.length === 0) return {}
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => { throw new Error('@anthropic-ai/sdk is not installed in apps/worker.') })
@@ -229,6 +252,7 @@ async function refineFormatRulesWithClaude(args: {
     `Include ONLY the ids listed above. Keep the ids verbatim.`,
   ].join('\n')
   const userPrompt = `Rewrite the weak sections listed above. Return the JSON object only.`
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_FORMAT_OUTPUT_TOKENS,
@@ -243,6 +267,13 @@ async function refineFormatRulesWithClaude(args: {
       },
     ],
   })
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'template', id: args.templateId ?? null },
+      intent: 'distill_idea_template_format_refine',
+    })
+  }
   const text = message.content.map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : '')).join('\n').trim()
   if (!text) throw new Error('Claude returned no text content (format refine)')
   const parsed = parseFormatRulesResponse(text)
@@ -268,10 +299,13 @@ async function runFormatValidationLoop(args: {
   docType:     string
   channelHint: string | null
   log:         { info(obj: object, msg: string): void }
+  tracker?:    ClaudeTracker
+  templateId?: string
 }): Promise<FormatLoopResult> {
   let rules = await extractFormatRulesWithClaude({
     pdfBytes: args.pdfBytes, sections: args.sections,
     model: args.model, apiKey: args.apiKey, docType: args.docType, channelHint: args.channelHint,
+    tracker: args.tracker, templateId: args.templateId,
   })
   const scoresBySection = new Map<string, number>()
   const flagsBySection  = new Map<string, string[]>()
@@ -302,6 +336,7 @@ async function runFormatValidationLoop(args: {
     }
     const refined = await refineFormatRulesWithClaude({
       pdfBytes: args.pdfBytes, sections: args.sections, model: args.model, apiKey: args.apiKey, docType: args.docType, weakEntries: weak,
+      tracker: args.tracker, templateId: args.templateId,
     })
     rules = { ...rules, ...refined }
     applyScores()
@@ -323,6 +358,8 @@ async function extractGuidanceWithClaude(args: {
   apiKey:      string
   docType:     string
   channelHint: string | null
+  tracker?:    ClaudeTracker
+  templateId?: string
 }): Promise<Record<string, ExtractedGuidance>> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => { throw new Error('@anthropic-ai/sdk is not installed in apps/worker.') })
   const client = new Anthropic({ apiKey: args.apiKey })
@@ -365,6 +402,7 @@ async function extractGuidanceWithClaude(args: {
     `Include ONLY ids listed above. Omit sections you have no guidance for (or set both fields to null).`,
   ].join('\n')
   const userPrompt = `Extract per-section instructions and guidance from the attached ${args.docType} template. Remember: null is the correct answer when the template does not explicitly annotate a section. Return the JSON object only.`
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: GUIDANCE_MAX_OUTPUT_TOKENS,
@@ -379,6 +417,13 @@ async function extractGuidanceWithClaude(args: {
       },
     ],
   })
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'template', id: args.templateId ?? null },
+      intent: 'distill_idea_template_guidance',
+    })
+  }
   const text = message.content.map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : '')).join('\n').trim()
   if (!text) throw new Error('Claude returned no text content (guidance extract)')
   const parsed = parseGuidanceResponse(text)
@@ -436,10 +481,21 @@ export const handleDistillIdeationTemplate: JobHandler<DistillIdeationTemplatePa
 
   const model = await resolveDraftModel(prisma, null)
 
+  // Cost tracker (migration 117). Records each Claude call this job makes —
+  // all 4 phases tag entityType='template' + entityId=templateId so the cost
+  // dashboard can total "cost to distill ideation template X" in one query.
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   actorId,
+    module:    'E',
+    intent:    'distill_idea_template',
+    tenantId:  null,
+  })
+
   // Phase 1 — structural outline.
   let sections: ParsedSection[]
   try {
-    sections = await parseWithClaude({ pdfBytes, model, apiKey, docType: template.docType, channelHint })
+    sections = await parseWithClaude({ pdfBytes, model, apiKey, docType: template.docType, channelHint, tracker, templateId })
   } catch (err) {
     log.warn({ err, templateId }, 'idea template parse: Claude structural call failed')
     return { status: 'failed', reason: 'ai_call_failed' }
@@ -458,6 +514,7 @@ export const handleDistillIdeationTemplate: JobHandler<DistillIdeationTemplatePa
     try {
       const loop = await runFormatValidationLoop({
         pdfBytes, sections, model, apiKey, docType: template.docType, channelHint, log,
+        tracker, templateId,
       })
       const { sections: mergedSections, merged } = mergeFormatRulesIntoSections(sections, loop.rules)
       sectionsSoFar = mergedSections
@@ -477,7 +534,7 @@ export const handleDistillIdeationTemplate: JobHandler<DistillIdeationTemplatePa
   let guidanceSummary: Report['guidance']
   if (sections.length > 0) {
     try {
-      const raw = await extractGuidanceWithClaude({ pdfBytes, sections, model, apiKey, docType: template.docType, channelHint })
+      const raw = await extractGuidanceWithClaude({ pdfBytes, sections, model, apiKey, docType: template.docType, channelHint, tracker, templateId })
       const gated = applyGuidanceGate(raw)
       const { sections: mergedSections, merged } = mergeGuidanceIntoSections(sectionsSoFar, gated.byId)
       sectionsSoFar = mergedSections

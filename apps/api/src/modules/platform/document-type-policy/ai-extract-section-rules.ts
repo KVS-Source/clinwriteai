@@ -15,6 +15,67 @@
 
 import type { PrismaClient } from '@prisma/client'
 
+/** Minimal inline AiCallRecord write (migration 117). Mirrors the gateway's
+ *  pricing + context-tier logic. Non-fatal — a failed record write must
+ *  not break a working AI call. */
+async function writeAiCallRecord(args: {
+  prisma:     PrismaClient
+  model:      string
+  actorId:    string
+  tenantId:   string | null
+  message:    { usage?: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null } | null }
+  latencyMs:  number
+  entityType: string
+  entityId:   string | null
+  intent:     string
+  module:     string
+}): Promise<void> {
+  const u = args.message.usage ?? null
+  const inputTokens      = u?.input_tokens                 ?? 0
+  const outputTokens     = u?.output_tokens                ?? 0
+  const cacheWriteTokens = u?.cache_creation_input_tokens  ?? 0
+  const cacheReadTokens  = u?.cache_read_input_tokens      ?? 0
+  const contextTier: 'le200k' | 'gt200k' = inputTokens > 200_000 ? 'gt200k' : 'le200k'
+
+  const card = await args.prisma.rateCardEntry.findFirst({
+    where: { model: args.model },
+  }).catch(() => null)
+  const toNum = (v: unknown): number => typeof v === 'number' ? v : (v && typeof (v as { toNumber?: () => number }).toNumber === 'function' ? (v as { toNumber: () => number }).toNumber() : Number(v ?? 0))
+  const inputPer1M       = toNum(card?.inputPer1M)
+  const outputPer1M      = toNum(card?.outputPer1M)
+  const cachedInputPer1M = toNum(card?.cachedInputPer1M)
+  const cacheWritePer1M  = card?.cacheWritePer1M != null ? toNum(card.cacheWritePer1M) : inputPer1M * 1.25
+  const cacheReadPer1M   = card?.cacheReadPer1M  != null ? toNum(card.cacheReadPer1M)  : cachedInputPer1M
+  const mult             = contextTier === 'gt200k' ? toNum(card?.extendedContextMultiplier ?? 1) : 1
+  const costUsd =
+    ((inputTokens      / 1_000_000) * inputPer1M      * mult) +
+    ((outputTokens     / 1_000_000) * outputPer1M     * mult) +
+    ((cacheWriteTokens / 1_000_000) * cacheWritePer1M) +
+    ((cacheReadTokens  / 1_000_000) * cacheReadPer1M)
+
+  await args.prisma.aiCallRecord.create({
+    data: {
+      tenantId:  args.tenantId,
+      actorId:   args.actorId,
+      module:    args.module,
+      intent:    args.intent,
+      model:     args.model,
+      inputTokens,
+      outputTokens,
+      cachedTokens:     cacheWriteTokens + cacheReadTokens,
+      cacheWriteTokens,
+      cacheReadTokens,
+      contextTier,
+      entityType: args.entityType,
+      entityId:   args.entityId,
+      costUsd,
+      latencyMs:  args.latencyMs,
+      limitDecision: 'allowed',
+      rateCardVersionId: card?.rateCardVersionId ?? null,
+    },
+  })
+}
+
 export type Severity = 'must' | 'should' | 'nice'
 
 export interface SectionRule {
@@ -128,6 +189,9 @@ export interface ExtractArgs {
   smePrompt: string
   model:     string
   apiKey:    string
+  actorId?:  string               // optional — enables AiCallRecord write
+  tenantId?: string | null
+  policyId?: string               // tagged on the AiCallRecord for slice-by-policy
 }
 
 export async function extractSectionRulesWithClaude(args: ExtractArgs): Promise<ExtractedPromptStructure> {
@@ -171,12 +235,30 @@ export async function extractSectionRulesWithClaude(args: ExtractArgs): Promise<
     throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/api.')
   })
   const client = new Anthropic({ apiKey: args.apiKey })
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_OUTPUT_TOKENS,
     system,
     messages: [{ role: 'user', content: [{ type: 'text', text: userPrompt }] }],
   })
+
+  // Record for cost tracking (migration 117). Non-fatal + only runs when
+  // the caller supplied actorId.
+  if (args.actorId) {
+    await writeAiCallRecord({
+      prisma:     args.prisma,
+      model:      args.model,
+      actorId:    args.actorId,
+      tenantId:   args.tenantId ?? null,
+      message,
+      latencyMs:  Date.now() - callStart,
+      entityType: 'ai_prompt',
+      entityId:   args.policyId ?? null,
+      intent:     'extract_section_rules',
+      module:     'platform',
+    }).catch(() => undefined)
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))

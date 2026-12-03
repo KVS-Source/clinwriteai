@@ -19,6 +19,7 @@ import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolveRegPolicyForDocument } from './regulatory-policy-prompt.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
 interface RegAiValidationPassPayload {
@@ -120,6 +121,8 @@ async function runLlmChecks(args: {
   sections:       Array<{ id: string; number: string; title: string; html: string }>
   sourcePdfs:     SourcePdfPayload[]
   aiInstructions: string | null
+  tracker?:       ClaudeTracker
+  regulatoryDocumentId?: string
 }): Promise<AiCheckFlag[]> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -172,12 +175,21 @@ async function runLlmChecks(args: {
     `Return the JSON array now.`,
   ].join('\n')
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
     system,
     messages: [{ role: 'user', content: [...pdfBlocks, { type: 'text', text: userPrompt }] }],
   })
+
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'regulatory_document', id: args.regulatoryDocumentId ?? null },
+      intent: 'reg_validation_pass',
+    })
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
@@ -289,6 +301,17 @@ export const handleAiValidationPassRegulatoryDocument: JobHandler<RegAiValidatio
         regBestPracticeRecordId:      doc.regBestPracticeRecordId,
       })
       const sourcePdfs = await loadSourcePdfs(prisma, doc.projectId, log)
+
+      const tracker = createClaudeTracker({
+        prisma, log,
+        actorId:   job.data.actorId,
+        module:    'D',
+        intent:    'reg_validation_pass',
+        tenantId:  project?.tenantId ?? null,
+        projectId: doc.projectId,
+        documentId: regulatoryDocumentId,
+      })
+
       const aiFlagged = await runLlmChecks({
         apiKey,
         model:           modelUsed,
@@ -297,6 +320,7 @@ export const handleAiValidationPassRegulatoryDocument: JobHandler<RegAiValidatio
         sections:        rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
         sourcePdfs,
         aiInstructions:  doc.aiInstructions?.trim() || null,
+        tracker, regulatoryDocumentId,
       })
       for (const flag of aiFlagged) {
         const bucket = flagsBySection.get(flag.sectionId)

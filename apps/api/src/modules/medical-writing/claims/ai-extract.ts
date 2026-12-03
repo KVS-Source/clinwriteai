@@ -18,6 +18,73 @@
 
 import type { PrismaClient } from '@prisma/client'
 
+/** Minimal inline AiCallRecord write (migration 117). This file lives in
+ *  apps/api; the worker's shared tracker (claude-tracked.ts) can't be
+ *  imported here without crossing the tsc rootDir boundary. Mirrors the
+ *  pricing + context-tier logic from the gateway. Non-fatal: a failed
+ *  record write must not break a working AI call. */
+async function writeAiCallRecord(args: {
+  prisma:     PrismaClient
+  model:      string
+  actorId:    string
+  tenantId:   string | null
+  message:    { usage?: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null } | null }
+  latencyMs:  number
+  entityType: string
+  entityId:   string | null
+  intent:     string
+  module:     string
+  documentId?: string | null
+}): Promise<void> {
+  const u = args.message.usage ?? null
+  const inputTokens      = u?.input_tokens                 ?? 0
+  const outputTokens     = u?.output_tokens                ?? 0
+  const cacheWriteTokens = u?.cache_creation_input_tokens  ?? 0
+  const cacheReadTokens  = u?.cache_read_input_tokens      ?? 0
+  const contextTier: 'le200k' | 'gt200k' = inputTokens > 200_000 ? 'gt200k' : 'le200k'
+
+  // Fetch the active rate card for this model (same pattern the gateway uses).
+  // Fall back to zero-cost if no card is available — rare, dev-only case.
+  const card = await args.prisma.rateCardEntry.findFirst({
+    where: { model: args.model },
+  }).catch(() => null)
+  const toNum = (v: unknown): number => typeof v === 'number' ? v : (v && typeof (v as { toNumber?: () => number }).toNumber === 'function' ? (v as { toNumber: () => number }).toNumber() : Number(v ?? 0))
+  const inputPer1M       = toNum(card?.inputPer1M)
+  const outputPer1M      = toNum(card?.outputPer1M)
+  const cachedInputPer1M = toNum(card?.cachedInputPer1M)
+  const cacheWritePer1M  = card?.cacheWritePer1M != null ? toNum(card.cacheWritePer1M) : inputPer1M * 1.25
+  const cacheReadPer1M   = card?.cacheReadPer1M  != null ? toNum(card.cacheReadPer1M)  : cachedInputPer1M
+  const mult             = contextTier === 'gt200k' ? toNum(card?.extendedContextMultiplier ?? 1) : 1
+  const costUsd =
+    ((inputTokens      / 1_000_000) * inputPer1M      * mult) +
+    ((outputTokens     / 1_000_000) * outputPer1M     * mult) +
+    ((cacheWriteTokens / 1_000_000) * cacheWritePer1M) +
+    ((cacheReadTokens  / 1_000_000) * cacheReadPer1M)
+
+  await args.prisma.aiCallRecord.create({
+    data: {
+      tenantId:  args.tenantId,
+      actorId:   args.actorId,
+      module:    args.module,
+      intent:    args.intent,
+      model:     args.model,
+      inputTokens,
+      outputTokens,
+      cachedTokens:     cacheWriteTokens + cacheReadTokens,
+      cacheWriteTokens,
+      cacheReadTokens,
+      contextTier,
+      entityType: args.entityType,
+      entityId:   args.entityId,
+      costUsd,
+      latencyMs:  args.latencyMs,
+      limitDecision: 'allowed',
+      documentId:    args.documentId ?? null,
+      rateCardVersionId: card?.rateCardVersionId ?? null,
+    },
+  })
+}
+
 export interface ExtractedClaim {
   claimText:  string
   sourceRef:  string              // 'SmPC §4.2', 'CSR v1.0 Table 14.2.1', 'Doi:10.1056/NEJMoa2201111', 'Label §3.1'
@@ -30,6 +97,8 @@ interface ExtractArgs {
   contentId: string
   model:     string
   apiKey:    string               // caller ensures AI is configured + key present
+  actorId?:  string               // optional — enables AiCallRecord write via tracker
+  tenantId?: string | null
 }
 
 const MAX_OUTPUT_TOKENS = 4_000
@@ -151,12 +220,31 @@ export async function extractClaimsWithClaude(args: ExtractArgs): Promise<Extrac
     throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/api.')
   })
   const client = new Anthropic({ apiKey })
+  const callStart = Date.now()
   const message = await client.messages.create({
     model,
     max_tokens: MAX_OUTPUT_TOKENS,
     system,
     messages: [{ role: 'user', content: [{ type: 'text', text: userPrompt }] }],
   })
+
+  // Record the call for cost tracking (migration 117). Non-fatal + fire-and-
+  // best-effort: a failed write must not break a working AI call. Only runs
+  // if the caller supplied actorId.
+  if (args.actorId) {
+    await writeAiCallRecord({
+      prisma, model,
+      actorId:    args.actorId,
+      tenantId:   args.tenantId ?? null,
+      message,
+      latencyMs:  Date.now() - callStart,
+      entityType: 'med_content',
+      entityId:   contentId,
+      intent:     'extract_claims',
+      module:     'C',
+      documentId: contentId,
+    }).catch(() => undefined)
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))

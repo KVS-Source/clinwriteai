@@ -28,6 +28,8 @@ import {
   type PubPolicyRowForAi,
 } from './pub-policy-prompt.js'
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { buildCachedPdfBlocks } from './source-blocks.js'
 import type { JobHandler } from './types.js'
 
 interface PubAiInitialDraftPayload {
@@ -101,6 +103,8 @@ async function draftWithClaude(args: {
   policy:         PubPolicyRowForAi | null
   sectionTemplateInstructions: string | null
   sectionTemplateGuidance:     string | null
+  tracker?:       ClaudeTracker
+  publicationId?: string
 }): Promise<string> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -154,15 +158,9 @@ async function draftWithClaude(args: {
     templateGuidanceBlock,
   ].filter(Boolean).join('\n')
 
-  const pdfBlocks = args.sourcePdfs.map(p => ({
-    type: 'document' as const,
-    source: {
-      type:       'base64' as const,
-      media_type: 'application/pdf' as const,
-      data:       p.bytes.toString('base64'),
-    },
-    title: p.title,
-  }))
+  // Cost-optimisation Commit E — cache the attached PDFs for 1h so every
+  // section call and the downstream validator cache-read the same prefix.
+  const pdfBlocks = buildCachedPdfBlocks(args.sourcePdfs, { cacheTtl: '1h' })
 
   const userPrompt = [
     `Draft section ${args.section.number} "${args.section.title}" of a ${args.docType}.`,
@@ -173,6 +171,7 @@ async function draftWithClaude(args: {
     'Return HTML only.',
   ].join('\n')
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_SECTION_OUTPUT_TOKENS,
@@ -187,6 +186,14 @@ async function draftWithClaude(args: {
       },
     ],
   })
+
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'publication', id: args.publicationId ?? null },
+      intent: 'draft_pub_section',
+    })
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
@@ -205,6 +212,8 @@ async function draftSection(args: {
   policy:         PubPolicyRowForAi | null
   sectionTemplateInstructions: string | null
   sectionTemplateGuidance:     string | null
+  tracker?:       ClaudeTracker
+  publicationId?: string
 }): Promise<{ contentHtml: string; engine: string }> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
   if (!apiKey) {
@@ -275,6 +284,20 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
     select: { tenantId: true },
   })
   const resolvedModel = await resolveDraftModel(prisma, project?.tenantId ?? null)
+
+  // Cost tracker (migration 117). One tracker shared across every section
+  // drafted on this run; each call tags entity 'publication' + publicationId
+  // so the dashboard totals cost-per-publication across the drafter + the
+  // downstream validator chained from here.
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   job.data.actorId,
+    module:    'B',
+    intent:    'draft_pub_section',
+    tenantId:  project?.tenantId ?? null,
+    projectId: job.data.projectId,
+    documentId: publicationId,
+  })
 
   const policy = await resolvePubPolicyForPublication(prisma, {
     docType,
@@ -360,6 +383,8 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,
         sectionTemplateGuidance:     sec.templateGuidance     ?? null,
+        tracker,
+        publicationId,
       })
       await prisma.publicationSectionContent.update({
         where: { id: sec.id },

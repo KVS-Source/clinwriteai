@@ -195,6 +195,18 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
       ipAddress: request.ip ?? null,
     })
 
+    // Text extraction (cost-optimisation Commit C, migration 118). Runs once
+    // per upload, populates document_uploads.extractedText so the drafter's
+    // source-blocks builder can prefer the column over re-parsing the blob
+    // on every section call. Hash-deduped inside the handler. Non-fatal —
+    // the upload succeeded; a failed enqueue just means source-blocks falls
+    // back to the on-the-fly parse path.
+    try {
+      await app.queue.enqueue('clinical.extract_upload_text', { uploadId: row.id }, { jobId: `extract-upload-text-${row.id}` })
+    } catch (err) {
+      app.log.warn({ err, uploadId: row.id }, 'document_upload_received: extract_upload_text enqueue failed (non-fatal)')
+    }
+
     return {
       uploadId: row.id,
       fileName: row.fileName,

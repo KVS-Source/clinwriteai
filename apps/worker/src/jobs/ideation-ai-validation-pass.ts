@@ -18,6 +18,8 @@ import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolveIdeationPolicyForArtefact } from './ideation-policy-prompt.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { buildCachedPdfBlocks } from './source-blocks.js'
 import type { JobHandler } from './types.js'
 
 interface IdeationAiValidationPassPayload {
@@ -120,6 +122,8 @@ async function runLlmChecks(args: {
   sections:       Array<{ id: string; number: string; title: string; html: string }>
   sourcePdfs:     SourcePdfPayload[]
   aiInstructions: string | null
+  tracker?:       ClaudeTracker
+  ideationArtefactId?: string
 }): Promise<AiCheckFlag[]> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -153,11 +157,9 @@ async function runLlmChecks(args: {
     `  - Section ids MUST match the ones in the drafted-sections block exactly.`,
   ].join('\n')
 
-  const pdfBlocks = args.sourcePdfs.map(p => ({
-    type: 'document' as const,
-    source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: p.bytes.toString('base64') },
-    title: p.title,
-  }))
+  // Mirrors the drafter's call shape so the validator cache-reads the
+  // attached-sources prefix (Commit E).
+  const pdfBlocks = buildCachedPdfBlocks(args.sourcePdfs, { cacheTtl: '1h' })
 
   const draftedBlock = args.sections.map(s =>
     `--- SECTION id=${s.id} · ${s.number} · ${s.title} ---\n${s.html || '(empty)'}`,
@@ -172,12 +174,21 @@ async function runLlmChecks(args: {
     `Return the JSON array now.`,
   ].join('\n')
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
     system,
     messages: [{ role: 'user', content: [...pdfBlocks, { type: 'text', text: userPrompt }] }],
   })
+
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'ideation_artefact', id: args.ideationArtefactId ?? null },
+      intent: 'idea_validation_pass',
+    })
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
@@ -295,6 +306,17 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
         ideationBestPracticeRecordId:      doc.ideationBestPracticeRecordId,
       })
       const sourcePdfs = project ? await loadSourcePdfs(prisma, project.projectId, log) : []
+
+      const tracker = createClaudeTracker({
+        prisma, log,
+        actorId:   job.data.actorId,
+        module:    'E',
+        intent:    'idea_validation_pass',
+        tenantId:  projectRow?.tenantId ?? null,
+        projectId: project?.projectId ?? null,
+        documentId: ideationArtefactId,
+      })
+
       const aiFlagged = await runLlmChecks({
         apiKey,
         model:           modelUsed,
@@ -303,6 +325,7 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
         sections:        rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
         sourcePdfs,
         aiInstructions:  doc.aiInstructions?.trim() || null,
+        tracker, ideationArtefactId,
       })
       for (const flag of aiFlagged) {
         const bucket = flagsBySection.get(flag.sectionId)

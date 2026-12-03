@@ -22,6 +22,8 @@ import {
   type IdeaPolicyRowForAi,
 } from './ideation-policy-prompt.js'
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
+import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { buildCachedPdfBlocks } from './source-blocks.js'
 import type { JobHandler } from './types.js'
 
 interface IdeationAiInitialDraftPayload {
@@ -84,6 +86,8 @@ async function draftWithClaude(args: {
   apiKey:         string
   aiInstructions: string | null
   policy:         IdeaPolicyRowForAi | null
+  tracker?:       ClaudeTracker
+  ideationArtefactId?: string
 }): Promise<string> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -132,15 +136,8 @@ async function draftWithClaude(args: {
     templateGuidanceBlock,
   ].filter(Boolean).join('\n')
 
-  const pdfBlocks = args.sourcePdfs.map(p => ({
-    type: 'document' as const,
-    source: {
-      type:       'base64' as const,
-      media_type: 'application/pdf' as const,
-      data:       p.bytes.toString('base64'),
-    },
-    title: p.title,
-  }))
+  // Cache the attached PDFs for 1h (Commit E).
+  const pdfBlocks = buildCachedPdfBlocks(args.sourcePdfs, { cacheTtl: '1h' })
 
   const userPrompt = [
     `Draft section ${args.section.number} "${args.section.title}" of a ${args.docType}.`,
@@ -151,6 +148,7 @@ async function draftWithClaude(args: {
     'Return HTML only.',
   ].join('\n')
 
+  const callStart = Date.now()
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_SECTION_OUTPUT_TOKENS,
@@ -159,6 +157,14 @@ async function draftWithClaude(args: {
       { role: 'user', content: [...pdfBlocks, { type: 'text', text: userPrompt }] },
     ],
   })
+
+  if (args.tracker) {
+    await args.tracker.record({
+      model: args.model, message, latencyMs: Date.now() - callStart,
+      entity: { type: 'ideation_artefact', id: args.ideationArtefactId ?? null },
+      intent: 'draft_idea_section',
+    })
+  }
 
   const text = message.content
     .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
@@ -175,6 +181,8 @@ async function draftSection(args: {
   model:          string
   aiInstructions: string | null
   policy:         IdeaPolicyRowForAi | null
+  tracker?:       ClaudeTracker
+  ideationArtefactId?: string
 }): Promise<{ contentHtml: string; engine: string }> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
   if (!apiKey) {
@@ -247,6 +255,17 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
     select: { tenantId: true },
   })
   const resolvedModel = await resolveDraftModel(prisma, project?.tenantId ?? null)
+
+  // Cost tracker (migration 117) — rolls up cost per ideation artefact.
+  const tracker = createClaudeTracker({
+    prisma, log,
+    actorId:   job.data.actorId,
+    module:    'E',
+    intent:    'draft_idea_section',
+    tenantId:  project?.tenantId ?? null,
+    projectId: job.data.projectId,
+    documentId: ideationArtefactId,
+  })
 
   const policy = await resolveIdeationPolicyForArtefact(prisma, {
     docType,
@@ -321,6 +340,8 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
         model:          resolvedModel,
         aiInstructions: doc.aiInstructions?.trim() || null,
         policy,
+        tracker,
+        ideationArtefactId,
       })
       await prisma.ideationArtefactSection.update({
         where: { id: sec.id },

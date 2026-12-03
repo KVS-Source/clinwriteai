@@ -3,7 +3,7 @@
 
 import Fastify, { type FastifyInstance } from 'fastify'
 import multipart from '@fastify/multipart'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthenticatedUser, Role } from '../../../auth/rbac.js'
 
 const state = vi.hoisted(() => ({ visible: 'all' as 'all' | Set<string>, text: 'Study report text.', ok: true }))
@@ -40,6 +40,7 @@ async function setup(s: Setup = {}) {
   const blobPut = vi.fn(async () => undefined)
   const blobGet = vi.fn(async () => ({ body: PDF, contentType: 'application/pdf' }))
   const append = vi.fn(async () => ({}))
+  const enqueue = vi.fn(async () => ({ jobId: 'job-1' }))
   const app = Fastify()
   app.decorate('prisma', {
     librarySection,
@@ -52,6 +53,7 @@ async function setup(s: Setup = {}) {
   } as never)
   app.decorate('audit', { append } as never)
   app.decorate('blob', { put: blobPut, get: blobGet } as never)
+  app.decorate('queue', { enqueue, schedule: vi.fn(async () => undefined), close: vi.fn(async () => undefined) } as never)
   app.decorateRequest('user', null)
   app.addHook('onRequest', async (req) => {
     (req as unknown as { user: AuthenticatedUser }).user = { id: 'u1', email: 'pm@x.io', role: s.role ?? 'pm', modules: ['A'], tenantId: 't1' }
@@ -60,7 +62,7 @@ async function setup(s: Setup = {}) {
   await app.register(libraryRoutes, { prefix: '/library' })
   await app.ready()
   current = app
-  return { app, created, updated, blobPut, blobGet, append }
+  return { app, created, updated, blobPut, blobGet, append, enqueue }
 }
 
 let current: FastifyInstance | null = null
@@ -213,6 +215,40 @@ describe('POST /library/upload', () => {
     expect(res.json().error).toBe('no_text')
     expect(t.blobPut).not.toHaveBeenCalled()
     expect(t.created).toHaveLength(0)
+  })
+
+  // Source distillation enqueue (cost-optimisation Commit M, 2026-12-03).
+  // Flag defaults OFF so the first two cases confirm we do not enqueue in
+  // the default state; the third flips the flag and expects the enqueue.
+  describe('source distillation enqueue', () => {
+    let flagBefore: string | undefined
+    beforeEach(() => { flagBefore = process.env.FEATURE_SOURCE_DISTILLATION })
+    afterEach(() => { if (flagBefore === undefined) delete process.env.FEATURE_SOURCE_DISTILLATION; else process.env.FEATURE_SOURCE_DISTILLATION = flagBefore })
+
+    it('does not enqueue when FEATURE_SOURCE_DISTILLATION is unset', async () => {
+      delete process.env.FEATURE_SOURCE_DISTILLATION
+      const t = await setup()
+      expect((await upload(t.app)).statusCode).toBe(201)
+      expect(t.enqueue).not.toHaveBeenCalled()
+    })
+
+    it('enqueues platform.distill_master_doc on PDF upload when the flag is on', async () => {
+      process.env.FEATURE_SOURCE_DISTILLATION = '1'
+      const t = await setup()
+      expect((await upload(t.app)).statusCode).toBe(201)
+      expect(t.enqueue).toHaveBeenCalledWith(
+        'platform.distill_master_doc',
+        { librarySectionId: 'new-1' },
+        { jobId: 'distill-master-doc-new-1' },
+      )
+    })
+
+    it('does not enqueue for a Word upload even when the flag is on (PDF only)', async () => {
+      process.env.FEATURE_SOURCE_DISTILLATION = '1'
+      const t = await setup()
+      expect((await upload(t.app, { name: 'Protocol v2.docx', type: DOCX_MIME })).statusCode).toBe(201)
+      expect(t.enqueue).not.toHaveBeenCalled()
+    })
   })
 })
 

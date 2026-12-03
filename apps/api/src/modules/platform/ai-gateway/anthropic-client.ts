@@ -14,7 +14,7 @@
 //     already has a `cachedTokens` column — we populate it from the sum
 //     of both. See docs/pivot-plan.md Arc 8.1.
 
-import type { ChatDocument, ChatImage, LlmClient } from './service.js'
+import type { CacheTtl, ChatDocument, ChatImage, LlmClient } from './service.js'
 
 // Anthropic vision caps (from their docs). Images exceeding these are
 // dropped with a note; the prompt still goes through.
@@ -42,7 +42,7 @@ export class AnthropicLlmClient implements LlmClient {
     if (!apiKey) throw new Error('AnthropicLlmClient requires an API key')
   }
 
-  async send(args: { model: string; prompt: string; maxOutputTokens?: number; images?: ChatImage[]; documents?: ChatDocument[] }) {
+  async send(args: { model: string; prompt: string; maxOutputTokens?: number; images?: ChatImage[]; documents?: ChatDocument[]; cacheable?: boolean; cacheTtl?: CacheTtl }) {
     // Lazy-load the SDK; a missing install surfaces as a clear message.
     const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
       throw new Error(
@@ -81,32 +81,53 @@ export class AnthropicLlmClient implements LlmClient {
     const skipNote = skipNotes.length > 0 ? `\n\n[Note: ${skipNotes.join('. ')}.]` : ''
 
     const hasAttachments = validImages.length > 0 || validDocs.length > 0
-    const content = !hasAttachments
-      ? (args.prompt + skipNote)
-      : [
-          ...validDocs.map(doc => ({
-            type: 'document' as const,
-            source: {
-              type: 'base64' as const,
-              media_type: 'application/pdf' as const,
-              data: doc.data.toString('base64'),
-            },
-          })),
-          ...validImages.map(img => ({
-            type: 'image' as const,
-            source: {
-              type: 'base64' as const,
-              media_type: img.mediaType.toLowerCase() as 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
-              data: img.data.toString('base64'),
-            },
-          })),
-          { type: 'text' as const, text: args.prompt + skipNote },
-        ]
+    // Cache-control helper — only emit the ttl field when non-default,
+    // Anthropic treats an omitted ttl as '5m'.
+    const cacheControl = args.cacheable
+      ? (args.cacheTtl && args.cacheTtl !== '5m'
+          ? { type: 'ephemeral' as const, ttl: args.cacheTtl }
+          : { type: 'ephemeral' as const })
+      : null
+
+    let content: string | Array<Record<string, unknown>>
+    if (!hasAttachments) {
+      // Text-only prompt: wrap in a text block when caching so we can
+      // attach cache_control. Otherwise keep the fast-path single string.
+      content = cacheControl
+        ? [{ type: 'text' as const, text: args.prompt + skipNote, cache_control: cacheControl }]
+        : args.prompt + skipNote
+    } else {
+      const blocks: Array<Record<string, unknown>> = [
+        ...validDocs.map(doc => ({
+          type: 'document' as const,
+          source: {
+            type: 'base64' as const,
+            media_type: 'application/pdf' as const,
+            data: doc.data.toString('base64'),
+          },
+        })),
+        ...validImages.map(img => ({
+          type: 'image' as const,
+          source: {
+            type: 'base64' as const,
+            media_type: img.mediaType.toLowerCase() as 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
+            data: img.data.toString('base64'),
+          },
+        })),
+        { type: 'text' as const, text: args.prompt + skipNote },
+      ]
+      // Cache applies to the whole prefix up to the marker — attach to
+      // the LAST block (the text prompt) so attachments + prompt cache
+      // together.
+      if (cacheControl) blocks[blocks.length - 1]!.cache_control = cacheControl
+      content = blocks
+    }
 
     const response = await client.messages.create({
       model: args.model || this.defaultModel,
       max_tokens: args.maxOutputTokens ?? 4096,
-      messages: [{ role: 'user', content }],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Anthropic's union types for cache_control-tagged blocks are not loose enough to accept Record<string, unknown>; we build the shape by hand above.
+      messages: [{ role: 'user', content: content as any }],
     })
 
     // Response content is an array of blocks; the common case is a single

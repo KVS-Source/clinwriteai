@@ -46,6 +46,12 @@ const EnvSchema = z.object({
   FEATURE_PRESENCE: z.coerce.boolean().default(true),
   // Expose /docs in production too (off by default — enable per environment).
   FEATURE_OPENAPI_DOCS: z.coerce.boolean().default(false),
+  // Source-distillation pipeline (migration 114, X-9). When ON, PM uploads
+  // that are tagged sourceKind='example' enqueue classify_source +
+  // distill_example at save-time, and the drafter preflight blocks when any
+  // example source is non-approved. Off by default across deployments — flip
+  // per tenant once the Author team is briefed on the review queue.
+  FEATURE_SOURCE_DISTILLATION: z.coerce.boolean().default(false),
 
   // Comma-separated list of enabled business modules (A|B|C|D|E).
   // Default 'A,B,C,D,E' — the 2026-10-06 pivot froze B/C/D/E to run

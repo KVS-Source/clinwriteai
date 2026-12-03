@@ -12,7 +12,7 @@ import {
   type SourceDocState,
   type SourceDocument,
 } from '../../api/documents'
-import { sourceCategoryLabel } from '../../utils/sourceCategories'
+import { useSourceCategories } from './useSourceCategories'
 import { SourceDetailPanel } from './SourceDetailPanel'
 
 const PAGE_SIZES = [10, 25, 50, 100] as const
@@ -335,6 +335,7 @@ function RowMenu({ label }: { label: string }) {
 
 function Row({ r, selected, onSelect, onOpenDoc }: { r: SourceDocument; selected: boolean; onSelect: () => void; onOpenDoc: (documentId: string) => void }) {
   const { t } = useTranslation()
+  const { label: sourceCategoryLabel } = useSourceCategories()
   const stMeta = STATE_STYLE_KEY[r.state]
   const scanMeta = SCAN_STYLE_KEY[r.virusScanStatus]
   const scanLabel = scanMeta ? t(`page.source_documents_tab.${scanMeta.labelKey}`) : r.virusScanStatus

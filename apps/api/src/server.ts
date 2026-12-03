@@ -264,6 +264,14 @@ async function buildServer() {
     await import('./modules/clinical-writing/document-templates/routes.js')
   await app.register(documentTemplatesRoutes, { prefix: '/document-templates' })
 
+  // Source distillation (migration 114, X-9) — Author review queue +
+  // wizard preflight + re-distill. When FEATURE_SOURCE_DISTILLATION=0
+  // every route returns 503 feature_off; when on, reads are open and
+  // approve / reject / re-distill writes gate to pm + contributor.
+  const { sourceDistillationRoutes } =
+    await import('./modules/clinical-writing/source-distillation/routes.js')
+  await app.register(sourceDistillationRoutes, { prefix: '/source-distillations' })
+
   // Document type policies — SME prompt + best-practice digest +
   // template / checklist / ICH links per doc type. Reads are open to
   // any authenticated caller (New Document wizard previews it);
@@ -377,6 +385,8 @@ async function buildServer() {
 
   const { documentsUploadRoutes } = await import('./modules/clinical-writing/documents/upload-routes.js')
   await app.register(documentsUploadRoutes, { prefix: '/projects' })
+  const { sourceCategoryRoutes } = await import('./modules/clinical-writing/documents/source-category-routes.js')
+  await app.register(sourceCategoryRoutes, { prefix: '/source-categories' })
   const { documentsSourceRoutes } = await import('./modules/clinical-writing/documents/source-routes.js')
   await app.register(documentsSourceRoutes, { prefix: '/projects' })
   const { documentsReferencesRoutes } = await import('./modules/clinical-writing/documents/references-routes.js')

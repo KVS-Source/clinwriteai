@@ -34,7 +34,7 @@ import { assignableUsersApi } from '../../api/raci'
 import { AssigneeCombobox, type AssigneeOption } from '../../components/raci/AssigneeCombobox'
 import { platformApi, type DocumentTypePolicy } from '../../platform/api/platformApi'
 import { useAiReadiness, isAiReady, AiReadinessBanner } from '../../platform/ai-readiness'
-import { sourceCategoryLabel } from '../../utils/sourceCategories'
+import { useSourceCategories } from './useSourceCategories'
 import { sourceCategoriesForDocType } from '../../utils/documentTypeSourceCategories'
 
 // Fallback used only when /document-templates hasn't responded yet or
@@ -88,6 +88,7 @@ export function NewDocumentForm({
   onCancel,
 }: Props) {
   const { t } = useTranslation()
+  const { options: sourceCategories, label: sourceCategoryLabel } = useSourceCategories()
   const qc = useQueryClient()
 
   const [step,                 setStep]                 = useState<Step>(1)
@@ -101,9 +102,6 @@ export function NewDocumentForm({
   const [categoryFilter,       setCategoryFilter]       = useState<string>('all')
   const [roleFilter,           setRoleFilter]           = useState<'all' | SourceRole>('all')
   const [sourceSearch,         setSourceSearch]         = useState('')
-  // What each chosen source is for: evidence (this study's facts) or example (structure and wording only).
-  // Unset = the suggestion: example when the upload check found it looks like a sample, else evidence.
-  const [roles,                setRoles]                = useState<Record<string, SourceRole>>({})
   // Optional AI cost limit, in the install's currency (only when the policy shows the cost estimate).
   const [costLimit,            setCostLimit]            = useState('')
   // Step 4 — every new document is drafted by AI from its sources (CW-056: there is
@@ -145,9 +143,9 @@ export function NewDocumentForm({
   const allSources = sourcePage?.items ?? []
   const sources = useMemo(() => allSources.filter(aiCanRead), [allSources])
   const hiddenNonPdfCount = allSources.length - sources.length
-  // The writer's pick here; else the role chosen when the file was saved to the library; else a guess from the file.
+  // What each source is for: evidence (this study's facts) or example (structure and wording only).
+  // Set only when the file is uploaded; older uploads without one fall back to a guess from the file.
   const roleOf = (id: string): SourceRole => {
-    if (roles[id]) return roles[id]
     const check = sources.find(s => s.id === id)?.check
     return check?.sourceRole ?? (check?.looksLikeExample ? 'example' : 'evidence')
   }
@@ -176,10 +174,8 @@ export function NewDocumentForm({
     && (categoryFilter === 'all' || s.category === categoryFilter)
     && (roleFilter === 'all' || roleOf(s.id) === roleFilter)
     && (!term || `${s.title} ${s.fileName}`.toLowerCase().includes(term)))
-  const categoryOptions = useMemo(
-    () => [...new Set(sources.map(s => s.category))].sort((a, b) => sourceCategoryLabel(a).localeCompare(sourceCategoryLabel(b))),
-    [sources],
-  )
+  // The picked source type has no file in this project's library at all, as opposed to none passing the other filters.
+  const categoryHasNoUploads = categoryFilter !== 'all' && !allSources.some(s => s.category === categoryFilter)
   // "Select all" acts on the rows on screen only; picks hidden by a filter stay picked.
   const visibleSelectedCount = filteredSources.filter(s => sourceIds.includes(s.id)).length
   const allVisibleSelected = filteredSources.length > 0 && visibleSelectedCount === filteredSources.length
@@ -312,6 +308,21 @@ export function NewDocumentForm({
   })
   const costLimitAmount = Number(costLimit)
   const costLimitValid = costLimit.trim() === '' || (Number.isFinite(costLimitAmount) && costLimitAmount > 0)
+
+  // Source distillation preflight (migration 114, X-9). When FEATURE_SOURCE_DISTILLATION
+  // is on server-side, this lists every example source on the project whose distillation
+  // is not yet approved. We surface the list as a step-4 warning so the author sees it
+  // before Create fires; the submit button text is adjusted ("Create anyway…") to make
+  // the one-way-door cost explicit. Feature off → 503, swallowed → empty held → no banner.
+  const distillationPreflight = useQuery({
+    queryKey: ['source-distillation-preflight', projectId],
+    queryFn:  () => platformApi.sourceDistillationPreflight(projectId),
+    enabled:  step === 4 && aiReady,
+    staleTime: 30_000,
+    retry:    false,
+  })
+  const preflightHeld = distillationPreflight.data?.held ?? []
+  const preflightBlocking = aiReady && preflightHeld.length > 0
 
   const create = useMutation({
     mutationFn: () => {
@@ -516,7 +527,7 @@ export function NewDocumentForm({
 
             {sources.length > 0 && (
               <div className="flex flex-col gap-2">
-                {/* Always one row. Each dropdown is sized to show its own label in full ("Document type", "Source Role");
+                {/* Always one row. Each dropdown is sized to show its own label in full ("Source type", "Source Role");
                     the search takes the rest, so it is the one that grows or shrinks as the panel is dragged. */}
                 <div className="flex gap-2" data-source-filters>
                   <input
@@ -539,7 +550,8 @@ export function NewDocumentForm({
                     data-field="source-category"
                   >
                     <option value="all">{t('page.new_document.document_type_filter')}</option>
-                    {categoryOptions.map(c => <option key={c} value={c}>{sourceCategoryLabel(c)}</option>)}
+                    {/* Every source type the upload form offers, whether or not this project has a file of it. */}
+                    {sourceCategories.map(c => <option key={c.key} value={c.key}>{sourceCategoryLabel(c.key)}</option>)}
                   </select>
                   <select
                     value={roleFilter}
@@ -592,6 +604,8 @@ export function NewDocumentForm({
                 <p className="text-[12px] text-slate-600">
                   {sources.length === 0
                     ? t('page.new_document.no_sources_library')
+                    : categoryHasNoUploads
+                      ? t('page.new_document.no_documents_uploaded')
                     : showSuggestedOnly
                       ? t('page.new_document.no_suggested_sources')
                       : t('page.new_document.no_sources_match')}
@@ -606,7 +620,6 @@ export function NewDocumentForm({
                     selected={sourceIds.includes(src.id)}
                     role={roleOf(src.id)}
                     onToggle={() => toggleSource(src.id)}
-                    onRole={role => setRoles(cur => ({ ...cur, [src.id]: role }))}
                   />
                 ))}
               </div>
@@ -705,6 +718,33 @@ export function NewDocumentForm({
               </p>
             </div>
 
+            {/* Source-distillation preflight (migration 114, X-9). When one or more
+                example sources on this project are awaiting Author review (or have
+                never been distilled), the drafter will still run — but it will treat
+                those sources as plain PDFs and the result may bleed facts across
+                sections. There is no way to attach sources to this document after
+                drafting today, so the author should decide now: wait for approval,
+                or proceed knowing the quality cost. */}
+            {preflightBlocking && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-[12px] text-slate-800" data-distillation-preflight="held">
+                <p className="font-semibold text-amber-900">
+                  {preflightHeld.length} example source{preflightHeld.length === 1 ? '' : 's'} on this project {preflightHeld.length === 1 ? 'is' : 'are'} not yet approved for AI drafting:
+                </p>
+                <ul className="mt-2 ml-4 list-disc">
+                  {preflightHeld.map(h => (
+                    <li key={h.id ?? h.originalFileName}>
+                      <span className="font-mono text-[11px]">{h.originalFileName}</span>
+                      {' — '}
+                      <span className="rounded bg-amber-200 px-1 text-[10px] font-semibold uppercase tracking-widest text-amber-900">{h.status}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2">
+                  You can proceed anyway, but the drafter will skip these sources — expect gaps or style drift. There is currently no way to re-draft with newly-approved sources on this document (you would need to start a new one). Visit <a className="font-semibold text-amber-900 underline" href="/master-library/distillations" target="_blank" rel="noreferrer">Master Library → Distillations</a> to review them first.
+                </p>
+              </div>
+            )}
+
             {/* Author's prompt to the AI drafter — optional by default,
                 but policy.requirements.requirePurpose makes it a gate
                 on the Create button. The field itself renders the same;
@@ -785,9 +825,15 @@ export function NewDocumentForm({
               key="wizard-create"
               type="submit"
               disabled={!canSubmit}
-              className="rounded-md bg-blue-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+              data-distillation-held={preflightBlocking || undefined}
+              className={`rounded-md px-4 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300 ${preflightBlocking ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+              title={preflightBlocking ? `Proceeding will skip ${preflightHeld.length} unapproved example source${preflightHeld.length === 1 ? '' : 's'} during drafting.` : undefined}
             >
-              {create.isPending ? t('page.new_document.creating') : t('page.new_document.create_with_ai')}
+              {create.isPending
+                ? t('page.new_document.creating')
+                : preflightBlocking
+                  ? `Create anyway — skip ${preflightHeld.length} held example${preflightHeld.length === 1 ? '' : 's'}`
+                  : t('page.new_document.create_with_ai')}
             </button>
           )}
         </div>
@@ -809,15 +855,15 @@ function aiCanRead(src: SourceDocument): boolean {
   return type === 'application/pdf' || ['pdf', 'docx', 'txt', 'csv', 'md'].includes(ext) || type.startsWith('text/')
 }
 
-/** One source in step 2: pick it, and say whether it is this study's evidence or only an example. */
-function SourcePickRow({ src, selected, role, onToggle, onRole }: {
+/** One source in step 2: pick it. Its Source Role (evidence / example) is shown read-only — it is set at upload. */
+function SourcePickRow({ src, selected, role, onToggle }: {
   src: SourceDocument
   selected: boolean
   role: SourceRole
   onToggle: () => void
-  onRole: (role: SourceRole) => void
 }) {
   const { t } = useTranslation()
+  const { label: sourceCategoryLabel } = useSourceCategories()
   return (
     <div
       className={`rounded-md border p-2.5 ${selected ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white hover:border-slate-300'}`}
@@ -828,51 +874,27 @@ function SourcePickRow({ src, selected, role, onToggle, onRole }: {
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-slate-900">{src.title}</span>
-            {/* Its Source Role, visible without selecting it (once selected, the toggle below shows and changes it). */}
-            {!selected && (
-              <span
-                className={`flex-none rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                  role === 'evidence' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-700'
-                }`}
-                title={t(`page.new_document.role_${role}_hint`)}
-                data-source-role-badge={role}
-              >
-                {t(`page.new_document.role_${role}`)}
-              </span>
-            )}
+            {/* Its Source Role — set when the file was uploaded, not changeable here. */}
+            <span
+              className={`flex-none rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                role === 'evidence' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-700'
+              }`}
+              title={t(`page.new_document.role_${role}_hint`)}
+              data-source-role-badge={role}
+            >
+              {t(`page.new_document.role_${role}`)}
+            </span>
           </span>
           <span className="block truncate text-[11px] text-slate-500">
             {sourceCategoryLabel(src.category)} · {src.fileName}
           </span>
-          {src.check?.looksLikeExample && (
+          {src.check?.looksLikeExample && !src.check.sourceRole && (
             <span className="mt-0.5 block text-[11px] text-amber-700" data-looks-like-example>
               {t('page.new_document.looks_like_example', { reason: src.check.exampleReason ?? '' }).trim()}
             </span>
           )}
         </span>
       </label>
-      {selected && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 pl-6" role="radiogroup" aria-label={t('page.new_document.role_label', { title: src.title })}>
-          {(['evidence', 'example'] as const).map(r => (
-            <button
-              key={r}
-              type="button"
-              role="radio"
-              aria-checked={role === r}
-              onClick={() => onRole(r)}
-              data-source-role={r}
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                role === r
-                  ? r === 'evidence' ? 'border-blue-600 bg-blue-600 text-white' : 'border-amber-500 bg-amber-500 text-white'
-                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              {t(`page.new_document.role_${r}`)}
-            </button>
-          ))}
-          <span className="text-[11px] text-slate-500">{t(`page.new_document.role_${role}_hint`)}</span>
-        </div>
-      )}
     </div>
   )
 }

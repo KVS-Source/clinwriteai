@@ -21,7 +21,7 @@ import { z } from 'zod'
 import { requireAuth } from '../../../auth/rbac.js'
 import { actorCanChangeSource, actorCanUploadSources, actorCanViewSources, SOURCE_EDIT_FORBIDDEN, SOURCE_VIEW_FORBIDDEN } from '../../platform/document-raci/access.js'
 import { fileCheckOf } from './source-check.js'
-import { SOURCE_CATEGORY_LABEL, suggestSourceCategory, type SourceCategory } from './source-categories.js'
+import { sourceCategoryLabels, suggestSourceCategory } from './source-categories.js'
 
 const SORT_KEYS = ['title', 'file', 'category', 'state', 'scan', 'usedIn', 'size', 'uploaded'] as const
 type SortKey = (typeof SORT_KEYS)[number]
@@ -185,7 +185,7 @@ export const documentsSourceRoutes: FastifyPluginAsync = async (app) => {
         fileSizeBytes: r.fileSizeBytes,
         contentType: r.contentType,
         previewable: isPreviewable(r.contentType, r.fileName),
-        category: r.sourceCategory ?? guess!.category,
+        category: r.sourceCategory ?? guess!.category ?? 'other',
         categorySource: r.sourceCategory ? ('set' as const) : ('detected' as const),
         origin: r.origin,
         version: r.version,
@@ -206,9 +206,10 @@ export const documentsSourceRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const needle = q?.toLowerCase()
+    const labels: Record<string, string> = needle ? await sourceCategoryLabels(app.prisma, request.user!.tenantId) : {}
     const filtered = all.filter(r =>
       (state === 'all' || r.state === state) &&
-      (!needle || [r.title, r.fileName, r.origin ?? '', r.category, SOURCE_CATEGORY_LABEL[r.category as SourceCategory] ?? '', ...r.usedIn.map(d => d.title), r.uploadedBy.name ?? '', r.uploadedBy.email ?? '']
+      (!needle || [r.title, r.fileName, r.origin ?? '', r.category, labels[r.category] ?? '', ...r.usedIn.map(d => d.title), r.uploadedBy.name ?? '', r.uploadedBy.email ?? '']
         .some(s => s.toLowerCase().includes(needle))),
     )
 

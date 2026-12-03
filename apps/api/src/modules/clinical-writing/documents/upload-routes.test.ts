@@ -77,7 +77,7 @@ describe('suggestSourceCategory', () => {
     expect(suggestSourceCategory(name).category).toBe(category)
   })
 
-  it('falls back to other with zero confidence instead of guessing protocol', () => {
-    expect(suggestSourceCategory('random-export.pdf')).toEqual({ category: 'other', confidence: 0 })
+  it('suggests nothing, with zero confidence, instead of guessing protocol', () => {
+    expect(suggestSourceCategory('random-export.pdf')).toEqual({ category: null, confidence: 0 })
   })
 })

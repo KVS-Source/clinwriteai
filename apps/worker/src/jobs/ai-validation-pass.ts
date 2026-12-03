@@ -56,6 +56,10 @@ interface AiValidationPassPayload {
   assigneeId:      string
   actorId:         string
   iteration:       number
+  /** Cost-optimisation Commit F. When true, the LLM check is submitted via
+   *  Anthropic's Batch API (~50% off). Set by the clinical.ai_validation_pass_batch
+   *  queue handler (ai-validation-pass-batch.ts); off for the sync queue. */
+  useBatchApi?:    boolean
   // The draft run this pass belongs to (ai-initial-draft.ts): part of the chain's job ids, so a resumed run's jobs
   // are never dropped as duplicates of an earlier run's.
   run?:            string
@@ -237,6 +241,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         aiInstructions,
         factSheet: asFactSheet(docRow?.factSheet),
         tracker, documentId,
+        useBatchApi: job.data.useBatchApi === true,
+        log,
       })
       for (const flag of aiFlagged) {
         const bucket = flagsBySection.get(flag.sectionId)
@@ -512,6 +518,10 @@ async function runLlmChecks(args: {
   /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
   tracker?: ClaudeTracker
   documentId?: string
+  /** Submit via Anthropic's Batch API (~50% off) + poll for completion.
+   *  Cost-optimisation Commit F. Default false (sync call). */
+  useBatchApi?: boolean
+  log?: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void }
 }): Promise<{ flags: AiCheckFlag[]; inputTokens: number; outputTokens: number }> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
@@ -569,34 +579,41 @@ async function runLlmChecks(args: {
     `Return the JSON array of sections that need revision.`,
   ].join('\n')
 
-  const callStart = Date.now()
-  const message = await client.messages.create({
+  const params = {
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
     system,
     messages: [
       {
-        role: 'user',
+        role: 'user' as const,
         content: [
           ...blocks,
-          { type: 'text', text: userPrompt },
+          { type: 'text' as const, text: userPrompt },
         ],
       },
     ],
-  })
+  }
+
+  const callStart = Date.now()
+  const message = args.useBatchApi
+    ? await submitBatchAndPoll(client, params, args.log)
+    : await client.messages.create(params)
 
   if (args.tracker) {
     await args.tracker.record({
       model: args.model, message, latencyMs: Date.now() - callStart,
       entity: { type: 'validation_pass', id: args.documentId ?? null },
-      intent: 'validation_pass',
+      intent: args.useBatchApi ? 'validation_pass_batch' : 'validation_pass',
     })
   }
-  const { inputTokens } = inputUsage(message.usage)
-  const outputTokens = typeof (message.usage?.output_tokens) === 'number' ? message.usage.output_tokens : 0
+  // Batch-API shape has `usage: ... | null` where the sync shape has
+  // `usage | undefined`. Coerce for inputUsage's narrower signature.
+  const usage = message.usage ?? undefined
+  const { inputTokens } = inputUsage(usage)
+  const outputTokens = typeof (usage?.output_tokens) === 'number' ? usage.output_tokens : 0
 
   const text = message.content
-    .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
+    .map((b: { type: string; text?: string }) => (b.type === 'text' ? (b.text ?? '') : ''))
     .join('\n')
     .trim()
   if (!text) return { flags: [], inputTokens, outputTokens }
@@ -624,6 +641,77 @@ async function runLlmChecks(args: {
   }
   return { flags: out, inputTokens, outputTokens }
 }
+
+// ────────────────────────────────────────────────────────────────────────
+// Batch API submission + polling (cost-optimisation Commit F).
+//
+// Submits a single-request batch (~50% off), polls every BATCH_POLL_MS up
+// to BATCH_MAX_POLL_MS (30 min), then fetches the result. Returns the
+// SAME Anthropic Message shape the sync path returns, so the rest of
+// runLlmChecks is unchanged. Throws on timeout or batch-level failure —
+// the caller logs + treats as critique-skipped (the deterministic checks
+// still ran before this function was called).
+const BATCH_POLL_MS     = 30_000
+const BATCH_MAX_POLL_MS = 30 * 60 * 1000
+
+interface BatchMessageShape {
+  content: Array<{ type: string; text?: string }>
+  usage?:  { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null } | null
+}
+interface AnthropicClientForBatch {
+  messages: {
+    create: (params: unknown) => Promise<unknown>
+    batches: {
+      create:   (params: unknown) => Promise<{ id: string; processing_status: string }>
+      retrieve: (id: string) => Promise<{ id: string; processing_status: string }>
+      results:  (id: string) => Promise<AsyncIterable<BatchResultLine>>
+    }
+  }
+}
+interface BatchResultLine {
+  custom_id: string
+  result:    {
+    type:    'succeeded' | 'errored' | 'canceled' | 'expired'
+    message?: BatchMessageShape
+    error?:   { type: string; message: string }
+  }
+}
+
+async function submitBatchAndPoll(
+  client: unknown,
+  params: Record<string, unknown>,
+  log?:    { info(obj: object, msg: string): void; warn(obj: object, msg: string): void },
+): Promise<BatchMessageShape> {
+  const c = client as AnthropicClientForBatch
+  const customId = `validation-${Date.now()}`
+  const batch = await c.messages.batches.create({
+    requests: [{ custom_id: customId, params }],
+  })
+  log?.info({ batchId: batch.id, customId }, 'ai_validation_pass: batch submitted')
+
+  // Poll until done or cap hit.
+  const deadline = Date.now() + BATCH_MAX_POLL_MS
+  let status = batch.processing_status
+  while (status !== 'ended') {
+    if (Date.now() > deadline) {
+      throw new Error(`batch_timeout_after_${Math.round(BATCH_MAX_POLL_MS / 60_000)}min`)
+    }
+    await new Promise(r => setTimeout(r, BATCH_POLL_MS))
+    const latest = await c.messages.batches.retrieve(batch.id)
+    status = latest.processing_status
+  }
+
+  // Pull the single result that matches our custom_id.
+  const stream = await c.messages.batches.results(batch.id)
+  for await (const line of stream) {
+    if (line.custom_id !== customId) continue
+    if (line.result.type === 'succeeded' && line.result.message) return line.result.message
+    throw new Error(`batch_request_${line.result.type}: ${line.result.error?.message ?? 'no message'}`)
+  }
+  throw new Error('batch_result_missing_for_custom_id')
+}
+
+export const __test__ = { submitBatchAndPoll, BATCH_POLL_MS, BATCH_MAX_POLL_MS }
 
 /** Section numbers the document's build plan keeps out of AI drafting (main headings, code-built); empty without a plan. */
 async function sectionsNotDraftedByAi(

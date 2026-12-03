@@ -417,6 +417,36 @@ function AssociationsPanel({
     onError:   (err: unknown) => { setActionError(errMessage(err, 'Save failed')); setActionInfo(null) },
   })
 
+  // Migration 122 parity — these mirror DocumentTypePolicies' single-field
+  // save mutations so each toggle saves independently.
+  const saveReferenceStyle = useMutation({
+    mutationFn: (referenceStyle: 'numbered' | 'author_year') =>
+      platformApi.updatePublicationTypePolicy(policy.docType, { referenceStyle }),
+    onSuccess: () => { setActionInfo('Reference style saved.'); setActionError(null); onChanged() },
+    onError:   (err: unknown) => { setActionError(errMessage(err, 'Save failed')); setActionInfo(null) },
+  })
+
+  const saveCostEstimate = useMutation({
+    mutationFn: (costEstimateEnabled: boolean) =>
+      platformApi.updatePublicationTypePolicy(policy.docType, { costEstimateEnabled }),
+    onSuccess: () => { setActionInfo('Cost estimate setting saved.'); setActionError(null); onChanged() },
+    onError:   (err: unknown) => { setActionError(errMessage(err, 'Save failed')); setActionInfo(null) },
+  })
+
+  const saveCostLimit = useMutation({
+    mutationFn: (costLimitEnabled: boolean) =>
+      platformApi.updatePublicationTypePolicy(policy.docType, { costLimitEnabled }),
+    onSuccess: () => { setActionInfo('Cost limit setting saved.'); setActionError(null); onChanged() },
+    onError:   (err: unknown) => { setActionError(errMessage(err, 'Save failed')); setActionInfo(null) },
+  })
+
+  const saveGuidelinePins = useMutation({
+    mutationFn: (keys: string[]) =>
+      platformApi.updatePublicationTypePolicy(policy.docType, { guidelineKeys: keys }),
+    onSuccess: () => { setActionInfo('Reporting guideline pins saved.'); setActionError(null); onChanged() },
+    onError:   (err: unknown) => { setActionError(errMessage(err, 'Save failed')); setActionInfo(null) },
+  })
+
   const onRetire = () => {
     const reason = window.prompt('Reason for retiring this policy (goes on the audit trail):', '')
     if (!reason || !reason.trim()) return
@@ -494,6 +524,75 @@ function AssociationsPanel({
         disabled={saveRequirements.isPending}
         onChange={next => saveRequirements.mutate(next)}
       />
+
+      <GuidelinePinsPicker
+        policy={policy}
+        onSave={keys => saveGuidelinePins.mutate(keys)}
+        saving={saveGuidelinePins.isPending}
+      />
+
+      <section className="rounded-md border border-slate-200 bg-white p-3" data-section="reference-style">
+        <h3 className="text-[13px] font-semibold text-slate-900">Reference style</h3>
+        <p className="mt-1 text-[12px] text-slate-500">
+          How the AI drafter&rsquo;s references are cited when the References section is built. Only references found in the evidence sources are listed.
+        </p>
+        <div className="mt-2 flex gap-4 text-[12px] text-slate-800" role="radiogroup" aria-label="Reference style">
+          {([['numbered', 'Numbered: [1], listed in order of first use'], ['author_year', 'Author-year: (Smith 2021), listed alphabetically']] as const).map(([value, label]) => (
+            <label key={value} className="flex items-center gap-1.5">
+              <input
+                type="radio"
+                name={`pub-reference-style-${policy.docType}`}
+                checked={(policy.referenceStyle ?? 'numbered') === value}
+                disabled={saveReferenceStyle.isPending}
+                onChange={() => saveReferenceStyle.mutate(value)}
+                data-reference-style={value}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-md border border-slate-200 bg-white p-3" data-section="cost-estimate">
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={policy.costEstimateEnabled ?? false}
+            disabled={saveCostEstimate.isPending}
+            onChange={e => saveCostEstimate.mutate(e.currentTarget.checked)}
+            data-field="cost-estimate-enabled"
+          />
+          <span>
+            <span className="block text-[13px] font-semibold text-slate-900">Show the estimated AI cost in the New Publication wizard</span>
+            <span className="block text-[12px] text-slate-500">
+              When authors create a publication of this type, surface the estimated drafting cost on the review step. Off by default.
+            </span>
+          </span>
+        </label>
+      </section>
+
+      <section className="rounded-md border border-slate-200 bg-white p-3" data-section="cost-limit">
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={policy.costLimitEnabled ?? false}
+            disabled={saveCostLimit.isPending}
+            onChange={e => saveCostLimit.mutate(e.currentTarget.checked)}
+            data-field="cost-limit-enabled"
+          />
+          <span>
+            <span className="block text-[13px] font-semibold text-slate-900">Allow an AI cost limit at New Publication</span>
+            <span className="block text-[12px] text-slate-500">
+              When creating a publication, the project manager may set a hard cost limit. A draft that reaches the limit pauses
+              and the project managers are notified; a PM raises the limit in AI Debug and continues the draft. Off by default.
+            </span>
+          </span>
+        </label>
+      </section>
+
+      <PubBuildPlanCard plan={policy.buildPlan ?? null} source={policy.buildPlanSource ?? null} />
 
       <footer className="mt-2 flex items-center justify-between border-t border-slate-200 pt-3">
         <p className="font-mono text-[10px] text-slate-400">
@@ -909,3 +1008,101 @@ function BpSection({
 
 // BP removed from the admin UI — functions retained as read-only legacy for a potential future re-introduction.
 void ChipBp; void BpSection;
+
+// ---- migration 122 parity helpers --------------------------------------
+
+/** Multi-value reporting-guideline picker — EQUATOR / ICMJE slugs from
+ *  the static catalogue (no API fetch; the list is stable per product).
+ *  Empty picked array → resolver falls back to the legacy single
+ *  `guidelineKey`, so saving an empty pin here is a valid "no additional
+ *  guidelines" signal. */
+function GuidelinePinsPicker({
+  policy, onSave, saving,
+}: {
+  policy: PolicyEnriched
+  onSave: (keys: string[]) => void
+  saving: boolean
+}) {
+  const current = useMemo(
+    () => (policy.guidelineKeys && policy.guidelineKeys.length > 0
+            ? policy.guidelineKeys
+            : (policy.guidelineKey ? [policy.guidelineKey] : [])),
+    [policy.guidelineKeys, policy.guidelineKey],
+  )
+  const [picked, setPicked] = useState<string[]>(current)
+  useEffect(() => { setPicked(current) }, [current])
+
+  const toggle = (key: string, checked: boolean) => {
+    setPicked(prev => checked
+      ? (prev.includes(key) ? prev : [...prev, key])
+      : prev.filter(k => k !== key))
+  }
+
+  const dirty = picked.length !== current.length
+             || picked.some((k, i) => k !== current[i])
+
+  return (
+    <section className="rounded-md border border-slate-200 bg-white p-3" data-section="guideline-pins">
+      <h3 className="text-[13px] font-semibold text-slate-900">Reporting guideline pins</h3>
+      <p className="mt-1 text-[12px] text-slate-500">
+        Which EQUATOR / ICMJE checklists the AI drafter answers to. Pin more than one when a
+        manuscript sits across two (e.g.&nbsp;CONSORT + ICMJE for an RCT). Empty → the drafter
+        falls back to the single Reporting guideline above.
+      </p>
+      <div className="mt-2 grid grid-cols-1 gap-1 text-[12px] text-slate-800 sm:grid-cols-2">
+        {GUIDELINE_OPTIONS.map(g => (
+          <label key={g.value} className="flex items-start gap-1.5">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={picked.includes(g.value)}
+              onChange={e => toggle(g.value, e.currentTarget.checked)}
+              data-guideline-key={g.value}
+            />
+            <span>{g.label}</span>
+          </label>
+        ))}
+      </div>
+      <div className="mt-2 flex justify-end">
+        <button
+          type="button"
+          onClick={() => onSave(picked)}
+          disabled={!dirty || saving}
+          className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          data-action="save-guideline-pins"
+        >
+          {saving ? 'Saving…' : 'Save pins'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/** Read-only build-plan card. The plan arrives through a signed policy
+ *  package (Admin → Licensing); there is no in-app editor. */
+function PubBuildPlanCard({ plan, source }: { plan: unknown; source: unknown }) {
+  const src = source && typeof source === 'object'
+    ? source as { packageId?: string; packageVersion?: number; importedAt?: string }
+    : null
+  return (
+    <section className="rounded-md border border-slate-200 bg-white p-3" data-section="build-plan">
+      <h3 className="text-[13px] font-semibold text-slate-900">AI build plan</h3>
+      {!plan ? (
+        <p className="mt-1 text-[12px] text-slate-500">
+          No build plan: the AI drafts every section in the template&rsquo;s order. A plan arrives in a
+          policy package from GenBioCa.
+        </p>
+      ) : (
+        <>
+          <p className="mt-1 text-[12px] text-slate-600">
+            Build plan pinned{src?.packageId ? ` from package ${src.packageId}${src.packageVersion ? ` v${src.packageVersion}` : ''}` : ''}
+            {src?.importedAt ? ` · imported ${new Date(src.importedAt).toLocaleDateString()}` : ''}. Read-only.
+          </p>
+          <pre className="mt-2 max-h-60 overflow-auto rounded border border-slate-200 bg-slate-50 p-2 font-mono text-[11px] text-slate-800">
+            {JSON.stringify(plan, null, 2)}
+          </pre>
+        </>
+      )}
+    </section>
+  )
+}

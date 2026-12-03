@@ -207,6 +207,9 @@ async function runLlmChecks(args: {
   model:         string
   docType:       string
   guidelineKey:  string | null
+  /** Multi-value guideline pins (migration 122). When present, takes
+   *  precedence over the single-value `guidelineKey` above. */
+  guidelineKeys?: string[]
   sections:      Array<{ id: string; number: string; title: string; html: string }>
   sourcePdfs:    SourcePdfPayload[]
   aiInstructions: string | null
@@ -222,8 +225,11 @@ async function runLlmChecks(args: {
   })
   const client = new Anthropic({ apiKey: args.apiKey })
 
-  const guidelineLine = args.guidelineKey
-    ? `Reporting guideline to check: ${args.guidelineKey}. Flag any required checklist items that are missing from the drafted sections.`
+  const activeGuidelines = (args.guidelineKeys?.length ?? 0) > 0
+    ? args.guidelineKeys!
+    : (args.guidelineKey ? [args.guidelineKey] : [])
+  const guidelineLine = activeGuidelines.length > 0
+    ? `Reporting ${activeGuidelines.length > 1 ? 'guidelines' : 'guideline'} to check: ${activeGuidelines.join(', ')}. Flag any required checklist items that are missing from the drafted sections.`
     : 'No specific reporting guideline configured — skip guideline-compliance flags.'
 
   const authorBlock = args.aiInstructions
@@ -493,6 +499,7 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           model:         modelUsed,
           docType,
           guidelineKey:  policy?.guidelineKey ?? null,
+          guidelineKeys: policy?.guidelineKeys ?? [],
           sections:      rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
           sourcePdfs,
           aiInstructions: pub.aiInstructions?.trim() || null,

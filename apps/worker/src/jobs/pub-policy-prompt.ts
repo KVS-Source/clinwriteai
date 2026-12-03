@@ -37,6 +37,12 @@ export interface PubPolicyRowForAi {
   bestPracticeDigest: PubPolicyDigest
   sectionRules:       PubPolicySectionRules
   guidelineKey:       string | null
+  // Migration 122 parity fields — mirror of DocumentTypePolicy's
+  // ichFrameworkNames + referenceStyle. Multi-value guideline pins
+  // (CONSORT + ICMJE on an RCT manuscript, etc.) + the reference-style
+  // the References section is built in. Both carry safe defaults.
+  guidelineKeys:      string[]
+  referenceStyle:     'numbered' | 'author_year'
 }
 
 interface PrismaLike {
@@ -124,6 +130,13 @@ export async function resolvePubPolicyForPublication(
   if (!promptRow && !bpRow && !policyRow) return null
 
   const digestSource = (bpRow?.digest ?? policyRow?.bestPracticeDigest) as PubPolicyDigest | undefined
+  const refStyleRaw = policyRow?.referenceStyle
+  const referenceStyle: 'numbered' | 'author_year' =
+    refStyleRaw === 'author_year' ? 'author_year' : 'numbered'
+  const guidelineKeysRaw = policyRow?.guidelineKeys
+  const guidelineKeys = Array.isArray(guidelineKeysRaw)
+    ? guidelineKeysRaw.filter((k): k is string => typeof k === 'string' && k.length > 0)
+    : []
   return {
     id:                 String(promptRow?.id        ?? policyRow?.id        ?? bpRow!.id),
     docType:            String(promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType),
@@ -132,6 +145,8 @@ export async function resolvePubPolicyForPublication(
     bestPracticeDigest: digestSource                                     ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as PubPolicySectionRules) ?? {},
     guidelineKey:       policyRow?.guidelineKey ? String(policyRow.guidelineKey) : null,
+    guidelineKeys,
+    referenceStyle,
   }
 }
 
@@ -173,9 +188,18 @@ export function renderPubPolicyPromptBlock(
   if (policy.smePrompt.trim().length > 0) {
     parts.push(`SME PROMPT (publication policy v${policy.version})`, policy.smePrompt.trim())
   }
-  if (policy.guidelineKey) {
-    parts.push('', `REPORTING GUIDELINE: ${policy.guidelineKey}`)
+  // Multi-value guideline pins (migration 122) take precedence over the
+  // legacy single `guidelineKey`. Empty array → fall back to the single key.
+  const activeGuidelines = policy.guidelineKeys.length > 0
+    ? policy.guidelineKeys
+    : (policy.guidelineKey ? [policy.guidelineKey] : [])
+  if (activeGuidelines.length > 0) {
+    parts.push('', `REPORTING GUIDELINE${activeGuidelines.length > 1 ? 'S' : ''}: ${activeGuidelines.join(', ')}`)
   }
+  // Reference style tells the References-section builder which format to
+  // compile citations in. Only relevant on sections that touch references,
+  // but shipping it on every call is cheap + matches Module A's treatment.
+  parts.push('', `REFERENCE STYLE: ${policy.referenceStyle === 'author_year' ? 'author–year (e.g. Smith et al., 2024)' : 'numbered (Vancouver)'}`)
   // BP removed per product decision — BP is author guidance, not AI steering. (M-F.1)
   const whole = "" // was: renderPubWholeDocPrinciples(policy.bestPracticeDigest)
   if (whole) parts.push('', 'DOCUMENT-WIDE PRINCIPLES', whole)

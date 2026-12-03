@@ -159,8 +159,14 @@ async function draftWithClaude(args: {
   const policyBlock = renderPubPolicyPromptBlock(args.policy, args.section.id)
   const policySection = policyBlock ? `\n\n${policyBlock}\n` : ''
 
-  const guidelineHint = args.policy?.guidelineKey
-    ? `Reporting guideline: ${args.policy.guidelineKey}. Draft content so the final document can be mapped onto that checklist.`
+  // Multi-value guidelineKeys (migration 122) take precedence; fall back
+  // to the legacy single-value field when the array is empty so pre-122
+  // policies keep working unchanged.
+  const guidelines = args.policy?.guidelineKeys.length
+    ? args.policy.guidelineKeys
+    : (args.policy?.guidelineKey ? [args.policy.guidelineKey] : [])
+  const guidelineHint = guidelines.length > 0
+    ? `Reporting ${guidelines.length > 1 ? 'guidelines' : 'guideline'}: ${guidelines.join(', ')}. Draft content so the final document can be mapped onto ${guidelines.length > 1 ? 'those checklists' : 'that checklist'}.`
     : ''
 
   // Per-section template content guidance (migration 105, Package B-6)
@@ -379,7 +385,14 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
     publicationBestPracticeRecordId:  pub.publicationBestPracticeRecordId,
   })
   if (policy) {
-    log.info({ publicationId, policyId: policy.id, policyVersion: policy.version, guideline: policy.guidelineKey }, 'pub_ai_initial_draft: policy resolved')
+    log.info({
+      publicationId,
+      policyId:       policy.id,
+      policyVersion:  policy.version,
+      guideline:      policy.guidelineKey,
+      guidelineKeys:  policy.guidelineKeys,
+      referenceStyle: policy.referenceStyle,
+    }, 'pub_ai_initial_draft: policy resolved')
   }
 
   // Load sources — two provenance paths unioned:

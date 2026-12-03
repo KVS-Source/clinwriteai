@@ -1367,6 +1367,14 @@ export interface PublicationTypePolicy {
   templateId:           string | null
   checklistTemplateId:  string | null
   guidelineKey:         string | null
+  // Migration 122 parity fields (structural parity with DocumentTypePolicy).
+  // Server always returns these — safe defaults on legacy rows.
+  guidelineKeys:        string[]
+  buildPlan:            unknown | null
+  buildPlanSource:      unknown | null
+  referenceStyle:       'numbered' | 'author_year'
+  costEstimateEnabled:  boolean
+  costLimitEnabled:     boolean
   smePrompt:            string
   bestPracticeDigest:   unknown
   sectionRules:         unknown
@@ -1391,6 +1399,13 @@ export interface PublicationTypePolicyCreateBody {
   checklistTemplateId?: string | null
   guidelineKey?:        string | null
   requirements?:        PolicyRequirements
+  // Migration 122 parity fields.
+  guidelineKeys?:       string[]
+  buildPlan?:           unknown | null
+  buildPlanSource?:     unknown | null
+  referenceStyle?:      'numbered' | 'author_year'
+  costEstimateEnabled?: boolean
+  costLimitEnabled?:    boolean
 }
 
 export type PublicationTypePolicyPatchBody = Omit<PublicationTypePolicyCreateBody, 'docType' | 'smePrompt'> & {

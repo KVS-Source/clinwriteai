@@ -272,6 +272,14 @@ async function buildServer() {
     await import('./modules/platform/templates/routes.js')
   await app.register(unifiedTemplatesRoutes, { prefix: '/templates' })
 
+  // Unified policies (migration 126, 2026-12-04). One CRUD surface for
+  // every module's policy catalogue, reads/writes the shared `policies`
+  // table. The five per-module policy routes elsewhere stay registered
+  // for one release.
+  const { unifiedPoliciesRoutes } =
+    await import('./modules/platform/policies/routes.js')
+  await app.register(unifiedPoliciesRoutes, { prefix: '/policies' })
+
   // Source distillation (migration 114, X-9) — Author review queue +
   // wizard preflight + re-distill. When FEATURE_SOURCE_DISTILLATION=0
   // every route returns 503 feature_off; when on, reads are open and

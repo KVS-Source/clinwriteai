@@ -280,6 +280,17 @@ async function buildServer() {
     await import('./modules/platform/policies/routes.js')
   await app.register(unifiedPoliciesRoutes, { prefix: '/policies' })
 
+  // Unified AI prompts + BP records (same migration 126). Mounted at
+  // /platform/* so the legacy CW /ai-prompts route (same shape, CW-only)
+  // keeps answering during the one-release deprecation window.
+  const { unifiedAiPromptsRoutes } =
+    await import('./modules/platform/ai-prompts-unified/routes.js')
+  await app.register(unifiedAiPromptsRoutes, { prefix: '/platform/ai-prompts' })
+
+  const { unifiedBestPracticesRoutes } =
+    await import('./modules/platform/best-practices/routes.js')
+  await app.register(unifiedBestPracticesRoutes, { prefix: '/platform/best-practices' })
+
   // Source distillation (migration 114, X-9) — Author review queue +
   // wizard preflight + re-distill. When FEATURE_SOURCE_DISTILLATION=0
   // every route returns 503 feature_off; when on, reads are open and

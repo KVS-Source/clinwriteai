@@ -1,1010 +1,565 @@
-import { THERAPEUTIC_AREA_LABEL } from '../../utils/labels'
+// New Publication wizard — 5-step flow (2026-12-04).
+//
+// Mirrors the Clinical Writing "New Document" wizard but with the sources
+// step reading from a unified distilled pool (Project Source Uploads +
+// Master Library). The author never attaches a raw PDF; every source goes
+// through the Phase 1 distillation pipeline first so the drafter consumes
+// compact "STYLE REFERENCE ONLY" text blocks (facts stripped).
+//
+// Steps:
+//   1. Type       — DB-driven cards from GET /publications/type-cards
+//                   (PublicationTypePolicy current rows). Shows guideline
+//                   + template readiness.
+//   2. Sources    — picks from GET /projects/:id/publications/source-pool
+//                   (unified distilled pool, tagged by origin). Submit
+//                   blocks if any selection is non-approved.
+//   3. Authors    — corresponding author + optional co-authors (R/A/C/I);
+//                   ICMJE 4-criteria rows are seeded server-side on create.
+//   4. Details    — title, journal, target submission date, key message.
+//   5. AI         — free-text author directives + cost estimate (shown
+//                   when the policy's cost-limit requirement is on).
+//
+// Submit → POST /projects/:id/publications → redirect to editor.
+
 import { useEffect, useMemo, useState } from 'react'
-import { useTaLabels } from '../../hooks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
-import type {
-  PublicationType, ReportingGuideline, CreatePublicationBody,
-} from '@platform/types'
 import { publicationsApi } from '../../api'
 import { ApiError } from '../../api/client'
-import { usePlatformStore } from '../../platform/store'
-import { platformApi, type PublicationTypePolicy } from '../../platform/api/platformApi'
+import { assignableUsersApi, type AssignableUser } from '../../api/raci'
+import { isPastDate, localToday } from '../../utils/formatDate'
+import { PastDateError } from '../../components/ui/PastDateError'
 
-// Phase M-B.6 — policy-aware wizard. Each PublicationTypePolicy
-// configured in Master Library drives a type card. The policy's
-// guidelineKey (CONSORT / STROBE / PRISMA / MOOSE / …) pre-selects
-// the reporting guideline step, and the policy's templateId pin
-// previews the section outline the create flow will seed.
-
-// Split a flat docType slug into (type, subtype) for the existing
-// create-body shape: 'manuscript_full_research' → type='manuscript',
-// subtype='full_research'. Single-segment slugs ('abstract',
-// 'poster', 'letter', 'pls') carry no subtype.
-function splitDocType(slug: string): { type: string; subtype?: string } {
-  const idx = slug.indexOf('_')
-  if (idx < 0) return { type: slug }
-  return { type: slug.slice(0, idx), subtype: slug.slice(idx + 1) }
+type Step = 1 | 2 | 3 | 4 | 5
+const STEP_LABELS: Record<Step, string> = {
+  1: 'Publication type',
+  2: 'Sources',
+  3: 'Authors',
+  4: 'Details',
+  5: 'AI instructions',
 }
 
-function humanDocTypeLabel(slug: string): { label: string; sub: string } {
-  switch (slug) {
-    case 'manuscript_full_research':      return { label: 'Manuscript — Full research',      sub: 'Original research article' }
-    case 'manuscript_review_systematic':  return { label: 'Manuscript — Systematic review',  sub: 'Systematic review / meta-analysis' }
-    case 'manuscript_review_narrative':   return { label: 'Manuscript — Narrative review',   sub: 'Narrative / scoping review' }
-    case 'manuscript_case_report':        return { label: 'Manuscript — Case report',        sub: 'Single-patient case report' }
-    case 'abstract':                      return { label: 'Congress abstract',               sub: 'Oral / poster abstract' }
-    case 'poster':                        return { label: 'Congress poster',                 sub: 'Scientific congress poster' }
-    case 'letter':                        return { label: 'Letter / editorial',              sub: 'Commentary / response' }
-    case 'pls':                           return { label: 'Plain-language summary',          sub: 'Lay audience summary' }
-    default:                              return { label: slug.replace(/_/g, ' '),           sub: slug }
-  }
+type Raci = 'R' | 'A' | 'C' | 'I'
+interface AuthorDraft {
+  userId: string
+  name:   string
+  raci:   Raci
 }
-
-// --- Static config ---
-
-type ManuscriptSubtype = 'original' | 'review' | 'case'
-type BaaChoice        = 'confirmed' | 'contact' | null
-
-interface TypeCardDef {
-  id:    PublicationType
-  code:  string
-  label: string
-  sub:   string
-}
-
-const TYPE_CARDS: TypeCardDef[] = [
-  { id: 'manuscript', code: 'MANUSCRIPT',  label: 'Manuscript',              sub: 'Original research / review / case report' },
-  { id: 'abstract',   code: 'ABSTRACT',    label: 'Congress abstract',       sub: 'Oral or poster presentation' },
-  { id: 'poster',     code: 'POSTER',      label: 'Poster / slide deck',     sub: 'Scientific congress poster' },
-  { id: 'review',     code: 'WHITE PAPER', label: 'White paper',             sub: 'Opinion piece / position paper' },
-  { id: 'letter',     code: 'LETTER',      label: 'Letter to editor',        sub: 'Commentary / response' },
-  { id: 'pls',        code: 'PLS',         label: 'Plain language summary',  sub: 'Lay audience summary' },
-  { id: 'plain-language-summary', code: 'PRESS', label: 'Press release',     sub: 'With communications team' },
-]
-
-interface GuidelineDef {
-  id:    ReportingGuideline
-  study: string
-  name:  string
-  desc:  string
-  items: number
-  note:  string
-}
-
-const GUIDELINES: GuidelineDef[] = [
-  { id: 'CONSORT', study: 'Randomised controlled trial',      name: 'CONSORT 2010', desc: 'Parallel-group, crossover and cluster RCTs',   items: 25,
-    note: 'CONSORT 2010 — 25 mandatory reporting items will be attached to your Methods section. You will be guided to complete each item during drafting.' },
-  { id: 'STROBE',  study: 'Observational study',              name: 'STROBE 2007',  desc: 'Cohort, case-control, cross-sectional',        items: 22,
-    note: 'STROBE 2007 — 22 reporting items will be attached to your Methods section. You will be guided to complete each item during drafting.' },
-  { id: 'PRISMA',  study: 'Systematic review',                name: 'PRISMA 2020',  desc: 'Systematic review / meta-analysis',            items: 27,
-    note: 'PRISMA 2020 — 27 reporting items will be attached, including the flow diagram and search strategy appendix.' },
-  { id: 'CARE',    study: 'Meta-analysis (observational)',    name: 'MOOSE 2000',   desc: 'Meta-analysis of observational studies',       items: 35,
-    note: 'MOOSE 2000 — 35 reporting items will be attached across background, search strategy, methods, results and discussion.' },
-]
-
-const SUBTYPES: { id: ManuscriptSubtype; label: string }[] = [
-  { id: 'original', label: 'Original research' },
-  { id: 'review',   label: 'Review' },
-  { id: 'case',     label: 'Case report' },
-]
-
-
-const TEAM = [
-  { role: 'Medical writer / publication lead', name: 'Marcus Webb',   initials: 'MW' as const },
-  { role: 'Lead author (KOL)',                 name: null,             initials: null },
-  { role: 'Publication manager',               name: 'Dr Sarah Chen',  initials: 'SC' as const },
-  { role: 'Biostatistician',                   name: 'Dr Priya Nair',  initials: 'PN' as const },
-]
-
-const STEP_LABELS = ['Source document', 'Publication type', 'EQUATOR guideline', 'Journal & team']
-
-const JOURNAL_META = [
-  'Impact Factor: 96.2',
-  'Vancouver',
-  'Max 3,500 words',
-  'Max 5 figures',
-]
-
-// --- Subcomponents ---
-
-interface StepperProps {
-  current: 1 | 2 | 3 | 4
-  onGo:    (step: 1 | 2 | 3 | 4) => void
-}
-function Stepper({ current, onGo }: StepperProps) {
-  return (
-    <div className="flex items-start gap-0" data-stepper>
-      {STEP_LABELS.map((label, idx) => {
-        const step   = (idx + 1) as 1 | 2 | 3 | 4
-        const done   = step < current
-        const active = step === current
-        const bg     = done || active ? '#0D9488' : '#FFFFFF'
-        const fg     = done || active ? '#FFFFFF' : '#94A3B8'
-        const border = done || active ? '#0D9488' : '#E2E8F0'
-        const mark   = done ? '✓' : String(step)
-        const labelColour = active ? '#0F766E' : done ? '#0F766E' : '#94A3B8'
-        const lineBefore  = idx === 0 ? 'transparent' : done || active ? '#0D9488' : '#E2E8F0'
-        const lineAfter   = idx === STEP_LABELS.length - 1 ? 'transparent' : done ? '#0D9488' : '#E2E8F0'
-
-        return (
-          <div key={label} className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="flex items-center">
-              <div className="h-0.5 flex-1" style={{ backgroundColor: lineBefore }} />
-              <button
-                type="button"
-                onClick={() => onGo(step)}
-                data-step-circle={step}
-                data-step-state={done ? 'done' : active ? 'active' : 'upcoming'}
-                className="flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded-full text-xs font-bold"
-                style={{ backgroundColor: bg, color: fg, border: `1.5px solid ${border}` }}
-              >
-                {mark}
-              </button>
-              <div className="h-0.5 flex-1" style={{ backgroundColor: lineAfter }} />
-            </div>
-            <p
-              className="text-center text-[11px] font-semibold leading-tight"
-              style={{ color: labelColour, padding: '0 4px' }}
-            >
-              {label}
-            </p>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-interface Doc {
-  key:     'csr' | 'sap' | 'tlf' | 'protocol'
-  name:    string
-  state:   string
-}
-const DOCS: Doc[] = [
-  { key: 'csr',      name: 'Clinical study report — VELORA-301', state: 'v1.0 · Signed ✓' },
-  { key: 'sap',      name: 'Statistical analysis plan v2.0',     state: 'Signed ✓' },
-  { key: 'tlf',      name: 'TLF package v3',                     state: 'Validated ✓' },
-  { key: 'protocol', name: 'Protocol v3.2',                      state: 'Optional' },
-]
-
-// --- Main wizard ---
 
 interface WizardProps {
   onClose?: () => void
 }
 
 export function NewPublicationWizard({ onClose }: WizardProps = {}) {
-  const { projectId } = useParams()
+  const { projectId } = useParams<{ projectId: string }>()
   const navigate      = useNavigate()
   const qc            = useQueryClient()
 
-  const [step, setStep]                   = useState<1 | 2 | 3 | 4>(1)
-  const [docs, setDocs]                   = useState<Record<Doc['key'], boolean>>({ csr: true, sap: true, tlf: true, protocol: false })
-  const [ta, setTa]                       = useState('Oncology')
-  const { labels: taLabels } = useTaLabels()
-  const [taOpen, setTaOpen]               = useState(false)
-  const [type, setType]                   = useState<PublicationType>('manuscript')
-  const [subtype, setSubtype]             = useState<ManuscriptSubtype>('original')
-  const [baa, setBaa]                     = useState<BaaChoice>(null)
-  const [guideline, setGuideline]         = useState<ReportingGuideline>('CONSORT')
-  const [journal, setJournal]             = useState('New England Journal of Medicine')
-  const [targetDate]                      = useState('2027-01-15')
-  const [keyMessage, setKeyMessage]       = useState('')
-  const [inviteOpen, setInviteOpen]       = useState(false)
-  const [inviteEmail, setInviteEmail]     = useState('')
+  // Wizard state -------------------------------------------------------------
+  const [step, setStep] = useState<Step>(1)
 
-  // Phase M-B.6 — policy-aware type selector. Admins configure a
-  // PublicationTypePolicy per docType in Master Library; the wizard
-  // offers only configured types + preselects their pinned guideline.
-  // When no policies exist yet, the wizard falls back to the hardcoded
-  // TYPE_CARDS so the flow still works end-to-end.
-  const policiesQ = useQuery({
-    queryKey: ['publication-type-policies-wizard'],
-    queryFn:  () => platformApi.listPublicationTypePolicies(),
-  })
-  const policies = policiesQ.data?.policies ?? []
+  // Step 1 — type
   const [selectedDocType, setSelectedDocType] = useState<string | null>(null)
-  const selectedPolicy: PublicationTypePolicy | null = useMemo(
-    () => policies.find(p => p.docType === selectedDocType) ?? null,
-    [policies, selectedDocType],
+
+  // Step 2 — sources
+  const [selectedDistillationIds, setSelectedDistillationIds] = useState<string[]>([])
+
+  // Step 3 — authors (corresponding + co)
+  const [authors, setAuthors] = useState<AuthorDraft[]>([])
+
+  // Step 4 — details
+  const [title, setTitle]                 = useState('')
+  const [journal, setJournal]             = useState('')
+  const [targetSubmissionDate, setTargetSubmissionDate] = useState('')
+  const [keyMessage, setKeyMessage]       = useState('')
+
+  // Step 5 — AI
+  const [aiDraft, setAiDraft]             = useState(true)
+  const [aiInstructions, setAiInstructions] = useState('')
+
+  // Error surfacing (per-step)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
+  // Queries ------------------------------------------------------------------
+
+  const typeCardsQ = useQuery({
+    queryKey: ['publication-type-cards'],
+    queryFn:  () => publicationsApi.getTypeCards(),
+    staleTime: 60_000,
+  })
+  const selectedCard = useMemo(
+    () => typeCardsQ.data?.find(c => c.docType === selectedDocType) ?? null,
+    [typeCardsQ.data, selectedDocType],
   )
 
-  // When a policy is picked, split its docType slug back into the
-  // (type, subtype) shape the existing create route expects, and
-  // auto-set the reporting guideline from the pinned guidelineKey.
+  // Split a flat docType slug into (type, subtype) for the POST body.
+  const docTypeParts = useMemo(() => {
+    if (!selectedDocType) return { type: '', subtype: undefined as string | undefined }
+    const idx = selectedDocType.indexOf('_')
+    if (idx < 0) return { type: selectedDocType, subtype: undefined }
+    return { type: selectedDocType.slice(0, idx), subtype: selectedDocType.slice(idx + 1) }
+  }, [selectedDocType])
+
+  const sourcePoolQ = useQuery({
+    queryKey: ['publication-source-pool', projectId],
+    queryFn:  () => publicationsApi.getSourcePool(projectId!),
+    enabled:  !!projectId && step >= 2,
+    staleTime: 30_000,
+  })
+
+  const templateCheckQ = useQuery({
+    queryKey: ['publication-template-check', projectId, selectedDocType],
+    queryFn:  () => publicationsApi.templateCheck(projectId!, { type: docTypeParts.type, subtype: docTypeParts.subtype }),
+    enabled:  !!projectId && !!selectedDocType && step >= 1,
+    staleTime: 10_000,
+  })
+
+  const costEstimateQ = useQuery({
+    queryKey: ['publication-cost-estimate', projectId, selectedDocType, selectedDistillationIds.join(',')],
+    queryFn:  () => publicationsApi.costEstimate(projectId!, { type: docTypeParts.type, subtype: docTypeParts.subtype, distillationIds: selectedDistillationIds }),
+    enabled:  !!projectId && !!selectedDocType && step >= 5,
+    staleTime: 10_000,
+  })
+
+  const assignableQ = useQuery({
+    queryKey: ['assignable-users', projectId],
+    queryFn:  () => assignableUsersApi.listForAssignee(projectId!),
+    enabled:  !!projectId,
+  })
+
+  // Seed the current user as the first author on first open. Keep stable
+  // if the user navigates between steps so their picks persist.
   useEffect(() => {
-    if (!selectedPolicy) return
-    const { type: t, subtype: st } = splitDocType(selectedPolicy.docType)
-    if (t === 'manuscript' || t === 'abstract' || t === 'poster' || t === 'letter' || t === 'pls'
-        || t === 'review' || t === 'plain-language-summary') {
-      setType(t as PublicationType)
-    }
-    if (st) {
-      if (st === 'original' || st === 'review' || st === 'case') setSubtype(st as ManuscriptSubtype)
-      else if (st === 'full_research')     setSubtype('original')
-      else if (st.includes('review'))      setSubtype('review')
-      else if (st.includes('case'))        setSubtype('case')
-    }
-    // Policy guideline wins when set.
-    if (selectedPolicy.guidelineKey) {
-      const key = selectedPolicy.guidelineKey as ReportingGuideline
-      if (key === 'CONSORT' || key === 'STROBE' || key === 'PRISMA' || key === 'CARE') {
-        setGuideline(key)
-      }
-    }
-  }, [selectedPolicy])
+    if (authors.length > 0) return
+    const first = assignableQ.data?.[0]
+    if (!first) return
+    setAuthors([{ userId: first.id, name: first.name ?? first.email ?? 'me', raci: 'R' }])
+  }, [assignableQ.data, authors.length])
 
-  const baaRequired = type === 'manuscript' && subtype === 'case'
-  const baaBlocked  = baaRequired && baa === 'contact'
-  const gate1       = !!ta && (!baaRequired || baa === 'confirmed')
+  // Gating -------------------------------------------------------------------
 
-  const currentGuideline = useMemo(
-    () => GUIDELINES.find(g => g.id === guideline) ?? GUIDELINES[0],
-    [guideline],
+  const step1Ready = !!selectedDocType && templateCheckQ.data?.ok !== false
+  const step2Ready = selectedDistillationIds.length > 0
+    && selectedDistillationIds.every(id => sourcePoolQ.data?.find(s => s.distillationId === id)?.status === 'approved')
+  const step3Ready = authors.length > 0 && authors.some(a => a.raci === 'R')
+  const step4Ready = title.trim().length > 0 && (!targetSubmissionDate || !isPastDate(targetSubmissionDate))
+  const step5Ready = aiInstructions.length <= 2000
+
+  const nextDisabled = (
+    step === 1 ? !step1Ready :
+    step === 2 ? !step2Ready :
+    step === 3 ? !step3Ready :
+    step === 4 ? !step4Ready :
+                 !step5Ready
   )
 
-  const nextDisabled = step === 1 ? !gate1 : false
-
-  const handleClose = () => {
-    if (onClose) onClose()
-    else navigate(`/projects/${projectId}/scientific-writing`)
-  }
-
-  const currentUser = usePlatformStore(s => s.currentUser)
+  // Submit -------------------------------------------------------------------
 
   const createMut = useMutation({
-    mutationFn: () => {
-      if (!projectId) throw new Error('projectId missing in URL')
-      // API accepts snake_case subtype values (API schema just takes a
-      // string, but service-layer code expects the snake form).
-      const subtypeDb = type === 'manuscript'
-        ? (subtype === 'original' ? 'original_research'
-         : subtype === 'review'   ? 'systematic_review'
-         :                          'case_report')
-        : undefined
+    mutationFn: async () => {
+      if (!projectId || !selectedCard) throw new Error('not_ready')
+      const responsible = authors.find(a => a.raci === 'R') ?? authors[0]!
       const body = {
-        type,
-        ...(subtypeDb && { subtype: subtypeDb }),
-        title: `${TYPE_CARDS.find(t => t.id === type)?.label ?? 'Publication'} — draft`,
-        guideline,
-        ...(journal && { journal }),
-        ...(targetDate && { targetSubmissionDate: new Date(targetDate).toISOString() }),
-        ...(keyMessage && { keyMessage }),
-        // case_report subtype requires a non-default BAA status (FR-B-025).
-        baaStatus: subtypeDb === 'case_report' ? 'in_progress' : 'not_applicable',
-        // teamRoles: current user as Responsible so the API accepts the
-        // request. The wizard's TEAM constant is UI-only (no userIds), so
-        // we can't honour it until the author-picker lands.
-        teamRoles: [{ userId: currentUser.id, raci: 'R' as const }],
+        projectId,
+        type:      docTypeParts.type,
+        ...(docTypeParts.subtype ? { subtype: docTypeParts.subtype } : {}),
+        title:     title.trim(),
+        guideline: selectedCard.guidelineKey ?? 'CONSORT',
+        ...(journal.trim() ? { journal: journal.trim() } : {}),
+        ...(targetSubmissionDate ? { targetSubmissionDate: new Date(targetSubmissionDate).toISOString() } : {}),
+        ...(keyMessage.trim() ? { keyMessage: keyMessage.trim() } : {}),
+        baaStatus: 'not_applicable',
+        sourceDistillationIds: selectedDistillationIds,
+        ...(aiInstructions.trim() ? { aiInstructions: aiInstructions.trim() } : {}),
+        aiDraft,
+        teamRoles: authors.map(a => ({ userId: a.userId, raci: a.raci })),
+        ownerId:   responsible.userId,
       }
-      return publicationsApi.create(projectId, body as unknown as Omit<CreatePublicationBody, 'projectId'>)
+      // publicationsApi.create expects a stricter CreatePublicationBody —
+      // the backend accepts the wider wizard shape so we cast at the edge.
+      return publicationsApi.create(projectId, body as unknown as Parameters<typeof publicationsApi.create>[1])
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
       qc.invalidateQueries({ queryKey: ['publications', projectId] })
-      navigate(`/projects/${projectId}/scientific-writing`)
+      qc.invalidateQueries({ queryKey: ['publications-portfolio', projectId] })
+      navigate(`/projects/${projectId}/scientific-writing/publications/${created.id}`)
+      onClose?.()
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        const body = err.body as { message?: string; error?: string } | null
+        setSubmitError(body?.message ?? body?.error ?? err.message)
+      } else {
+        setSubmitError(err instanceof Error ? err.message : 'unknown_error')
+      }
     },
   })
 
-  const createError = createMut.isError
-    ? createMut.error instanceof ApiError
-      ? ((createMut.error.body as { message?: string } | null)?.message ?? `Could not create (HTTP ${createMut.error.status}).`)
-      : (createMut.error as Error | null)?.message ?? 'Could not create publication — see console for details.'
-    : null
-
-  const handleNext = () => {
-    if (step < 4) setStep((step + 1) as 1 | 2 | 3 | 4)
-    else createMut.mutate()
+  const handleSubmit = () => {
+    setSubmitError(null)
+    createMut.mutate()
   }
 
-  const handleBack = () => {
-    if (step > 1) setStep((step - 1) as 1 | 2 | 3 | 4)
-  }
-
-  const toggleDoc = (key: Doc['key']) => setDocs(d => ({ ...d, [key]: !d[key] }))
-
-  const progressPct = step * 25
+  // Render -------------------------------------------------------------------
 
   return (
-    <div
-      className="absolute inset-0 flex items-center justify-center overflow-y-auto"
-      data-screen="new-publication-wizard"
-      style={{ backgroundColor: 'rgba(15,23,42,0.6)', padding: 32, zIndex: 40 }}
-      data-wizard-backdrop
-      onClick={handleClose}
-    >
-      <div
-        className="flex w-full flex-col overflow-hidden bg-white"
-        style={{
-          maxWidth:   640,
-          maxHeight:  '100%',
-          borderRadius: 12,
-          boxShadow:  '0 24px 60px rgba(15,23,42,0.3)',
-        }}
-        data-wizard-modal
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="flex h-full flex-col bg-white">
+      <WizardHeader step={step} onClose={onClose} />
+      <ProgressBar step={step} />
 
-        {/* Header + Stepper */}
-        <div className="flex flex-none flex-col gap-6" style={{ padding: '32px 40px 0' }}>
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex flex-col gap-1">
-              <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">
-                New publication
-              </p>
-              <p className="text-lg font-bold tracking-tight text-slate-900">
-                Scientific Writing · VELORA-301
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleClose}
-              aria-label="Close"
-              data-wizard-close
-              className="flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-              style={{ fontSize: 16, lineHeight: 1 }}
-            >
-              ×
-            </button>
+      <div className="flex-1 overflow-y-auto px-8 py-6">
+        {step === 1 && <Step1Type cards={typeCardsQ.data ?? []} loading={typeCardsQ.isLoading} selected={selectedDocType} onSelect={setSelectedDocType} templateCheck={templateCheckQ.data} />}
+        {step === 2 && <Step2Sources pool={sourcePoolQ.data ?? []} loading={sourcePoolQ.isLoading} selected={selectedDistillationIds} onToggle={id => setSelectedDistillationIds(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])} />}
+        {step === 3 && <Step3Authors authors={authors} setAuthors={setAuthors} candidates={assignableQ.data ?? []} />}
+        {step === 4 && <Step4Details title={title} setTitle={setTitle} journal={journal} setJournal={setJournal} targetSubmissionDate={targetSubmissionDate} setTargetSubmissionDate={setTargetSubmissionDate} keyMessage={keyMessage} setKeyMessage={setKeyMessage} />}
+        {step === 5 && <Step5Ai aiDraft={aiDraft} setAiDraft={setAiDraft} aiInstructions={aiInstructions} setAiInstructions={setAiInstructions} costEstimate={costEstimateQ.data} card={selectedCard} />}
+
+        {submitError && (
+          <div className="mt-6 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+            {submitError}
           </div>
-          <Stepper current={step} onGo={setStep} />
-        </div>
+        )}
+      </div>
 
-        {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto" style={{ padding: '28px 40px 32px' }}>
+      <FooterNav
+        step={step}
+        canAdvance={!nextDisabled}
+        submitting={createMut.isPending}
+        onBack={() => setStep(s => (s > 1 ? ((s - 1) as Step) : s))}
+        onNext={() => setStep(s => (s < 5 ? ((s + 1) as Step) : s))}
+        onSubmit={handleSubmit}
+      />
+    </div>
+  )
+}
 
-          {step === 1 && (
-            <div className="flex flex-col gap-5" data-step-body={1}>
-              <div className="flex flex-col gap-1.5">
-                <p className="text-[17px] font-bold text-slate-900">Link source documents from Clinical Writing</p>
-                <p className="font-mono text-[11px] font-medium uppercase tracking-widest" style={{ color: '#0F766E' }}>
-                  Clinical Writing · VELORA-301
-                </p>
-              </div>
+// --- Header / progress / footer -----------------------------------------------
 
-              <div
-                className="flex flex-col gap-3.5"
-                style={{ border: '2px solid #0D9488', borderRadius: 8, padding: '16px 20px' }}
-                data-source-card
-              >
-                <div className="flex flex-col gap-2">
-                  <span
-                    className="inline-flex items-center gap-1.5 self-start rounded font-semibold"
-                    style={{ padding: '3px 9px', borderRadius: 5, backgroundColor: '#EFF6FF', color: '#1D4ED8', fontSize: 12 }}
-                  >
-                    <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: '#2563EB' }} />
-                    Clinical Writing
-                  </span>
-                  <p className="text-[13px] font-bold leading-relaxed">VELORA-301: Phase III NSCLC — Veloricept + Pembrolizumab</p>
-                </div>
-                <div className="h-px" style={{ backgroundColor: '#E2E8F0' }} />
-                <div className="flex flex-col gap-0.5">
-                  {DOCS.map(doc => {
-                    const on = docs[doc.key]
-                    return (
-                      <button
-                        type="button"
-                        key={doc.key}
-                        onClick={() => toggleDoc(doc.key)}
-                        data-source-doc={doc.key}
-                        data-checked={on || undefined}
-                        className="flex items-center gap-3 rounded-md text-left transition-colors hover:bg-slate-50"
-                        style={{ padding: '8px 6px' }}
-                      >
-                        <span
-                          className="flex h-[18px] w-[18px] flex-none items-center justify-center rounded font-extrabold text-white"
-                          style={{
-                            fontSize:        12,
-                            backgroundColor: on ? '#0D9488' : '#FFFFFF',
-                            border:          `1px solid ${on ? '#0D9488' : '#CBD5E1'}`,
-                          }}
-                        >
-                          {on ? '✓' : ''}
-                        </span>
-                        <span className="min-w-0 flex-1 text-[13px] text-slate-900">{doc.name}</span>
-                        <span
-                          className="flex-none font-mono text-[11px] font-medium"
-                          style={{ color: on ? '#0F766E' : '#94A3B8' }}
-                        >
-                          {doc.state}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+function WizardHeader({ step, onClose }: { step: Step; onClose?: () => void }) {
+  return (
+    <div className="flex items-center justify-between border-b border-slate-200 px-8 py-4">
+      <div>
+        <h2 className="text-lg font-semibold text-slate-900">New publication</h2>
+        <p className="mt-0.5 text-sm text-slate-500">Step {step} of 5 — {STEP_LABELS[step]}</p>
+      </div>
+      {onClose && (
+        <button onClick={onClose} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+          Cancel
+        </button>
+      )}
+    </div>
+  )
+}
 
-              <div className="flex flex-col gap-2" style={{ maxWidth: 300 }}>
-                <p className="text-xs font-semibold text-slate-500">
-                  {THERAPEUTIC_AREA_LABEL} <span style={{ color: '#005F8E' }}>*</span>{' '}
-                  <span className="font-medium text-slate-400">— mandatory</span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setTaOpen(v => !v)}
-                  data-ta-toggle
-                  className="flex items-center justify-between rounded-md bg-white text-sm"
-                  style={{
-                    padding:   '10px 12px',
-                    border:    '1px solid #0D9488',
-                    boxShadow: '0 0 0 3px rgba(13,148,136,0.12)',
-                  }}
-                >
-                  <span>{ta}</span>
-                  <svg width="10" height="10" viewBox="0 0 10 10"><polygon points="1,3 9,3 5,8" fill="#64748B" /></svg>
-                </button>
-                {taOpen && (
-                  <div
-                    className="flex flex-col gap-0.5 rounded-lg border border-slate-200 bg-white p-1.5"
-                    style={{ boxShadow: '0 12px 28px rgba(15,23,42,0.12)' }}
-                  >
-                    {taLabels.map(opt => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => { setTa(opt); setTaOpen(false) }}
-                        data-ta-option={opt}
-                        className="flex items-center justify-between rounded-md text-sm hover:bg-slate-50"
-                        style={{
-                          padding:         '9px 12px',
-                          backgroundColor: ta === opt ? '#F0FDFA' : 'transparent',
-                        }}
-                      >
-                        <span>{opt}</span>
-                        {ta === opt && <span className="font-bold" style={{ color: '#0D9488' }}>✓</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {baaRequired && (
-                <div
-                  className="flex flex-col gap-3"
-                  style={{
-                    backgroundColor: '#FFFBEB',
-                    border:          '1px solid #FDE68A',
-                    borderLeft:      '3px solid #D97706',
-                    borderRadius:    8,
-                    padding:         16,
-                  }}
-                  data-baa-card
-                >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="flex flex-none items-center justify-center text-xs font-extrabold text-white"
-                      style={{ width: 18, height: 18, backgroundColor: '#D97706', borderRadius: 5, marginTop: 1 }}
-                    >
-                      !
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <p className="text-[13px] font-bold">Case report with patient data detected</p>
-                      <p className="text-[13px] leading-relaxed text-slate-600">
-                        This publication type may contain patient-derived data (eCRF data, anonymised records, diagnostic results). A HIPAA BAA must be in place before this project can proceed to Stage 3.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col gap-2" style={{ paddingLeft: 30 }}>
-                    {(['confirmed', 'contact'] as const).map(choice => {
-                      const active = baa === choice
-                      const label  = choice === 'confirmed'
-                        ? 'BAA confirmed — proceed with case report'
-                        : 'Contact GenBioCa Legal — I need to arrange a BAA'
-                      return (
-                        <button
-                          key={choice}
-                          type="button"
-                          onClick={() => setBaa(choice)}
-                          data-baa-option={choice}
-                          className="flex items-start gap-2.5 text-left"
-                        >
-                          <span
-                            className="flex flex-none items-center justify-center rounded-full bg-white"
-                            style={{
-                              width:  16,
-                              height: 16,
-                              marginTop: 2,
-                              border: `1.5px solid ${active ? '#0D9488' : '#CBD5E1'}`,
-                            }}
-                          >
-                            <span
-                              className="block rounded-full"
-                              style={{ width: 8, height: 8, backgroundColor: active ? '#0D9488' : 'transparent' }}
-                            />
-                          </span>
-                          <span className="text-[13px] leading-relaxed">{label}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                  {baaBlocked && (
-                    <div
-                      className="text-xs leading-relaxed"
-                      style={{
-                        marginLeft:      30,
-                        backgroundColor: '#FFFFFF',
-                        border:          '1px solid #BFDBFE',
-                        borderLeft:      '3px solid #005F8E',
-                        borderRadius:    6,
-                        padding:         '10px 12px',
-                      }}
-                    >
-                      Publication creation is blocked until a BAA is in place. GenBioCa Legal will be notified when you request contact.
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="flex flex-col gap-5" data-step-body={2}>
-              <p className="text-[17px] font-bold text-slate-900">What are you creating?</p>
-
-              {/* Phase M-B.6 — surface configured policies as the first-
-                  class choice. Each policy preselects its pinned guideline
-                  and (when a template is pinned) seeds the matching
-                  section outline on the new publication. Falls back to
-                  the legacy TYPE_CARDS when nothing is configured yet. */}
-              {policies.length > 0 && (
-                <section
-                  className="flex flex-col gap-3"
-                  style={{ backgroundColor: '#F0FDFA', border: '1px solid #0D9488', borderRadius: 8, padding: '14px 16px' }}
-                  data-configured-policies
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="font-mono text-[10px] font-semibold uppercase tracking-widest" style={{ color: '#0F766E' }}>
-                      Configured publication types ({policies.length})
-                    </p>
-                    <p className="font-mono text-[10px]" style={{ color: '#64748B' }}>
-                      From Master Library · Publication Policies
-                    </p>
-                  </div>
-                  <div className="grid gap-2" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                    {policies.map(p => {
-                      const active = selectedDocType === p.docType
-                      const meta   = humanDocTypeLabel(p.docType)
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => setSelectedDocType(p.docType)}
-                          data-configured-type-card={p.docType}
-                          data-active={active || undefined}
-                          className="flex flex-col gap-1 text-left transition-colors"
-                          style={{
-                            padding:         12,
-                            borderRadius:    6,
-                            backgroundColor: active ? '#FFFFFF' : '#FFFFFF',
-                            border:          active ? '2px solid #0D9488' : '1px solid #99F6E4',
-                          }}
-                        >
-                          <span className="font-mono text-[9px] font-medium uppercase tracking-widest" style={{ color: active ? '#0F766E' : '#64748B' }}>
-                            {p.docType}
-                          </span>
-                          <span className="text-[13px] font-bold text-slate-900">{meta.label}</span>
-                          <span className="text-[11px] text-slate-500">{meta.sub}</span>
-                          <div className="mt-1 flex flex-wrap gap-1 text-[10px]">
-                            {p.guidelineKey && (
-                              <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-mono font-semibold text-indigo-800">
-                                {p.guidelineKey}
-                              </span>
-                            )}
-                            {p.templateId && (
-                              <span className="rounded-full bg-sky-100 px-2 py-0.5 font-mono font-semibold text-sky-800">
-                                template pinned
-                              </span>
-                            )}
-                            {p.checklistTemplateId && (
-                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-mono font-semibold text-emerald-800">
-                                checklist pinned
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                  {selectedPolicy && (
-                    <p className="font-mono text-[10px]" style={{ color: '#0F766E' }}>
-                      Selected policy v{selectedPolicy.version}
-                      {selectedPolicy.guidelineKey ? ` · guideline ${selectedPolicy.guidelineKey} will be pinned on the new publication.` : '.'}
-                    </p>
-                  )}
-                </section>
-              )}
-
-              {policies.length === 0 && !policiesQ.isLoading && (
-                <section
-                  className="rounded-md border p-3 text-[12px]"
-                  style={{ backgroundColor: '#FFFBEB', borderColor: '#FDE68A', color: '#B45309' }}
-                  data-no-policies
-                >
-                  No publication type policies configured yet. The wizard falls back to the legacy
-                  type cards below, but the AI drafter + validation loop will use the policy's
-                  legacy columns only (no approved AI prompt / BP record will be pinned). Configure
-                  policies in <strong>Master Library → Publication Policies</strong>.
-                </section>
-              )}
-
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-                {policies.length > 0 ? 'Or pick a legacy type (no policy)' : 'Legacy publication types'}
-              </p>
-              <div className="grid gap-3" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                {TYPE_CARDS.map(card => {
-                  const active = !selectedDocType && type === card.id
-                  return (
-                    <button
-                      key={card.id}
-                      type="button"
-                      onClick={() => { setSelectedDocType(null); setType(card.id) }}
-                      data-type-card={card.id}
-                      data-active={active || undefined}
-                      className="flex items-start gap-3 text-left transition-colors"
-                      style={{
-                        padding:         16,
-                        borderRadius:    8,
-                        backgroundColor: active ? '#F0FDFA' : '#FFFFFF',
-                        border:          active ? '2px solid #0D9488' : '1px solid #E2E8F0',
-                      }}
-                    >
-                      <div
-                        className="flex h-7 w-7 flex-none items-center justify-center rounded-md bg-white"
-                        style={{ border: '1px solid #E2E8F0', color: active ? '#0D9488' : '#64748B' }}
-                      >
-                        <svg width="15" height="15" viewBox="0 0 14 14" fill="none">
-                          <rect x="2.4" y="1.4" width="9.2" height="11.2" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
-                          <rect x="4.4" y="4.2" width="5.2" height="1.2" rx="0.6" fill="currentColor" />
-                          <rect x="4.4" y="7"   width="5.2" height="1.2" rx="0.6" fill="currentColor" />
-                        </svg>
-                      </div>
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span
-                          className="font-mono font-medium"
-                          style={{ fontSize: 9, letterSpacing: '0.1em', color: active ? '#0F766E' : '#94A3B8' }}
-                        >
-                          {card.code}
-                        </span>
-                        <p className="text-[13px] font-bold">{card.label}</p>
-                        <p className="text-xs leading-relaxed text-slate-500">{card.sub}</p>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-
-              {type === 'manuscript' && (
-                <div
-                  className="flex flex-col gap-2.5"
-                  style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: '14px 16px' }}
-                >
-                  <p className="text-xs font-semibold text-slate-500">Manuscript subtype</p>
-                  <div className="flex flex-wrap gap-2">
-                    {SUBTYPES.map(st => {
-                      const on = subtype === st.id
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => setSubtype(st.id)}
-                          data-subtype={st.id}
-                          data-active={on || undefined}
-                          className="rounded-full text-xs font-semibold transition-colors"
-                          style={{
-                            padding:         '6px 12px',
-                            backgroundColor: on ? '#F0FDFA' : '#FFFFFF',
-                            border:          `1px solid ${on ? '#0D9488' : '#E2E8F0'}`,
-                            color:           on ? '#0F766E' : '#64748B',
-                          }}
-                        >
-                          {st.label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  {baaRequired && (
-                    <p className="text-xs leading-relaxed" style={{ color: '#B45309' }}>
-                      Case report selected — a HIPAA BAA acknowledgement has been added to step 1.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="flex flex-col gap-5" data-step-body={3}>
-              <div className="flex flex-col gap-1.5">
-                <p className="text-[17px] font-bold text-slate-900">Select your reporting guideline</p>
-                <p className="text-[13px] leading-relaxed text-slate-500">
-                  ClinWrite.AI proposes a guideline from your study type. You can change it here; the attached checklist follows this choice.
-                </p>
-              </div>
-              <div className="flex flex-col gap-2.5">
-                {GUIDELINES.map(g => {
-                  const active = guideline === g.id
-                  return (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => setGuideline(g.id)}
-                      data-guideline={g.id}
-                      data-active={active || undefined}
-                      className="flex items-center gap-3.5 text-left transition-colors"
-                      style={{
-                        minHeight:       80,
-                        borderRadius:    8,
-                        padding:         '16px 18px',
-                        backgroundColor: active ? '#F0FDFA' : '#FFFFFF',
-                        border:          active ? '2px solid #0D9488' : '1px solid #E2E8F0',
-                      }}
-                    >
-                      <span
-                        className="flex flex-none items-center justify-center rounded-full bg-white"
-                        style={{
-                          width:  18,
-                          height: 18,
-                          border: `1.5px solid ${active ? '#0D9488' : '#CBD5E1'}`,
-                        }}
-                      >
-                        <span
-                          className="rounded-full"
-                          style={{ width: 9, height: 9, backgroundColor: active ? '#0D9488' : 'transparent' }}
-                        />
-                      </span>
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <p className="text-[13px] font-semibold" style={{ color: '#475569' }}>{g.study}</p>
-                        <p className="text-[15px] font-bold">{g.name}</p>
-                        <p className="text-xs leading-relaxed text-slate-500">{g.desc}</p>
-                      </div>
-                      <span className="flex-none font-mono text-[11px] font-medium" style={{ color: '#94A3B8' }}>
-                        {g.items} items
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              <div
-                className="text-[13px] leading-relaxed"
-                style={{
-                  backgroundColor: '#F0FDFA',
-                  border:          '1px solid #99F6E4',
-                  borderLeft:      '3px solid #0D9488',
-                  borderRadius:    6,
-                  padding:         '12px 16px',
-                }}
-                data-guideline-note
-              >
-                {currentGuideline.note}
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="flex flex-col gap-6" data-step-body={4}>
-              <p className="text-[17px] font-bold text-slate-900">Target journal and author team</p>
-
-              <div className="flex flex-col gap-2.5">
-                <p className="text-xs font-semibold text-slate-500">Target journal</p>
-                <input
-                  type="text"
-                  value={journal}
-                  onChange={(e) => setJournal(e.target.value)}
-                  data-journal-input
-                  className="w-full rounded-md bg-white text-sm outline-none"
-                  style={{ padding: '10px 12px', border: '1px solid #E2E8F0' }}
-                />
-                <div className="flex flex-wrap gap-2">
-                  {JOURNAL_META.map(text => (
-                    <span
-                      key={text}
-                      className="font-mono text-[11px] font-medium"
-                      style={{
-                        color:           '#0F766E',
-                        backgroundColor: '#F0FDFA',
-                        border:          '1px solid #99F6E4',
-                        borderRadius:    5,
-                        padding:         '4px 8px',
-                      }}
-                    >
-                      {text}
-                    </span>
-                  ))}
-                </div>
-                <p className="text-[11px] leading-relaxed text-slate-400">
-                  Journal requirements are populated from the ClinWrite.AI journal registry. Fetched just now.
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-3">
-                <div className="flex flex-col gap-2" style={{ maxWidth: 240 }}>
-                  <p className="text-xs font-semibold text-slate-500">Planned submission date</p>
-                  <div
-                    className="flex items-center justify-between rounded-md bg-white text-sm"
-                    style={{ padding: '10px 12px', border: '1px solid #E2E8F0' }}
-                    data-target-date
-                  >
-                    <span>15 Jan 2027</span>
-                    <span
-                      className="font-mono font-medium uppercase"
-                      style={{ fontSize: 10, letterSpacing: '0.1em', color: '#64748B' }}
-                    >
-                      Planned
-                    </span>
-                  </div>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <p className="text-xs font-semibold text-slate-500">
-                    Key message <span className="font-medium text-slate-400">— optional</span>
-                  </p>
-                  <textarea
-                    rows={3}
-                    value={keyMessage}
-                    onChange={(e) => setKeyMessage(e.target.value)}
-                    placeholder="Primary endpoint: Veloricept + Pembrolizumab significantly improves PFS vs pembrolizumab alone…"
-                    className="w-full resize-y rounded-md bg-white text-sm leading-relaxed outline-none"
-                    style={{ padding: '10px 12px', border: '1px solid #E2E8F0' }}
-                    data-key-message
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2.5" data-team-block>
-                <div className="flex items-baseline justify-between gap-3">
-                  <p className="text-xs font-semibold text-slate-500">Author team</p>
-                  <span
-                    className="font-mono font-medium uppercase text-slate-500"
-                    style={{ fontSize: 10, letterSpacing: '0.12em' }}
-                  >
-                    From project RACI
-                  </span>
-                </div>
-                <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-                  <div
-                    className="grid gap-4 text-xs font-semibold text-slate-500"
-                    style={{
-                      gridTemplateColumns: '1.3fr 1fr auto',
-                      padding:             '10px 16px',
-                      backgroundColor:     '#F8FAFC',
-                      borderBottom:        '1px solid #E2E8F0',
-                    }}
-                  >
-                    <div>Role</div><div>Assigned to</div><div>Status</div>
-                  </div>
-                  {TEAM.map(person => (
-                    <div
-                      key={person.role}
-                      className="grid items-center gap-4 text-[13px]"
-                      style={{
-                        gridTemplateColumns: '1.3fr 1fr auto',
-                        padding:             '12px 16px',
-                        borderBottom:        '1px solid #E2E8F0',
-                      }}
-                      data-team-row={person.role}
-                    >
-                      <div className="min-w-0">{person.role}</div>
-                      <div className="flex min-w-0 items-center gap-2">
-                        {person.name && person.initials && (
-                          <span
-                            className="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full text-[10px] font-bold"
-                            style={{ backgroundColor: '#F1F5F9', color: '#475569' }}
-                          >
-                            {person.initials}
-                          </span>
-                        )}
-                        <span
-                          className="min-w-0"
-                          style={{
-                            fontWeight: person.name ? 500 : 400,
-                            color:      person.name ? '#1E293B' : '#94A3B8',
-                          }}
-                        >
-                          {person.name ?? 'Not assigned'}
-                        </span>
-                      </div>
-                      <div className="justify-self-end">
-                        {person.name ? (
-                          <span
-                            className="inline-flex items-center gap-1.5 rounded-full text-xs font-semibold"
-                            style={{ padding: '4px 10px', backgroundColor: '#F0FDF4', color: '#15803D' }}
-                          >
-                            Platform user ✓
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setInviteOpen(v => !v)}
-                            data-invite-toggle
-                            className="rounded-md bg-white text-xs font-semibold transition-colors"
-                            style={{ padding: '6px 12px', border: '1px solid #0D9488', color: '#0F766E' }}
-                          >
-                            Invite by email
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                {inviteOpen && (
-                  <div
-                    className="flex items-center gap-2 rounded-lg"
-                    style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', padding: 12 }}
-                    data-invite-form
-                  >
-                    <input
-                      type="text"
-                      value={inviteEmail}
-                      onChange={(e) => setInviteEmail(e.target.value)}
-                      placeholder="kol.author@institution.edu"
-                      className="min-w-0 flex-1 rounded-md bg-white text-[13px] outline-none"
-                      style={{ padding: '9px 12px', border: '1px solid #E2E8F0' }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => { setInviteOpen(false); setInviteEmail('') }}
-                      className="flex-none rounded-md text-[13px] font-semibold text-white transition-colors"
-                      style={{ height: 36, padding: '0 14px', backgroundColor: '#0D9488' }}
-                    >
-                      Send invite
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
+function ProgressBar({ step }: { step: Step }) {
+  return (
+    <div className="flex gap-1 px-8 pt-4">
+      {([1, 2, 3, 4, 5] as Step[]).map(s => (
         <div
-          className="flex flex-none items-center gap-5"
-          style={{ borderTop: '1px solid #E2E8F0', padding: '16px 40px' }}
-          data-wizard-footer
-        >
-          <p className="flex-none font-mono text-[11px] font-medium text-slate-500" style={{ width: 88 }}>
-            Step {step} of 4
-          </p>
-          <div
-            className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-[3px]"
-            style={{ backgroundColor: '#E2E8F0' }}
-            data-progress-track
+          key={s}
+          className={`h-1 flex-1 rounded-full transition-colors ${s <= step ? 'bg-indigo-600' : 'bg-slate-200'}`}
+        />
+      ))}
+    </div>
+  )
+}
+
+function FooterNav({
+  step, canAdvance, submitting, onBack, onNext, onSubmit,
+}: {
+  step: Step; canAdvance: boolean; submitting: boolean
+  onBack: () => void; onNext: () => void; onSubmit: () => void
+}) {
+  return (
+    <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-8 py-3">
+      <button onClick={onBack} disabled={step === 1 || submitting} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+        Back
+      </button>
+      {step < 5 ? (
+        <button onClick={onNext} disabled={!canAdvance} className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
+          Next
+        </button>
+      ) : (
+        <button onClick={onSubmit} disabled={!canAdvance || submitting} className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
+          {submitting ? 'Creating…' : 'Create publication'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+// --- Step 1: Type ------------------------------------------------------------
+
+function Step1Type({
+  cards, loading, selected, onSelect, templateCheck,
+}: {
+  cards: Array<{ docType: string; label: string; guidelineKey: string | null; templateId: string | null; policyVersion: number; policyId: string; costLimitEnabled: boolean; requiresSubtype: boolean }>
+  loading:  boolean
+  selected: string | null
+  onSelect: (v: string) => void
+  templateCheck: Awaited<ReturnType<typeof publicationsApi.templateCheck>> | undefined
+}) {
+  if (loading) return <p className="text-sm text-slate-500">Loading publication types…</p>
+  if (cards.length === 0) {
+    return (
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        No publication types are configured yet. Ask an admin to create a Publication Type Policy in Master Library before using this wizard.
+      </div>
+    )
+  }
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-medium text-slate-900">Choose a publication type</h3>
+      <p className="mb-4 text-sm text-slate-500">The type pins the reporting guideline (CONSORT / STROBE / …) and the section template the drafter uses.</p>
+      <div className="grid grid-cols-2 gap-3">
+        {cards.map(c => (
+          <button
+            key={c.docType}
+            onClick={() => onSelect(c.docType)}
+            className={`rounded-md border px-4 py-3 text-left transition ${selected === c.docType ? 'border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600' : 'border-slate-200 bg-white hover:border-slate-400'}`}
           >
-            <div className="h-full" style={{ width: `${progressPct}%`, backgroundColor: '#0D9488' }} />
-          </div>
-          <div className="flex flex-none gap-2">
-            {step > 1 && (
-              <button
-                type="button"
-                onClick={handleBack}
-                data-back
-                className="h-9 rounded-md bg-white text-[13px] font-semibold text-slate-900 transition-colors hover:bg-slate-50"
-                style={{ padding: '0 14px', border: '1px solid #E2E8F0' }}
-              >
-                Back
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleNext}
-              disabled={nextDisabled || createMut.isPending}
-              data-next
-              className="h-9 rounded-md text-[13px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{
-                padding:         '0 16px',
-                backgroundColor: nextDisabled ? '#E2E8F0' : '#0D9488',
-                color:           nextDisabled ? '#94A3B8' : '#FFFFFF',
-              }}
-            >
-              {step === 4
-                ? (createMut.isPending ? 'Creating…' : 'Create Publication →')
-                : 'Next →'}
-            </button>
-          </div>
-          {createError && (
-            <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">
-              {createError}
+            <div className="text-sm font-medium text-slate-900">{c.label}</div>
+            <div className="mt-1 text-xs text-slate-500">
+              {c.guidelineKey ?? 'No reporting guideline pinned'}
+              {c.templateId ? ' · Template parsed' : ' · No template'}
             </div>
-          )}
+          </button>
+        ))}
+      </div>
+
+      {selected && templateCheck?.ok === false && (
+        <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <strong>Template not ready.</strong>{' '}
+          {('message' in templateCheck && templateCheck.message)
+            || ('reason' in templateCheck ? templateCheck.reason : 'The formatting template for this publication type has not been parsed yet. Ask an admin to upload and parse the template.')}
         </div>
+      )}
+    </div>
+  )
+}
+
+// --- Step 2: Sources ---------------------------------------------------------
+
+function Step2Sources({
+  pool, loading, selected, onToggle,
+}: {
+  pool: Array<{ distillationId: string; status: string; origin: 'upload' | 'library'; title: string | null; originalFileName: string; pageCount: number | null }>
+  loading:  boolean
+  selected: string[]
+  onToggle: (id: string) => void
+}) {
+  if (loading) return <p className="text-sm text-slate-500">Loading distilled sources…</p>
+  if (pool.length === 0) {
+    return (
+      <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        No distilled sources are available for this project yet. Upload PDFs to the project (Clinical Writing) or Master Library and wait for the distillation pipeline to approve them.
+      </div>
+    )
+  }
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-medium text-slate-900">Attach distilled sources</h3>
+      <p className="mb-4 text-sm text-slate-500">
+        Every source goes through the distillation pipeline before the drafter sees it (facts stripped — style reference only).
+        Pick at least one <strong>approved</strong> source to continue.
+      </p>
+      <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
+        {pool.map(s => (
+          <li key={s.distillationId} className="flex items-start gap-3 px-4 py-3">
+            <input
+              type="checkbox"
+              checked={selected.includes(s.distillationId)}
+              onChange={() => onToggle(s.distillationId)}
+              disabled={s.status !== 'approved'}
+              className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-40"
+            />
+            <div className="flex-1 min-w-0">
+              <div className="truncate text-sm font-medium text-slate-900">{s.title ?? s.originalFileName}</div>
+              <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${s.origin === 'library' ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-700'}`}>
+                  {s.origin === 'library' ? 'Master Library' : 'Project source'}
+                </span>
+                <StatusBadge status={s.status} />
+                {s.pageCount != null && <span>{s.pageCount} pages</span>}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const cls = status === 'approved' ? 'bg-emerald-100 text-emerald-700'
+    : status === 'awaiting_review' ? 'bg-amber-100 text-amber-800'
+    : 'bg-slate-100 text-slate-600'
+  const label = status === 'approved' ? 'Approved' : status === 'awaiting_review' ? 'Pending review' : status
+  return <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${cls}`}>{label}</span>
+}
+
+// --- Step 3: Authors ---------------------------------------------------------
+
+function Step3Authors({
+  authors, setAuthors, candidates,
+}: {
+  authors: AuthorDraft[]
+  setAuthors: (next: AuthorDraft[]) => void
+  candidates: AssignableUser[]
+}) {
+  const updateRaci = (userId: string, raci: Raci) => {
+    setAuthors(authors.map(a => a.userId === userId ? { ...a, raci } : a))
+  }
+  const remove = (userId: string) => setAuthors(authors.filter(a => a.userId !== userId))
+  const add = (userId: string, name: string) => {
+    if (authors.some(a => a.userId === userId)) return
+    setAuthors([...authors, { userId, name, raci: 'C' }])
+  }
+
+  const unused = candidates.filter(c => !authors.some(a => a.userId === c.id))
+
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-medium text-slate-900">Authors</h3>
+      <p className="mb-4 text-sm text-slate-500">
+        Pick the corresponding author (R) and co-authors. ICMJE 4-criteria rows are seeded for every author automatically; authors can confirm their criteria later in the editor.
+      </p>
+
+      <ul className="space-y-2">
+        {authors.map(a => (
+          <li key={a.userId} className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2">
+            <div className="flex-1 min-w-0">
+              <div className="truncate text-sm font-medium text-slate-900">{a.name}</div>
+              <div className="text-xs text-slate-500">{a.raci === 'R' ? 'Corresponding author' : a.raci === 'A' ? 'Accountable' : a.raci === 'C' ? 'Co-author' : 'Informed'}</div>
+            </div>
+            <select value={a.raci} onChange={e => updateRaci(a.userId, e.target.value as Raci)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm">
+              <option value="R">R — Corresponding</option>
+              <option value="A">A — Accountable</option>
+              <option value="C">C — Co-author</option>
+              <option value="I">I — Informed</option>
+            </select>
+            <button onClick={() => remove(a.userId)} className="text-sm text-red-700 hover:underline">Remove</button>
+          </li>
+        ))}
+      </ul>
+
+      {unused.length > 0 && (
+        <div className="mt-4">
+          <label className="text-xs font-medium text-slate-700">Add author</label>
+          <select
+            value=""
+            onChange={e => {
+              const u = unused.find(x => x.id === e.target.value)
+              if (u) add(u.id, u.name ?? u.email ?? u.id)
+            }}
+            className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Pick a project member…</option>
+            {unused.map(u => (
+              <option key={u.id} value={u.id}>{u.name ?? u.email ?? u.id}</option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// --- Step 4: Details ---------------------------------------------------------
+
+function Step4Details({
+  title, setTitle, journal, setJournal, targetSubmissionDate, setTargetSubmissionDate, keyMessage, setKeyMessage,
+}: {
+  title: string; setTitle: (v: string) => void
+  journal: string; setJournal: (v: string) => void
+  targetSubmissionDate: string; setTargetSubmissionDate: (v: string) => void
+  keyMessage: string; setKeyMessage: (v: string) => void
+}) {
+  const past = targetSubmissionDate && isPastDate(targetSubmissionDate)
+  return (
+    <div className="space-y-4">
+      <div>
+        <label className="text-xs font-medium text-slate-700">Title <span className="text-red-600">*</span></label>
+        <input type="text" value={title} onChange={e => setTitle(e.target.value)} maxLength={300}
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+      </div>
+      <div>
+        <label className="text-xs font-medium text-slate-700">Target journal</label>
+        <input type="text" value={journal} onChange={e => setJournal(e.target.value)} placeholder="e.g. New England Journal of Medicine"
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+      </div>
+      <div>
+        <label className="text-xs font-medium text-slate-700">Target submission date</label>
+        <input type="date" value={targetSubmissionDate} min={localToday()} onChange={e => setTargetSubmissionDate(e.target.value)}
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+        {past && <PastDateError value={targetSubmissionDate} />}
+      </div>
+      <div>
+        <label className="text-xs font-medium text-slate-700">Key message (optional)</label>
+        <textarea value={keyMessage} onChange={e => setKeyMessage(e.target.value)} rows={3} maxLength={500}
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+          placeholder="A one-line editorial hook the drafter should weave into the Discussion."
+        />
+      </div>
+    </div>
+  )
+}
+
+// --- Step 5: AI instructions -------------------------------------------------
+
+function Step5Ai({
+  aiDraft, setAiDraft, aiInstructions, setAiInstructions, costEstimate, card,
+}: {
+  aiDraft: boolean; setAiDraft: (v: boolean) => void
+  aiInstructions: string; setAiInstructions: (v: string) => void
+  costEstimate: Awaited<ReturnType<typeof publicationsApi.costEstimate>> | undefined
+  card: { costLimitEnabled: boolean } | null
+}) {
+  const over = aiInstructions.length > 1900
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <input id="aiDraft" type="checkbox" checked={aiDraft} onChange={e => setAiDraft(e.target.checked)}
+          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+        <label htmlFor="aiDraft" className="text-sm text-slate-700">Draft every section with AI on create</label>
+      </div>
+
+      <div>
+        <label className="text-xs font-medium text-slate-700">AI instructions (optional)</label>
+        <textarea value={aiInstructions} onChange={e => setAiInstructions(e.target.value)} rows={6} maxLength={2000}
+          disabled={!aiDraft}
+          placeholder="e.g. Use British English, keep abstract under 250 words, cite CONSORT 2010 for the Methods section."
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-slate-50 disabled:text-slate-400" />
+        <div className={`mt-1 text-xs ${over ? 'text-amber-700' : 'text-slate-500'}`}>
+          {aiInstructions.length} / 2000 characters
+        </div>
+      </div>
+
+      {card?.costLimitEnabled && costEstimate?.enabled && (
+        <CostEstimateCard estimate={costEstimate} />
+      )}
+    </div>
+  )
+}
+
+function CostEstimateCard({ estimate }: { estimate: Awaited<ReturnType<typeof publicationsApi.costEstimate>> }) {
+  if (!('enabled' in estimate) || !estimate.enabled) return null
+  if (!('available' in estimate) || !estimate.available) {
+    return (
+      <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        Cost estimate unavailable — the publication type template isn't parsed yet.
+      </div>
+    )
+  }
+  return (
+    <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+      <div className="font-medium text-slate-900">Estimated AI draft cost</div>
+      <div className="mt-1">
+        ${estimate.lowUsd.toFixed(2)} – ${estimate.highUsd.toFixed(2)} USD
+        <span className="ml-2 text-xs text-slate-500">({estimate.sectionCount} sections · {estimate.sourcePages} source pages)</span>
+      </div>
+      <div className="mt-1 text-xs text-slate-500">
+        Low = cache_read hits on every section after the first; high = worst-case cache_write every call.
       </div>
     </div>
   )

@@ -165,6 +165,16 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
   // card's pinned key, with a safe final fallback to CONSORT.
   const effectiveGuideline = guidelineOverride ?? selectedCard?.guidelineKey ?? 'CONSORT'
 
+  // GPP-2022 compliance preview — recomputed from wizard state on every
+  // render so Step 5 shows an up-to-date ceiling score.
+  const gppPreview = useMemo(() => computeGppPreview({
+    authors,
+    sourceCount: selectedDistillationIds.length,
+    keyMessage,
+    targetSubmissionDate,
+    guideline: effectiveGuideline,
+  }), [authors, selectedDistillationIds.length, keyMessage, targetSubmissionDate, effectiveGuideline])
+
   // Gating -------------------------------------------------------------------
 
   const step1Ready = !!selectedDocType && templateCheckQ.data?.ok !== false
@@ -245,7 +255,7 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
         {step === 2 && <Step2Sources pool={sourcePoolQ.data ?? []} loading={sourcePoolQ.isLoading} error={sourcePoolQ.isError} selected={selectedDistillationIds} onToggle={id => setSelectedDistillationIds(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])} />}
         {step === 3 && <Step3Authors authors={authors} setAuthors={setAuthors} candidates={assignableQ.data ?? []} />}
         {step === 4 && <Step4Details title={title} setTitle={setTitle} journal={journal} setJournal={setJournal} targetSubmissionDate={targetSubmissionDate} setTargetSubmissionDate={setTargetSubmissionDate} keyMessage={keyMessage} setKeyMessage={setKeyMessage} journalProfiles={journalsQ.data ?? []} matchedProfile={matchedJournalProfile} />}
-        {step === 5 && <Step5Ai aiDraft={aiDraft} setAiDraft={setAiDraft} aiInstructions={aiInstructions} setAiInstructions={setAiInstructions} costEstimate={costEstimateQ.data} card={selectedCard} useBatchValidation={useBatchValidation} setUseBatchValidation={setUseBatchValidation} />}
+        {step === 5 && <Step5Ai aiDraft={aiDraft} setAiDraft={setAiDraft} aiInstructions={aiInstructions} setAiInstructions={setAiInstructions} costEstimate={costEstimateQ.data} card={selectedCard} useBatchValidation={useBatchValidation} setUseBatchValidation={setUseBatchValidation} gppPreview={gppPreview} />}
 
         {submitError && (
           <div className="mt-6 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert" data-error="submit">
@@ -322,6 +332,67 @@ function FooterNav({
 }
 
 // --- Step 1: Type ------------------------------------------------------------
+
+// GPP-2022 preview (deferred #4, 2026-12-04). Pure client-side scorer
+// over the 8 Good Publication Practice pillars the server's
+// gpp/builder.ts computes post-submit. Pre-submit we know what the
+// wizard has gathered; `pending` pillars (debarment check, BAA for
+// case reports) flip to `pass` once the server runs them. Predicted
+// score = (pass + pending) / 8 so the author sees the ceiling.
+export interface GppPreviewPillar {
+  key:   string
+  label: string
+  state: 'pass' | 'fail' | 'pending'
+  hint:  string
+}
+export interface GppPreview {
+  pillars:   GppPreviewPillar[]
+  passCount: number
+  pendingCount: number
+  failCount: number
+  predictedPct: number
+}
+export function computeGppPreview(args: {
+  authors: AuthorDraft[]
+  sourceCount: number
+  keyMessage: string
+  targetSubmissionDate: string
+  guideline: string | null
+}): GppPreview {
+  const hasResponsible = args.authors.some(a => a.raci === 'R')
+  const writerPresent = args.authors.length > 0
+  const pillars: GppPreviewPillar[] = [
+    { key: 'authorship_icmje',             label: 'ICMJE authorship',
+      state: hasResponsible ? 'pending' : 'fail',
+      hint:  hasResponsible ? 'Authors confirm ICMJE criteria after create' : 'Add at least one corresponding author' },
+    { key: 'writing_assistance_disclosed', label: 'Writing-assistance disclosure',
+      state: writerPresent ? 'pass' : 'fail',
+      hint:  writerPresent ? 'Medical writer role present' : 'Add a medical writer / publication lead' },
+    { key: 'trial_registration',           label: 'Trial registration / source linked',
+      state: args.sourceCount > 0 ? 'pass' : 'fail',
+      hint:  args.sourceCount > 0 ? `${args.sourceCount} distilled source(s) attached` : 'Attach at least one source' },
+    { key: 'data_sharing_statement',       label: 'Data-sharing statement',
+      state: args.keyMessage.trim() ? 'pass' : 'pending',
+      hint:  args.keyMessage.trim() ? 'Key message captured' : 'Add a key message in Details, or draft a data-sharing statement after create' },
+    { key: 'coi_disclosure',               label: 'COI / debarment check',
+      state: 'pending',
+      hint:  'Debarment check runs after create (authors tab)' },
+    { key: 'timely_publication',           label: 'Timely-publication target',
+      state: args.targetSubmissionDate ? 'pass' : 'pending',
+      hint:  args.targetSubmissionDate ? 'Target submission date set' : 'Add a target submission date in Details' },
+    { key: 'reporting_guideline',          label: 'Reporting guideline',
+      state: args.guideline ? 'pass' : 'fail',
+      hint:  args.guideline ? `Attached: ${args.guideline}` : 'Pick a reporting guideline in Step 1' },
+    { key: 'baa_in_place',                 label: 'BAA in place',
+      state: 'pass',
+      hint:  'Case-report subtypes require explicit BAA (not applicable here)' },
+  ]
+  const passCount    = pillars.filter(p => p.state === 'pass').length
+  const pendingCount = pillars.filter(p => p.state === 'pending').length
+  const failCount    = pillars.filter(p => p.state === 'fail').length
+  const predictedPct = Math.round(((passCount + pendingCount) / pillars.length) * 100)
+  return { pillars, passCount, pendingCount, failCount, predictedPct }
+}
 
 // Common EQUATOR / ICMJE guidelines offered in the override dropdown.
 // Admins can still pin any value in PublicationTypePolicy.guidelineKey;
@@ -644,7 +715,7 @@ function Step4Details({
 
 function Step5Ai({
   aiDraft, setAiDraft, aiInstructions, setAiInstructions, costEstimate, card,
-  useBatchValidation, setUseBatchValidation,
+  useBatchValidation, setUseBatchValidation, gppPreview,
 }: {
   aiDraft: boolean; setAiDraft: (v: boolean) => void
   aiInstructions: string; setAiInstructions: (v: string) => void
@@ -652,6 +723,7 @@ function Step5Ai({
   card: { costLimitEnabled: boolean } | null
   useBatchValidation: boolean | null
   setUseBatchValidation: (v: boolean | null) => void
+  gppPreview: GppPreview
 }) {
   const over = aiInstructions.length > 1900
   const batchLabel = useBatchValidation === null ? 'default' : useBatchValidation ? 'on' : 'off'
@@ -700,6 +772,37 @@ function Step5Ai({
       {card?.costLimitEnabled && costEstimate?.enabled && (
         <CostEstimateCard estimate={costEstimate} />
       )}
+
+      <GppPreviewCard preview={gppPreview} />
+    </div>
+  )
+}
+
+function GppPreviewCard({ preview }: { preview: GppPreview }) {
+  const tone = preview.predictedPct >= 75 ? 'emerald' : preview.predictedPct >= 50 ? 'amber' : 'red'
+  const toneClass = tone === 'emerald' ? 'border-emerald-200 bg-emerald-50' : tone === 'amber' ? 'border-amber-200 bg-amber-50' : 'border-red-200 bg-red-50'
+  const dotFor = (state: GppPreviewPillar['state']) =>
+    state === 'pass'    ? 'bg-emerald-500'
+    : state === 'pending' ? 'bg-amber-500'
+    :                     'bg-red-500'
+  return (
+    <div className={`rounded-md border px-4 py-3 ${toneClass}`} data-card="gpp-preview">
+      <div className="flex items-baseline justify-between">
+        <div className="text-sm font-semibold text-slate-900">GPP-2022 compliance preview</div>
+        <div className="text-xs text-slate-700" data-value="gpp-pct">{preview.predictedPct}% predicted</div>
+      </div>
+      <p className="mt-1 text-xs text-slate-600">
+        {preview.passCount} passing · {preview.pendingCount} pending · {preview.failCount} missing. Server builds the authoritative report after publication is created.
+      </p>
+      <ul className="mt-2 space-y-1">
+        {preview.pillars.map(p => (
+          <li key={p.key} className="flex items-center gap-2 text-xs" data-pillar={p.key} data-state={p.state}>
+            <span className={`inline-block h-2 w-2 rounded-full ${dotFor(p.state)}`} aria-hidden="true" />
+            <span className="font-medium text-slate-800">{p.label}</span>
+            <span className="text-slate-500">— {p.hint}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

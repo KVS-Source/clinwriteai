@@ -9,6 +9,7 @@ import {
   flattenSectionsToClaims,
   parseVerifierResponse,
   applyVerifierDrops,
+  scrubTemplateFacts,
   type ParsedSection,
   type TemplateClaim,
 } from '../../../../../worker/src/jobs/template-distill-common.js'
@@ -196,5 +197,96 @@ describe('applyVerifierDrops', () => {
       { path: 'sections.s1.instructions', text: 'x', sectionId: 's1', field: 'instructions' },
     ])
     expect(sections).toEqual(before)
+  })
+})
+
+describe('scrubTemplateFacts — deterministic fact firewall', () => {
+  const makeSec = (over: Partial<ParsedSection>): ParsedSection => ({
+    id: 's1', number: '1', title: 'Methods', ...over,
+  })
+
+  it('tokenises ISO dates in guidance', () => {
+    const { sections, report } = scrubTemplateFacts([
+      makeSec({ guidance: 'Describe the enrolment period starting 2023-04-12.' }),
+    ])
+    expect(sections[0]!.guidance).toBe('Describe the enrolment period starting [DATE].')
+    expect(report.totalMatches).toBe(1)
+    expect(report.byKey['pattern:date-iso']).toBe(1)
+  })
+
+  it('tokenises NCT trial IDs + EudraCT ids in instructions', () => {
+    const { sections, report } = scrubTemplateFacts([
+      makeSec({ instructions: 'Reference trial NCT01234567 and 2024-001234-56.' }),
+    ])
+    expect(sections[0]!.instructions).toBe('Reference trial [TRIAL-ID] and [TRIAL-ID].')
+    expect(report.byKey['pattern:nct-id']).toBe(1)
+    expect(report.byKey['pattern:eudract-id']).toBe(1)
+  })
+
+  it('tokenises doses + percentages in guidance', () => {
+    const { sections } = scrubTemplateFacts([
+      makeSec({ guidance: 'State the 100 mg BID regimen; response rate was 42.5%.' }),
+    ])
+    // 100 mg → [QTY], 42.5% → [QTY]
+    expect(sections[0]!.guidance).toBe('State the [QTY] BID regimen; response rate was [QTY].')
+  })
+
+  it('tokenises n=X patient counts', () => {
+    const { sections, report } = scrubTemplateFacts([
+      makeSec({ guidance: 'Report the ITT population (n=128).' }),
+    ])
+    expect(sections[0]!.guidance).toBe('Report the ITT population (n=[N]).')
+    expect(report.byKey['pattern:patient-n']).toBe(1)
+  })
+
+  it('tokenises decimals (p-values, hazard ratios)', () => {
+    const { sections } = scrubTemplateFacts([
+      makeSec({ guidance: 'Primary endpoint p=0.023; HR 0.68 (95% CI 0.51-0.91).' }),
+    ])
+    expect(sections[0]!.guidance).toContain('[NUM]')
+    expect(sections[0]!.guidance).not.toContain('0.023')
+    expect(sections[0]!.guidance).not.toContain('0.68')
+  })
+
+  it('leaves formatRules untouched (numeric formatting metadata is legitimate)', () => {
+    const { sections, report } = scrubTemplateFacts([
+      makeSec({ formatRules: 'Use 12pt Arial, 1.5 line-height, 150% paragraph spacing.' }),
+    ])
+    expect(sections[0]!.formatRules).toBe('Use 12pt Arial, 1.5 line-height, 150% paragraph spacing.')
+    expect(report.totalMatches).toBe(0)
+  })
+
+  it('is a no-op on sections with no NL fields', () => {
+    const { sections, report } = scrubTemplateFacts([makeSec({})])
+    expect(sections[0]).toEqual({ id: 's1', number: '1', title: 'Methods' })
+    expect(report.totalMatches).toBe(0)
+  })
+
+  it('does not mutate the input array', () => {
+    const input: ParsedSection[] = [makeSec({ guidance: 'Study NCT01234567 enrolled n=42.' })]
+    const before = JSON.parse(JSON.stringify(input))
+    scrubTemplateFacts(input)
+    expect(input).toEqual(before)
+  })
+
+  it('aggregates per-field + per-pattern counts', () => {
+    const { report } = scrubTemplateFacts([
+      makeSec({ id: 's1', guidance: 'NCT01234567 enrolled n=42 on 2023-05-01.' }),
+      makeSec({ id: 's2', instructions: 'Dose was 400 mg/kg.' }),
+    ])
+    expect(report.totalMatches).toBe(4)
+    expect(report.byKey['sections.s1.guidance']).toBe(3)
+    expect(report.byKey['sections.s2.instructions']).toBe(1)
+    expect(report.byKey['pattern:nct-id']).toBe(1)
+    expect(report.byKey['pattern:patient-n']).toBe(1)
+    expect(report.byKey['pattern:date-iso']).toBe(1)
+    expect(report.byKey['pattern:dose-conc']).toBe(1)
+  })
+
+  it('leaves clean guidance unchanged', () => {
+    const clean = 'Write in active voice; cite primary sources; keep paragraphs to 4-6 sentences.'
+    const { sections, report } = scrubTemplateFacts([makeSec({ guidance: clean })])
+    expect(sections[0]!.guidance).toBe(clean)
+    expect(report.totalMatches).toBe(0)
   })
 })

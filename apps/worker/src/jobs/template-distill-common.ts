@@ -277,6 +277,92 @@ export function mergeGuidanceIntoSections(
 }
 
 // ────────────────────────────────────────────────────────────────────────
+// Phase 3.5 — deterministic fact scrubber (defence-in-depth, 2026-12-04).
+//
+// Templates should contain STRUCTURE + STYLE, never study facts. If a
+// Phase 3 guidance string ends up carrying a date / trial ID / patient
+// count / dose / large numeric value, the model almost certainly copied
+// it from the exemplar instead of writing generic guidance. The
+// verifier (Phase 4) can miss these — a claim like "State the primary
+// endpoint and its value (e.g. 12.4 months PFS)" is literally supported
+// by the exemplar, but the value shouldn't be baked into the template.
+//
+// This scrubber is a regex pass that tokenises fact-shaped substrings
+// with safe markers — same approach as the ExampleDistillation numeric
+// scrubber (apps/worker/src/jobs/source-distillation/validators.ts).
+// It runs BEFORE Phase 4 so the verifier judges the scrubbed text.
+//
+// Only applies to `instructions` + `guidance`. Does NOT touch
+// `formatRules`: formatting legitimately contains numeric metadata
+// ("12pt Arial", "1.5 line height", "150% spacing") which should stay
+// specific so the drafter can replicate it.
+
+export interface TemplateScrubReport {
+  totalMatches: number
+  /** Per-field-path count and per-pattern count. Field paths look like
+   *  `sections.<id>.instructions`; pattern keys like `pattern:nct-id`. */
+  byKey: Record<string, number>
+}
+
+/** Patterns stripped from `instructions` + `guidance`. Mirrors the source
+ *  distillation STRIP_PATTERNS so templates get the same fact-strip
+ *  guarantees. Order matters — more-specific patterns first so their
+ *  matches aren't swallowed by the generic integer-3plus rule. */
+const TEMPLATE_STRIP_PATTERNS: ReadonlyArray<{ name: string; re: RegExp; replace: string }> = [
+  // ISO-ish and common date formats.
+  { name: 'date-iso',      re: /\b(19|20)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/g, replace: '[DATE]' },
+  { name: 'date-eu',       re: /\b(0?[1-9]|[12]\d|3[01])[\/\-.](0?[1-9]|1[0-2])[\/\-.](19|20)\d{2}\b/g, replace: '[DATE]' },
+  // Study / trial / protocol identifiers.
+  { name: 'nct-id',        re: /\bNCT\d{6,10}\b/g,                replace: '[TRIAL-ID]' },
+  { name: 'eudract-id',    re: /\b20\d{2}-\d{6}-\d{2}\b/g,        replace: '[TRIAL-ID]' },
+  // CAS registry number.
+  { name: 'cas',           re: /\b\d{2,7}-\d{2}-\d\b/g,           replace: '[CAS]' },
+  // Doses and concentrations. No trailing \b — units ending in `%` are
+  // already non-word, so \b wouldn't match between `%` and a following
+  // period/comma. The regex self-terminates once the unit alternation
+  // + optional per-unit block run out.
+  { name: 'dose-conc',     re: /\b\d+(?:\.\d+)?\s?(?:mg|g|µg|mcg|ug|kg|ml|mL|l|L|mol|mmol|%|IU|U)(?:\/(?:kg|day|d|h|hr|mL|ml|m2))?/g, replace: '[QTY]' },
+  // Patient counts / enrolment.
+  { name: 'patient-n',     re: /\bn\s?[=:]\s?\d+\b/gi,            replace: 'n=[N]' },
+  // Decimals (p-values, hazard ratios, CIs) — must run before integer-3plus.
+  { name: 'decimal',       re: /\b\d+\.\d+\b/g,                   replace: '[NUM]' },
+  // Plain integers ≥ 3 digits (patient counts, sample sizes, page citations).
+  { name: 'integer-3plus', re: /\b\d{3,}\b/g,                     replace: '[NUM]' },
+] as const
+
+function stripFactString(input: string, fieldPath: string, acc: TemplateScrubReport): string {
+  let out = input
+  for (const { name, re, replace } of TEMPLATE_STRIP_PATTERNS) {
+    const matches = out.match(re)
+    if (matches) {
+      acc.totalMatches += matches.length
+      acc.byKey[fieldPath]        = (acc.byKey[fieldPath]        ?? 0) + matches.length
+      acc.byKey[`pattern:${name}`] = (acc.byKey[`pattern:${name}`] ?? 0) + matches.length
+      out = out.replace(re, replace)
+    }
+  }
+  return out
+}
+
+/** Scrub study facts from every instructions / guidance string in the
+ *  sections array. Returns a cleaned copy — input is not mutated.
+ *  formatRules is intentionally untouched (see header comment). */
+export function scrubTemplateFacts(sections: ParsedSection[]): { sections: ParsedSection[]; report: TemplateScrubReport } {
+  const report: TemplateScrubReport = { totalMatches: 0, byKey: {} }
+  const out = sections.map(sec => {
+    const next: ParsedSection = { ...sec }
+    if (sec.instructions) {
+      next.instructions = stripFactString(sec.instructions, `sections.${sec.id}.instructions`, report)
+    }
+    if (sec.guidance) {
+      next.guidance = stripFactString(sec.guidance, `sections.${sec.id}.guidance`, report)
+    }
+    return next
+  })
+  return { sections: out, report }
+}
+
+// ────────────────────────────────────────────────────────────────────────
 // Phase 4 — second-pass verifier (template hallucination firewall).
 //
 // Mirrors the ExampleDistillation verifier (apps/worker/src/jobs/

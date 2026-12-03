@@ -37,6 +37,7 @@ import {
   applyGuidanceGate,
   mergeFormatRulesIntoSections,
   mergeGuidanceIntoSections,
+  scrubTemplateFacts,
   flattenSectionsToClaims,
   parseVerifierResponse,
   applyVerifierDrops,
@@ -70,6 +71,14 @@ interface Report {
     guidanceExtracted:            number
     merged:                       number
     rejectedForHallucinationRisk: number
+  }
+  // Phase 3.5 deterministic fact scrubber (2026-12-04) — regex-strips
+  // study facts (dates, trial IDs, patient counts, doses) that may have
+  // leaked into instructions / guidance. Runs before the verifier so
+  // Phase 4 judges the scrubbed text.
+  scrubber?: {
+    totalMatches: number
+    byPattern:    Record<string, number>
   }
   // Phase 4 second-pass verifier (2026-12-03) — mirrors the
   // ExampleDistillation support-ratio gate for template extractions.
@@ -738,6 +747,31 @@ export const handleDistillUnifiedTemplate: JobHandler<DistillUnifiedTemplatePayl
     }
   }
 
+  // Phase 3.5 — deterministic fact scrubber (2026-12-04). Templates should
+  // carry no study facts; any date / trial ID / patient count / dose that
+  // leaked into Phase 3 output is a hallucination indicator. Regex replaces
+  // matches with safe tokens before the verifier runs. Pure — never
+  // throws; if nothing matches, it's a no-op.
+  let scrubberSummary: Report['scrubber']
+  if (sections.length > 0) {
+    const scrubbed = scrubTemplateFacts(sectionsSoFar)
+    if (scrubbed.report.totalMatches > 0) {
+      sectionsSoFar = scrubbed.sections
+      await prisma.template.update({
+        where: { id: templateId },
+        data:  { sections: sectionsSoFar as unknown as object, updatedBy: actorId },
+      })
+      const byPattern: Record<string, number> = {}
+      for (const [k, v] of Object.entries(scrubbed.report.byKey)) {
+        if (k.startsWith('pattern:')) byPattern[k.slice('pattern:'.length)] = v
+      }
+      scrubberSummary = { totalMatches: scrubbed.report.totalMatches, byPattern }
+      log.info({ templateId, moduleKey, ...scrubberSummary }, 'template parse: fact scrubber tokenised matches')
+    } else {
+      log.info({ templateId, moduleKey }, 'template parse: fact scrubber clean (no matches)')
+    }
+  }
+
   // Phase 4 — second-pass verifier (hallucination firewall). Mirrors the
   // ExampleDistillation verifier: re-reads the exemplar + each NL field
   // extracted in Phases 2+3, drops anything the verifier marks unsupported.
@@ -776,5 +810,5 @@ export const handleDistillUnifiedTemplate: JobHandler<DistillUnifiedTemplatePayl
     }
   }
 
-  return { status: 'ok', moduleKey, sectionsIn: sections.length, formatRules: formatSummary, guidance: guidanceSummary, verifier: verifierSummary }
+  return { status: 'ok', moduleKey, sectionsIn: sections.length, formatRules: formatSummary, guidance: guidanceSummary, scrubber: scrubberSummary, verifier: verifierSummary }
 }

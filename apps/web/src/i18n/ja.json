@@ -2000,7 +2000,7 @@
       "size": "サイズ",
       "virus_scan": "ウイルス スキャン",
       "details": "詳細",
-      "category": "ドキュメントの種類",
+      "category": "ソースの種類",
       "auto_badge": "自動",
       "auto_tooltip": "ファイル名から推定",
       "origin": "出典",

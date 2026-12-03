@@ -1859,7 +1859,7 @@
       "size": "Size",
       "virus_scan": "Virus scan",
       "details": "Details",
-      "category": "Document Type",
+      "category": "Source Type",
       "auto_badge": "auto",
       "auto_tooltip": "Guessed from the file name",
       "origin": "Origin",

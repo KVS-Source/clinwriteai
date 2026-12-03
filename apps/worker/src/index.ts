@@ -47,6 +47,7 @@ import { handleAccessReviewCron } from './jobs/access-review-cron.js'
 import { handleClassifySource } from './jobs/classify-source.js'
 import { handleDistillExample } from './jobs/distill-example.js'
 import { handleDistillMasterDoc } from './jobs/distill-master-doc.js'
+import { handleExtractUploadText } from './jobs/extract-upload-text.js'
 
 // Local/dev convenience: pick up the API's env files when present. Existing
 // process env always wins (loadEnvFile never overrides), so systemd/CI
@@ -177,6 +178,10 @@ const handlers = {
   // distill_example scoped to LibrarySection uploads so Master Documents
   // feed the drafter via the same ExampleDistillation table.
   'platform.distill_master_doc': handleDistillMasterDoc,
+  // Upload text extraction (Commit C, migration 118). Runs once per
+  // DocumentUpload — writes extractedText / extractedTextChars so
+  // source-blocks.ts can prefer the column over re-parsing on every call.
+  'clinical.extract_upload_text': handleExtractUploadText,
 } as const
 type JobName = keyof typeof handlers
 
@@ -246,6 +251,9 @@ const concurrency: Record<JobName, number> = {
   // unique Master Library file; serial to avoid parallel races on the
   // hash-dedup unique index.
   'platform.distill_master_doc': 1,
+  // Text extraction is a local pdf-parse / mammoth call — no provider
+  // rate pressure, so parallelise generously to drain a burst of uploads.
+  'clinical.extract_upload_text': 4,
 }
 
 const workers: Worker[] = []

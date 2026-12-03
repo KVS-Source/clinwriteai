@@ -145,9 +145,12 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
   const step4Ready = title.trim().length > 0 && (!targetSubmissionDate || !isPastDate(targetSubmissionDate))
   const step5Ready = aiInstructions.length <= 2000
 
+  // Disable Next while async preflight hasn't resolved yet — avoids the
+  // visual flash where the user clicks Next, the request lands, and the
+  // button becomes retroactively disabled because the check failed.
   const nextDisabled = (
-    step === 1 ? !step1Ready :
-    step === 2 ? !step2Ready :
+    step === 1 ? (!step1Ready || templateCheckQ.isPending || typeCardsQ.isLoading) :
+    step === 2 ? (!step2Ready || sourcePoolQ.isLoading) :
     step === 3 ? !step3Ready :
     step === 4 ? !step4Ready :
                  !step5Ready
@@ -203,19 +206,19 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
   // Render -------------------------------------------------------------------
 
   return (
-    <div className="flex h-full flex-col bg-white">
+    <div className="flex h-full flex-col bg-white" data-form="new-publication">
       <WizardHeader step={step} onClose={onClose} />
       <ProgressBar step={step} />
 
-      <div className="flex-1 overflow-y-auto px-8 py-6">
-        {step === 1 && <Step1Type cards={typeCardsQ.data ?? []} loading={typeCardsQ.isLoading} selected={selectedDocType} onSelect={setSelectedDocType} templateCheck={templateCheckQ.data} />}
-        {step === 2 && <Step2Sources pool={sourcePoolQ.data ?? []} loading={sourcePoolQ.isLoading} selected={selectedDistillationIds} onToggle={id => setSelectedDistillationIds(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])} />}
+      <div className="flex-1 overflow-y-auto px-8 py-6" data-step-body={step}>
+        {step === 1 && <Step1Type cards={typeCardsQ.data ?? []} loading={typeCardsQ.isLoading} error={typeCardsQ.isError} selected={selectedDocType} onSelect={setSelectedDocType} templateCheck={templateCheckQ.data} templateChecking={templateCheckQ.isPending && !!selectedDocType} />}
+        {step === 2 && <Step2Sources pool={sourcePoolQ.data ?? []} loading={sourcePoolQ.isLoading} error={sourcePoolQ.isError} selected={selectedDistillationIds} onToggle={id => setSelectedDistillationIds(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])} />}
         {step === 3 && <Step3Authors authors={authors} setAuthors={setAuthors} candidates={assignableQ.data ?? []} />}
         {step === 4 && <Step4Details title={title} setTitle={setTitle} journal={journal} setJournal={setJournal} targetSubmissionDate={targetSubmissionDate} setTargetSubmissionDate={setTargetSubmissionDate} keyMessage={keyMessage} setKeyMessage={setKeyMessage} />}
         {step === 5 && <Step5Ai aiDraft={aiDraft} setAiDraft={setAiDraft} aiInstructions={aiInstructions} setAiInstructions={setAiInstructions} costEstimate={costEstimateQ.data} card={selectedCard} />}
 
         {submitError && (
-          <div className="mt-6 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <div className="mt-6 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert" data-error="submit">
             {submitError}
           </div>
         )}
@@ -272,15 +275,15 @@ function FooterNav({
 }) {
   return (
     <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-8 py-3">
-      <button onClick={onBack} disabled={step === 1 || submitting} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+      <button onClick={onBack} disabled={step === 1 || submitting} data-action="wizard-back" className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
         Back
       </button>
       {step < 5 ? (
-        <button onClick={onNext} disabled={!canAdvance} className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
+        <button onClick={onNext} disabled={!canAdvance} data-action="wizard-next" className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
           Next
         </button>
       ) : (
-        <button onClick={onSubmit} disabled={!canAdvance || submitting} className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
+        <button onClick={onSubmit} disabled={!canAdvance || submitting} data-action="wizard-submit" className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
           {submitting ? 'Creating…' : 'Create publication'}
         </button>
       )}
@@ -291,18 +294,27 @@ function FooterNav({
 // --- Step 1: Type ------------------------------------------------------------
 
 function Step1Type({
-  cards, loading, selected, onSelect, templateCheck,
+  cards, loading, error, selected, onSelect, templateCheck, templateChecking,
 }: {
   cards: Array<{ docType: string; label: string; guidelineKey: string | null; templateId: string | null; policyVersion: number; policyId: string; costLimitEnabled: boolean; requiresSubtype: boolean }>
   loading:  boolean
+  error:    boolean
   selected: string | null
   onSelect: (v: string) => void
   templateCheck: Awaited<ReturnType<typeof publicationsApi.templateCheck>> | undefined
+  templateChecking: boolean
 }) {
-  if (loading) return <p className="text-sm text-slate-500">Loading publication types…</p>
+  if (loading) return <p className="text-sm text-slate-500" data-loading="type-cards">Loading publication types…</p>
+  if (error) {
+    return (
+      <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert">
+        Couldn't load the publication types. Reload the page and try again, or ask an admin to check the Publication Type Policy settings.
+      </div>
+    )
+  }
   if (cards.length === 0) {
     return (
-      <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-empty="type-cards">
         No publication types are configured yet. Ask an admin to create a Publication Type Policy in Master Library before using this wizard.
       </div>
     )
@@ -316,6 +328,8 @@ function Step1Type({
           <button
             key={c.docType}
             onClick={() => onSelect(c.docType)}
+            data-doctype={c.docType}
+            aria-pressed={selected === c.docType}
             className={`rounded-md border px-4 py-3 text-left transition ${selected === c.docType ? 'border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600' : 'border-slate-200 bg-white hover:border-slate-400'}`}
           >
             <div className="text-sm font-medium text-slate-900">{c.label}</div>
@@ -327,8 +341,12 @@ function Step1Type({
         ))}
       </div>
 
-      {selected && templateCheck?.ok === false && (
-        <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      {selected && templateChecking && (
+        <div className="mt-4 text-xs text-slate-500" data-loading="template-check">Checking template readiness…</div>
+      )}
+
+      {selected && !templateChecking && templateCheck?.ok === false && (
+        <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert" data-error="template-check">
           <strong>Template not ready.</strong>{' '}
           {('message' in templateCheck && templateCheck.message)
             || ('reason' in templateCheck ? templateCheck.reason : 'The formatting template for this publication type has not been parsed yet. Ask an admin to upload and parse the template.')}
@@ -341,21 +359,30 @@ function Step1Type({
 // --- Step 2: Sources ---------------------------------------------------------
 
 function Step2Sources({
-  pool, loading, selected, onToggle,
+  pool, loading, error, selected, onToggle,
 }: {
   pool: Array<{ distillationId: string; status: string; origin: 'upload' | 'library'; title: string | null; originalFileName: string; pageCount: number | null }>
   loading:  boolean
+  error:    boolean
   selected: string[]
   onToggle: (id: string) => void
 }) {
-  if (loading) return <p className="text-sm text-slate-500">Loading distilled sources…</p>
+  if (loading) return <p className="text-sm text-slate-500" data-loading="source-pool">Loading distilled sources…</p>
+  if (error) {
+    return (
+      <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert">
+        Couldn't load the distilled source pool. Reload the page and try again.
+      </div>
+    )
+  }
   if (pool.length === 0) {
     return (
-      <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+      <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700" data-empty="source-pool">
         No distilled sources are available for this project yet. Upload PDFs to the project (Clinical Writing) or Master Library and wait for the distillation pipeline to approve them.
       </div>
     )
   }
+  const selectedCount = pool.filter(p => selected.includes(p.distillationId)).length
   return (
     <div>
       <h3 className="mb-2 text-sm font-medium text-slate-900">Attach distilled sources</h3>
@@ -363,14 +390,16 @@ function Step2Sources({
         Every source goes through the distillation pipeline before the drafter sees it (facts stripped — style reference only).
         Pick at least one <strong>approved</strong> source to continue.
       </p>
-      <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
+      <div className="mb-2 text-xs text-slate-500" data-count="selected-sources">{selectedCount} of {pool.length} selected</div>
+      <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white" role="list">
         {pool.map(s => (
-          <li key={s.distillationId} className="flex items-start gap-3 px-4 py-3">
+          <li key={s.distillationId} className="flex items-start gap-3 px-4 py-3" data-source-id={s.distillationId}>
             <input
               type="checkbox"
               checked={selected.includes(s.distillationId)}
               onChange={() => onToggle(s.distillationId)}
               disabled={s.status !== 'approved'}
+              aria-label={`Select ${s.title ?? s.originalFileName}`}
               className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-40"
             />
             <div className="flex-1 min-w-0">
@@ -479,24 +508,24 @@ function Step4Details({
   return (
     <div className="space-y-4">
       <div>
-        <label className="text-xs font-medium text-slate-700">Title <span className="text-red-600">*</span></label>
-        <input type="text" value={title} onChange={e => setTitle(e.target.value)} maxLength={300}
+        <label className="text-xs font-medium text-slate-700" htmlFor="pub-title">Title <span className="text-red-600">*</span></label>
+        <input id="pub-title" name="title" type="text" value={title} onChange={e => setTitle(e.target.value)} maxLength={300}
           className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
       </div>
       <div>
-        <label className="text-xs font-medium text-slate-700">Target journal</label>
-        <input type="text" value={journal} onChange={e => setJournal(e.target.value)} placeholder="e.g. New England Journal of Medicine"
+        <label className="text-xs font-medium text-slate-700" htmlFor="pub-journal">Target journal</label>
+        <input id="pub-journal" name="journal" type="text" value={journal} onChange={e => setJournal(e.target.value)} placeholder="e.g. New England Journal of Medicine"
           className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
       </div>
       <div>
-        <label className="text-xs font-medium text-slate-700">Target submission date</label>
-        <input type="date" value={targetSubmissionDate} min={localToday()} onChange={e => setTargetSubmissionDate(e.target.value)}
+        <label className="text-xs font-medium text-slate-700" htmlFor="pub-target-date">Target submission date</label>
+        <input id="pub-target-date" name="targetSubmissionDate" type="date" value={targetSubmissionDate} min={localToday()} onChange={e => setTargetSubmissionDate(e.target.value)}
           className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
         {past && <PastDateError value={targetSubmissionDate} />}
       </div>
       <div>
-        <label className="text-xs font-medium text-slate-700">Key message (optional)</label>
-        <textarea value={keyMessage} onChange={e => setKeyMessage(e.target.value)} rows={3} maxLength={500}
+        <label className="text-xs font-medium text-slate-700" htmlFor="pub-key-message">Key message (optional)</label>
+        <textarea id="pub-key-message" name="keyMessage" value={keyMessage} onChange={e => setKeyMessage(e.target.value)} rows={3} maxLength={500}
           className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500"
           placeholder="A one-line editorial hook the drafter should weave into the Discussion."
         />

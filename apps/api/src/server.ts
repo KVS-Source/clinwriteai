@@ -385,6 +385,8 @@ async function buildServer() {
 
   const { documentsUploadRoutes } = await import('./modules/clinical-writing/documents/upload-routes.js')
   await app.register(documentsUploadRoutes, { prefix: '/projects' })
+  const { sourceCategoryRoutes } = await import('./modules/clinical-writing/documents/source-category-routes.js')
+  await app.register(sourceCategoryRoutes, { prefix: '/source-categories' })
   const { documentsSourceRoutes } = await import('./modules/clinical-writing/documents/source-routes.js')
   await app.register(documentsSourceRoutes, { prefix: '/projects' })
   const { documentsReferencesRoutes } = await import('./modules/clinical-writing/documents/references-routes.js')

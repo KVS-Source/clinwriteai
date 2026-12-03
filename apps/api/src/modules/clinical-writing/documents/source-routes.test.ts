@@ -5,6 +5,7 @@
 import Fastify from 'fastify'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthenticatedUser } from '../../../auth/rbac.js'
+import { SOURCE_CATEGORY_LABEL } from './source-categories.js'
 import { contentDisposition, documentsSourceRoutes } from './source-routes.js'
 
 type Upload = {
@@ -40,6 +41,7 @@ async function build(blob: { get: ReturnType<typeof vi.fn>; del?: ReturnType<typ
   const audit = vi.fn(async () => undefined)
   const app = Fastify()
   app.decorate('prisma', {
+    sourceCategory: { findMany: vi.fn(async () => Object.entries(SOURCE_CATEGORY_LABEL).filter(([k]) => k !== 'other').map(([key, label]) => ({ tenantId: null, createdBy: null, key, label }))) },
     project: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id === 'proj-1' ? { id: 'proj-1', status: caller.projectStatus ?? 'ongoing' } : null)) },
     documentRaci: {
       findFirst: vi.fn(async ({ where }: { where: { letter: string | { in: string[] } } }) => {

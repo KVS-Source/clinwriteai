@@ -32,7 +32,7 @@ import { templateSections } from './templates.js'
 import { generateBlobKey } from '../../../modules/platform/blob/local-storage.js'
 import { DocumentService } from './service.js'
 import { isSupportedSourceFile, SUPPORTED_SOURCE_LABEL } from '../../platform/uploads/source-files.js'
-import { SOURCE_CATEGORIES, suggestSourceCategory } from './source-categories.js'
+import { listSourceCategories, suggestSourceCategory } from './source-categories.js'
 import { classifySourceUpload } from './source-classifier.js'
 import { inspectSource } from './source-inspect.js'
 import { SOURCE_ROLES } from './source-check.js'
@@ -52,7 +52,7 @@ const confirmSchema = z.object({
 
 const saveSchema = z.object({
   title: z.string().trim().min(1).max(300),
-  category: z.enum(SOURCE_CATEGORIES),
+  category: z.string().trim().min(1).max(80),   // checked against the organisation's list below
   origin: z.string().trim().max(200).optional(),
   version: z.string().trim().max(50).optional(),
   overrides: z.array(z.string()).default([]),
@@ -82,7 +82,7 @@ export function classifyByFilename(filename: string) {
   return {
     // Source category is what the upload flow uses; documentType is kept for the
     // legacy confirm-classification shortcut (create a document straight from a file).
-    sourceCategory: source.category,
+    sourceCategory: source.category ?? '',        // '' = no suggestion, the user picks
     sourceCategoryConfidence: source.confidence,
     documentType,
     typeConfidence,
@@ -220,6 +220,11 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
     // project-scoped route).
     if (!(await actorCanChangeSource(app.prisma, request.user!, { ...upload, projectId }))) return reply.code(403).send(SOURCE_EDIT_FORBIDDEN)
     if (upload.status === 'rejected') return reply.code(409).send({ error: 'already_rejected' })
+
+    const categories = await listSourceCategories(app.prisma, request.user!.tenantId)
+    if (!categories.some(c => c.key === parsed.data.category)) {
+      return reply.code(400).send({ error: 'unknown_category', message: 'Choose a category from the list.' })
+    }
 
     const saved = await app.prisma.documentUpload.update({
       where: { id: upload.id },

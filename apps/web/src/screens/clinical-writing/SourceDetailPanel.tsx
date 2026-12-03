@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SlidePanel } from '../../components/ui'
 import type { SourceDocument } from '../../api/documents'
-import { sourceCategoryLabel } from '../../utils/sourceCategories'
+import { useSourceCategories } from './useSourceCategories'
 import { downloadSourceFile, sourceErrorMessage } from '../../utils/openSource'
 import { SourceViewer } from '../../panels/SourceReferencesPanel'
 import { EyeIcon, MetaRow, MetaSection, fmtDateTime, fmtSize } from './detailPanelParts'
@@ -25,6 +25,7 @@ interface Props {
 
 export function SourceDetailPanel({ projectId, source, onClose, onOpenDoc }: Props) {
   const { t } = useTranslation()
+  const { label: sourceCategoryLabel } = useSourceCategories()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // true = the file is shown inside the panel (PDF / image) instead of the metadata

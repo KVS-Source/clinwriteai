@@ -34,7 +34,7 @@ import { assignableUsersApi } from '../../api/raci'
 import { AssigneeCombobox, type AssigneeOption } from '../../components/raci/AssigneeCombobox'
 import { platformApi, type DocumentTypePolicy } from '../../platform/api/platformApi'
 import { useAiReadiness, isAiReady, AiReadinessBanner } from '../../platform/ai-readiness'
-import { sourceCategoryLabel } from '../../utils/sourceCategories'
+import { useSourceCategories } from './useSourceCategories'
 import { sourceCategoriesForDocType } from '../../utils/documentTypeSourceCategories'
 
 // Fallback used only when /document-templates hasn't responded yet or
@@ -88,6 +88,7 @@ export function NewDocumentForm({
   onCancel,
 }: Props) {
   const { t } = useTranslation()
+  const { options: sourceCategories, label: sourceCategoryLabel } = useSourceCategories()
   const qc = useQueryClient()
 
   const [step,                 setStep]                 = useState<Step>(1)
@@ -173,10 +174,8 @@ export function NewDocumentForm({
     && (categoryFilter === 'all' || s.category === categoryFilter)
     && (roleFilter === 'all' || roleOf(s.id) === roleFilter)
     && (!term || `${s.title} ${s.fileName}`.toLowerCase().includes(term)))
-  const categoryOptions = useMemo(
-    () => [...new Set(sources.map(s => s.category))].sort((a, b) => sourceCategoryLabel(a).localeCompare(sourceCategoryLabel(b))),
-    [sources],
-  )
+  // The picked source type has no file in this project's library at all, as opposed to none passing the other filters.
+  const categoryHasNoUploads = categoryFilter !== 'all' && !allSources.some(s => s.category === categoryFilter)
   // "Select all" acts on the rows on screen only; picks hidden by a filter stay picked.
   const visibleSelectedCount = filteredSources.filter(s => sourceIds.includes(s.id)).length
   const allVisibleSelected = filteredSources.length > 0 && visibleSelectedCount === filteredSources.length
@@ -528,7 +527,7 @@ export function NewDocumentForm({
 
             {sources.length > 0 && (
               <div className="flex flex-col gap-2">
-                {/* Always one row. Each dropdown is sized to show its own label in full ("Document type", "Source Role");
+                {/* Always one row. Each dropdown is sized to show its own label in full ("Source type", "Source Role");
                     the search takes the rest, so it is the one that grows or shrinks as the panel is dragged. */}
                 <div className="flex gap-2" data-source-filters>
                   <input
@@ -551,7 +550,8 @@ export function NewDocumentForm({
                     data-field="source-category"
                   >
                     <option value="all">{t('page.new_document.document_type_filter')}</option>
-                    {categoryOptions.map(c => <option key={c} value={c}>{sourceCategoryLabel(c)}</option>)}
+                    {/* Every source type the upload form offers, whether or not this project has a file of it. */}
+                    {sourceCategories.map(c => <option key={c.key} value={c.key}>{sourceCategoryLabel(c.key)}</option>)}
                   </select>
                   <select
                     value={roleFilter}
@@ -604,6 +604,8 @@ export function NewDocumentForm({
                 <p className="text-[12px] text-slate-600">
                   {sources.length === 0
                     ? t('page.new_document.no_sources_library')
+                    : categoryHasNoUploads
+                      ? t('page.new_document.no_documents_uploaded')
                     : showSuggestedOnly
                       ? t('page.new_document.no_suggested_sources')
                       : t('page.new_document.no_sources_match')}
@@ -861,6 +863,7 @@ function SourcePickRow({ src, selected, role, onToggle }: {
   onToggle: () => void
 }) {
   const { t } = useTranslation()
+  const { label: sourceCategoryLabel } = useSourceCategories()
   return (
     <div
       className={`rounded-md border p-2.5 ${selected ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white hover:border-slate-300'}`}

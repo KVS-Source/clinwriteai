@@ -33,6 +33,7 @@ async function build(who: Who = {}) {
   const blob = { get: vi.fn(async () => ({ body: Buffer.from('pdf'), contentType: 'application/pdf' })), del: vi.fn(async () => undefined), put: vi.fn(async () => undefined) }
   const app = Fastify()
   app.decorate('prisma', {
+    sourceCategory: { findMany: vi.fn(async () => [{ tenantId: null, createdBy: null, key: 'protocol', label: 'Protocol' }]) },
     project: { findUnique: vi.fn(async () => ({ id: P, status: 'ongoing', therapeuticArea: 'Oncology', submissionCountries: [] })) },
     document: {
 
@@ -185,6 +186,15 @@ describe('saving (editing) and deleting a source', () => {
     app.inject({ method: 'POST', url: `/projects/${P}/source-documents/up-1/save`, payload: { title: 'New title', category: 'protocol' } })
   const discard = (app: Awaited<ReturnType<typeof build>>['app']) =>
     app.inject({ method: 'DELETE', url: `/projects/${P}/source-documents/up-1` })
+
+  it('refuses a category that is not in the organisation\'s list, "other" included', async () => {
+    const { app } = await build({ letters: ['R'] })
+    for (const category of ['other', 'made_up']) {
+      const res = await app.inject({ method: 'POST', url: `/projects/${P}/source-documents/up-1/save`, payload: { title: 'T', category } })
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error).toBe('unknown_category')
+    }
+  })
 
   it('an author can edit a saved source and discard an unsaved upload', async () => {
     const saved = await build({ letters: ['R'] })

@@ -1,5 +1,6 @@
 import { http, HttpResponse, delay } from 'msw'
 import documents from '../../data/documents.json'
+import { SOURCE_CATEGORIES, type SourceCategoryOption } from '../../utils/sourceCategories'
 
 const BASE = import.meta.env.VITE_API_URL ?? '/api'
 
@@ -11,6 +12,9 @@ const SOURCE_SAMPLES = [
   { id: 'src-3', title: 'lab-listing-wk26', fileName: 'lab-listing-wk26.xlsx', fileSizeBytes: 187_392, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', category: 'other', categorySource: 'detected', origin: null, version: null, state: 'saved', virusScanStatus: 'passed', usedIn: [], uploadedBy: { id: 'user-rw', name: 'Dr Sarah Chen', email: 's.chen@genbioca.com' }, uploadedAt: '2026-10-20T15:30:00Z' },
   { id: 'src-4', title: 'crf-page-0042', fileName: 'crf-page-0042.png', fileSizeBytes: 640_000, contentType: 'image/png', category: 'other', categorySource: 'detected', origin: null, version: null, state: 'saved', virusScanStatus: 'passed', usedIn: [], uploadedBy: { id: 'user-ma', name: 'Dr Rebecca Morton', email: 'r.morton@genbioca.com' }, uploadedAt: '2026-10-21T08:12:00Z' },
 ] as const
+
+// Source-document categories (mock of /source-categories) — in-memory, resets on reload.
+const MOCK_CATEGORIES: SourceCategoryOption[] = SOURCE_CATEGORIES.map(c => ({ key: c.value, label: c.value, builtIn: true }))
 
 const isPreviewable = (t: string) => ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(t)
 
@@ -58,6 +62,13 @@ export const documentHandlers = [
       sections: [{ sectionId: 's9', number: '9', title: 'Study Design', references: 1 }, { sectionId: 's11_4', number: '11.4', title: 'Efficacy Results', references: 2 }],
     }] : []
     return HttpResponse.json({ documentId: params.documentId, items })
+  }),
+  http.get(`${BASE}/source-categories`, () => HttpResponse.json({ items: MOCK_CATEGORIES })),
+  http.post(`${BASE}/source-categories`, async ({ request }) => {
+    const { label } = await request.json() as { label: string }
+    const created = { key: `custom_${MOCK_CATEGORIES.length}`, label, builtIn: false }
+    MOCK_CATEGORIES.push(created)
+    return HttpResponse.json(created, { status: 201 })
   }),
   http.get(`${BASE}/projects/:projectId/source-documents/access`, () => HttpResponse.json({ canView: true, canUpload: true })),
   http.get(`${BASE}/projects/:projectId/source-documents`, async ({ request }) => {

@@ -19,7 +19,9 @@
 // answer the suggestion is a filename guess (`stub: true`), and the panel says so.
 
 import { SOURCE_FILE_ACCEPT, SOURCE_FILE_ERROR, SOURCE_FILE_EXT_RE, SOURCE_FILE_HINT } from '../../utils/sourceFileTypes'
-import { SOURCE_CATEGORIES } from '../../utils/sourceCategories'
+import { SOURCE_CATEGORIES_QUERY_KEY, useSourceCategories } from './useSourceCategories'
+import { usePlatformStore } from '../../platform/store'
+import { holdsRole } from '../../config/roles'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -99,7 +101,7 @@ const isZeroSize = (item: Item) => item.file.size === 0
 
 const newItem = (key: number, file: File): Item => ({
   key, file, status: 'queued', progress: 0, error: null, upload: null,
-  category: 'other', title: '', origin: '', version: '', role: 'evidence', touched: new Set(),
+  category: '', title: '', origin: '', version: '', role: 'evidence', touched: new Set(),
 })
 
 export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChange }: Props) {
@@ -172,7 +174,8 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
           update(key, {
             status:   'ready',
             upload:   resp,
-            category: SOURCE_CATEGORIES.some(o => o.value === c.sourceCategory) ? c.sourceCategory : 'other',
+            // Blank when nothing in the list fits: the user has to pick before saving.
+            category: c.sourceCategory === 'other' ? '' : c.sourceCategory,
             title:    f.name.replace(/\.[^.]+$/, ''),
             version:  c.versionConfidence >= 50 ? c.version : '',
             role:     c.looksLikeExample ? 'example' : 'evidence',
@@ -266,7 +269,7 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
   const usable  = items.filter(i => i.status !== 'failed')
   const ready   = items.filter(i => i.status === 'ready')
   const busy    = items.some(i => i.status === 'queued' || i.status === 'uploading')
-  const canSave = !busy && !saving && ready.length > 0 && ready.every(i => i.title.trim().length > 0 && !isZeroSize(i))
+  const canSave = !busy && !saving && ready.length > 0 && ready.every(i => i.category !== '' && i.title.trim().length > 0 && !isZeroSize(i))
 
   // State 1 — nothing uploaded yet (or nothing that was chosen could be)
   if (usable.length === 0) {
@@ -390,6 +393,9 @@ function FileCard({ item, alone, locked, onEdit, onRemove }: {
 }) {
   const { t } = useTranslation()
   const { file, status, progress, error, upload, touched } = item
+  const { options, label: categoryLabel } = useSourceCategories()
+  const canAddCategory = holdsRole(usePlatformStore(s => s.currentUser), 'pm')
+  const [addingCategory, setAddingCategory] = useState(false)
   const name = upload?.fileName ?? file.name
 
   const removeButton = !alone && status !== 'saved' && (
@@ -481,20 +487,34 @@ function FileCard({ item, alone, locked, onEdit, onRemove }: {
       <fieldset disabled={locked} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
         <h3 className="text-[13px] font-semibold text-slate-900">{t('page.upload_document.source_details')}</h3>
         <div className="mt-3 flex flex-col gap-3">
-          <FieldLabel label={t('page.upload_document.category_label')} conf={catConf} touched={touched.has('category')} byAi={!stub}>
+          <FieldLabel label={t('page.upload_document.category_label')} conf={item.category ? catConf : 0} touched={touched.has('category')} byAi={!stub && item.category !== ''}>
             <select
               value={item.category}
-              onChange={e => onEdit('category', e.currentTarget.value)}
+              onChange={e => {
+                if (e.currentTarget.value === ADD_CATEGORY) setAddingCategory(true)
+                else { setAddingCategory(false); onEdit('category', e.currentTarget.value) }
+              }}
               required
               data-source-category
               className="h-9 w-full rounded-md border border-slate-300 px-3 text-[13px]"
             >
-              {SOURCE_CATEGORIES.map(o => <option key={o.value} value={o.value}>{t(o.labelKey)}</option>)}
+              <option value="" disabled>{t('page.upload_document.category_select')}</option>
+              {options.map(o => <option key={o.key} value={o.key}>{categoryLabel(o.key)}</option>)}
+              {canAddCategory && <option value={ADD_CATEGORY}>{t('page.upload_document.category_add_option')}</option>}
             </select>
             {!stub && reason && !touched.has('category') && (
               <span className="text-[11px] text-slate-500" data-classification-reason>{reason}</span>
             )}
           </FieldLabel>
+          {addingCategory && (
+            <AddCategory
+              onAdded={key => { setAddingCategory(false); onEdit('category', key) }}
+              onCancel={() => setAddingCategory(false)}
+            />
+          )}
+          {!item.category && !canAddCategory && (
+            <p className="-mt-2 text-[11px] text-slate-500">{t('page.upload_document.category_missing_hint')}</p>
+          )}
 
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t('page.upload_document.title_label')}</span>
@@ -600,6 +620,63 @@ function SourceFileNotes({ classification: c }: { classification: Classification
 }
 
 // ---- Small presentational helpers ----
+
+const ADD_CATEGORY = '__add_category__'
+
+/** A Project Manager adds a category for the whole organisation, from the upload form. */
+function AddCategory({ onAdded, onCancel }: { onAdded: (key: string) => void; onCancel: () => void }) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const add = async () => {
+    if (busy || !name.trim()) return
+    setBusy(true)
+    setError(null)
+    try {
+      const created = await documentsApi.addSourceCategory(name.trim())
+      // Read the list again first, so the new option exists when it is selected.
+      await qc.invalidateQueries({ queryKey: SOURCE_CATEGORIES_QUERY_KEY })
+      onAdded(created.key)
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 409 ? t('page.upload_document.category_add_exists')
+        : err instanceof ApiError && err.status === 403 ? t('page.upload_document.category_add_forbidden')
+        : t('page.upload_document.category_add_failed'))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-slate-300 bg-white p-3" data-add-category>
+      <label className="flex flex-col gap-1">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t('page.upload_document.category_add_label')}</span>
+        <input
+          value={name}
+          onChange={e => setName(e.currentTarget.value)}
+          // Enter adds the category; it must not save the whole upload form.
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void add() } }}
+          maxLength={80}
+          autoFocus
+          className="h-9 w-full rounded-md border border-slate-300 px-3 text-[13px]"
+        />
+      </label>
+      <p className="text-[11px] text-slate-500">{t('page.upload_document.category_add_hint')}</p>
+      {error && <p className="text-[11px] text-red-700" role="alert">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel}
+          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-50">
+          {t('page.upload_document.cancel')}
+        </button>
+        <button type="button" onClick={() => void add()} disabled={busy || !name.trim()} data-action="add-category"
+          className="rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">
+          {t('page.upload_document.category_add_button')}
+        </button>
+      </div>
+    </div>
+  )
+}
 
 function FieldLabel({ label, conf, touched, byAi, children }: {
   label:   string

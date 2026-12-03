@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { SourceCategoryOption } from '../utils/sourceCategories'
 import type { ChecklistStageKey } from '../utils/checklistStage'
 import type {
 
@@ -227,6 +228,12 @@ export const documentsApi = {
   // PDF / image bytes for the viewer panel. `fromDocumentId` puts the view on that document's audit trail.
   previewSource: (projectId: string, uploadId: string, fromDocumentId?: string) =>
     api.download(`/projects/${projectId}/source-documents/${encodeURIComponent(uploadId)}/preview${fromDocumentId ? `?documentId=${encodeURIComponent(fromDocumentId)}` : ''}`),
+
+  // Source-document categories: the built-ins plus the organisation's own (a PM adds them).
+  listSourceCategories: () =>
+    api.get<{ items: SourceCategoryOption[] }>('/source-categories'),
+  addSourceCategory: (label: string) =>
+    api.post<SourceCategoryOption>('/source-categories', { label }),
 
   // Source documents
   getSourceAccess: (projectId: string) =>

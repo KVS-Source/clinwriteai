@@ -911,6 +911,103 @@ model DocumentTemplate {
 }
 
 // --------------------------------------------------------------------------
+// Unified Policy stack (migration 126, 2026-12-04)
+// --------------------------------------------------------------------------
+// Consolidates the five per-module policy triples into three cross-module
+// tables. moduleKey ∈ {'A','B','C','D','E'} discriminates; moduleSpecific
+// JSONB on Policy carries the 2-3 fields unique to each module (CW's ICH
+// framework list + build plan + cost flags; SW's guideline keys; MW's
+// complianceTrack; etc.).
+//
+// Legacy per-module tables (document_type_policies,
+// publication_type_policies, med_content_type_policies,
+// regulatory_type_policies, ideation_type_policies and the equivalent
+// _ai_prompt_records + _best_practice_records tables) stay in place one
+// release as rollback safety. Follow-up migration drops them.
+
+model Policy {
+  id                   String    @id @default(uuid())
+  moduleKey            String                                           // 'A' | 'B' | 'C' | 'D' | 'E'
+  docType              String
+  version              Int       @default(1)
+  isCurrent            Boolean   @default(true)
+  templateId           String?
+  checklistTemplateId  String?
+  smePrompt            String    @default("")
+  bestPracticeDigest   Json      @default("{\"principles\":[]}")
+  sectionRules         Json      @default("{}")
+  requirements         Json      @default("{\"requireSources\": true, \"requireTemplate\": true, \"requirePurpose\": true}")
+  // Module-specific payload, see migration 126 header for per-module shape.
+  moduleSpecific       Json      @default("{}")
+  effectiveDate        DateTime  @default(now())
+  retiredAt            DateTime?
+  retiredBy            String?
+  retireReason         String?
+  supersededBy         String?
+  createdBy            String
+  updatedBy            String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@map("policies")
+  @@unique([moduleKey, docType, version])
+  @@index([moduleKey, docType, isCurrent])
+  @@index([moduleKey])
+}
+
+model AiPrompt {
+  id                String    @id @default(uuid())
+  moduleKey         String
+  docType           String
+  version           Int
+  status            String    @default("draft")                          // 'draft' | 'approved' | 'retired'
+  smePrompt         String
+  sectionRules      Json      @default("{}")
+  crossCuttingRules Json      @default("[]")
+  supersededBy      String?
+  effectiveDate     DateTime?
+  retiredAt         DateTime?
+  retireReason      String?
+  approvedBy        String?
+  approvedAt        DateTime?
+  createdBy         String
+  updatedBy         String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("ai_prompts")
+  @@unique([moduleKey, docType, version])
+  @@index([moduleKey, docType, status])
+  @@index([moduleKey, status])
+}
+
+model BestPractice {
+  id             String    @id @default(uuid())
+  moduleKey      String
+  docType        String
+  version        Int
+  status         String    @default("draft")
+  digest         Json      @default("{\"principles\":[]}")
+  sourcePdfId    String?
+  distilledAt    DateTime?
+  distilledModel String?
+  supersededBy   String?
+  effectiveDate  DateTime?
+  retiredAt      DateTime?
+  retireReason   String?
+  approvedBy     String?
+  approvedAt     DateTime?
+  createdBy      String
+  updatedBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@map("best_practices")
+  @@unique([moduleKey, docType, version])
+  @@index([moduleKey, docType, status])
+}
+
+// --------------------------------------------------------------------------
 // Unified Template (migration 124, 2026-12-03)
 // --------------------------------------------------------------------------
 // One table for every module's template catalogue — Clinical Writing's

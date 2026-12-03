@@ -588,6 +588,14 @@ model DocumentUpload {
   contentHash          String?
   classifierDecision   Json?
 
+  // ---- Pre-extracted text (migration 118, cost-optimisation Commit C) ----
+  // PDF-to-text cache populated by the extract-upload-text worker right
+  // after upload. source-blocks.ts prefers this over re-parsing the blob
+  // every drafter call. Empty string + chars=0 means "parsed, produced no
+  // text" (scanned/image-only PDF) — don't retry.
+  extractedText        String?
+  extractedTextChars   Int?
+
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 

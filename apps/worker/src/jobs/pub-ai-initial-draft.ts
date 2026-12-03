@@ -411,6 +411,8 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
   }
 
   // Legacy PDF path (kept for backwards compat with pre-wizard publications).
+  // Picks up the migration 118 reader fast-path (same shape as CW): when
+  // extractedText is cached, skip the blob read + pdf-parse and send as text.
   if (process.env.ANTHROPIC_API_KEY?.trim() && pub.sourceDocumentId) {
     const links = await prisma.documentSource.findMany({
       where:  { documentId: pub.sourceDocumentId },
@@ -420,11 +422,20 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
       ? []
       : await prisma.documentUpload.findMany({
           where:  { id: { in: links.map(l => l.uploadId) } },
-          select: { id: true, title: true, fileName: true, blobKey: true, contentType: true },
+          select: {
+            id: true, title: true, fileName: true, blobKey: true, contentType: true,
+            extractedText: true, extractedTextChars: true,
+          },
         })
+    const MIN_EXTRACTED_CHARS = 500
     const reader = createBlobReaderFromEnv()
     for (const u of uploads) {
       if ((u.contentType ?? '').toLowerCase() !== 'application/pdf') continue
+      // Cache hit: skip blob read + pdf-parse.
+      if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+        sourcePdfs.push({ title: u.title ?? u.fileName, bytes: Buffer.alloc(0), text: u.extractedText })
+        continue
+      }
       try {
         const { bytes } = await reader.read('documents', u.blobKey)
         if (bytes.length > MAX_SOURCE_BYTES) {

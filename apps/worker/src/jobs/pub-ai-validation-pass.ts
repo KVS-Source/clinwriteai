@@ -153,7 +153,8 @@ async function loadSourcesForPublication(
     }
   }
 
-  // Legacy PDF path.
+  // Legacy PDF path. Reader fast-path via extractedText mirrors the
+  // drafter (so the Commit E cache prefix hits byte-for-byte).
   if (!pub.sourceDocumentId) return out
   const links = await prisma.documentSource.findMany({
     where: { documentId: pub.sourceDocumentId },
@@ -162,11 +163,19 @@ async function loadSourcesForPublication(
   if (links.length === 0) return out
   const uploads = await prisma.documentUpload.findMany({
     where: { id: { in: links.map(l => l.uploadId) } },
-    select: { id: true, title: true, fileName: true, blobKey: true, contentType: true },
+    select: {
+      id: true, title: true, fileName: true, blobKey: true, contentType: true,
+      extractedText: true, extractedTextChars: true,
+    },
   })
+  const MIN_EXTRACTED_CHARS = 500
   const reader = createBlobReaderFromEnv()
   for (const u of uploads) {
     if (u.contentType !== 'application/pdf') continue
+    if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+      out.push({ title: u.title ?? u.fileName, bytes: Buffer.alloc(0), text: u.extractedText })
+      continue
+    }
     try {
       const { bytes } = await reader.read('documents', u.blobKey)
       if (bytes.length > MAX_SOURCE_BYTES_PER_DOC) continue

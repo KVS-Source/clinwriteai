@@ -44,6 +44,12 @@ export type QueueJobName =
   | 'regulatory.distill_template'
   // Module E ideation / communications template PDF distiller — migration 105 Package E-2.
   | 'ideation.distill_template'
+  // Unified template distiller (migration 124, 2026-12-03). One queue for
+  // every module's template parse; the worker dispatches to the right
+  // Claude framing based on job.data.moduleKey. Replaces the five
+  // per-module distill_template queues above as the canonical path once
+  // the route cutover completes.
+  | 'templates.distill'
   // Module D CSR / source-document indexer — Package RD-1. Aggregates
   // structural identifiers (tables, sections, figures, study IDs,
   // citation markers) across a source Document's section bodies and

@@ -264,6 +264,14 @@ async function buildServer() {
     await import('./modules/clinical-writing/document-templates/routes.js')
   await app.register(documentTemplatesRoutes, { prefix: '/document-templates' })
 
+  // Unified templates (migration 124, 2026-12-03). One CRUD surface for
+  // every module's template catalogue, reads/writes the shared `templates`
+  // table, enqueues the unified `templates.distill` worker. The five
+  // per-module template routes above/below stay registered for one release.
+  const { unifiedTemplatesRoutes } =
+    await import('./modules/platform/templates/routes.js')
+  await app.register(unifiedTemplatesRoutes, { prefix: '/templates' })
+
   // Source distillation (migration 114, X-9) — Author review queue +
   // wizard preflight + re-distill. When FEATURE_SOURCE_DISTILLATION=0
   // every route returns 503 feature_off; when on, reads are open and

@@ -35,6 +35,7 @@ import { handleDistillPubTemplate } from './jobs/distill-pub-template.js'
 import { handleDistillMedTemplate } from './jobs/distill-med-template.js'
 import { handleDistillRegTemplate } from './jobs/distill-reg-template.js'
 import { handleDistillIdeationTemplate } from './jobs/distill-ideation-template.js'
+import { handleDistillUnifiedTemplate } from './jobs/distill-unified-template.js'
 import { handleIndexCsrSource } from './jobs/index-csr-source.js'
 import { handleGenerateMedSlide } from './jobs/generate-med-slide.js'
 import { handlePresenceReaper } from './jobs/presence-reaper.js'
@@ -163,6 +164,11 @@ const handlers = {
   // Module E — same but for the ideation / communications template
   // library (migration 105 Package E-2).
   'ideation.distill_template':     handleDistillIdeationTemplate,
+  // Unified template distiller (migration 124, 2026-12-03). One worker,
+  // one queue, every module. Dispatches on job.data.moduleKey; reads
+  // from the shared `templates` table. The five per-module queues above
+  // stay registered one-release for rollback safety.
+  'templates.distill':             handleDistillUnifiedTemplate,
   // Module D — CSR / source-document indexer (Package RD-1). One job
   // per (submission, source doc); emits a CanonicalJsonEntry row the
   // ai-suggest grounding helper reads.
@@ -235,6 +241,7 @@ const concurrency: Record<JobName, number> = {
   'med_content.distill_template':  1,
   'regulatory.distill_template':   1,
   'ideation.distill_template':     1,
+  'templates.distill':             1,
   // Indexer is a pure regex pass + a single Postgres write; fine to
   // parallelise modestly — a submission typically has 5-20 source docs.
   'regulatory.index_csr_source':   3,

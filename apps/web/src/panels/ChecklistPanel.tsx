@@ -19,6 +19,10 @@ interface Props {
 const STAGE_ORDER = CHECKLIST_STAGE_ORDER
 const STAGE_LABEL_KEYS = CHECKLIST_STAGE_LABEL_KEYS
 
+// "＋ Add checklist item" and its form are retired from the document's Checklist panel at every stage (decision,
+// 2026-12-03): the items come from the checklist templates. Kept behind this switch so it can be brought back.
+const SHOW_ADD_ITEM = false
+
 const RACI_LABEL_KEYS: Record<NonNullable<ChecklistItem['ownerRaci']>, string> = {
   R: 'page.checklist_panel.raci_responsible',
   A: 'page.checklist_panel.raci_accountable',
@@ -887,8 +891,9 @@ export function ChecklistPanel({ documentId }: Props) {
           )
         })}
 
-        {/* Add item form */}
-        {canEdit && <div className="m-4">
+        {/* Add item form: retired (decision, 2026-12-03). Items come from the checklist templates only; the
+            document's items can still be completed, waived or removed. */}
+        {SHOW_ADD_ITEM && canEdit && <div className="m-4">
           {!addingItem ? (
             <button
               type="button"

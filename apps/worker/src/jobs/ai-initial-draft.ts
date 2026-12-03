@@ -819,7 +819,15 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // --- Any number of pages: long sources go as text ----------------------
   let sourceBlocks: SourceBlocks
   try {
-    sourceBlocks = await buildSourceBlocks(sourcePdfs.map(p => ({ ...p, example: isExample(p.role) })), resolvedModel)
+    // 1h cache TTL (Commit E): a long document takes >5 min to draft,
+    // and the validator pass runs after. Keep the cached prefix warm
+    // across the whole chain so every section call + the validator all
+    // cache-read the attached sources instead of re-writing them.
+    sourceBlocks = await buildSourceBlocks(
+      sourcePdfs.map(p => ({ ...p, example: isExample(p.role) })),
+      resolvedModel,
+      { cacheTtl: '1h' },
+    )
   } catch (err) {
     if (!(err instanceof SourcesTooLongError)) throw err
     log.error({ documentId, err: err.message }, 'ai_initial_draft: sources too long — stopped')

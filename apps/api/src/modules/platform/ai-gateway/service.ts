@@ -133,6 +133,8 @@ export function stubAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /** Interface over the real Anthropic SDK call. */
+export type CacheTtl = '5m' | '1h'
+
 export interface LlmClient {
   /** True when this client can really answer for `model`. Omitted = assume yes (test doubles). */
   isConfigured?(model: string): boolean
@@ -144,6 +146,12 @@ export interface LlmClient {
     documents?: ChatDocument[]
     /** The company the call is for: its own engine key is used, else the platform key. */
     tenantId?: string | null
+    /** When true, mark the last content block with cache_control so the
+     *  provider reuses the attached context on subsequent calls that reuse
+     *  the same prefix. Cost-optimisation Commit D. Default false. */
+    cacheable?: boolean
+    /** TTL when caching is enabled. Omit for the provider's 5m default. */
+    cacheTtl?: CacheTtl
   }): Promise<{ responseText: string; inputTokens: number; outputTokens: number }>
 }
 

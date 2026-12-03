@@ -26,6 +26,7 @@ import {
 } from './med-policy-prompt.js'
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { buildCachedPdfBlocks } from './source-blocks.js'
 import type { JobHandler } from './types.js'
 
 interface MedAiInitialDraftPayload {
@@ -138,15 +139,9 @@ async function draftWithClaude(args: {
     templateGuidanceBlock,
   ].filter(Boolean).join('\n')
 
-  const pdfBlocks = args.sourcePdfs.map(p => ({
-    type: 'document' as const,
-    source: {
-      type:       'base64' as const,
-      media_type: 'application/pdf' as const,
-      data:       p.bytes.toString('base64'),
-    },
-    title: p.title,
-  }))
+  // Cache the attached PDFs for 1h (Commit E) so every section call and
+  // the validator cache-read the same prefix.
+  const pdfBlocks = buildCachedPdfBlocks(args.sourcePdfs, { cacheTtl: '1h' })
 
   const userPrompt = [
     `Draft section ${args.section.number} "${args.section.title}" of a ${args.docType}.`,

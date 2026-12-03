@@ -586,7 +586,11 @@ async function runLlmChecks(args: {
     .map(s => `--- sectionId: ${s.id} ---\n${s.html}`)
     .join('\n\n')
 
-  const { blocks } = await buildSourceBlocks(args.sourcePdfs, args.model)
+  // 1h cache TTL (Commit E): matches the drafter's cache marker so the
+  // validator cache-reads the exact prefix the drafter wrote. Validator
+  // pays only cache_read on the attached sources — the biggest line
+  // item on the bill before this.
+  const { blocks } = await buildSourceBlocks(args.sourcePdfs, args.model, { cacheTtl: '1h' })
 
   const userPrompt = [
     `Attached sources (reference for the source-consistency check):`,

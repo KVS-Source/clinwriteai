@@ -275,3 +275,145 @@ export function mergeGuidanceIntoSections(
   })
   return { sections: out, merged }
 }
+
+// ────────────────────────────────────────────────────────────────────────
+// Phase 4 — second-pass verifier (template hallucination firewall).
+//
+// Mirrors the ExampleDistillation verifier (apps/worker/src/jobs/
+// source-distillation/ai-prompts.ts :: buildVerifierPrompt). After
+// Phase 3 populates instructions / guidance / formatRules per section,
+// Phase 4 asks Claude to re-read the attached exemplar and decide which
+// of those extracted strings are actually supported by the document.
+// Any claim the verifier marks as unsupported gets DROPPED from the
+// section before persistence. Deterministic + stateless — the
+// Claude-call wiring lives in the worker; this module only owns the
+// pure flatten/parse/apply helpers so they can be unit-tested without
+// mocking the SDK.
+
+/** Numbered path through the section tree, so Claude's response is
+ *  a 1:1 list back from the prompt. */
+export interface TemplateClaim {
+  /** `sections.<id>.<field>` — e.g. `sections.methods.instructions`. */
+  path: string
+  /** The extracted text being verified. */
+  text: string
+  /** Which field this claim came from — lets applyVerifierDrops touch
+   *  only that field when the verifier rejects it. */
+  field: 'instructions' | 'guidance' | 'formatRules'
+  /** Which section id — for the drop-map. */
+  sectionId: string
+}
+
+export interface VerifierUnsupportedClaim {
+  path:      string
+  text:      string
+  sectionId: string
+  field:     TemplateClaim['field']
+  reason?:   string
+}
+
+export interface VerifierReport {
+  claimsTotal:      number
+  supportedCount:   number
+  unsupportedCount: number
+  supportRatio:    number                   // 0..1
+  unsupported:     VerifierUnsupportedClaim[]
+}
+
+/** Flatten the sections array into enumerated claims (one per NL field)
+ *  so the verifier prompt can hand Claude a stable numbered list and the
+ *  response maps back 1:1. Sections that carry no NL fields produce zero
+ *  claims — the verifier doesn't waste tokens on structural-only rows. */
+export function flattenSectionsToClaims(sections: ParsedSection[]): TemplateClaim[] {
+  const out: TemplateClaim[] = []
+  for (const sec of sections) {
+    if (sec.instructions && sec.instructions.trim().length > 0) {
+      out.push({ path: `sections.${sec.id}.instructions`, text: sec.instructions.trim(), field: 'instructions', sectionId: sec.id })
+    }
+    if (sec.guidance && sec.guidance.trim().length > 0) {
+      out.push({ path: `sections.${sec.id}.guidance`, text: sec.guidance.trim(), field: 'guidance', sectionId: sec.id })
+    }
+    if (sec.formatRules && sec.formatRules.trim().length > 0) {
+      out.push({ path: `sections.${sec.id}.formatRules`, text: sec.formatRules.trim(), field: 'formatRules', sectionId: sec.id })
+    }
+  }
+  return out
+}
+
+/** Parse the verifier's JSON response. Matches the shape the source
+ *  distillation verifier returns:
+ *    [{ n: 1, supported: true }, { n: 2, supported: false, reason: "..." }, ...]
+ *  Entries with out-of-range or missing `n` are ignored. */
+export function parseVerifierResponse(
+  raw: string,
+  claims: TemplateClaim[],
+): { ok: VerifierReport } | { fail: string } {
+  const stripped = stripJsonFence(raw)
+  let parsed: unknown
+  try { parsed = JSON.parse(stripped) }
+  catch (err) { return { fail: `json_parse: ${err instanceof Error ? err.message : String(err)}` } }
+  if (!Array.isArray(parsed)) return { fail: 'shape: expected an array' }
+
+  const unsupported: VerifierUnsupportedClaim[] = []
+  let supportedCount = 0
+  const seen = new Set<number>()
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== 'object') continue
+    const e = entry as Record<string, unknown>
+    const n = typeof e.n === 'number' ? e.n : -1
+    if (n < 1 || n > claims.length) continue
+    if (seen.has(n)) continue
+    seen.add(n)
+    const claim = claims[n - 1]!
+    if (e.supported === true) {
+      supportedCount += 1
+    } else {
+      unsupported.push({
+        path:      claim.path,
+        text:      claim.text,
+        sectionId: claim.sectionId,
+        field:     claim.field,
+        reason:    typeof e.reason === 'string' ? e.reason.trim().slice(0, 300) : undefined,
+      })
+    }
+  }
+  const claimsTotal = claims.length
+  const supportRatio = claimsTotal === 0 ? 1 : supportedCount / claimsTotal
+  return {
+    ok: {
+      claimsTotal,
+      supportedCount,
+      unsupportedCount: unsupported.length,
+      supportRatio,
+      unsupported,
+    },
+  }
+}
+
+/** Drop unsupported per-section fields from the sections array. Pure.
+ *  Deletes only the specific field the verifier rejected — the rest of
+ *  the section (title, number, id, other fields) stays intact. */
+export function applyVerifierDrops(
+  sections: ParsedSection[],
+  unsupported: VerifierUnsupportedClaim[],
+): { sections: ParsedSection[]; dropped: number } {
+  if (unsupported.length === 0) return { sections, dropped: 0 }
+  // Group drops by sectionId for O(sections) merge.
+  const dropsBySection = new Map<string, Set<TemplateClaim['field']>>()
+  for (const u of unsupported) {
+    let fields = dropsBySection.get(u.sectionId)
+    if (!fields) { fields = new Set(); dropsBySection.set(u.sectionId, fields) }
+    fields.add(u.field)
+  }
+  let dropped = 0
+  const out = sections.map(sec => {
+    const fields = dropsBySection.get(sec.id)
+    if (!fields || fields.size === 0) return sec
+    const next: ParsedSection = { ...sec }
+    if (fields.has('instructions') && next.instructions) { delete next.instructions; dropped += 1 }
+    if (fields.has('guidance')     && next.guidance)     { delete next.guidance;     dropped += 1 }
+    if (fields.has('formatRules')  && next.formatRules)  { delete next.formatRules;  dropped += 1 }
+    return next
+  })
+  return { sections: out, dropped }
+}

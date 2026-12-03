@@ -27,6 +27,8 @@ import type { JobHandler } from './types.js'
 import {
   type ParsedSection,
   type ExtractedGuidance,
+  type TemplateClaim,
+  type VerifierReport,
   scoreFormatRules,
   shouldStopFormatLoop,
   parseSectionsResponse,
@@ -35,6 +37,9 @@ import {
   applyGuidanceGate,
   mergeFormatRulesIntoSections,
   mergeGuidanceIntoSections,
+  flattenSectionsToClaims,
+  parseVerifierResponse,
+  applyVerifierDrops,
   FORMAT_CONFIDENCE_TARGET,
 } from './template-distill-common.js'
 import { framingFor, type TemplateFraming, type ModuleKey } from './template-framings.js'
@@ -66,11 +71,25 @@ interface Report {
     merged:                       number
     rejectedForHallucinationRisk: number
   }
+  // Phase 4 second-pass verifier (2026-12-03) — mirrors the
+  // ExampleDistillation support-ratio gate for template extractions.
+  verifier?: {
+    claimsTotal:      number
+    supportedCount:   number
+    unsupportedCount: number
+    supportRatio:     number
+    fieldsDropped:    number
+  }
 }
 
 const MAX_OUTPUT_TOKENS          = 6_000
 const MAX_FORMAT_OUTPUT_TOKENS   = 8_000
 const GUIDANCE_MAX_OUTPUT_TOKENS = 6_000
+const VERIFIER_MAX_OUTPUT_TOKENS = 6_000
+// Keep Phase 4 batches bounded so the prompt fits comfortably. Templates
+// with more than this many NL claims get split into multiple Claude
+// calls; the reports are aggregated at the end.
+const VERIFIER_CLAIMS_PER_BATCH  = 60
 
 // ────────────────────────────────────────────────────────────────────────
 // Module-context resolver — some framings use an extra context line
@@ -494,6 +513,104 @@ async function extractGuidanceWithClaude(args: {
 }
 
 // ────────────────────────────────────────────────────────────────────────
+// Phase 4 — second-pass verifier (2026-12-03). Mirrors the
+// ExampleDistillation verifier: re-reads the exemplar + each NL field
+// extracted in Phases 2+3, asks whether the claim is supported by the
+// source, drops any claim marked unsupported before persistence. Batches
+// bounded by VERIFIER_CLAIMS_PER_BATCH so a template with 150+ claims
+// still fits in context.
+
+async function verifyExtractedFieldsWithClaude(args: {
+  pdfBytes:   Buffer
+  claims:     TemplateClaim[]
+  model:      string
+  apiKey:     string
+  docType:    string
+  framing:    TemplateFraming
+  tracker?:   ClaudeTracker
+  templateId: string
+}): Promise<VerifierReport> {
+  if (args.claims.length === 0) {
+    return { claimsTotal: 0, supportedCount: 0, unsupportedCount: 0, supportRatio: 1, unsupported: [] }
+  }
+  const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => { throw new Error('@anthropic-ai/sdk is not installed in apps/worker.') })
+  const client = new Anthropic({ apiKey: args.apiKey })
+
+  const batches: TemplateClaim[][] = []
+  for (let i = 0; i < args.claims.length; i += VERIFIER_CLAIMS_PER_BATCH) {
+    batches.push(args.claims.slice(i, i + VERIFIER_CLAIMS_PER_BATCH))
+  }
+
+  const combined: VerifierReport = {
+    claimsTotal:      0,
+    supportedCount:   0,
+    unsupportedCount: 0,
+    supportRatio:     1,
+    unsupported:      [],
+  }
+
+  for (const batch of batches) {
+    const numbered = batch.map((c, i) => `  ${i + 1}. [${c.path}] ${c.text}`).join('\n')
+    const system = [
+      `You are a verifier for the ${args.framing.moduleLabel} template distiller. For each CLAIM below, decide whether it is supported by the attached ${args.docType} exemplar. "Supported" means a careful reader would accept the claim as describing the exemplar — matching its explicit instructions, visible guidance annotations, or on-page formatting. You do NOT need literal quotes.`,
+      ``,
+      `A claim is NOT supported when:`,
+      `  - The exemplar contains no text, callout, or visible styling that matches the claim.`,
+      `  - The claim contradicts what the exemplar shows (e.g. "numbered references" but the exemplar uses author-year).`,
+      `  - The claim is a generic platitude that could apply to any document ("Write clearly"), i.e. not actually grounded in the exemplar.`,
+      ``,
+      `Respond with ONLY a JSON array (no markdown fence, no prose), one object per claim in the SAME order:`,
+      `[`,
+      `  { "n": 1, "supported": true },`,
+      `  { "n": 2, "supported": false, "reason": "one short sentence why not" }`,
+      `]`,
+    ].join('\n')
+
+    const userPrompt = [
+      `Verify the following ${batch.length} claim(s) against the attached ${args.docType} exemplar.`,
+      ``,
+      `CLAIMS (numbered — keep the n in your response):`,
+      numbered,
+      ``,
+      `Return the JSON array only.`,
+    ].join('\n')
+
+    const callStart = Date.now()
+    const message = await client.messages.create({
+      model:      args.model,
+      max_tokens: VERIFIER_MAX_OUTPUT_TOKENS,
+      system,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: args.pdfBytes.toString('base64') } },
+            { type: 'text', text: userPrompt },
+          ],
+        },
+      ],
+    })
+    if (args.tracker) {
+      await args.tracker.record({
+        model: args.model, message, latencyMs: Date.now() - callStart,
+        entity: { type: 'template', id: args.templateId ?? null },
+        intent: `${args.framing.auditIntents.structure.replace(/_structure$/, '')}_verifier`,
+      })
+    }
+    const text = message.content.map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : '')).join('\n').trim()
+    if (!text) throw new Error('Claude returned no text content (verifier)')
+    const parsed = parseVerifierResponse(text, batch)
+    if ('fail' in parsed) throw new Error(`template_verifier_${parsed.fail}`)
+    combined.claimsTotal      += parsed.ok.claimsTotal
+    combined.supportedCount   += parsed.ok.supportedCount
+    combined.unsupportedCount += parsed.ok.unsupportedCount
+    combined.unsupported.push(...parsed.ok.unsupported)
+  }
+  combined.supportRatio = combined.claimsTotal === 0 ? 1 : combined.supportedCount / combined.claimsTotal
+  return combined
+}
+
+// ────────────────────────────────────────────────────────────────────────
 // Handler.
 
 export const handleDistillUnifiedTemplate: JobHandler<DistillUnifiedTemplatePayload, Report> = async (job, { prisma, log }) => {
@@ -621,5 +738,43 @@ export const handleDistillUnifiedTemplate: JobHandler<DistillUnifiedTemplatePayl
     }
   }
 
-  return { status: 'ok', moduleKey, sectionsIn: sections.length, formatRules: formatSummary, guidance: guidanceSummary }
+  // Phase 4 — second-pass verifier (hallucination firewall). Mirrors the
+  // ExampleDistillation verifier: re-reads the exemplar + each NL field
+  // extracted in Phases 2+3, drops anything the verifier marks unsupported.
+  // Non-fatal — if the call fails or Claude returns a malformed response,
+  // the template keeps the Phases 1-3 output as-is (previous behaviour).
+  let verifierSummary: Report['verifier']
+  if (sections.length > 0) {
+    const claims = flattenSectionsToClaims(sectionsSoFar)
+    if (claims.length === 0) {
+      log.info({ templateId, moduleKey }, 'template parse: verifier skipped — no NL claims extracted')
+    } else {
+      try {
+        const report = await verifyExtractedFieldsWithClaude({
+          pdfBytes, claims, model, apiKey, docType: template.docType, framing,
+          tracker, templateId,
+        })
+        const { sections: droppedSections, dropped } = applyVerifierDrops(sectionsSoFar, report.unsupported)
+        sectionsSoFar = droppedSections
+        if (dropped > 0) {
+          await prisma.template.update({
+            where: { id: templateId },
+            data:  { sections: droppedSections as unknown as object, updatedBy: actorId },
+          })
+        }
+        verifierSummary = {
+          claimsTotal:      report.claimsTotal,
+          supportedCount:   report.supportedCount,
+          unsupportedCount: report.unsupportedCount,
+          supportRatio:     Math.round(report.supportRatio * 100) / 100,
+          fieldsDropped:    dropped,
+        }
+        log.info({ templateId, moduleKey, ...verifierSummary }, 'template parse: verifier pass complete')
+      } catch (err) {
+        log.warn({ err, templateId, moduleKey }, 'template parse: verifier pass failed (non-fatal)')
+      }
+    }
+  }
+
+  return { status: 'ok', moduleKey, sectionsIn: sections.length, formatRules: formatSummary, guidance: guidanceSummary, verifier: verifierSummary }
 }

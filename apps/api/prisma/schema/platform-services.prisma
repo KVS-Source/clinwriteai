@@ -30,6 +30,15 @@ model LibrarySection {
   retiredAt       DateTime?
   tags            String[] @default([])
 
+  // ---- Content hash (migration 119, 2026-12-04) ----
+  // SHA-256 hex of the uploaded file bytes. Stamped by the
+  // distill-master-doc worker on successful parse. Lets the Publications
+  // wizard's source-pool endpoint resolve "this LibrarySection row is a
+  // known distillation" without re-reading the blob. Null for pushed /
+  // best-practice entries (no blob) and for upload rows that pre-date
+  // the worker-stamping change.
+  contentHash     String?  @map("content_hash")
+
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -38,6 +47,9 @@ model LibrarySection {
   @@index([framework])
   @@index([category])
   @@index([tenantId, isCurrent])
+  // Partial index on content_hash lives in migration 119 (WHERE content_hash
+  // IS NOT NULL); Prisma schema omits it because Prisma generates plain
+  // indexes and we author SQL migrations by hand.
   // Master Library search (migration 68): trigram indexes serve  title/body ILIKE '%q%'  and a GIN index serves tags.
   @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "library_sections_title_trgm_idx")
   @@index([body(ops: raw("gin_trgm_ops"))], type: Gin, map: "library_sections_body_trgm_idx")

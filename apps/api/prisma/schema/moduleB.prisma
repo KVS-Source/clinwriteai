@@ -96,6 +96,14 @@ model Publication {
   congressSubmissions  CongressSubmission[]
   slideDeckJobs        SlideDeckJob[]
 
+  // ---- Source-distillation list (migration 119, 2026-12-04) ----
+  // The author picks sources from a unified distilled pool (Project
+  // Source Uploads + Master Library) in the New Publication wizard. Each
+  // selection is an ExampleDistillation id; the drafter resolves this
+  // list to distilled per-section records (style references, facts
+  // stripped). Empty for pre-wizard legacy rows.
+  sourceDistillationIds String[] @default([]) @map("source_distillation_ids")
+
   @@map("publications")
   @@index([projectId])
   @@index([stage])

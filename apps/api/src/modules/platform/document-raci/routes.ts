@@ -16,6 +16,8 @@ import { requireAuth, hasAnyRole, onlyRolesIn } from '../../../auth/rbac.js'
 import { validateRaciInsert, VALID_LETTERS, type RaciLetter } from './service.js'
 import { notifyRaciAssigned } from './notify-assigned.js'
 import { startChainWhenReviewDone } from '../../clinical-writing/signatures/auto-start.js'
+import { activeWorkflowChain, checkSignerCredential, hasSigned, notifyApproversReady, recordWorkflowSignature, signatureAuditEntry } from '../../clinical-writing/signatures/workflow-chain.js'
+import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { approvalRoundState,bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
 import { evaluateStageTransition, type RaciRowForEval } from './transition-engine.js'
 import { noteAuthoringStarted } from '../../projects/auto-status.js'
@@ -35,6 +37,10 @@ const nudgeSchema = z.object({
 
 const completeSchema = z.object({
   signatureId: z.string().min(1).nullable().optional(),
+  // Marking a review done signs the document as its Reviewer (signatures/workflow-chain.ts).
+  password:   z.string().max(PASSWORD_MAX_LENGTH).optional(),
+  localTime:  z.string().trim().min(1).max(100).optional(),
+  deviceInfo: z.string().max(500).optional(),
 })
 
 const rejectSchema = z.object({
@@ -624,8 +630,27 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       }
     }
 
+    // Signed as work finishes: a Reviewer marking their review done signs the document (Reviewed), bound to the
+    // content under review. Only on a document whose chain opened at submit; one submitted before this flow
+    // carries on as before and signs Approvers first once review is over.
+    const runningChain = row.letter === 'C' ? await activeWorkflowChain(app.prisma, documentId) : null
+    let reviewerSignature: Awaited<ReturnType<typeof recordWorkflowSignature>> | null = null
+    if (runningChain && !hasSigned(runningChain.records, actor.id, 'reviewed')) {
+      const credential = await checkSignerCredential(app, { actor, documentId, password: parsed.data.password, ipAddress: request.ip ?? null })
+      if (!credential.ok) return reply.code(credential.status).send(credential.body)
+      reviewerSignature = await recordWorkflowSignature(app, {
+        documentId, actorId: actor.id, meaning: 'reviewed', passwordHash: credential.passwordHash,
+        input: { password: parsed.data.password!, localTime: parsed.data.localTime ?? new Date().toISOString(), deviceInfo: parsed.data.deviceInfo },
+        ipAddress: request.ip ?? null,
+      })
+      await app.audit.append(signatureAuditEntry({
+        documentId, actorId: actor.id, ipAddress: request.ip ?? null, complete: false, record: reviewerSignature.record,
+        documentHash: reviewerSignature.documentHash, versionAtSigning: reviewerSignature.versionAtSigning, extra: { trigger: 'review_done', raciId },
+      }))
+    }
+
     const now = new Date()
-    const data: Record<string, unknown> = { signatureId: parsed.data.signatureId ?? row.signatureId }
+    const data: Record<string, unknown> = { signatureId: parsed.data.signatureId ?? row.signatureId ?? reviewerSignature?.record.id ?? null }
     if (row.letter === 'R') data.submittedAt = now
     if (row.letter === 'C') data.reviewedAt = now
     if (row.letter === 'Q') data.reviewedAt = now  // shares reviewedAt with C; letter column disambiguates
@@ -723,13 +748,18 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       if (currentStatus === 'not_started') {
         await noteAuthoringStarted(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
       }
-      // Every Reviewer is done: the signature chain opens, Approvers first (Approve & E-sign). Never
-      // fails the status move; the E-Signature tab shows why if a gate holds the chain back.
+      // Every Reviewer is done. Signed as work finishes: the Approvers are told they can approve and sign.
+      // A document submitted before that flow: its chain opens now, Approvers first (Approve & E-sign).
+      // Never fails the status move; the E-Signature tab shows why if a gate holds the chain back.
       if (evaluation.nextStatus === 'pending_signature') {
         try {
-          await startChainWhenReviewDone(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
+          if (await activeWorkflowChain(app.prisma, documentId)) {
+            await notifyApproversReady(app, documentId, actor.id)
+          } else {
+            await startChainWhenReviewDone(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
+          }
         } catch (err) {
-          app.log.warn({ err, documentId }, 'automatic signature chain start failed')
+          app.log.warn({ err, documentId }, 'signature step after review failed')
         }
       }
     }
@@ -780,8 +810,9 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       })
     }
 
-    // A Reviewer who has marked their review done has given their verdict for this round: they can't also return it.
-    if (row.letter === 'C' && row.reviewedAt && (from === 'in_review' || from === 'crm_in_progress')) {
+    // A Reviewer who has marked their review done has given (and signed) their verdict for this round: they can't also
+    // return it, in review or once it awaits signature, where the Approvers decide.
+    if (row.letter === 'C' && row.reviewedAt && (from === 'in_review' || from === 'crm_in_progress' || from === 'pending_signature')) {
       return reply.code(409).send({
         error:   'review_already_done',
         message: 'You marked your review done, so you can no longer return the document in this review round.',
@@ -801,7 +832,9 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     // has finished: Reviewers by marking their review done or returning it, Approvers by approving (signing) or
     // returning it. One return among otherwise-approving people still sends it back, after everyone is done.
     const reviewerHold = row.letter === 'C' && (from === 'in_review' || from === 'crm_in_progress')
-    const approverHold = row.letter === 'A' && from === 'pending_signature'
+    // Signed as work finishes, an Approver's return sends the document back at once and cancels the chain
+    // (SME decision, 2026-12-01); only an older chain still waits for every Approver.
+    const approverHold = row.letter === 'A' && from === 'pending_signature' && !(await activeWorkflowChain(app.prisma, documentId))
     if (reviewerHold || approverHold) {
       const recorded = await app.prisma.documentRaci.update({ where: { id: raciId }, data: { rejectedAt: new Date(), rejectionNote: note } })
       await app.audit.append({

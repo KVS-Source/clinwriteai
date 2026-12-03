@@ -28,13 +28,9 @@ export interface BaselineItem {
   framework: string                                   // e.g. "ICH E3", "21 CFR Part 11"
   frameworkMandatory?: boolean                        // default true
   ownerRaci: 'R' | 'A' | 'C' | 'I'
-  stage:
-    | 'study_start_up'
-    | 'during_study'
-    | 'reporting'
-    | 'cross_functional_review'
-    | 'crm'
-    | 'final_output'
+  // The five stages every document goes through (checklist/stage.ts). The old six names are still stored on older
+  // templates and read as the stage they map to.
+  stage: 'authoring' | 'review' | 'approval' | 'pending_signature' | 'final_document'
   autoCompleteOn?: 'submit_for_review' | 'crm_complete' | 'document_signed' | null
 }
 
@@ -44,13 +40,13 @@ export interface BaselineItem {
  */
 export const BASELINE_ITEMS: Record<string, BaselineItem[]> = {
   protocol: [
-    { text: 'Protocol synopsis complete',                              framework: 'ICH E6',          ownerRaci: 'R', stage: 'study_start_up' },
-    { text: 'Risk-based monitoring plan documented',                   framework: 'ICH E6',          ownerRaci: 'C', stage: 'study_start_up' },
-    { text: 'Statistical considerations detailed',                     framework: 'ICH E9',          ownerRaci: 'C', stage: 'study_start_up' },
-    { text: 'Investigator Brochure cross-referenced',                  framework: 'ICH E6',          ownerRaci: 'R', stage: 'study_start_up' },
-    { text: 'Regulatory authority approval received',                  framework: 'ICH E6',          ownerRaci: 'A', stage: 'during_study' },
-    { text: 'Cross-functional review complete',                        framework: 'SOP',             ownerRaci: 'C', stage: 'crm', autoCompleteOn: 'crm_complete' },
-    { text: 'Final approval signatures captured',                      framework: '21 CFR Part 11',  ownerRaci: 'A', stage: 'final_output', autoCompleteOn: 'document_signed' },
+    { text: 'Protocol synopsis complete',                              framework: 'ICH E6',          ownerRaci: 'R', stage: 'authoring' },
+    { text: 'Risk-based monitoring plan documented',                   framework: 'ICH E6',          ownerRaci: 'C', stage: 'authoring' },
+    { text: 'Statistical considerations detailed',                     framework: 'ICH E9',          ownerRaci: 'C', stage: 'authoring' },
+    { text: 'Investigator Brochure cross-referenced',                  framework: 'ICH E6',          ownerRaci: 'R', stage: 'authoring' },
+    { text: 'Regulatory authority approval received',                  framework: 'ICH E6',          ownerRaci: 'A', stage: 'authoring' },
+    { text: 'Cross-functional review complete',                        framework: 'SOP',             ownerRaci: 'C', stage: 'review', autoCompleteOn: 'crm_complete' },
+    { text: 'Final approval signatures captured',                      framework: '21 CFR Part 11',  ownerRaci: 'A', stage: 'final_document', autoCompleteOn: 'document_signed' },
   ],
 }
 

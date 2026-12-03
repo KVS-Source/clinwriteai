@@ -450,7 +450,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 /** Collapse Claude's free-text reason into one of the weighted codes. */
 function classifyAiReason(reason: string): string {
   const r = reason.toLowerCase()
-  if (/\b(unsupported|not supported by|no evidence|invent(ed)?|fabricat)/.test(r)) {
+  if (/\b(unsupported|not supported by|no evidence|without (evidence|support)|not (in|from) the evidence|drawn from the example|invent(ed)?|fabricat)/.test(r)) {
     return 'ai:unsupported_claim'
   }
   if (/\b(template|section (number|title|structure)|should (contain|include))/.test(r)) {

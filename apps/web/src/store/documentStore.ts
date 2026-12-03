@@ -15,8 +15,12 @@ interface DocumentStore {
   // the panel sets this to { sectionId, placeholder }; DocumentEditor's
   // effect scrolls the TBD text into view after the section renders,
   // then clears the field. `nonce` forces re-firing when the same TBD
-  // is clicked twice in a row.
-  pendingTbdFocus: { sectionId: string; placeholder: string; nonce: number } | null
+  // is clicked twice in a row. `current` (from 0) singles out one exact
+  // occurrence, the one a single replace would change.
+  pendingTbdFocus: { sectionId: string; placeholder: string; current?: number; nonce: number } | null
+  // The writer's last TBD replace, kept so it can be undone as a whole.
+  lastTbdReplace: { documentId: string; historyIds: string[]; occurrences: number; sections: number } | null
+  setLastTbdReplace: (batch: DocumentStore['lastTbdReplace']) => void
   setDocuments: (docs: Document[]) => void
   setActiveDocument: (doc: Document | null) => void
   setActiveSection: (id: string | null) => void
@@ -28,7 +32,7 @@ interface DocumentStore {
   clearRestoreSelection: () => void
   setPresence: (presence: PresenceState[]) => void
   setVersions: (versions: DocumentVersion[]) => void
-  focusTbd: (sectionId: string, placeholder: string) => void
+  focusTbd: (sectionId: string, placeholder: string, current?: number) => void
   clearTbdFocus: () => void
 }
 
@@ -59,7 +63,9 @@ export const useDocumentStore = create<DocumentStore>(set => ({
   clearRestoreSelection: () => set({ selectedForRestore: [] }),
   setPresence: (presence) => set({ presence }),
   setVersions: (versions) => set({ versions }),
-  focusTbd: (sectionId, placeholder) =>
-    set({ pendingTbdFocus: { sectionId, placeholder, nonce: Date.now() } }),
+  lastTbdReplace: null,
+  setLastTbdReplace: (lastTbdReplace) => set({ lastTbdReplace }),
+  focusTbd: (sectionId, placeholder, current) =>
+    set({ pendingTbdFocus: { sectionId, placeholder, current, nonce: Date.now() } }),
   clearTbdFocus: () => set({ pendingTbdFocus: null }),
 }))

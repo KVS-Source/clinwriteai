@@ -272,13 +272,13 @@ test('Guest review page is Japanese, including a refused link', async ({ page })
   await expectNoEnglish(page, '[data-guest-review]')
 })
 
-test('Document detail panel is Japanese, with translated status, stage and next-stage labels', async ({ page }) => {
+test('Document detail panel is Japanese, with translated status and stage labels', async ({ page }) => {
   await open(page, `/projects/${PROJECT}/clinical-writing`, { status: 'in-review' })
   await page.locator(`[data-doc-row="${DOC}"]`).click({ timeout: 60_000 })
   const panel = page.locator('[data-panel="document-detail"]')
-  await expect(panel).toContainText('部門横断レビュー', { timeout: 30_000 })
-  await expect(panel).toContainText('レビュー中')
-  await expect(page.locator('[data-action="advance-stage"]')).toContainText('CRM')
+  await expect(panel).toContainText('レビュー中', { timeout: 30_000 })
+  await expect(panel.getByText('レビュー', { exact: true })).toBeVisible()   // the lifecycle stage (the status reads レビュー中)
+  await expect(page.locator('[data-action="advance-stage"]')).toHaveCount(0)   // stages follow the status: nothing to advance by hand
   await shot(page, 'detail-panel')
   await expectNoEnglish(page, '[data-panel="document-detail"]')
 })
@@ -303,7 +303,7 @@ test('in English the document detail panel keeps its labels', async ({ page }) =
   await open(page, `/projects/${PROJECT}/clinical-writing`, { status: 'in-review' }, 'en')
   await page.locator(`[data-doc-row="${DOC}"]`).click({ timeout: 60_000 })
   const panel = page.locator('[data-panel="document-detail"]')
-  await expect(panel).toContainText('Cross-Functional Review', { timeout: 30_000 })
-  await expect(panel).toContainText('In Review')
+  await expect(panel).toContainText('In Review', { timeout: 30_000 })
+  await expect(panel.getByText('Review', { exact: true })).toBeVisible()   // the lifecycle stage (the status reads In Review)
   await expect(panel).toContainText('CSR (Full)')
 })

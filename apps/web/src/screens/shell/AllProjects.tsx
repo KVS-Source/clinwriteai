@@ -42,14 +42,18 @@ function FolderIcon() {
   )
 }
 
-// Row columns: project · documents · TA · phase · start date · submission countries · AI spend · status · gear · chevron
-const ROW_GRID = 'minmax(220px,2fr) 220px minmax(120px,1fr) 100px 120px minmax(120px,1fr) 100px 120px 28px 14px'
-type SortKey = 'project' | 'ta' | 'phase' | 'start' | 'documents' | 'ai' | 'status'
+// Row columns (metadata only): project · TA · phase · start date · submission countries · AI spend · status · gear · chevron
+// The per-module document counts moved OUT of the grid on 2026-12-02 —
+// they now render as a full-width strip BELOW each project row (see
+// DocumentCountChips). Removing the Documents column reclaimed 220px
+// for the metadata columns to breathe + made the counts self-labelling
+// ("7 Clinical" instead of "7 CW").
+const ROW_GRID = 'minmax(220px,2fr) minmax(120px,1fr) 100px 120px minmax(120px,1fr) 100px 120px 28px 14px'
+type SortKey = 'project' | 'ta' | 'phase' | 'start' | 'ai' | 'status'
 type SortState = { key: SortKey; dir: 'asc' | 'desc' } | null
 // Countries has no sensible order, so it isn't sortable.
 const COLUMN_HEADERS: Array<{ labelKey: string; key: SortKey | null }> = [
   { labelKey: 'page.all_projects.col_project',   key: 'project' },
-  { labelKey: 'page.all_projects.col_documents', key: 'documents' },
   { labelKey: 'page.all_projects.col_ta',        key: 'ta' },
   { labelKey: 'page.all_projects.col_phase',     key: 'phase' },
   { labelKey: 'page.all_projects.col_start',     key: 'start' },
@@ -203,7 +207,6 @@ export function AllProjects() {
         case 'ta':        return p.therapeuticArea ?? ''
         case 'phase':     return phaseRank(p.phase ?? '')
         case 'start':     return p.startDate ? Date.parse(p.startDate) : 0
-        case 'documents': return p.documentCount ?? 0
         case 'ai':        return p.aiSpendUsd ?? 0
         case 'status':    return STATUS_RANK[p.status] ?? 99
       }
@@ -367,53 +370,66 @@ export function AllProjects() {
                   ) ?? false
                   const canOpenSettings = isPm || isProjectAuthor
                   return (
+                    // Project row = metadata grid (top) + module-count strip (bottom),
+                    // separated by a thin divider. The whole card is clickable (opens
+                    // the Project Overview panel); inner buttons stopPropagation so
+                    // their own navigation / gear-panel clicks don't also fire the
+                    // row click.
                     <div
                       key={project.id}
                       onClick={() => handleProjectClick(project)}
                       data-project-row={project.id}
-                      className={`grid cursor-pointer items-center px-5 py-4 text-sm transition-colors hover:bg-slate-50 ${i === sorted.length - 1 ? '' : 'border-b border-slate-100'}`}
-                      style={{ gridTemplateColumns: ROW_GRID }}
+                      className={`cursor-pointer transition-colors hover:bg-slate-50 ${i === sorted.length - 1 ? '' : 'border-b border-slate-200'}`}
                     >
-                      <div className="min-w-0 pr-4">
-                        <p className="truncate font-semibold text-slate-900">{project.shortTitle}</p>
-                        {project.name && project.name !== project.shortTitle && (
-                          <p className="mt-0.5 truncate text-xs text-slate-500" title={project.name}>{project.name}</p>
+                      {/* Top half: metadata columns (no Documents column — moved to the strip below). */}
+                      <div
+                        className="grid items-center px-5 pt-4 pb-2 text-sm"
+                        style={{ gridTemplateColumns: ROW_GRID }}
+                      >
+                        <div className="min-w-0 pr-4">
+                          <p className="truncate font-semibold text-slate-900">{project.shortTitle}</p>
+                          {project.name && project.name !== project.shortTitle && (
+                            <p className="mt-0.5 truncate text-xs text-slate-500" title={project.name}>{project.name}</p>
+                          )}
+                        </div>
+                        <div className="min-w-0 truncate pr-2 text-slate-900" title={project.therapeuticArea ?? undefined}>
+                          {project.therapeuticArea || <span className="text-slate-400">—</span>}
+                        </div>
+                        <div className="text-slate-500">{project.phase ? (/^phase\b|preclinical/i.test(project.phase) ? project.phase : t('page.all_projects.phase_prefix', { phase: project.phase })) : '—'}</div>
+                        <div className="text-slate-500">{project.startDate ? formatDate(project.startDate) : '—'}</div>
+                        <div className="flex flex-wrap gap-1">
+                          {project.submissionCountries?.length
+                            ? project.submissionCountries.map(c => (
+                                <span key={c} className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-500">{c}</span>
+                              ))
+                            : <span className="text-slate-400">—</span>}
+                        </div>
+                        <div className="font-mono text-[12px] text-slate-700 tabular-nums" data-ai-spend={project.aiSpendUsd ?? 0}
+                          title={project.aiSpendUsd != null ? `$${project.aiSpendUsd.toFixed(6)} across all AI calls on this project` : 'No AI usage recorded'}>
+                          {formatUsd(project.aiSpendUsd ?? 0)}
+                        </div>
+                        <div data-project-status={project.status}><ProjectStatusPill status={project.status} /></div>
+                        {canOpenSettings ? (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setSettingsFor(project) }}
+                            title="Project settings"
+                            aria-label={`Open settings for ${project.shortTitle}`}
+                            data-action="row-project-settings"
+                            data-panel-trigger
+                            className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          >
+                            <GearIcon size={15} />
+                          </button>
+                        ) : (
+                          <div />
                         )}
+                        <ChevronRightIcon />
                       </div>
-                      <div className="min-w-0 overflow-hidden pr-4"><DocumentCountChips project={project} /></div>
-                      <div className="min-w-0 truncate pr-2 text-slate-900" title={project.therapeuticArea ?? undefined}>
-                        {project.therapeuticArea || <span className="text-slate-400">—</span>}
+                      {/* Bottom half: module-count strip, full row width, divider above. */}
+                      <div className="border-t border-slate-100 bg-slate-50/40 px-5 pb-3 pt-2">
+                        <DocumentCountChips project={project} />
                       </div>
-                      <div className="text-slate-500">{project.phase ? (/^phase\b|preclinical/i.test(project.phase) ? project.phase : t('page.all_projects.phase_prefix', { phase: project.phase })) : '—'}</div>
-                      <div className="text-slate-500">{project.startDate ? formatDate(project.startDate) : '—'}</div>
-                      <div className="flex flex-wrap gap-1">
-                        {project.submissionCountries?.length
-                          ? project.submissionCountries.map(c => (
-                              <span key={c} className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-500">{c}</span>
-                            ))
-                          : <span className="text-slate-400">—</span>}
-                      </div>
-                      <div className="font-mono text-[12px] text-slate-700 tabular-nums" data-ai-spend={project.aiSpendUsd ?? 0}
-                        title={project.aiSpendUsd != null ? `$${project.aiSpendUsd.toFixed(6)} across all AI calls on this project` : 'No AI usage recorded'}>
-                        {formatUsd(project.aiSpendUsd ?? 0)}
-                      </div>
-                      <div data-project-status={project.status}><ProjectStatusPill status={project.status} /></div>
-                      {canOpenSettings ? (
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); setSettingsFor(project) }}
-                          title="Project settings"
-                          aria-label={`Open settings for ${project.shortTitle}`}
-                          data-action="row-project-settings"
-                          data-panel-trigger
-                          className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                        >
-                          <GearIcon size={15} />
-                        </button>
-                      ) : (
-                        <div />
-                      )}
-                      <ChevronRightIcon />
                     </div>
                   )
                 })}

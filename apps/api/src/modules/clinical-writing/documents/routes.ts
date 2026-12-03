@@ -22,6 +22,7 @@ import { noteAuthoringStarted } from '../../projects/auto-status.js'
 import { actorCanReadFinalDocument, FINAL_DOCUMENT_FORBIDDEN } from '../signatures/access.js'
 import { z } from 'zod'
 import { requireAuth, type AuthenticatedUser, hasAnyRole, onlyRolesIn } from '../../../auth/rbac.js'
+import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { DATE_IN_PAST, isPastDay } from '../../platform/past-date.js'
 import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
 import { canSeeDocument, documentVisibilityWhere, visibleProjectIdsForUser } from '../../projects/visibility.js'
@@ -31,7 +32,9 @@ import { actorCanEditDocumentContent, actorCanViewChecklist, actorHoldsLetter, a
 import { findActiveTaLabel, invalidTaBody, sameTa } from '../../platform/taxonomy/validate.js'
 import { addTemplateSections, resolveTemplateSections, SIGNATURE_BOUND_STATUSES } from './template-sections.js'
 import { actorManagesProject } from '../../projects/project-managers.js'
-import { DocumentService, hashSections } from './service.js'
+import { DocumentService, SectionsBeingEditedError, hashSections } from './service.js'
+import { approversSignedByDocument, lifecycleStageOf } from './lifecycle-stage.js'
+import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
 import { extractManifest, renderForPrompt as renderMustPreserve } from './must-preserve.js'
 import { callWithValidation, type StepEmitter } from './ai-suggest-retry.js'
 import { scoreSection } from './ai-confidence.js'
@@ -39,7 +42,7 @@ import { DocumentTypePolicyService } from '../../platform/document-type-policy/s
 import { resolveForDocument as resolvePolicyForDocument, renderPolicyPromptBlock, SECTION_GROUNDING_RULES } from '../../platform/document-type-policy/resolve.js'
 import { resolvePolicyAssets } from '../../platform/document-type-policy/resolve-assets.js'
 import { computeDraftPreflight } from './ai-draft-preflight.js'
-import { numbersNotDraftedByAi } from '../../platform/policy-packages/build-plan.js'
+import { numbersBuiltByCode, numbersNotDraftedByAi } from '../../platform/policy-packages/build-plan.js'
 import { asCostLimit, costLimitAllowed, documentSpend, documentSpendUsd, estimateDraftCost, limitReached, localCurrency, toLocal, toUsd, type AiCostLimit } from './ai-cost.js'
 import { runSourceCheck, SOURCE_ROLES, type SourceRole } from './source-check.js'
 import {
@@ -60,6 +63,7 @@ import { renderFinalDocumentPdf } from './final-pdf-renderer.js'
 import { chooseModelFor } from '../../platform/config/ai-engine-settings.js'
 import {
   authoringLockReason,
+  crmReviewLockReason,
   canTransitionDocument,
   DOCUMENT_STATUSES,
   InvalidDocumentTransitionError,
@@ -83,7 +87,6 @@ import { deriveBeforeHtml, enrichWithDerivedBefore } from './edit-history-before
 import {
   blockedBody,
   checkStageAdvanceGate,
-  checkSubmitForReviewGate,
 } from '../checklist/gates.js'
 import { fireAutoComplete } from '../checklist/auto-complete.js'
 import { runAutocheckForDocument } from '../checklist/autocheck/runner.js'
@@ -98,7 +101,7 @@ import { carryPromptEnabledFor } from '../carry-prompt/decide.js'
 import { intentToAsk, type CarrySuggestIntent } from '../carry-prompt/intent-to-ask.js'
 import { parseFlagTokens, summariseFlagTokens } from '../carry-prompt/parse.js'
 import { providerAccountProblem } from './provider-account-problem.js'
-import { draftActivity, draftProgress } from './ai-draft-progress.js'
+import { draftActivity, draftProgressWithCode } from './ai-draft-progress.js'
 import { draftRollup } from './ai-draft-rollup.js'
 import { findResumePoint } from './ai-draft-resume-point.js'
 
@@ -155,9 +158,17 @@ const sectionUpdateSchema = z.object({
 // (including the brackets, e.g. "[TBD: protocol number]") so the server
 // doesn't guess format; `replace` is the user's chosen value. Length caps
 // match the section-edit protection against pathological payloads.
+// `sectionId` limits the replace to one section; `occurrence` (from 0) to one match in it.
 const tbdReplaceSchema = z.object({
-  find:    z.string().min(1).max(500),
-  replace: z.string().max(2_000),
+  find:       z.string().min(1).max(500),
+  replace:    z.string().max(2_000),
+  sectionId:  z.string().min(1).optional(),
+  occurrence: z.number().int().min(0).optional(),
+  expected:   z.number().int().min(0).optional(),
+}).refine(v => v.occurrence === undefined || !!v.sectionId, { message: 'occurrence needs a sectionId' })
+
+const tbdReplaceUndoSchema = z.object({
+  historyIds: z.array(z.string().min(1)).min(1).max(500),
 })
 
 // Shape doc rows for the UI's packages/types `Document` interface.
@@ -279,6 +290,11 @@ const submitBodySchema = z.object({
   dueDate:    z.string().trim().min(1).optional(),
   reviewType: z.enum(['parallel', 'sequential']).optional().catch(undefined),
   reviewers:  z.array(z.object({ userId: z.string(), raci: z.string() }).strip()).max(200).optional().catch(undefined),
+  // Submitting signs the document as its Author (signatures/workflow-chain.ts): the Author's login password,
+  // and their own local time / device for the record.
+  password:   z.string().max(PASSWORD_MAX_LENGTH).optional().catch(undefined),
+  localTime:  z.string().trim().min(1).max(100).optional().catch(undefined),
+  deviceInfo: z.string().max(500).optional().catch(undefined),
 }).passthrough()
 
 // documents.reviewDueAt unavailable: the column is missing (P2022, migration
@@ -384,10 +400,14 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
       : []
     const invitedDocIds = new Set(invited.map(i => i.meeting.documentId))
 
+    // Lifecycle stage: only a document awaiting signature needs to know how many Approvers have signed.
+    const approversSigned = await approversSignedByDocument(app.prisma, rows.filter(r => r.status === 'pending_signature').map(r => r.id))
+
     return rows.map(r => {
       const a = r.assigneeId ? assigneeById.get(r.assigneeId) : null
       return documentShapeMeta({
         ...r,
+        lifecycleStage: lifecycleStageOf(r.status, approversSigned.get(r.id) ?? 0),
         version: r.currentVersion?.versionNumber,
         assigneeName: a?.name ?? null,
         assigneeInitials: a?.initials ?? null,
@@ -776,7 +796,14 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const doc = await app.prisma.document.findUnique({ where: { id: documentId }, select: { status: true, projectId: true } })
     if (!doc) return null
     const project = await app.prisma.project.findUnique({ where: { id: doc.projectId }, select: { status: true } })
-    return authoringLockReason(doc.status, project?.status)
+    return authoringLockReason(doc.status, project?.status) ?? crmReviewLockReason(app.prisma, documentId, doc.status)
+  }
+
+  // "Section 8.3 is being edited by Alex" — for a replace or undo that would be overwritten.
+  async function beingEditedMessage(err: SectionsBeingEditedError) {
+    const users = await app.prisma.user.findMany({ where: { id: { in: err.sections.map(s => s.userId) } }, select: { id: true, name: true } })
+    const names = new Map(users.map(u => [u.id, u.name]))
+    return err.sections.map(s => `Section ${s.sectionNumber} is being edited by ${names.get(s.userId) ?? 'another user'}`).join('; ')
   }
 
   // Changing a section — by hand or through AI (suggest, accept, undo, revert) —
@@ -824,7 +851,11 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // Names of the people who last edited each section, in one query.
     const editorIds = Array.from(new Set((doc.currentVersion?.sections ?? []).map(sec => sec.lastEditedBy).filter((v): v is string => !!v)))
     const editorUsers = editorIds.length ? await app.prisma.user.findMany({ where: { id: { in: editorIds } }, select: { id: true, name: true } }) : []
-    return documentShapeFull(doc, new Map(editorUsers.map(u => [u.id, u.name])))
+    const approversSigned = await approversSignedByDocument(app.prisma, doc.status === 'pending_signature' ? [doc.id] : [])
+    return {
+      ...documentShapeFull(doc, new Map(editorUsers.map(u => [u.id, u.name]))),
+      lifecycleStage: lifecycleStageOf(doc.status, approversSigned.get(doc.id) ?? 0),
+    }
   }
 
   app.get('/:documentId', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
@@ -991,7 +1022,11 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const documentHash = signatures[signatures.length - 1]?.documentHash ?? null
     if (signed) {
       const current = hashSections(sections.map(s => ({ sectionId: s.sectionId, contentHtml: s.contentHtml })))
-      if (signatures.some(s => s.documentHash !== current)) {
+      // Signed as work finishes: each Author signs at their own submit, while other Authors may still be
+      // writing, so an Author's signature is bound to the content at their submit, not the final content
+      // (SME decision, 2026-12-01). Reviewers and Approvers sign the locked content, so theirs must match.
+      const mustMatch = chain?.chainType === WORKFLOW_CHAIN_TYPE ? signatures.filter(s => s.meaning !== 'authored') : signatures
+      if (mustMatch.some(s => s.documentHash !== current)) {
         await app.audit.append({
           timestamp: new Date().toISOString(),
           actorId: actor.id,
@@ -1182,9 +1217,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
   })
 
   // POST /:documentId/tbd-replace — swap an exact placeholder (e.g.
-  // "[TBD: protocol number]") with a user-chosen value everywhere it
-  // appears in the current version. One transaction, one hash recompute,
-  // one audit line. Powers the TBD panel's Replace-all button.
+  // "[TBD: protocol number]") with a user-chosen value in the current
+  // version: everywhere, in one section, or one occurrence. One transaction,
+  // one hash recompute, one audit line. Powers the TBD panel's Replace.
   app.post('/:documentId/tbd-replace', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
     const { documentId } = request.params as { documentId: string }
     const parsed = tbdReplaceSchema.safeParse(request.body)
@@ -1199,14 +1234,23 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       find:         parsed.data.find,
       replace:      parsed.data.replace,
       editorUserId: request.user!.id,
+      sectionId:    parsed.data.sectionId,
+      occurrence:   parsed.data.occurrence,
+      expected:     parsed.data.expected,
     }).catch((err: Error) => {
+      if (err instanceof SectionsBeingEditedError) return err
+      if (err.message === 'content_changed') return 'changed' as const
       if (err.message === 'version_sealed') return 'sealed' as const
       if (err.message.includes('not found')) return 'notfound' as const
       throw err
     })
 
+    if (result instanceof SectionsBeingEditedError) {
+      return reply.code(423).send({ error: 'locked', message: `Nothing was replaced. ${await beingEditedMessage(result)}. Try again when they have left it.` })
+    }
     if (result === 'notfound') return reply.code(404).send({ error: 'not_found' })
     if (result === 'sealed')   return reply.code(409).send({ error: 'version_sealed', message: 'The current version is signed and cannot be edited.' })
+    if (result === 'changed')  return reply.code(409).send({ error: 'content_changed', message: 'The section changed since you looked at it. Refresh and try again.' })
 
     const totalOccurrences = result.updated.reduce((n, u) => n + u.occurrences, 0)
     await app.audit.append({
@@ -1242,6 +1286,53 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       totalOccurrences,
       updated:          result.updated,
     }
+  })
+
+  // POST /:documentId/tbd-replace/undo — put back what one replace changed.
+  app.post('/:documentId/tbd-replace/undo', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
+    const { documentId } = request.params as { documentId: string }
+    const parsed = tbdReplaceUndoSchema.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
+    if (!(await actorCanEditDocumentContent(app.prisma, request.user!, documentId))) return reply.code(403).send(DOCUMENT_EDIT_FORBIDDEN)
+
+    const locked = await authoringLock(documentId)
+    if (locked) return reply.code(409).send(locked)
+
+    let sectionIds: string[]
+    try {
+      ({ sectionIds } = await svc.undoReplace({ documentId, historyIds: parsed.data.historyIds, editorUserId: request.user!.id }))
+    } catch (err) {
+      if (err instanceof SectionsBeingEditedError) {
+        return reply.code(423).send({ error: 'locked', message: `Nothing was undone. ${await beingEditedMessage(err)}. Try again when they have left it.` })
+      }
+      const message = (err as Error).message
+      if (message === 'version_sealed') return reply.code(409).send({ error: 'version_sealed', message: 'The current version is signed and cannot be edited.' })
+      if (message === 'undo_unavailable') return reply.code(409).send({ error: 'undo_unavailable', message: 'This replace can no longer be undone.' })
+      if (message.startsWith('sections_changed:')) {
+        return reply.code(409).send({ error: 'sections_changed', message: `Nothing was undone: section ${message.slice('sections_changed:'.length)} was edited after the replace. Revert from its section history instead.` })
+      }
+      if (message.includes('not found')) return reply.code(404).send({ error: 'not_found' })
+      throw err
+    }
+
+    await app.audit.append({
+      timestamp:  new Date().toISOString(),
+      actorId:    request.user!.id,
+      action:     'section_tbd_replace_undone',
+      entityType: 'document',
+      entityId:   documentId,
+      details:    { sectionsAffected: sectionIds.length, sectionIds },
+      ipAddress:  request.ip ?? null,
+    })
+    void runAutocheckForDocument(app.prisma, {
+      documentId,
+      triggeredBy: `system:autocheck-tbd-undo:${request.user!.id}`,
+      audit:       app.audit,
+    }).catch((err: unknown) => {
+      app.log.warn({ err, documentId }, 'autocheck after tbd undo failed')
+    })
+
+    return { sectionsAffected: sectionIds.length }
   })
 
   // POST /:documentId/tbd-autofill — ask Claude to resolve every [TBD: X]
@@ -1352,6 +1443,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // service — one pass per marker so a bad individual answer doesn't
     // wreck the whole batch. Accumulate counts for the audit line.
     const appliedUpdates: Array<{ tbd: string; occurrences: number; sectionIds: string[] }> = []
+    const blocked: Array<{ tbd: string; marker: string; reason: string }> = []
     for (const ans of parsed.filled) {
       if (!ans.value) continue
       try {
@@ -1364,6 +1456,10 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         const occ = result.updated.reduce((n, u) => n + u.occurrences, 0)
         appliedUpdates.push({ tbd: ans.tbd, occurrences: occ, sectionIds: result.updated.map(u => u.sectionId) })
       } catch (err) {
+        if (err instanceof SectionsBeingEditedError) {
+          blocked.push({ tbd: ans.tbd, marker: ans.marker, reason: `Not filled: ${await beingEditedMessage(err)}.` })
+          continue
+        }
         app.log.warn({ err, documentId, tbd: ans.tbd }, 'tbd_autofill: apply failed for a filled item')
       }
     }
@@ -1420,12 +1516,12 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
 
     return {
       scanned:          items.length,
-      filled:           parsed.filled.map(f => ({
+      filled:           parsed.filled.filter(f => !blocked.some(b => b.marker === f.marker)).map(f => ({
         ...f,
         occurrences: appliedUpdates.find(u => u.tbd === f.tbd)?.occurrences ?? 0,
       })),
       unresolvable:     parsed.unresolvable,
-      missed:           parsed.missed,
+      missed:           [...parsed.missed, ...blocked],
       sectionsAffected: new Set(appliedUpdates.flatMap(u => u.sectionIds)).size,
     }
   })
@@ -1601,9 +1697,10 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       confidenceOverall:  doc.aiConfidenceOverall,
       lastPassNumber:     doc.aiLastPassNumber,
       lastPassAt:         doc.aiLastPassAt?.toISOString() ?? null,
-      // How far the draft has got: sections written so far, out of all of them (the toast's "23 of 67").
-      // With a build plan, main headings and code-built sections are never drafted, so they don't count.
-      ...draftProgress(sectionRows.filter(r => !notDrafted.has(r.sectionNumber.trim()))),
+      // How far the draft has got: sections written so far, out of all of them (the toast's "23 of 67"). Sections
+      // built by code (table of contents, abbreviations, references) count, and are done once code has written
+      // them; only main headings a plan keeps as template headings (never written) are left out.
+      ...draftProgressWithCode(sectionRows, notDrafted, numbersBuiltByCode(planRow?.buildPlan ?? null)),
       sections: sectionRows.map(s => ({
         sectionId:     s.sectionId,
         sectionNumber: s.sectionNumber,
@@ -2657,23 +2754,43 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const openComments = await countUnresolvedComments(app.prisma, documentId)
     if (openComments > 0) return reply.code(409).send(commentsUnresolved(openComments, 'you submit the document for review'))
 
-    // Gate C — all mandatory items for the current stage must be complete
-    // or waived before submission. See checklist/gates.ts. Returns a 409
-    // with the structured blocking list so the UI can show "N mandatory
-    // items blocking → ICF signed, …" with click-through.
-    if (isDbStage(doc.stage)) {
-      const gate = await checkSubmitForReviewGate(app.prisma, documentId, doc.stage)
-      if (!gate.ok) {
-        return reply.code(409).send(blockedBody('submit_for_review', gate))
-      }
-    }
+    // The mandatory checklist no longer blocks Submit for review: submitting signs the document, and in the
+    // sign-as-work-finishes flow the checklist blocks no signature (SME decision, 2026-12-01). Pending items
+    // stay visible on the checklist and in the Final Document's compliance appendix.
 
     // This author's part: every active R row they hold (whole document and/or
     // particular sections). Re-submitting an already-submitted part is a no-op.
-    const now = new Date()
     const submitBody = submitBodySchema.safeParse(request.body ?? {}).data
     const reviewAssignment = { reviewType: submitBody?.reviewType ?? null, reviewers: submitBody?.reviewers ?? [] }
     const toMark = ownRows.filter(r => !r.submittedAt && !r.rejectedAt).map(r => r.id)
+
+    // A past review due date is refused before anything is submitted or signed.
+    const dueRawEarly = submitBody?.dueDate
+    if (dueRawEarly) {
+      const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dueRawEarly) ? `${dueRawEarly}T00:00:00.000Z` : dueRawEarly)
+      if (!Number.isNaN(d.getTime()) && isPastDay(d.toISOString())) return reply.code(422).send(DATE_IN_PAST)
+    }
+
+    // Submitting signs the document as Author (Authored), bound to the content as it is now. The first submit
+    // opens the signature chain; an Author who already signed in this round isn't asked again.
+    const runningChain = await activeWorkflowChain(app.prisma, documentId)
+    const needsSignature = (toMark.length > 0 || soleAssignee) && !hasSigned(runningChain?.records ?? [], actor.id, 'authored')
+    let authorSignature: Awaited<ReturnType<typeof recordWorkflowSignature>> | null = null
+    if (needsSignature) {
+      const credential = await checkSignerCredential(app, { actor, documentId, password: submitBody?.password, ipAddress: request.ip ?? null })
+      if (!credential.ok) return reply.code(credential.status).send(credential.body)
+      authorSignature = await recordWorkflowSignature(app, {
+        documentId, actorId: actor.id, meaning: 'authored', passwordHash: credential.passwordHash,
+        input: { password: submitBody!.password!, localTime: submitBody?.localTime ?? new Date().toISOString(), deviceInfo: submitBody?.deviceInfo },
+        ipAddress: request.ip ?? null,
+      })
+      await app.audit.append(signatureAuditEntry({
+        documentId, actorId: actor.id, ipAddress: request.ip ?? null, complete: false, record: authorSignature.record,
+        documentHash: authorSignature.documentHash, versionAtSigning: authorSignature.versionAtSigning, extra: { trigger: 'submit_for_review' },
+      }))
+    }
+
+    const now = new Date()
     if (toMark.length > 0) {
       await app.prisma.documentRaci.updateMany({ where: { id: { in: toMark } }, data: { submittedAt: now } })
       await app.audit.append({

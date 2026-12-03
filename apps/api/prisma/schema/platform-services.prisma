@@ -917,3 +917,68 @@ model RegulatoryAlert {
   @@index([alertedAt(sort: Desc)])
   @@index([effectiveDate])
 }
+
+// --------------------------------------------------------------------------
+// Source distillation — Phase 1.1 (migration 114, X-9)
+// --------------------------------------------------------------------------
+// Fixes the V2 Sun Pharma — Protocol — ibuprofen 785-TBD explosion. Root
+// cause: a 732-page source bundle (mostly example protocols) exceeds Claude's
+// context budget, so the page-picker evicts actual study evidence in favour
+// of example-protocol pages that happen to be thematically "on topic".
+// Evidence is never seen for most sections → the AI writes [TBD] (correct
+// behaviour). Secondary issue: numeric data from example protocols has bled
+// through into the drafted Introduction as if it were this study's data.
+//
+// The fix (full design: `project-source-distillation` memory, 2026-12-01):
+//   - Evidence sources are sent full-fidelity (all pages) to every section.
+//   - Example sources are ingested ONCE per unique file (keyed by SHA-256
+//     content hash) into a compact per-section JSON record that captures
+//     STRUCTURE and STYLE but strips all facts (numerics, patient counts,
+//     drug names, trial IDs, dates, investigators). That record is what
+//     the drafter sees, not the raw example pages.
+//
+// Hash-shared: one ExampleDistillation per unique source file, usable by
+// every project / doctype / module that uploads the same file. The join
+// from DocumentUpload to ExampleDistillation is by `contentHash`, not FK.
+//
+// Layered hallucination controls (see memory for full detail):
+//   Layer A — deterministic: schema valid + numeric strip + TOC anchor (always on, free)
+//   Layer B — verifier LLM:  second AI call marks each claim supported/not (always on, ~$1/source)
+//   Layer C — self-consistency: 3× runs, consensus-only (feature-flagged per tenant)
+//   Layer D — human spot-check: only distillations that A/B/C flag reach Authors
+//
+// Partial UNIQUE INDEX in migration 114 enforces at most one "active"
+// (distilling / awaiting_review / approved) distillation per contentHash.
+// Historical superseded / rejected rows may share the hash.
+model ExampleDistillation {
+  id                   String    @id @default(cuid())
+  sourceContentHash    String                                          // SHA-256 hex of original file bytes; dedup key
+  originalFileName     String                                          // file name at first ingestion (for audit; may vary across re-uploads of the same content)
+  originalPageCount    Int?                                            // from the source PDF parser; null if not a PDF
+  // status enum: 'distilling' | 'awaiting_review' | 'approved' | 'rejected' | 'superseded'
+  status               String    @default("distilling")
+  distilledJson        Json?                                           // the per-section compact record (null while status='distilling')
+  classifierDecision   Json?                                           // AI classifier's evidence-vs-example cross-check {kind, confidence, reasoning}
+  layerAResults        Json?                                           // {schemaOk, tocAnchorOk, numericsStripped, warnings[]}
+  layerBResults        Json?                                           // {totalClaims, supported, unsupported[], confidenceScore}
+  layerCResults        Json?                                           // {runs, consensusFields, dissentingFields[]}  (null when Layer C off for the tenant)
+  distilledWith        String?                                         // '<model>:<promptHash>' — stale check, future re-distill trigger
+  // Self-reference for supersession chain (re-upload of the source → new row supersedes the old)
+  supersededById       String?
+  supersededBy         ExampleDistillation?  @relation("ExampleDistillationSupersession", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersededChildren   ExampleDistillation[] @relation("ExampleDistillationSupersession")
+  supersededAt         DateTime?
+  reviewedById         String?                                         // User.id of the Author who approved/rejected
+  reviewedAt           DateTime?
+  reviewerNote         String?
+  rejectionReason      String?
+  createdBy            String                                          // User.id of the uploader; or 'system' for backfill
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@map("example_distillations")
+  @@index([sourceContentHash, status])
+  @@index([status])
+  @@index([reviewedById])
+  // Partial UNIQUE (sourceContentHash) WHERE status IN ('distilling','awaiting_review','approved') — SQL-only, see migration.
+}

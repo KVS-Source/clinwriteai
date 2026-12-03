@@ -29,6 +29,7 @@ import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.j
 import { autoCompleteTagError, normaliseAutoCompleteTag } from './auto-complete-tag.js'
 import { SIGNATURE_BOUND_STATUSES } from '../documents/template-sections.js'
 import { checklistProjectMap, projectsUsingChecklist } from './project-links.js'
+import { ACCEPTED_CHECKLIST_STAGES, normalizeChecklistStage } from './stage.js'
 import {
   findChecklistTemplateUpdate,
   notifyChecklistTemplateUpdate,
@@ -45,17 +46,17 @@ const removeSchema = z.object({
   reason: z.string().min(3, 'A removal reason is required (21 CFR Part 11)'),
 })
 
-const CHECKLIST_STAGES = [
-  'study_start_up', 'during_study', 'reporting', 'cross_functional_review', 'crm', 'final_output',
-] as const
+// The stage names accepted from a client: the five stages every document goes through, and the old six (read as the
+// stage they map to). Whatever is saved is saved under the new name (stage.ts).
+const stageField = z.enum(ACCEPTED_CHECKLIST_STAGES).transform(normalizeChecklistStage)
 
 const addCustomSchema = z.object({
   text: z.string().min(1),
   framework: z.string().min(1).default('Custom'),
-  // A user may flag the item as Framework Mandatory (it then blocks submit
-  // for review until done, waived or removed) and choose its stage.
+  // A user may flag the item as Framework Mandatory (it is then counted and shown as mandatory; waiving or
+  // removing it is disclosed in the Compliance Summary) and choose its stage.
   frameworkMandatory: z.boolean().default(false),
-  stage: z.enum(CHECKLIST_STAGES).default('study_start_up'),
+  stage: stageField.default('authoring'),
 })
 
 // Undo a completion or a waiver. A reason is optional for un-ticking a
@@ -783,7 +784,7 @@ export const checklistTemplateAdminRoutes: FastifyPluginAsync = async (app) => {
       framework: z.string().trim().min(1).max(100),
       frameworkMandatory: z.boolean().default(false),
       ownerRaci: z.enum(['R', 'A', 'C', 'Q', 'I']).default('R'),
-      stage: z.enum(CHECKLIST_STAGES),
+      stage: stageField,
       autoCompleteOn: autoCompleteSchemaForCreate.nullable().optional(),
     })).max(500).default([]),
     projectIds: z.array(z.string().min(1)).max(200).default([]),
@@ -1076,7 +1077,7 @@ export const checklistTemplateAdminRoutes: FastifyPluginAsync = async (app) => {
     framework: z.string().min(1).max(100),
     frameworkMandatory: z.boolean().default(false),
     ownerRaci: z.enum(['R', 'A', 'C', 'Q', 'I']).default('R'),
-    stage: z.enum(['study_start_up', 'during_study', 'reporting', 'cross_functional_review', 'crm', 'final_output']),
+    stage: stageField,
     autoCompleteOn: autoCompleteSchema.nullable().optional(),
   })
   app.post('/:templateId/items', { preHandler: adminGate }, async (request, reply) => {
@@ -1130,7 +1131,7 @@ export const checklistTemplateAdminRoutes: FastifyPluginAsync = async (app) => {
     framework: z.string().min(1).max(100).optional(),
     frameworkMandatory: z.boolean().optional(),
     ownerRaci: z.enum(['R', 'A', 'C', 'Q', 'I']).optional(),
-    stage: z.enum(['study_start_up', 'during_study', 'reporting', 'cross_functional_review', 'crm', 'final_output']).optional(),
+    stage: stageField.optional(),
     autoCompleteOn: autoCompleteSchema.nullable().optional(),
   })
   app.patch('/items/:itemId', { preHandler: adminGate }, async (request, reply) => {

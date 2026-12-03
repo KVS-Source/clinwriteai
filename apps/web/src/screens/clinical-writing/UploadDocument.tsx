@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { documentsApi } from '../../api'
+import type { SourceRole } from '../../api/documents'
 import { ApiError, identityHeaders } from '../../api/client'
 
 interface Props {
@@ -88,6 +89,8 @@ interface Item {
   title:    string
   origin:   string
   version:  string
+  /** Evidence or Example (pre-set from the AI's "looks like a sample" check; the writer confirms it). */
+  role:     SourceRole
   touched:  ReadonlySet<string>
 }
 
@@ -96,7 +99,7 @@ const isZeroSize = (item: Item) => item.file.size === 0
 
 const newItem = (key: number, file: File): Item => ({
   key, file, status: 'queued', progress: 0, error: null, upload: null,
-  category: 'other', title: '', origin: '', version: '', touched: new Set(),
+  category: 'other', title: '', origin: '', version: '', role: 'evidence', touched: new Set(),
 })
 
 export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChange }: Props) {
@@ -116,7 +119,7 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
 
   const update = (key: number, patch: Partial<Item>) =>
     setItems(list => list.map(i => (i.key === key ? { ...i, ...patch } : i)))
-  const edit = (key: number, field: 'category' | 'title' | 'origin' | 'version', value: string) =>
+  const edit = (key: number, field: 'category' | 'title' | 'origin' | 'version' | 'role', value: string) =>
     setItems(list => list.map(i => (i.key === key ? { ...i, [field]: value, touched: new Set(i.touched).add(field) } : i)))
 
   // Uploads stored but not in the library. Told to the parent at once (not from an effect): it discards
@@ -172,6 +175,7 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
             category: SOURCE_CATEGORIES.some(o => o.value === c.sourceCategory) ? c.sourceCategory : 'other',
             title:    f.name.replace(/\.[^.]+$/, ''),
             version:  c.versionConfidence >= 50 ? c.version : '',
+            role:     c.looksLikeExample ? 'example' : 'evidence',
           })
           setPending(resp.uploadId, true)
         } catch {
@@ -238,6 +242,7 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
           category:  item.category,
           origin:    item.origin.trim() || undefined,
           version:   item.version.trim() || undefined,
+          role:      item.role,
           overrides: Array.from(item.touched),
         })
         savedIds.push(uploadId)
@@ -376,7 +381,7 @@ function FileCard({ item, alone, locked, onEdit, onRemove }: {
   item:     Item
   alone:    boolean
   locked:   boolean
-  onEdit:   (field: 'category' | 'title' | 'origin' | 'version', value: string) => void
+  onEdit:   (field: 'category' | 'title' | 'origin' | 'version' | 'role', value: string) => void
   onRemove: () => void
 }) {
   const { t } = useTranslation()
@@ -515,6 +520,40 @@ function FileCard({ item, alone, locked, onEdit, onRemove }: {
               className="h-9 w-full rounded-md border border-slate-300 px-3 text-[13px]"
             />
           </FieldLabel>
+
+          {/* Source Role: Evidence (facts drafted from it, cited) or Example (layout and wording only). A new
+              document starts the file with this role. */}
+          <div role="radiogroup" aria-label={t('page.upload_document.role_label')} className="flex flex-col gap-1" data-source-role>
+            <span className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              {t('page.upload_document.role_label')}
+              {!stub && upload.classification.looksLikeExample && !touched.has('role') && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-slate-600" title={upload.classification.exampleReason ?? undefined}>
+                  {t('page.upload_document.ai_pick_chip')}
+                </span>
+              )}
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {(['evidence', 'example'] as const).map(r => (
+                <label
+                  key={r}
+                  className={`flex cursor-pointer flex-col gap-0.5 rounded-md border px-3 py-2 ${item.role === r ? 'border-blue-500 bg-blue-50' : 'border-slate-300 bg-white hover:bg-slate-50'}`}
+                >
+                  <span className="flex items-center gap-2 text-[13px] font-medium text-slate-900">
+                    <input
+                      type="radio"
+                      name={`source-role-${item.key}`}
+                      value={r}
+                      checked={item.role === r}
+                      onChange={() => onEdit('role', r)}
+                      data-source-role-option={r}
+                    />
+                    {t(`page.new_document.role_${r}`)}
+                  </span>
+                  <span className="text-[11px] leading-snug text-slate-500">{t(`page.new_document.role_${r}_hint`)}</span>
+                </label>
+              ))}
+            </div>
+          </div>
         </div>
       </fieldset>
 

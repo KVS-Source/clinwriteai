@@ -1,4 +1,5 @@
-// "Resume drafting" for an AI draft that failed or was stopped. Starting again never loses what was drafted: the
+// "Resume drafting" for an AI draft that failed. A draft the writer stopped gets no resume (Stop is final; Pause is
+// the one that resumes). Starting again never loses what was drafted: the
 // drafter keeps every section that already has text, gives those sections to the ones that depend on them, reuses
 // the study fact sheet while the sources are the same, and drafts only the sections still empty
 // (worker ai-initial-draft.ts). The server runs the usual pre-check first (POST /documents/:id/ai-draft/start).
@@ -31,14 +32,13 @@ export function ResumeDraftCard({ documentId, status }: { documentId: string; st
     return [body?.message ?? body?.error ?? `HTTP ${start.error.status}`]
   })()
 
-  const failed = status.state === 'failed'
   return (
     <div
-      className={`rounded-md border p-3 text-[12px] ${failed ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}
+      className="rounded-md border border-rose-200 bg-rose-50 p-3 text-[12px] text-rose-900"
       data-resume-draft={status.state ?? ''}
     >
       <p className="font-semibold">
-        {failed ? t('page.ai_drafting_report_panel.resume_title_failed') : t('page.ai_drafting_report_panel.resume_title_cancelled')}
+        {t('page.ai_drafting_report_panel.resume_title_failed')}
       </p>
       {typeof status.draftedSections === 'number' && typeof status.totalSections === 'number' && (
         <p className="mt-1" data-resume-kept>

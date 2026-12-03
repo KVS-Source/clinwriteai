@@ -1,6 +1,6 @@
 import { Outlet } from 'react-router-dom'
 import { MODULE_SLUG_TO_KEY, isModuleSlugEnabled, type ModuleSlug } from '../../config/modules'
-import { isAdminRole } from '../../config/roles'
+import { isAdminRole, holdsRole } from '../../config/roles'
 import { usePlatformStore } from '../../platform/store/platformStore'
 import { ModuleDisabledScreen } from './ModuleDisabledScreen'
 import { ModuleNoAccessScreen } from './ModuleNoAccessScreen'
@@ -12,15 +12,22 @@ interface Props { slug: ModuleSlug }
 // shows in place of nested routes. Keeps route definitions mounted so
 // bookmarks don't 404 — they just land on a friendly explainer.
 //
-// Second check, per user: a module the signed-in user was not given (their profile's module list)
-// shows the no-access screen, the same rule the sidebar uses for its "NO ACCESS" label. Admins are
-// not held to it, as in the sidebar.
+// Per-user module grant check: a module the signed-in user was not given
+// (their profile's module list lacks it) shows the no-access screen.
+// Bypasses:
+//   - Admin roles (tenant-admin / super-admin) — same as the sidebar rule.
+//   - Project Managers — PMs run the account and need to see every module
+//     their tenant has licensed, even ones no per-user grant lists for
+//     them. holdsRole(…, 'pm') handles multi-role users (a Contributor
+//     who is also a PM still gets the PM bypass).
 export function ModuleGate({ slug }: Props) {
   const currentUser = usePlatformStore(s => s.currentUser)
   if (!isModuleSlugEnabled(slug)) {
     return <ModuleDisabledScreen slug={slug} />
   }
-  if (!isAdminRole(currentUser.role) && !currentUser.modules.includes(MODULE_SLUG_TO_KEY[slug])) {
+  const isAdmin = isAdminRole(currentUser.role)
+  const isPm    = holdsRole(currentUser, 'pm')
+  if (!isAdmin && !isPm && !currentUser.modules.includes(MODULE_SLUG_TO_KEY[slug])) {
     return <ModuleNoAccessScreen slug={slug} />
   }
   return <Outlet />

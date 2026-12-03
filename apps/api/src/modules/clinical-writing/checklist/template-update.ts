@@ -17,6 +17,7 @@ import type { AuditRepository } from '../../../audit/repository.js'
 import { PM_PROJECT_ROLE } from '../../projects/visibility.js'
 import { SIGNATURE_BOUND_STATUSES } from '../documents/template-sections.js'
 import { checklistOwnerFor, projectsUsingChecklist } from './project-links.js'
+import { normalizeChecklistStage } from './stage.js'
 
 type PrismaTxLike = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0] | PrismaClient
 
@@ -153,7 +154,9 @@ export function diffChecklistTemplate<I extends InstanceItemLike, T extends Temp
     const match = pool.get(itemKey(next))?.shift()
     if (!match) { diff.added.push(next); continue }
     if (match.status === 'removed') { diff.unchanged.push({ item: match, next }); continue }
-    const fields = CHANGE_FIELDS.filter(f => (match[f] ?? null) !== (next[f] ?? null))
+    // An old stage name and the new one it maps to are the same stage.
+    const value = (o: InstanceItemLike | TemplateItemLike, f: ChangedField) => (f === 'stage' ? normalizeChecklistStage(o.stage) : (o[f] ?? null))
+    const fields = CHANGE_FIELDS.filter(f => value(match, f) !== value(next, f))
     if (fields.length) diff.changed.push({ item: match, next, fields })
     else diff.unchanged.push({ item: match, next })
   }

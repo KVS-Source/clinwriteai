@@ -48,7 +48,7 @@ async function openSubmitPanel(page: Page, submit: { status: number; body: unkno
 // The panel's own button ("Submit for review →"), not the editor header's "Submit for review" that opens the panel.
 const submitButton = (page: Page) => page.getByRole('button', { name: 'Submit for review →', exact: true })
 
-test('another author still to submit → "your part is submitted" notice; panel stays open and nothing shows In Review', async ({ page }) => {
+test('another author still to submit → "your part is submitted" notice, then the panel closes by itself; nothing shows In Review', async ({ page }) => {
   await openSubmitPanel(page, { status: 202, body: {
     id: DOC, status: 'in_authoring', partSubmitted: true, pendingAuthors: [{ userId: 'u-ben', name: 'Ben Author' }],
   } })
@@ -58,7 +58,7 @@ test('another author still to submit → "your part is submitted" notice; panel 
   await expect(notice).toContainText('Your part is submitted')
   await expect(notice).toContainText('Ben Author')
   await expect(submitButton(page)).toBeDisabled()                        // re-submitting would change nothing
-  await expect(page.locator('input[type="date"]')).toBeVisible()          // the panel did not close
+  await expect(page.locator('input[type="date"]')).toBeHidden({ timeout: 10_000 })   // the panel closes by itself
   expect(await page.evaluate(() => (window as unknown as { __submits: number }).__submits)).toBe(1)
 })
 

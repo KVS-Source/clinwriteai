@@ -75,7 +75,7 @@ export const DOCUMENT_TEMPLATE_SEEDS: TemplateSeed[] = [
     description:              'Study protocol — ICH E6(R3) GCP compliance.',
     framework:                'ICH E6(R3)',
     sections:                 PROTOCOL_SECTIONS,
-    requiredSourceCategories: ['ib', 'regulatory'],
+    requiredSourceCategories: ['protocol', 'ib', 'csr', 'regulatory'],
   },
 ]
 

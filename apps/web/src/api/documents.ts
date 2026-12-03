@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { ChecklistStageKey } from '../utils/checklistStage'
 import type {
 
   Document, ChecklistItem, AuditEntry, Comment,
@@ -88,6 +89,8 @@ export interface SourceFileCheck {
   exampleReason:    string | null
   study:            { protocolNumber: string | null; drug: string | null; sponsor: string | null } | null
   duplicateOf:      { id: string; title: string } | null
+  /** The role chosen when the file was saved to the library (optional: files saved before it have none). */
+  sourceRole?:      SourceRole | null
 }
 
 /** The AI drafting cost estimate (POST …/documents/cost-estimate). Amounts in `currency`. */
@@ -183,6 +186,8 @@ export interface SaveSourceBody {
   origin?: string
   version?: string
   overrides?: string[]
+  /** Evidence or Example: the role a new document starts this source with. */
+  role?: SourceRole
 }
 
 export interface ReturnBaseline {
@@ -279,15 +284,17 @@ export const documentsApi = {
     api.post<Document>(`/projects/${projectId}/documents/confirm-classification`, body),
   updateSection: (documentId: string, sectionId: string, body: UpdateSectionBody) =>
     api.patch<Document>(`/documents/${documentId}/sections/${sectionId}`, body),
-  // Batched search-and-replace of a TBD placeholder across every section of
-  // the current version. One tx, one audit entry. Returns the affected
-  // sections + per-section occurrence count.
-  replaceTbd: (documentId: string, body: { find: string; replace: string }) =>
+  // Search-and-replace of a TBD placeholder: every section of the current version, one section
+  // (`sectionId`), or one occurrence in it (`occurrence`, from 0). One tx, one audit entry.
+  // `historyId`s undo it.
+  replaceTbd: (documentId: string, body: { find: string; replace: string; sectionId?: string; occurrence?: number; expected?: number }) =>
     api.post<{
       sectionsAffected: number
       totalOccurrences: number
-      updated:          Array<{ sectionId: string; occurrences: number }>
+      updated:          Array<{ sectionId: string; occurrences: number; historyId?: string }>
     }>(`/documents/${documentId}/tbd-replace`, body),
+  undoTbdReplace: (documentId: string, historyIds: string[]) =>
+    api.post<{ sectionsAffected: number }>(`/documents/${documentId}/tbd-replace/undo`, { historyIds }),
   // AI auto-fill TBDs from attached sources — Claude reads the source
   // PDFs and returns answers per TBD. Answerable items are applied
   // server-side via the same replaceAcrossSections; unanswerable items
@@ -450,13 +457,10 @@ export const documentsApi = {
         framework: string
         frameworkMandatory: boolean
         ownerRaci: 'R' | 'A' | 'C' | 'Q' | 'I'
+        // Stored under the new names, or (older templates) the old six: read it with normalizeChecklistStage.
         stage:
-          | 'study_start_up'
-          | 'during_study'
-          | 'reporting'
-          | 'cross_functional_review'
-          | 'crm'
-          | 'final_output'
+          | ChecklistStageKey
+          | 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
         autoCompleteOn: string | null
         sortOrder: number
       }>
@@ -471,7 +475,7 @@ export const documentsApi = {
       framework: string
       frameworkMandatory: boolean
       ownerRaci: 'R' | 'A' | 'C' | 'Q' | 'I'
-      stage: 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
+      stage: ChecklistStageKey
       autoCompleteOn: string | null
     }>
     /** Empty: the platform baseline. Otherwise a project checklist these projects use. */
@@ -491,7 +495,7 @@ export const documentsApi = {
     framework: string
     frameworkMandatory?: boolean
     ownerRaci: 'R' | 'A' | 'C' | 'Q' | 'I'
-    stage: 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
+    stage: ChecklistStageKey
     autoCompleteOn?: string | null
   }) => api.post<{ id: string }>(`/checklist-templates/${templateId}/items`, body),
   patchChecklistTemplateItem: (itemId: string, body: {
@@ -499,7 +503,7 @@ export const documentsApi = {
     framework?: string
     frameworkMandatory?: boolean
     ownerRaci?: 'R' | 'A' | 'C' | 'Q' | 'I'
-    stage?: 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
+    stage?: ChecklistStageKey
     autoCompleteOn?: string | null
   }) => api.patch<{ id: string }>(`/checklist-templates/items/${itemId}`, body),
   deleteChecklistTemplateItem: (itemId: string) =>

@@ -109,7 +109,7 @@ describe('document templates: catalogue auto-derive on create', () => {
       label:                    'Protocol',
       description:              'Study protocol — ICH E6(R3) GCP compliance.',
       framework:                'ICH E6(R3)',
-      requiredSourceCategories: ['ib', 'regulatory'],
+      requiredSourceCategories: ['protocol', 'ib', 'csr', 'regulatory'],
     })
   })
 

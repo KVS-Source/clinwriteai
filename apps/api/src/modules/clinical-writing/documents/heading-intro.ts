@@ -21,7 +21,7 @@ import { z } from 'zod'
 import { requireAuth, type AuthenticatedUser } from '../../../auth/rbac.js'
 import { actorIsDocumentAuthor } from '../../platform/document-raci/access.js'
 import { canSeeDocument } from '../../projects/visibility.js'
-import { authoringLockReason } from '../document-status.js'
+import { authoringLockReason, crmReviewLockReason } from '../document-status.js'
 import { requireLockHeldBy, SECTION_LOCK_STALE_SECONDS } from '../section-locks/service.js'
 import { chooseModelFor } from '../../platform/config/ai-engine-settings.js'
 import { classifyAiError } from '../../platform/ai-gateway/ai-error.js'
@@ -249,9 +249,9 @@ export const documentsHeadingIntroRoutes: FastifyPluginAsync = async (app) => {
   const rowsForFlags = (rows: NonNullable<Awaited<ReturnType<typeof load>>>['rows']): HeadingRow[] =>
     rows.map(r => ({ sectionId: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '', lastEditedAt: r.lastEditedAt }))
 
-  async function authoringLock(doc: { status: string; projectId: string }) {
+  async function authoringLock(doc: { id: string; status: string; projectId: string }) {
     const project = await app.prisma.project.findUnique({ where: { id: doc.projectId }, select: { status: true } })
-    return authoringLockReason(doc.status, project?.status)
+    return authoringLockReason(doc.status, project?.status) ?? crmReviewLockReason(app.prisma, doc.id, doc.status)
   }
 
   /** The heading row and its sub-sections, or null when the section is not a main heading of this document. */

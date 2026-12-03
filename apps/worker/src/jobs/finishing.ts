@@ -196,6 +196,107 @@ function spellOutFirstUse(html: string, acronym: string, full: string): string |
   return null
 }
 
+// ---------------------------------------------------------------- table of contents
+
+/** The table of contents: every other section as "number title", in template order. Built right after the
+ *  sections are drafted (finishing-run.ts buildTableOfContents) and again by finishing. The Final Document PDF
+ *  prints this list as it is and only adds the page numbers; nothing is written at export. */
+export function tableOfContentsHtml(sections: ReadonlyArray<{ id: string; number: string; title: string }>, selfId: string): string {
+  return `<ul>${sections.filter(x => x.id !== selfId).map(x => `<li>${escape(x.number)} ${escape(x.title)}</li>`).join('')}</ul>`
+}
+
+/** A template section that holds the table of contents, by its title. */
+export const isTableOfContentsTitle = (title: string): boolean => /^\s*table of contents\s*$/i.test(title)
+
+// ---------------------------------------------------------------- list of tables, figures and appendices
+
+/** A template section that holds the list of tables (and figures, appendices), by its title. */
+export const isListOfTablesTitle = (title: string): boolean => /^\s*list of (tables|figures)\b/i.test(title)
+
+/** The heading the list starts with: how a list built earlier by code is recognised, so it can be rebuilt. */
+export const LIST_OF_TABLES_FIRST_HEADING = '<p><strong>List of Tables</strong></p>'
+
+/** An HTML fragment as one line of plain text (tags dropped, the common entities decoded). */
+function plainText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, '\'')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const isAppendicesTitle = (title: string) => /^\s*appendi(x|ces)\b/i.test(title)
+
+/**
+ * The list of tables, figures and appendices, built from the document as drafted: every table and figure caption
+ * (`<caption>`, `<figcaption>`) in document order with the section it is in, and the appendices: the template's
+ * appendix sections, the "Appendix …" headings inside them, or else the rows of a "List of Appendices" table there.
+ * Built once the draft is finished (finishing-run.ts buildListOfTables), when the table numbers are final. The Final
+ * Document PDF prints it as it is.
+ */
+export function listOfTablesHtml(
+  sections: ReadonlyArray<{ id: string; number: string; title: string; html: string }>,
+  selfId: string,
+): { html: string; tables: number; figures: number; appendices: number } {
+  const tables: string[] = []
+  const figures: string[] = []
+  const appendices: string[] = []
+  const add = (list: string[], entry: string) => { if (entry && !list.includes(entry)) list.push(entry) }
+  const body = sections.filter(s => s.id !== selfId && !isTableOfContentsTitle(s.title) && !isListOfTablesTitle(s.title))
+
+  for (const s of body) {
+    const where = `(Section ${s.number.trim()})`
+    for (const m of s.html.matchAll(/<(caption|figcaption)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+      const text = plainText(m[2] ?? '')
+      if (!text) continue
+      if (/^fig(ure|\.)?\s/i.test(text) || (m[1]!.toLowerCase() === 'figcaption' && !/^table\b/i.test(text))) add(figures, `${text} ${where}`)
+      else if (/^appendix\b/i.test(text) && !/^appendix\s+list\b/i.test(text)) add(appendices, `${text} ${where}`)
+      else if (!/\blist of appendices\b/i.test(text)) add(tables, `${text} ${where}`)
+    }
+  }
+
+  // Appendices. An appendices section with sub-sections lists those; otherwise its own "Appendix …" headings; otherwise
+  // the rows of the "List of Appendices" table the drafter often writes there.
+  const appendixSections = body.filter(s => isAppendicesTitle(s.title))
+  for (const a of appendixSections) {
+    const prefix = `${a.number.trim()}.`
+    const subs = body.filter(s => s.number.trim().startsWith(prefix))
+    if (/^\s*appendix\b/i.test(a.title) && !/^\s*appendices\b/i.test(a.title)) add(appendices, `${a.number.trim()} ${a.title.trim()}`)
+    for (const s of subs) add(appendices, `${s.number.trim()} ${s.title.trim()}`)
+    if (subs.length > 0) continue
+    const before = appendices.length
+    for (const m of a.html.matchAll(/<(h[1-6]|strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+      const text = plainText(m[2] ?? '')
+      if (/^appendix\s+[A-Z0-9]/i.test(text) && !/\blist of appendices\b/i.test(text)) add(appendices, text)
+    }
+    if (appendices.length > before) continue
+    for (const t of a.html.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
+      const cap = /<caption\b[^>]*>([\s\S]*?)<\/caption>/i.exec(t[0])
+      if (!cap || !/appendi/i.test(plainText(cap[1] ?? ''))) continue
+      for (const row of t[0].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+        const cells = [...(row[1] ?? '').matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(c => plainText(c[1] ?? ''))
+        if (cells.length < 2 || !cells[0] || !cells[1]) continue
+        // The title only: the drafter often adds a description after a dash ("RECIST v1.1 — Selected sections …").
+        const name = cells[1].split(/\s[—–]\s/)[0]!.trim()
+        add(appendices, /^appendix\b/i.test(cells[0]) ? `${cells[0]} ${name}` : `Appendix ${cells[0]} ${name}`)
+      }
+    }
+  }
+
+  const block = (heading: string, list: string[], none: string) =>
+    `<p><strong>${heading}</strong></p>${list.length ? `<ul>${list.map(e => `<li>${escape(e)}</li>`).join('')}</ul>` : `<p>${none}</p>`}`
+  return {
+    html: block('List of Tables', tables, 'No tables in this document.')
+      + block('List of Figures', figures, 'No figures in this document.')
+      + block('List of Appendices', appendices, 'No appendices in this document.'),
+    tables: tables.length,
+    figures: figures.length,
+    appendices: appendices.length,
+  }
+}
+
 // ---------------------------------------------------------------- the whole pass
 
 export function finishDocument(input: FinishInput): FinishResult {
@@ -366,7 +467,7 @@ export function finishDocument(input: FinishInput): FinishResult {
         : `<table><thead><tr><th>Abbreviation</th><th>Definition</th></tr></thead><tbody>${rows.map(([a, d]) => `<tr><td>${escape(a)}</td><td>${escape(d)}</td></tr>`).join('')}</tbody></table>`
       if (body !== s.html) html.set(s.id, body)
     } else if (kind === 'toc') {
-      const body = `<ul>${sections.filter(x => x.id !== s.id).map(x => `<li>${escape(x.number)} ${escape(x.title)}</li>`).join('')}</ul>`
+      const body = tableOfContentsHtml(sections, s.id)
       if (body !== s.html) html.set(s.id, body)
     }
   }

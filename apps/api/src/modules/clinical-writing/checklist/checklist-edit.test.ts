@@ -205,9 +205,20 @@ describe('POST /documents/:id/checklist — add item', () => {
     ;(app as unknown as { prisma: { checklistInstanceItem: Record<string, unknown> } }).prisma.checklistInstanceItem.aggregate = vi.fn(async () => ({ _max: { sortOrder: 10 } }))
     const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'new', ...data }))
     ;(app as unknown as { prisma: { checklistInstanceItem: Record<string, unknown> } }).prisma.checklistInstanceItem.create = create
-    const res = await app.inject({ method: 'POST', url: `/documents/${DOC}/checklist`, payload: { text: 'QC sign-off', framework: 'ICH E3', frameworkMandatory: true, stage: 'during_study' } })
+    const res = await app.inject({ method: 'POST', url: `/documents/${DOC}/checklist`, payload: { text: 'QC sign-off', framework: 'ICH E3', frameworkMandatory: true, stage: 'review' } })
     expect(res.statusCode).toBe(201)
-    expect(create.mock.calls[0]![0].data).toMatchObject({ text: 'QC sign-off', framework: 'ICH E3', frameworkMandatory: true, stage: 'during_study', isUserAdded: true, sortOrder: 20 })
+    expect(create.mock.calls[0]![0].data).toMatchObject({ text: 'QC sign-off', framework: 'ICH E3', frameworkMandatory: true, stage: 'review', isUserAdded: true, sortOrder: 20 })
+  })
+
+  it('saves an old stage name under the new stage it maps to, and defaults to Authoring', async () => {
+    const { app } = await build([row({})])
+    ;(app as unknown as { prisma: { checklistInstanceItem: Record<string, unknown> } }).prisma.checklistInstanceItem.aggregate = vi.fn(async () => ({ _max: { sortOrder: 10 } }))
+    const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'new', ...data }))
+    ;(app as unknown as { prisma: { checklistInstanceItem: Record<string, unknown> } }).prisma.checklistInstanceItem.create = create
+    await app.inject({ method: 'POST', url: `/documents/${DOC}/checklist`, payload: { text: 'Old name', stage: 'cross_functional_review' } })
+    await app.inject({ method: 'POST', url: `/documents/${DOC}/checklist`, payload: { text: 'No stage given' } })
+    expect(create.mock.calls[0]![0].data).toMatchObject({ stage: 'review' })
+    expect(create.mock.calls[1]![0].data).toMatchObject({ stage: 'authoring' })
   })
 
   it('rejects an unknown stage', async () => {

@@ -11,7 +11,7 @@ import { ApproveAndSign } from './ApproveAndSign'
 import { CrmSummary } from './CrmSummary'
 import { HtmlDiff } from './HtmlDiff'
 import { useChangesSinceReturn } from './changesSinceReturn'
-import { signaturesApi } from '../../api/signatures'
+import { runningWorkflowChain, signaturesApi } from '../../api/signatures'
 import { raciApi } from '../../api/raci'
 import { useDocumentTabAccess } from '../../hooks/useDocumentTabAccess'
 import { useCurrentUser } from '../../hooks'
@@ -273,6 +273,14 @@ export function ReviewerView() {
   })
   const approversFirstChain = chains.find(c => c.status === 'in_progress' && c.chainType === 'approvers_first')
   const myApproveRecord = approversFirstChain?.records.find(r => r.signerId === me?.id && r.meaning === 'approved')
+  // Signed as work finishes: no record waits for the Approver; they sign once every Author and Reviewer has.
+  const workflowChain = runningWorkflowChain(chains)
+  const myWorkflowApproval = workflowChain && me
+    ? {
+        signed:     workflowChain.records.some(r => r.signerId === me.id && r.meaning === 'approved' && r.status === 'signed'),
+        waitingFor: (workflowChain.pendingSigners ?? []).filter(p => p.meaning !== 'approved').map(p => p.name),
+      }
+    : undefined
   const verdictBlockedReason = !hasSections ? t('page.reviewer_view.verdict_no_sections')
                              : !activeSectionData ? t('page.reviewer_view.verdict_select_section')
                              : null
@@ -412,11 +420,12 @@ export function ReviewerView() {
                 {t('page.reviewer_view.you_returned')}
               </span>
             )}
-            {canGiveVerdict && !!myLetters?.has('A') && document.status === 'pending-signature' && documentId && myApproveRecord && (
+            {canGiveVerdict && !!myLetters?.has('A') && document.status === 'pending-signature' && documentId && (myApproveRecord || myWorkflowApproval) && (
               <ApproveAndSign
                 documentId={documentId}
                 record={myApproveRecord}
-                onSigned={returned => setApproveNote(t(returned ? 'page.reviewer_view.approve_sign_returned_toast' : 'page.reviewer_view.approve_sign_done_toast'))}
+                workflow={myApproveRecord ? undefined : myWorkflowApproval}
+                onSigned={returned => setApproveNote(t(returned ? 'page.reviewer_view.approve_sign_returned_toast' : myApproveRecord ? 'page.reviewer_view.approve_sign_done_toast' : 'page.reviewer_view.approve_sign_done_toast_workflow'))}
               />
             )}
             {canGiveVerdict && (<>

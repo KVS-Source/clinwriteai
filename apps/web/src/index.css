@@ -95,19 +95,17 @@
   text-underline-offset: 3px;
 }
 
-/* TBD placeholder jump target — brief amber flash when the writer clicks a
-   TBD occurrence in the left-side TBDs panel. See DocumentEditor's
-   pendingTbdFocus effect + TbdsPanel. */
-@keyframes tbdFlash {
-  0%   { background-color: rgba(251, 191, 36, 0); }
-  30%  { background-color: rgba(251, 191, 36, 0.55); }
-  100% { background-color: rgba(251, 191, 36, 0); }
+/* TBD placeholder jump target — every matching placeholder in the section is marked amber when
+   the writer clicks a TBD occurrence in the left-side TBDs panel (or a Search hit). See
+   DocumentEditor's pendingTbdFocus effect + TbdsPanel. */
+::highlight(tbd-focus) {
+  background-color: rgba(251, 191, 36, 0.55);
 }
-.tbd-flash {
-  animation: tbdFlash 1.6s ease-out;
-  border-radius: 3px;
+/* The one occurrence "Replace this one" would change. */
+::highlight(tbd-current) {
+  background-color: #f97316;
+  color: #ffffff;
 }
-
 /* Navigation sidebar: slim, dark scrollbar that matches the panel */
 .sidebar-scroll { scrollbar-width: thin; scrollbar-color: #475569 transparent; }
 .sidebar-scroll::-webkit-scrollbar { width: 6px; }

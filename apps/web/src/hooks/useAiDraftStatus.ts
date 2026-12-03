@@ -33,6 +33,11 @@ export interface AiDraftSummary {
   draftedSections:  number
   /** 0-100: draftedSections out of totalSections. */
   draftedPercent:   number
+  /** Of totalSections: built by code (table of contents, abbreviations, references), and how many are built. */
+  builtByCodeSections: number
+  builtByCodeDone:     number
+  /** Every section the AI drafts is written (the code-built ones may still be to come). */
+  aiDraftingDone:   boolean
   flaggedSections:  number
   /** 1-5 while running, final iteration number once settled. 0 before anything runs. */
   currentPass:      number
@@ -91,12 +96,15 @@ export function useAiDraftStatus(documentId: string | undefined): UseQueryResult
   const totalSections = data?.totalSections ?? data?.sections.length ?? 0
   const draftedSections = Math.min(data?.draftedSections ?? 0, totalSections)
   const draftedPercent = totalSections > 0 ? Math.round((draftedSections / totalSections) * 100) : 0
+  const builtByCodeSections = data?.builtByCodeSections ?? 0
+  const builtByCodeDone = data?.builtByCodeDone ?? 0
+  const aiDraftingDone = totalSections > 0 && draftedSections - builtByCodeDone >= totalSections - builtByCodeSections
   const flaggedSections = data?.sections.filter(s => (s.flags?.length ?? 0) > 0).length ?? 0
   const currentPass = data?.lastPassNumber ?? 0
 
   const summary: AiDraftSummary = {
     inFlight, confidence, hasConfidence, tone,
-    totalSections, draftedSections, draftedPercent, flaggedSections, currentPass,
+    totalSections, draftedSections, draftedPercent, builtByCodeSections, builtByCodeDone, aiDraftingDone, flaggedSections, currentPass,
     activity: inFlight ? (data?.activity ?? null) : null,
   }
 

@@ -50,6 +50,8 @@ async function build(status: string, me = 'u-rev') {
       }),
     },
     signatureChain: {
+      findFirst:  vi.fn(async ({ where }: { where: { documentId: string; chainType?: string; status: { in: string[] } } }) =>
+        chains.find(c => c.documentId === where.documentId && (where.chainType === undefined || c.chainType === where.chainType) && where.status.in.includes(c.status as string)) ?? null),
       updateMany: vi.fn(async ({ where, data }: { where: { documentId: string; status: { in: string[] } }; data: Row }) => {
         const hit = chains.filter(c => c.documentId === where.documentId && where.status.in.includes(c.status as string))
         hit.forEach(c => Object.assign(c, data))
@@ -127,6 +129,23 @@ describe('several Reviewers: the document moves only when all have finished', ()
     expect(snapshot).toHaveBeenCalledOnce()
   })
 
+  it('the authors hear from every Reviewer who returned it, each with their own reason', async () => {
+    const t = await twoReviewers()
+    await t.reject('c-1', { note: 'First reason.' }, 'u-rev')
+    await t.reject('c-2', { note: 'Second reason.' }, 'u-rev2')
+    const sent = t.notify.mock.calls.map(([n]) => n as { recipientId: string; body: string; payload: { returnedBy: string; letter: string } })
+    expect(sent.map(n => [n.recipientId, n.payload.returnedBy, n.payload.letter])).toEqual([['u-author', 'u-rev', 'C'], ['u-author', 'u-rev2', 'C']])
+    expect(sent.map(n => n.body)).toEqual(['Now v0.3. Reason: First reason.', 'Now v0.3. Reason: Second reason.'])
+  })
+
+  it('one Reviewer returns it and the other marks done: the authors hear about the one who returned it, with their reason', async () => {
+    const t = await twoReviewers()
+    await t.reject('c-1', { note: 'Dose table is wrong.' }, 'u-rev')
+    await t.complete('c-2', 'u-rev2')
+    const sent = t.notify.mock.calls.map(([n]) => n as { recipientId: string; body: string; payload: { returnedBy: string } })
+    expect(sent.map(n => [n.recipientId, n.payload.returnedBy, n.body])).toEqual([['u-author', 'u-rev', 'Now v0.3. Reason: Dose table is wrong.']])
+  })
+
   it('a Reviewer who already marked done, then the last one returns it: back to authoring at once', async () => {
     const t = await twoReviewers()
     expect((await t.complete('c-1', 'u-rev')).json().returnedToAuthoring).toBeUndefined()
@@ -172,6 +191,16 @@ describe('several Reviewers: the document moves only when all have finished', ()
     const t = await twoReviewers('pending_signature')
     expect((await t.reject('c-1', { note: 'Spotted late.' }, 'u-rev')).json()).toMatchObject({ document: { status: 'in_authoring' } })
   })
+
+  it('a Reviewer who marked their review done cannot return it once the document awaits signature either', async () => {
+    const t = await twoReviewers('pending_signature')
+    for (const r of t.rows) if (r.letter === 'C') r.reviewedAt = done
+    const res = await t.reject('c-1', { note: 'Changed my mind.' }, 'u-rev')
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toBe('review_already_done')
+    expect(t.doc.status).toBe('pending_signature')
+    expect(snapshot).not.toHaveBeenCalled()
+  })
 })
 
 // The same rule for Approvers (A) while the document awaits signature: a return is recorded, signing carries on for
@@ -197,6 +226,17 @@ describe('several Approvers: the document moves only when all have finished', ()
     expect(t.rows.find(r => r.id === 'a-1')).toMatchObject({ rejectedAt: expect.any(Date), rejectionNote: 'Wrong signatory.' })
   })
 
+  it('signed as work finishes: one Approver return sends it back at once and cancels the chain (2026-12-01)', async () => {
+    const t = await twoApprovers()
+    Object.assign(t.chains.find(c => c.id === 'ch-open')!, { chainType: 'as_work_finishes' })
+    const res = await t.reject('a-1', { note: 'Wrong signatory.' }, 'u-app')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ document: { status: 'in_authoring' } })
+    expect(res.json().deferred).toBeUndefined()
+    expect(t.doc.status).toBe('in_authoring')
+    expect(t.chains.find(c => c.id === 'ch-open')).toMatchObject({ status: 'cancelled' })
+  })
+
   it('the other Approver returns it too: goes back to authoring, signing is cancelled, with a signature-bounce snapshot', async () => {
     const t = await twoApprovers()
     expect((await t.reject('a-1', { note: 'First.' }, 'u-app')).json().deferred).toBe(true)
@@ -206,6 +246,15 @@ describe('several Approvers: the document moves only when all have finished', ()
     expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ reason: 'signature_bounce' }))
     expect(t.chains.find(c => c.id === 'ch-open')).toMatchObject({ status: 'cancelled' })
     expect(t.rows.find(r => r.id === 'a-1')).toMatchObject({ rejectedAt: null })   // a new round
+  })
+
+  it('the authors hear from every Approver who returned it, each with their own reason', async () => {
+    const t = await twoApprovers()
+    await t.reject('a-1', { note: 'First.' }, 'u-app')
+    await t.reject('a-2', { note: 'Second.' }, 'u-app2')
+    const sent = t.notify.mock.calls.map(([n]) => n as { recipientId: string; body: string; payload: { returnedBy: string; letter: string } })
+    expect(sent.map(n => [n.recipientId, n.payload.returnedBy, n.payload.letter])).toEqual([['u-author', 'u-app', 'A'], ['u-author', 'u-app2', 'A']])
+    expect(sent.map(n => n.body)).toEqual(['Now v0.3. Reason: First.', 'Now v0.3. Reason: Second.'])
   })
 
   it('the other Approver already approved and signed: the return sends it back at once', async () => {

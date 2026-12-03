@@ -657,12 +657,13 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
           {data && (
             <div className="flex flex-col gap-4 p-5">
 
-              {/* RESUME — a draft that failed or was stopped picks up where it left off, keeping what was drafted. */}
+              {/* RESUME — a draft that failed picks up where it left off, keeping what was drafted. A draft the writer stopped
+                  offers no resume: Stop is final (Pause is the one that resumes). */}
               {(() => {
                 const p = data.preflight ?? preflightQ.data
                 const state = draftStatusData?.state ?? data.document?.aiDraftState ?? null
                 if (p && !p.ok) return null
-                if (state !== 'failed' && state !== 'cancelled') return null
+                if (state !== 'failed') return null
                 return <ResumeDraftCard documentId={documentId} status={{ ...draftStatusData, state }} />
               })()}
 

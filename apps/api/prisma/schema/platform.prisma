@@ -148,6 +148,14 @@ model Project {
   activeModules        String[]  @default([])
   submissionCountries  String[]  @default([])
   referenceTrial       String?
+
+  // ---- Source distillation (migration 114, X-9) ----
+  // Default reviewer (an Author on this project) for example-source
+  // distillations that land in the hold queue. Nullable: when unset,
+  // holds route to the any-author pool fallback. Informational pointer
+  // (not a FK) — consistent with other reviewer pointers on projects.
+  distillationReviewerId String?
+
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 

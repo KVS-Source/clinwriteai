@@ -24,6 +24,7 @@ import { SectionAIPrompt } from './SectionAIPrompt'
 import { SourceReferencesPanel } from '../../panels/SourceReferencesPanel'
 import {
   applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, referenceAtPoint, spanOfRange, type LinkedRange,
+  clearFocusHighlight, findReplaceableRanges, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
@@ -221,6 +222,18 @@ function DocumentEditorInner() {
   useEffect(() => {
     if (documentId) void qc.invalidateQueries({ queryKey: ['heading-flags', documentId] })
   }, [aiState, documentId, qc])
+  // The section text follows the AI draft too: each newly drafted section, each finished validation pass (its rework
+  // rewrites sections) and each change of state re-reads the document, so the section list's completeness badges
+  // and the open section show the drafter's text without a page refresh.
+  const aiProgressKey = `${aiState ?? ''}|${aiDraft.data?.draftedSections ?? ''}|${aiDraft.data?.lastPassAt ?? ''}`
+  const lastAiProgressKey = useRef<string | null>(null)
+  useEffect(() => {
+    if (!documentId || !aiDraft.data) return
+    const first = lastAiProgressKey.current === null
+    if (lastAiProgressKey.current === aiProgressKey) return
+    lastAiProgressKey.current = aiProgressKey
+    if (!first) void qc.invalidateQueries({ queryKey: ['document', documentId] })
+  }, [aiProgressKey, aiDraft.data, documentId, qc])
   const activeSectionData = useMemo(
     () => (document && activeSection ? document.sections.find(s => s.id === activeSection) ?? null : null),
     [document, activeSection],
@@ -240,38 +253,72 @@ function DocumentEditorInner() {
     aiCallRecordRef.current = null
   }, [activeSectionData?.id])
 
-  // TBD panel hand-off — after the writer clicks a TBD occurrence, the
-  // panel puts { sectionId, placeholder } into pendingTbdFocus. Here, once
-  // the matching section is active and rendered, scroll its first TBD
-  // occurrence into view + flash its container. One-shot: cleared after
-  // firing so a second click on the same TBD (same nonce would no-op) can
-  // re-trigger via the TbdsPanel bumping the nonce.
+  // TBD panel / Search hand-off — clicking an occurrence puts { sectionId, placeholder } into
+  // pendingTbdFocus. While it is set and that section is open, every occurrence of the text is
+  // marked. The text is re-scanned whenever the editor redraws: the section's content arrives
+  // after the click, and the editor is rebuilt when its lock is granted. A click anywhere on the
+  // page, or leaving the section, ends it.
   const pendingTbdFocus = useDocumentStore(s => s.pendingTbdFocus)
   const clearTbdFocus   = useDocumentStore(s => s.clearTbdFocus)
+  const shownTbdFocusRef = useRef<number | null>(null)
   useEffect(() => {
-    if (!pendingTbdFocus) return
-    if (pendingTbdFocus.sectionId !== activeSectionData?.id) return
+    const sectionId = activeSectionData?.id
+    if (!pendingTbdFocus || !sectionId) return
+    if (pendingTbdFocus.sectionId !== sectionId) {
+      if (shownTbdFocusRef.current === pendingTbdFocus.nonce) clearTbdFocus()   // the reader moved on
+      return
+    }
     const root = sectionContentRef.current
     if (!root) return
-    // Give the active section one paint to render before scanning text nodes.
-    const handle = requestAnimationFrame(() => {
-      const walker = window.document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-      let node: Node | null
-      while ((node = walker.nextNode())) {
-        const text = node.textContent ?? ''
-        const idx = text.indexOf(pendingTbdFocus.placeholder)
-        if (idx < 0) continue
-        const parent = (node as Text).parentElement
-        if (!parent) continue
-        parent.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        parent.classList.add('tbd-flash')
-        window.setTimeout(() => parent.classList.remove('tbd-flash'), 1600)
-        break
-      }
+    shownTbdFocusRef.current = pendingTbdFocus.nonce
+
+    // Bring the first mark into view while the section is still settling, unless the reader scrolls.
+    const settleUntil = Date.now() + 3000
+    let readerScrolled = false
+    let target: Range | undefined   // what to bring into view
+    let timer: number | undefined
+    const reveal = () => {
+      const el = target?.startContainer.parentElement
+      if (!el || !target || readerScrolled || Date.now() > settleUntil) return
+      const mark = target.getBoundingClientRect()
+      const view = root.getBoundingClientRect()
+      if (mark.top < view.top || mark.bottom > view.bottom) el.scrollIntoView({ block: 'center' })
+    }
+    const apply = () => {
+      const ranges = findTextRangesAnyCase(root, pendingTbdFocus.placeholder)
+      const { placeholder, current } = pendingTbdFocus
+      const exact = current === undefined ? undefined : findReplaceableRanges(root, placeholder)[current]
+      const marked = exact && ranges.find(r => r.compareBoundaryPoints(Range.START_TO_START, exact) === 0)
+      showFocusHighlight(ranges, marked)
+      target = marked ?? ranges[0]
+      window.clearTimeout(timer)
+      timer = window.setTimeout(reveal, 100)
+    }
+    const onScrollIntent = () => { readerScrolled = true }
+    // Capture phase, so nothing on the page can swallow the click. Dragging the section's scrollbar keeps the marks,
+    // and so do the TBD panel's replace controls (the writer is choosing what to replace).
+    const dismiss = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-tbd-controls]')) return
+      if (e.target === root && e.offsetX >= root.clientWidth) return
       clearTbdFocus()
-    })
-    return () => cancelAnimationFrame(handle)
+    }
+
+    apply()
+    const observer = new MutationObserver(apply)
+    observer.observe(root, { childList: true, subtree: true, characterData: true })
+    window.document.addEventListener('pointerdown', dismiss, true)
+    root.addEventListener('wheel', onScrollIntent, { passive: true })
+    root.addEventListener('touchmove', onScrollIntent, { passive: true })
+    return () => {
+      window.clearTimeout(timer)
+      observer.disconnect()
+      window.document.removeEventListener('pointerdown', dismiss, true)
+      root.removeEventListener('wheel', onScrollIntent)
+      root.removeEventListener('touchmove', onScrollIntent)
+      clearFocusHighlight(root)
+    }
   }, [pendingTbdFocus, activeSectionData?.id, clearTbdFocus])
+  useEffect(() => () => clearTbdFocus(), [clearTbdFocus])
 
   // When the server's contentHtml changes AND it's not what we just saved
   // (i.e. an admin force-release let another writer edit mid-session, or
@@ -697,7 +744,7 @@ function DocumentEditorInner() {
     // of AI Chat on the right is rolled back").
     if (activePanel !== 'traceability' && activePanel !== 'audit' && activePanel !== 'comments' && activePanel !== 'sources'
       && activePanel !== 'history' && activePanel !== 'voice' && activePanel !== 'checklist'
-      && activePanel !== 'ich-e3') return
+      && activePanel !== 'ich-e3' && activePanel !== 'ai-drafting-report') return
     // The click that opened the panel is still being dispatched when this listener is added,
     // so only clicks whose mousedown we saw count.
     let pressed = false
@@ -714,7 +761,7 @@ function DocumentEditorInner() {
       pressed = true
       pressedButton = !!t?.closest('button')
       // The Comments panel follows the section you pick, so clicks in the Sections list leave it open.
-      pressedExempt = !t || !!rightPanelRef.current?.contains(t) || !!t.closest('[data-reference-dropdown], [data-slide-panel], [data-panel-trigger]')
+      pressedExempt = !t || !!rightPanelRef.current?.contains(t) || !!t.closest('[data-reference-dropdown], [data-slide-panel], [data-panel-trigger], [data-ai-debug-panel]')
         || (activePanel === 'comments' && !!t.closest('[data-section-nav]'))
       pressedInContent = !!t && !!sectionContentRef.current?.contains(t)
     }
@@ -755,6 +802,36 @@ function DocumentEditorInner() {
       window.document.removeEventListener('keydown', onKey)
     }
   }, [activePanel, setActivePanel])
+
+  // AI Debug closes on a click outside it, like the panels above. Clicks in
+  // the AI Drafting Report (when open), on a button that opens a panel, or in
+  // a dialog / menu opened from the panel keep it open.
+  useEffect(() => {
+    if (!aiDebugOpen) return
+    // Only clicks whose mousedown we saw count (the opening click is still dispatching).
+    let pressed = false
+    let pressedExempt = false
+    const exempt = (t: Element | null) => !t
+      || !!t.closest('[data-ai-debug-panel], [data-panel-trigger], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+      || (activePanel === 'ai-drafting-report' && !!rightPanelRef.current?.contains(t))
+    const onDown = (e: MouseEvent) => {
+      pressed = true
+      pressedExempt = exempt(e.target as Element | null)
+    }
+    const onClick = (e: MouseEvent) => {
+      if (!pressed) return
+      pressed = false
+      const t = e.target as Element | null
+      if (pressedExempt || (t?.isConnected && exempt(t))) return
+      setAiDebugOpen(false)
+    }
+    window.document.addEventListener('mousedown', onDown, true)
+    window.document.addEventListener('click', onClick)
+    return () => {
+      window.document.removeEventListener('mousedown', onDown, true)
+      window.document.removeEventListener('click', onClick)
+    }
+  }, [aiDebugOpen, activePanel, setAiDebugOpen])
 
   const onSectionContentClick = (e: React.MouseEvent) => {
     // Don't hijack text selection. A plain click on referenced text opens the
@@ -845,11 +922,13 @@ function DocumentEditorInner() {
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="min-w-0 max-w-full truncate text-base font-bold tracking-tight text-slate-900">{document.title}</h1>
             <span className="flex-none"><StatusPill status={document.status} size="sm" /></span>
-            <AiConfidenceChip
-              state={aiState}
-              summary={aiDraft.summary}
-              onClick={() => setActivePanel('ai-drafting-report')}
-            />
+            <span className="contents" data-panel-trigger>
+              <AiConfidenceChip
+                state={aiState}
+                summary={aiDraft.summary}
+                onClick={() => setActivePanel('ai-drafting-report')}
+              />
+            </span>
             {/* AI debug panel — exposes the full provenance (policy pins,
                 AI prompt record, BP record, sources + would-drop reasons,
                 per-section confidence, audit tail) with a Copy button so
@@ -859,6 +938,7 @@ function DocumentEditorInner() {
               onClick={() => setAiDebugOpen(true)}
               className="flex-none rounded-md border border-slate-300 bg-white px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-600 hover:bg-slate-50"
               data-action="open-ai-debug"
+              data-panel-trigger
               title="Open the AI provenance panel for this document (policy + sources + confidence + audit)."
             >
               AI debug
@@ -1602,7 +1682,7 @@ function DocumentEditorInner() {
               />
             )}
             {activePanel === 'ai-drafting-report' && (
-              <AiDraftingReportPanel status={aiDraft.data} loading={aiDraft.isLoading} documentId={documentId} />
+              <AiDraftingReportPanel status={aiDraft.data} loading={aiDraft.isLoading} documentId={documentId} sections={document?.sections} />
             )}
             {activePanel === 'protocol-metadata' && documentId && (
               <ProtocolMetadataPanel

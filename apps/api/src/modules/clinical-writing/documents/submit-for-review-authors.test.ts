@@ -1,6 +1,5 @@
-// Submit for review is for authors only: each R submits their own part, the
-// mandatory-checklist gate (Gate C) applies to every submission, and the
-// document goes to in_review only once every active R has submitted.
+// Submit for review is for authors only: each R submits (and signs) their own part, the mandatory checklist
+// no longer blocks it (2026-12-01), and the document goes to in_review only once every active R has submitted.
 // The two side doors into review — /transition to in_review and completing an
 // R row through the RACI routes — are closed. Fastify inject() with a stateful
 // in-memory Prisma stub.
@@ -11,6 +10,21 @@ import type { AuthenticatedUser } from '../../../auth/rbac.js'
 import { documentsRoutes } from './routes.js'
 import { documentRaciRoutes } from '../../platform/document-raci/routes.js'
 import { resetRaciRound } from '../../platform/document-raci/access.js'
+
+// Submitting / marking a review done also signs the document (signatures/workflow-chain.ts, tested in
+// workflow-chain.test.ts). Here the signing step always succeeds and no new-flow chain is running yet.
+const signing = vi.hoisted(() => ({
+  activeWorkflowChain:     vi.fn(async () => null),
+  hasSigned:               vi.fn(() => false),
+  checkSignerCredential:   vi.fn(async () => ({ ok: true, passwordHash: 'hash' })),
+  recordWorkflowSignature: vi.fn(async () => ({
+    record: { id: 'SIG-0001-A0', chainId: 'chain-1', step: 1, meaning: 'authored' },
+    documentHash: 'hash', versionAtSigning: 'v0.1', timestamp: new Date(),
+  })),
+  signatureAuditEntry:     vi.fn(() => ({ action: 'signature_recorded', entityType: 'document', entityId: 'x', details: {} })),
+  notifyApproversReady:    vi.fn(async () => undefined),
+}))
+vi.mock('../signatures/workflow-chain.js', async (importOriginal) => ({ ...(await importOriginal<object>()), ...signing }))
 
 type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any -- loose in-memory Prisma stub
 const DOC = 'DOC-1'
@@ -153,14 +167,13 @@ describe('submit for review — authors (R) only', () => {
     expect(t.doc.status).toBe('in_review')
   })
 
-  it('keeps the mandatory-checklist gate: blocked → 409, and the author\'s part is not marked submitted', async () => {
+  it('a pending mandatory checklist item no longer blocks it: submitting signs, and the checklist blocks no signature (2026-12-01)', async () => {
     const t = await build({ raci: [rRow('r-a', 'u-a')], stage: 'study_start_up',
       blocking: [{ id: 'ci-1', text: 'ICF signed', framework: 'ICH', stage: 'study_start_up', ownerRaci: 'R' }] })
     const res = await t.submit()
-    expect(res.statusCode).toBe(409)
-    expect(JSON.stringify(res.json())).toContain('ICF signed')
-    expect(t.raci[0].submittedAt).toBeNull()
-    expect(t.doc.status).toBe('in_authoring')
+    expect(res.statusCode).toBe(200)
+    expect(t.raci[0].submittedAt).not.toBeNull()
+    expect(t.doc.status).toBe('in_review')
   })
 })
 

@@ -64,6 +64,14 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
   })
   const reason = from === 'in_review' ? 'review_bounce' : from === 'crm_in_progress' ? 'crm_bounce' : 'signature_bounce'
   const snap = await svc.createVersionSnapshot({ documentId, createdBy: a.returnedBy.userId, reason, note })
+  // Everyone who returned the document in this round, read before the round is reset (it clears their returns):
+  // each of them is told to the authors, not only the one whose return moved the document.
+  const [reviewers, approvers] = await Promise.all([reviewRoundState(app.prisma, documentId), approvalRoundState(app.prisma, documentId)])
+  const voices = new Map<string, { userId: string; letter: string; note: string }>()
+  for (const [letter, list] of [['C', reviewers.rejected], ['A', approvers.rejected]] as const) {
+    for (const r of list) if (!voices.has(r.userId)) voices.set(r.userId, { userId: r.userId, letter, note: r.rejectionNote?.trim() || 'Returned without a note' })
+  }
+  voices.set(a.returnedBy.userId, { userId: a.returnedBy.userId, letter: a.returnedBy.letter, note })   // the one that sent it back, as they gave it
   await resetRaciRound(app.prisma, documentId)
   const updated = await app.prisma.documentRaci.update({ where: { id: a.returnedBy.raciId }, data: { rejectionNote: note } })
 
@@ -90,7 +98,8 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
     ipAddress: a.ip,
   })
 
-  // Tell the authors: every active R, or the assignee on a document with no R rows yet.
+  // Tell the authors: every active R, or the assignee on a document with no R rows yet, hearing from every Reviewer
+  // or Approver who returned it, each with their own reason. Nobody is told about their own return.
   // The return is already saved, so a failed notification must not fail it.
   if (doc && app.hasDecorator('notifications')) {
     try {
@@ -98,24 +107,27 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
         where:  { documentId, letter: 'R', removedAt: null },
         select: { userId: true },
       })
-      const authorIds = authorRows.length > 0 ? authorRows.map(r => r.userId) : [doc.assigneeId]
-      const recipients = [...new Set(authorIds)].filter(id => id !== a.returnedBy.userId)
-      if (recipients.length > 0) {
-        const returnedBy = await app.prisma.user.findUnique({ where: { id: a.returnedBy.userId }, select: { name: true } })
-        const reasonText = note.length > 200 ? `${note.slice(0, 200)}…` : note
-        for (const recipientId of recipients) {
-          try {
-            await app.notifications.send({
-              recipientId,
-              kind:     'document.returned_to_authoring',
-              severity: 'warning',
-              title:    `${returnedBy?.name ?? 'A colleague'} returned "${doc.title}" to authoring`,
-              body:     `Now ${snap.version.versionNumber}. Reason: ${reasonText}`,
-              linkPath: `/projects/${doc.projectId}/clinical-writing/documents/${documentId}`,
-              payload:  { documentId, projectId: doc.projectId, versionNumber: snap.version.versionNumber, letter: a.returnedBy.letter, returnedBy: a.returnedBy.userId },
-            })
-          } catch (err) {
-            app.log.warn({ err, documentId, recipientId }, 'returned_to_authoring notification failed')
+      const authorIds = [...new Set(authorRows.length > 0 ? authorRows.map(r => r.userId) : [doc.assigneeId])]
+      const people = [...voices.values()]
+      if (authorIds.some(id => people.some(v => v.userId !== id))) {
+        const users = await app.prisma.user.findMany({ where: { id: { in: people.map(v => v.userId) } }, select: { id: true, name: true } })
+        const nameOf = new Map(users.map(u => [u.id, u.name]))
+        for (const voice of people) {
+          const reasonText = voice.note.length > 200 ? `${voice.note.slice(0, 200)}…` : voice.note
+          for (const recipientId of authorIds.filter(id => id !== voice.userId)) {
+            try {
+              await app.notifications.send({
+                recipientId,
+                kind:     'document.returned_to_authoring',
+                severity: 'warning',
+                title:    `${nameOf.get(voice.userId) ?? 'A colleague'} returned "${doc.title}" to authoring`,
+                body:     `Now ${snap.version.versionNumber}. Reason: ${reasonText}`,
+                linkPath: `/projects/${doc.projectId}/clinical-writing/documents/${documentId}`,
+                payload:  { documentId, projectId: doc.projectId, versionNumber: snap.version.versionNumber, letter: voice.letter, returnedBy: voice.userId },
+              })
+            } catch (err) {
+              app.log.warn({ err, documentId, recipientId }, 'returned_to_authoring notification failed')
+            }
           }
         }
       }

@@ -26,6 +26,7 @@ import { useSignatureAccess } from './useSignatureAccess'
 import { useCanEditDocument } from '../../hooks/useCanEditDocument'
 import { useDocumentTabAccess } from '../../hooks/useDocumentTabAccess'
 import { chooseActiveRole } from '../../config/activeRole'
+import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
 import { PLATFORM_USER_ROLE_LABEL } from '@platform/types'
 
 // Signer avatar palette (matches Pattern 7). A signer's colour comes from their initials, so it is stable.
@@ -56,7 +57,8 @@ const MEANING_KEY: Record<ChainRecord['meaning'], string> = {
 // signs every Approver first, then Authors, Reviewers and Informed together (one group, shown by role).
 const GROUP_ORDER: Array<ChainRecord['meaning']> = ['authored', 'reviewed', 'approved', 'acknowledged']
 const APPROVERS_FIRST_ORDER: Array<ChainRecord['meaning']> = ['approved', 'authored', 'reviewed', 'acknowledged']
-const isGroupChain = (chainType: SignatureChain['chainType']) => chainType === 'grouped' || chainType === 'approvers_first'
+// as_work_finishes signs as each person's work finishes: Authors at submit, Reviewers at review done, Approvers last.
+const isGroupChain = (chainType: SignatureChain['chainType']) => chainType === 'grouped' || chainType === 'approvers_first' || chainType === 'as_work_finishes'
 const displayOrder = (chainType: SignatureChain['chainType']) => (chainType === 'approvers_first' ? APPROVERS_FIRST_ORDER : GROUP_ORDER)
 // The signing group of a meaning (0 = first to sign).
 const signingGroupOf = (chainType: SignatureChain['chainType'], meaning: ChainRecord['meaning']) =>
@@ -70,6 +72,7 @@ const GROUP_NAME_KEY: Record<ChainRecord['meaning'], string> = {
 const CHAIN_LABEL_KEY: Record<SignatureChain['chainType'], string> = {
   grouped: 'page.e_signature.chain_grouped',
   approvers_first: 'page.e_signature.chain_approvers_first',
+  as_work_finishes: 'page.e_signature.chain_as_work_finishes',
   sequential: 'page.e_signature.chain_sequential',
   parallel: 'page.e_signature.chain_parallel',
 }
@@ -307,10 +310,8 @@ function YouPanel({ record, credential, onCredential, error }: {
 
       <div className="flex flex-col gap-2">
         <label htmlFor="sig-password" className="text-xs font-semibold text-slate-500">{t('page.e_signature.password_label')}</label>
-        <input
+        <SigningPasswordInput
           id="sig-password"
-          type="password"
-          autoComplete="current-password"
           value={credential}
           onChange={e => onCredential(e.target.value)}
           placeholder={t('page.e_signature.password_placeholder')}
@@ -370,13 +371,42 @@ export function ESignature() {
   // newest completed/cancelled one for its record.
   const chain: SignatureChain | undefined =
     chains.find(c => c.status === 'initiated' || c.status === 'in_progress') ?? chains[0]
-  const records = useMemo(() => [...(chain?.records ?? [])].sort((a, b) => a.step - b.step), [chain])
   const chainActive = chain?.status === 'initiated' || chain?.status === 'in_progress'
+  // The chain is re-read while it runs (useSignatureChains). When it moves (a signature recorded, the chain
+  // complete or cancelled) the document's own status — "Pending signature" → "Signed" — is re-read too.
+  const chainMoves = `${chain?.id ?? ''}:${chain?.status ?? ''}:${(chain?.records ?? []).filter(r => r.status === 'signed').length}`
+  const seenChainMoves = useRef(chainMoves)
+  useEffect(() => {
+    if (seenChainMoves.current === chainMoves) return
+    seenChainMoves.current = chainMoves
+    void qc.invalidateQueries({ queryKey: ['document', documentId] })
+    void qc.invalidateQueries({ queryKey: ['document-raci', documentId] })
+    void qc.invalidateQueries({ queryKey: ['documents'] })
+  }, [chainMoves, documentId, qc])
+  // Signed as work finishes: a record exists only once someone has signed, so the people still to sign (from the
+  // API's pendingSigners) are shown as rows still awaiting. Authors sign with Submit for review and Reviewers
+  // with Mark review done, never from this page; an Approver's own row points to Approve & E-sign.
+  const workflow = chain?.chainType === 'as_work_finishes'
+  const records = useMemo(() => {
+    const signed = [...(chain?.records ?? [])].sort((a, b) => a.step - b.step)
+    if (!workflow || !chainActive) return signed
+    const pending: ChainRecord[] = (chain?.pendingSigners ?? []).map((p, i) => ({
+      id: `pending-${p.userId}-${p.meaning}`, chainId: chain!.id, signerId: p.userId, signerName: p.name,
+      signerRole: p.meaning === 'authored' ? 'Author' : p.meaning === 'reviewed' ? 'Reviewer' : 'Approver',
+      step: signed.length + i + 1, meaning: p.meaning, status: 'awaiting', scopeSections: [],
+      documentHash: null, versionAtSigning: null, timestampUtc: null, localTime: null, timeSource: null, authMethod: null,
+    }))
+    return [...signed, ...pending]
+  }, [chain, workflow, chainActive])
 
+  // An Approver's own row is theirs to act on ("Go to Approver View") only once the document awaits signature,
+  // i.e. every Author and Reviewer — themselves included, if they review too — has signed. While it is in review
+  // the row simply waits, with nothing to do.
+  const approverMaySign = document?.status === 'pending-signature'
   const states: RowState[] = useMemo(() => records.map(r =>
     r.status === 'signed' ? 'signed'
-    : r.status === 'awaiting' ? (r.signerId === me?.id && chainActive ? 'you' : 'awaiting')
-    : 'queued'), [records, me?.id, chainActive])
+    : r.status === 'awaiting' ? (r.signerId === me?.id && chainActive && (!workflow || (r.meaning === 'approved' && approverMaySign)) ? 'you' : 'awaiting')
+    : 'queued'), [records, me?.id, chainActive, workflow, approverMaySign])
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [switchRoleOpen, setSwitchRoleOpen] = useState(false)   // "switch to Contributor" before the Approver View
@@ -410,16 +440,19 @@ export function ESignature() {
   const signMut   = useSignRecord({ chainId: chain?.id ?? '', documentId: documentId! })
   const cancelMut = useCancelSignatureChain({ chainId: chain?.id ?? '', documentId: documentId! })
 
-  // Default selection: the user's own awaiting step, else the first awaiting. Done once per chain,
-  // when it first loads — after that, closing the panel or signing leaves it closed.
+  // Default selection: the user's own step first (the one to sign now, else another of theirs still awaiting, else
+  // one they have signed), so someone with two roles sees their own details and not another person's; then the first
+  // awaiting. Done once per chain, when it first loads — after that, closing the panel or signing leaves it closed.
+  // It waits for the signed-in user to be known, or it would pick someone else's row and never look again.
   const yourIndex = states.indexOf('you')
   const autoSelectedChain = useRef<string | null>(null)
   useEffect(() => {
-    if (!chain || records.length === 0 || autoSelectedChain.current === chain.id) return
+    if (!chain || !me || records.length === 0 || autoSelectedChain.current === chain.id) return
     autoSelectedChain.current = chain.id
-    const i = yourIndex >= 0 ? yourIndex : states.indexOf('awaiting')
+    const own = (state: RowState) => records.findIndex((r, idx) => r.signerId === me.id && states[idx] === state)
+    const i = [yourIndex, own('awaiting'), own('signed'), states.indexOf('awaiting')].find(idx => idx >= 0) ?? -1
     if (i >= 0) setSelectedIndex(i)
-  }, [chain, records.length, yourIndex, states])
+  }, [chain, me, records, yourIndex, states])
 
   // The typed name belongs to one signing panel: clear it whenever a different row is opened or the panel is closed.
   useEffect(() => { setCredential('') }, [selectedIndex])
@@ -563,7 +596,7 @@ export function ESignature() {
   const selectedState = selectedIndex !== null ? states[selectedIndex] : null
   // In an approvers-first chain an Approver approves and signs in one step, "Approve & E-sign" in the Approver
   // View — they cannot sign their step from this page. (The server records the same signature either way.)
-  const approveInApproverView = selected?.meaning === 'approved' && chain.chainType === 'approvers_first'
+  const approveInApproverView = selected?.meaning === 'approved' && (chain.chainType === 'approvers_first' || chain.chainType === 'as_work_finishes')
   // A PM takes part in a document only through their other role (normally Contributor), so someone working as
   // Project Manager switches before signing: Approvers (who also never get the Approver View as PM), Authors and
   // Reviewers alike; the API refuses a signature sent as PM. The page reloads as that role, like the top-bar switcher.
@@ -744,7 +777,7 @@ export function ESignature() {
               <p className="text-[12px] italic leading-relaxed text-slate-500" data-lock-note={chain.status === 'complete' ? 'signed' : 'collecting'}>
                 {chain.status === 'complete'
                   ? t('page.e_signature.lock_signed')
-                  : t('page.e_signature.lock_collecting')}
+                  : t(workflow ? 'page.e_signature.lock_collecting_workflow' : 'page.e_signature.lock_collecting')}
               </p>
             </div>
           </div>

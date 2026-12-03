@@ -5,7 +5,11 @@
 // (`::highlight(source-ref)` in index.css). Nothing is wrapped or mutated, so TipTap / React are
 // unaffected. Browsers without the API simply don't show the marks; the panel list still works.
 
+import { placeholderPattern } from './tbd-scanner'
+
 export const HIGHLIGHT_NAME = 'source-ref'
+export const FOCUS_HIGHLIGHT_NAME = 'tbd-focus'
+export const CURRENT_HIGHLIGHT_NAME = 'tbd-current'
 
 export interface LinkedRange { id: string; range: Range; start: number; end: number }
 
@@ -98,6 +102,62 @@ export function findTextRange(root: Node, text: string): Range | null {
   return span ? rangeFromSpan(index, span) : null
 }
 
+const plainText = (html: string) =>
+  /[<&]/.test(html) ? new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '' : html
+
+/**
+ * Of the places `text` appears, those a replace changes, in the order the server counts them:
+ * all but the ones broken up by formatting (the server matches the section's HTML).
+ */
+export function findReplaceableRanges(root: Node, text: string): Range[] {
+  return findTextRangesAnyCase(root, text).filter(r => r.startContainer === r.endContainer)
+}
+
+// Elements whose text never runs into the text beside them.
+const BLOCK_SELECTOR = 'p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre,div,ul,ol,table,tr'
+
+/**
+ * Every place `text` appears inside `root`, ignoring case and extra whitespace. Used to mark TBD
+ * placeholders and search hits. Text split by inline formatting still matches, and a range never
+ * runs from one paragraph / list item / cell into another, so only the matched characters are marked.
+ * `text` may be taken from the section's HTML, so tags and entities in it are read as plain text.
+ */
+export function findTextRangesAnyCase(root: Node, text: string): Range[] {
+  const plain = plainText(text)
+  const needle = normalizeSpan(plain)
+  if (!needle) return []
+
+  let flat = ''
+  const origin: Array<{ node: Text; offset: number } | null> = []   // null: a block boundary
+  let block: Element | null = null
+  const walker = window.document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    const parentBlock = n.parentElement?.closest(BLOCK_SELECTOR) ?? null
+    const lineBreak = n.previousSibling?.nodeName === 'BR'
+    if (flat && (parentBlock !== block || lineBreak)) { flat += '\u0000'; origin.push(null) }
+    block = parentBlock
+    const value = n.data
+    for (let i = 0; i < value.length; i++) {
+      const isSpace = /\s/.test(value[i]!)
+      if (isSpace && flat.endsWith(' ')) continue
+      flat += isSpace ? ' ' : value[i]
+      origin.push({ node: n, offset: i })
+    }
+  }
+
+  // TBD placeholders follow the same rule as a replace; other text ignores case here.
+  const pattern = new RegExp(placeholderPattern(needle).source, 'gi')
+  return Array.from(flat.matchAll(pattern)).flatMap(m => {
+    const first = origin[m.index]
+    const last = origin[m.index + m[0].length - 1]
+    if (!first || !last) return []
+    const range = window.document.createRange()
+    range.setStart(first.node, first.offset)
+    range.setEnd(last.node, last.offset + 1)
+    return [range]
+  })
+}
+
 type HighlightRegistry = { set(name: string, h: unknown): void; delete(name: string): void }
 const registry = (): HighlightRegistry | null =>
   (typeof CSS !== 'undefined' && (CSS as unknown as { highlights?: HighlightRegistry }).highlights) || null
@@ -118,6 +178,30 @@ export function applyReferenceHighlights(root: Node, refs: Array<{ id: string; s
     else reg.delete(HIGHLIGHT_NAME)
   }
   return found
+}
+
+/**
+ * Mark these ranges as the jump target (`::highlight(tbd-focus)`), and `current` — the one a
+ * single replace would change — more strongly (`::highlight(tbd-current)`).
+ */
+export function showFocusHighlight(ranges: Range[], current?: Range) {
+  const reg = registry()
+  const HighlightCtor = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
+  if (!reg || !HighlightCtor) return
+  reg.set(FOCUS_HIGHLIGHT_NAME, new HighlightCtor(...ranges.filter(r => r !== current)))
+  if (current) reg.set(CURRENT_HIGHLIGHT_NAME, new HighlightCtor(current))
+  else reg.delete(CURRENT_HIGHLIGHT_NAME)
+}
+
+/**
+ * Remove the jump-target marks. Safari can leave a removed highlight painted until something else
+ * redraws that text, so `container` (the element holding the text) is made to repaint.
+ */
+export function clearFocusHighlight(container: HTMLElement) {
+  registry()?.delete(FOCUS_HIGHLIGHT_NAME)
+  registry()?.delete(CURRENT_HIGHLIGHT_NAME)
+  container.style.opacity = '0.99'
+  requestAnimationFrame(() => requestAnimationFrame(() => { container.style.opacity = '' }))
 }
 
 export function clearReferenceHighlights() {

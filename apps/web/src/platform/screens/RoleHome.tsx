@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { PLATFORM_USER_ROLE_LABEL, type PlatformUserRole } from '@platform/types'
 import { usePlatformStore } from '../store'
 import { MODULE_LABELS, MODULE_SLUG_TO_KEY, isModuleEnabled, type ModuleSlug } from '../../config/modules'
-import { isAdminRole } from '../../config/roles'
+import { isAdminRole, holdsRole } from '../../config/roles'
 
 interface QuickLink { labelKey: string; href: string; hintKey: string }
 interface RoleProfile {
@@ -191,10 +191,16 @@ export function RoleHome() {
   // Post 2026-10-27 role consolidation: admins carry an admin role ('admin',
   // or 'tenant-admin' from the API) regardless of platform-vs-tenant scope
   // (that distinction is on tenantId now).
+  //
+  // Module visibility on Role Home mirrors ModuleGate (the route-level
+  // guard): admins see every enabled module, PMs see every enabled
+  // module (they run the account, not a per-module grant), and every
+  // other role sees only the modules their user profile was granted.
   const isAdmin = isAdminRole(user.role)
+  const isPm    = holdsRole(user, 'pm')
   const moduleEntries = Object.entries(MODULE_LABELS).filter(([slug]) => {
     const key = MODULE_SLUG_TO_KEY[slug as ModuleSlug]
-    return key && isModuleEnabled(key) && (isAdmin || user.modules.includes(key))
+    return key && isModuleEnabled(key) && (isAdmin || isPm || user.modules.includes(key))
   })
 
   return (

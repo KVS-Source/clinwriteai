@@ -25,6 +25,8 @@ import { ensureChecklistInstance } from '../checklist/service.js'
 import { hasSectionContent, sectionPlaceholderCount } from '../ich-e3/catalog.js'
 import { areSectionHtmlsVisiblyEqual } from './html-dedupe.js'
 import { deriveBeforeHtml } from './edit-history-before.js'
+import { placeholderPattern } from './placeholder-pattern.js'
+import { SECTION_LOCK_STALE_SECONDS } from '../section-locks/service.js'
 import { extractManifest } from './must-preserve.js'
 
 /** Derive a section's status from its current HTML. Drops the "writer must
@@ -44,6 +46,84 @@ export interface SectionPayload {
   sectionTitle: string
   contentHtml: string
   ichStatus?: string
+}
+
+/** Someone else has one of the sections open for editing; their next save would undo the change. */
+export class SectionsBeingEditedError extends Error {
+  constructor(public sections: Array<{ sectionNumber: string; userId: string }>) { super('sections_being_edited') }
+}
+
+/** Throw if anyone but `editorUserId` holds a live lock on one of these sections. */
+async function refuseIfBeingEdited(
+  tx: Prisma.TransactionClient,
+  documentId: string,
+  sections: Array<{ sectionId: string; sectionNumber: string }>,
+  editorUserId: string,
+) {
+  const locks = await tx.sectionLock.findMany({
+    where: {
+      documentId,
+      sectionId:       { in: sections.map(s => s.sectionId) },
+      userId:          { not: editorUserId },
+      lastHeartbeatAt: { gt: new Date(Date.now() - SECTION_LOCK_STALE_SECONDS * 1000) },
+    },
+  })
+  if (locks.length === 0) return
+  throw new SectionsBeingEditedError(sections.flatMap(s => {
+    const lock = locks.find(l => l.sectionId === s.sectionId)
+    return lock ? [{ sectionNumber: s.sectionNumber, userId: lock.userId }] : []
+  }))
+}
+
+/** What a replace did to one section; `historyId` is the row that undoes it. */
+export interface ReplacedSection { sectionId: string; occurrences: number; historyId?: string }
+
+/** Plain text, made safe to put between tags. */
+const escapeHtmlText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/** Write a section's new HTML and the history row for it. */
+async function writeSectionContent(tx: Prisma.TransactionClient, args: {
+  documentId: string; versionId: string; sectionId: string; actorId: string
+  origin: 'manual' | 'undo'; beforeHtml: string; afterHtml: string; revertedFromId?: string
+}) {
+  await tx.sectionContent.update({
+    where: { documentVersionId_sectionId: { documentVersionId: args.versionId, sectionId: args.sectionId } },
+    data:  {
+      contentHtml:    args.afterHtml,
+      ichStatus:      deriveSectionStatus(args.afterHtml),
+      wordCount:      countWords(args.afterHtml),
+      lastEditedBy:   args.actorId,
+      lastEditedAt:   new Date(),
+      humanSpanCount: { increment: 1 },
+    },
+  })
+  return tx.editHistory.create({
+    data: {
+      entityType:        'clinical_section',
+      entityId:          args.documentId,
+      subUnitId:         args.sectionId,
+      documentId:        args.documentId,
+      sectionId:         args.sectionId,
+      documentVersionId: args.versionId,
+      actorId:           args.actorId,
+      origin:            args.origin,
+      beforeHtml:        args.beforeHtml,
+      afterHtml:         args.afterHtml,
+      revertedFromId:    args.revertedFromId ?? null,
+    },
+  })
+}
+
+/** Recompute the version's content hash from the sections as they now stand. */
+async function rehashVersion(
+  tx: Prisma.TransactionClient,
+  version: { id: string; sections: Array<{ sectionId: string; contentHtml: string }> },
+  nextHtmlById: Map<string, string>,
+) {
+  await tx.documentVersion.update({
+    where: { id: version.id },
+    data:  { contentHash: hashSections(version.sections.map(s => ({ sectionId: s.sectionId, contentHtml: nextHtmlById.get(s.sectionId) ?? s.contentHtml }))) },
+  })
 }
 
 export function hashSections(sections: ReadonlyArray<Pick<SectionPayload, 'sectionId' | 'contentHtml'>>): string {
@@ -511,21 +591,27 @@ export class DocumentService {
   }
 
   /**
-   * Replace an exact placeholder string (e.g. "[TBD: protocol number]") with
-   * a user-chosen value across every section of the current document version.
-   * One transaction, one contentHash recompute, one EditHistory row per
-   * affected section. Powers the TBD panel's "Replace all" button.
+   * Replace a placeholder (e.g. "[TBD: protocol number]", matched as placeholderPattern says)
+   * with a user-chosen value in the current document version: every section, one section (`sectionId`), or one occurrence
+   * in a section (`sectionId` + `occurrence`, counted from 0). The value is plain text — it is
+   * escaped before it goes into the HTML.
    *
-   * Returns a list of { sectionId, occurrences } for the sections that
-   * actually changed; when `find` is not present anywhere the method is a
-   * no-op and returns `updated: []`.
+   * `expected` is how many occurrences the caller saw in that section; if that has changed the
+   * call throws `content_changed` rather than replace a different one.
+   *
+   * One transaction, one contentHash recompute, one EditHistory row per affected section. Each row
+   * keeps the section's previous HTML so the whole replace can be undone (undoReplace).
    */
   async replaceAcrossSections(args: {
     documentId:   string
     find:         string
     replace:      string
     editorUserId: string
+    sectionId?:   string
+    occurrence?:  number
+    expected?:    number
   }) {
+    const value = escapeHtmlText(args.replace)
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${args.documentId}))`
 
@@ -536,69 +622,97 @@ export class DocumentService {
       if (!doc?.currentVersion) throw new Error(`Document ${args.documentId} not found or has no current version`)
 
       const current  = doc.currentVersion
-      const affected = current.sections.filter(s => s.contentHtml.includes(args.find))
+      const scoped   = args.sectionId ? current.sections.filter(s => s.sectionId === args.sectionId) : current.sections
+      const pattern  = placeholderPattern(args.find)
+      const countIn  = (html: string) => html.match(pattern)?.length ?? 0
+      const affected = scoped.filter(s => countIn(s.contentHtml) > 0)
+      if (args.sectionId) {
+        const found = affected[0] ? countIn(affected[0].contentHtml) : 0
+        if (args.expected !== undefined && found !== args.expected) throw new Error('content_changed')
+        if (args.occurrence !== undefined && args.occurrence >= found) throw new Error('content_changed')
+      }
       if (affected.length === 0) {
-        return { updated: [] as Array<{ sectionId: string; occurrences: number }>, versionId: current.id }
+        return { updated: [] as ReplacedSection[], versionId: current.id }
       }
 
       // Signed versions can't be mutated in place — Part 11 binds the hash.
       const sealed = await isVersionSealed(tx, doc.id, current.versionNumber)
       if (sealed) throw new Error('version_sealed')
+      await refuseIfBeingEdited(tx, doc.id, affected, args.editorUserId)
 
-      const updated: Array<{ sectionId: string; occurrences: number }> = []
+      const updated: ReplacedSection[] = []
+      const nextHtmlById = new Map<string, string>()
       for (const s of affected) {
-        const occurrences = s.contentHtml.split(args.find).length - 1
-        const nextHtml    = s.contentHtml.split(args.find).join(args.replace)
-        await tx.sectionContent.update({
-          where: { documentVersionId_sectionId: { documentVersionId: current.id, sectionId: s.sectionId } },
-          data:  {
-            contentHtml:    nextHtml,
-            ichStatus:      deriveSectionStatus(nextHtml),
-            wordCount:      countWords(nextHtml),
-            lastEditedBy:   args.editorUserId,
-            lastEditedAt:   new Date(),
-            humanSpanCount: { increment: 1 },
-          },
+        const only = args.occurrence
+        let seen = 0
+        // A function, so "$" in the value is not read as a pattern.
+        const nextHtml = s.contentHtml.replace(pattern, match => (only === undefined || seen++ === only ? value : match))
+        nextHtmlById.set(s.sectionId, nextHtml)
+        const history = await writeSectionContent(tx, {
+          documentId: doc.id, versionId: current.id, sectionId: s.sectionId, actorId: args.editorUserId,
+          origin: 'manual', beforeHtml: s.contentHtml, afterHtml: nextHtml,
         })
-        await tx.editHistory.create({
-          data: {
-            entityType:        'clinical_section',
-            entityId:          doc.id,
-            subUnitId:         s.sectionId,
-            documentId:        doc.id,
-            sectionId:         s.sectionId,
-            documentVersionId: current.id,
-            actorId:           args.editorUserId,
-            origin:            'manual',
-            beforeHtml:        null,                       // derived on read
-            afterHtml:         nextHtml,
-          },
-        })
-        updated.push({ sectionId: s.sectionId, occurrences })
+        updated.push({ sectionId: s.sectionId, occurrences: only === undefined ? countIn(s.contentHtml) : 1, historyId: history?.id })
       }
-
-      // Recompute version hash from the in-memory next state (avoids a
-      // second round-trip to re-read SectionContent rows).
-      const nextSections: SectionPayload[] = current.sections.map(s => {
-        const hit = updated.find(u => u.sectionId === s.sectionId)
-        return {
-          sectionId:     s.sectionId,
-          sectionNumber: s.sectionNumber,
-          sectionTitle:  s.sectionTitle,
-          contentHtml:   hit ? s.contentHtml.split(args.find).join(args.replace) : s.contentHtml,
-          ichStatus:     hit ? 'in_progress' : s.ichStatus,
-        }
-      })
-      await tx.documentVersion.update({
-        where: { id: current.id },
-        data:  { contentHash: hashSections(nextSections) },
-      })
+      await rehashVersion(tx, current, nextHtmlById)
 
       if (doc.status === 'not_started') {
         await tx.document.update({ where: { id: doc.id }, data: { status: 'in_authoring' } })
       }
 
       return { updated, versionId: current.id }
+    })
+  }
+
+  /**
+   * Undo one replace as a whole, given the EditHistory rows it wrote. All or nothing: if any of
+   * those sections has been edited since, nothing changes and `sections_changed:<numbers>` is
+   * thrown (each section can still be reverted from its own history). Only the person who made the
+   * replace can undo it this way.
+   */
+  async undoReplace(args: { documentId: string; historyIds: string[]; editorUserId: string }) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${args.documentId}))`
+
+      const doc = await tx.document.findUnique({
+        where:   { id: args.documentId },
+        include: { currentVersion: { include: { sections: true } } },
+      })
+      if (!doc?.currentVersion) throw new Error(`Document ${args.documentId} not found or has no current version`)
+      const current = doc.currentVersion
+
+      const rows = await tx.editHistory.findMany({
+        where: {
+          id: { in: args.historyIds }, entityType: 'clinical_section', documentId: doc.id,
+          actorId: args.editorUserId, origin: 'manual', beforeHtml: { not: null },
+        },
+      })
+      const sectionIds = new Set(rows.map(r => r.sectionId))
+      if (rows.length !== args.historyIds.length || sectionIds.size !== rows.length) throw new Error('undo_unavailable')
+
+      if (await isVersionSealed(tx, doc.id, current.versionNumber)) throw new Error('version_sealed')
+      await refuseIfBeingEdited(tx, doc.id, current.sections.filter(s => sectionIds.has(s.sectionId)), args.editorUserId)
+
+      const changed: string[] = []
+      for (const r of rows) {
+        const section = current.sections.find(s => s.sectionId === r.sectionId)
+        if (!section || r.documentVersionId !== current.id || section.contentHtml !== r.afterHtml) {
+          changed.push(section?.sectionNumber ?? r.sectionId ?? '?')
+        }
+      }
+      if (changed.length > 0) throw new Error(`sections_changed:${changed.join(', ')}`)
+
+      const nextHtmlById = new Map<string, string>()
+      for (const r of rows) {
+        nextHtmlById.set(r.sectionId!, r.beforeHtml!)
+        await writeSectionContent(tx, {
+          documentId: doc.id, versionId: current.id, sectionId: r.sectionId!, actorId: args.editorUserId,
+          origin: 'undo', beforeHtml: r.afterHtml, afterHtml: r.beforeHtml!, revertedFromId: r.id,
+        })
+      }
+      await rehashVersion(tx, current, nextHtmlById)
+
+      return { sectionIds: [...nextHtmlById.keys()] }
     })
   }
 

@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next'
 import type { Section } from '@platform/types'
 import { useDocumentStore } from '../../store'
 import { usePlatformStore } from '../../platform/store/platformStore'
-import { AiSectionConfidenceBadge } from '../../components/ai-drafter/AiSectionConfidenceBadge'
+import { SectionCompletenessBadge } from '../../components/ai-drafter/SectionCompletenessBadge'
+import { completenessBySectionId, sectionAncestors, type SectionCompleteness } from './section-completeness'
 import { TbdsPanel } from './TbdsPanel'
 import { SearchPanel } from './SearchPanel'
 import { scanDocumentForTbds, countAllTbds } from './tbd-scanner'
+import { useResizableSidebar } from '../../hooks/useResizableSidebar'
 
 interface AiSectionStatus {
   confidence: number | null
@@ -110,22 +112,6 @@ const TEAM_INITIALS: Record<string, string> = {
   'user-PN': 'PN', 'user-AH': 'AH', 'user-RT': 'RT', 'user-LP': 'LP',
 }
 
-// Each section's ancestors by its number (1.2.1 → 1.2 → 1), nearest first. A number whose parent isn't in
-// the list (or with no number) stays at the top level. "1.0" and "1." count as "1".
-function sectionAncestors(sections: Section[]): Map<string, string[]> {
-  const norm = (n: string) => n.trim().replace(/(\.0)?\.?$/, '')
-  const idByNumber = new Map(sections.map(s => [norm(s.number), s.id]))
-  return new Map(sections.map(s => {
-    const parts = norm(s.number).split('.')
-    const ids: string[] = []
-    for (let i = parts.length - 1; i > 0; i--) {
-      const id = idByNumber.get(parts.slice(0, i).join('.'))
-      if (id && id !== s.id) ids.push(id)
-    }
-    return [s.id, ids]
-  }))
-}
-
 export function SectionNavigator({
   sections,
   documentId,
@@ -147,6 +133,7 @@ export function SectionNavigator({
   }
   const activeSection    = useDocumentStore(s => s.activeSection)
   const setActiveSection = useDocumentStore(s => s.setActiveSection)
+  const nav = useResizableSidebar({ defaultWidth: 220, minWidth: 180, maxWidth: 560 })
 
   // Tab switcher — "Sections" (default) or "TBDs". The TBD tab is only
   // offered when the panel is mounted with a documentId (author view;
@@ -176,6 +163,15 @@ export function SectionNavigator({
   // active is revealed (opened from the TBDs or Search tab, the Final Document's scroll, etc.).
   const ancestors = useMemo(() => sectionAncestors(sections), [sections])
   const parentIds = useMemo(() => new Set([...ancestors.values()].flat()), [ancestors])
+
+  // Draft completeness per section (written vs still TBD), for the badge. Shown in the author and reviewer views.
+  // A heading with sub-sections counts its own text and every sub-section under it, so "1 Protocol Summary" is only
+  // 100 when nothing under §1 is TBD.
+  const showCompleteness = !!documentId || !!aiConfidenceBySectionId
+  const completenessBySection = useMemo(() => {
+    if (!showCompleteness) return new Map<string, SectionCompleteness>()
+    return completenessBySectionId(sections, ancestors)
+  }, [sections, ancestors, showCompleteness])
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const activeAncestors = (activeSection ? ancestors.get(activeSection) ?? [] : []).join('|')
   useEffect(() => {
@@ -195,7 +191,19 @@ export function SectionNavigator({
   const pct = sections.length > 0 ? Math.round((completeCount / sections.length) * 100) : 0
 
   return (
-    <div className="flex w-[220px] flex-none flex-col border-r border-slate-200" style={{ backgroundColor: '#F8FAFC', minHeight: 0 }} data-section-nav>
+    <div className="relative flex flex-none flex-col border-r border-slate-200" style={{ width: nav.width, backgroundColor: '#F8FAFC', minHeight: 0 }} data-section-nav>
+      {/* Drag the right edge to resize (same handle as the right-hand panels); double-click to reset. */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t('page.section_navigator.resize_aria')}
+        title={t('page.section_navigator.resize_tooltip')}
+        onMouseDown={e => { e.preventDefault(); nav.startDrag(e.clientX) }}
+        onDoubleClick={nav.reset}
+        className="absolute inset-y-0 -right-1 z-10 w-2 cursor-ew-resize transition-colors hover:bg-blue-300/60"
+        style={nav.dragging ? { backgroundColor: 'rgba(147,197,253,0.7)' } : undefined}
+        data-section-nav-resize
+      />
 
       {/* Tab bar — Sections / TBDs / Search. Author view only;
           reviewer view mounts without documentId and keeps the legacy
@@ -238,6 +246,10 @@ export function SectionNavigator({
         <div className="relative">
           <input
             type="search"
+            // Not a login field: without this the browser can fill a saved email in here (it sits above the
+            // signing password box when Submit for review is open).
+            autoComplete="off"
+            name="section-search"
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={e => { if (e.key === 'Escape') setQuery('') }}
@@ -339,14 +351,12 @@ export function SectionNavigator({
                 <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: dotColour }} />
               )}
 
-              {/* AI confidence badge (per-section). Renders only when this
-                  section was evaluated by the validator — see AI-2 arc.
-                  Hover reveals the specific flags; full drill-down lives in
-                  the AI Drafting Report (AI-3, deferred). */}
+              {/* Draft completeness badge: how much of the section is written rather than TBD. The hover adds the
+                  AI confidence and flags when the section was AI-checked (full drill-down: AI Drafting Report). */}
               {(() => {
-                const ai = aiConfidenceBySectionId?.get(section.id)
-                if (!ai || ai.confidence === null) return null
-                return <AiSectionConfidenceBadge confidence={ai.confidence} flags={ai.flags} />
+                const c = completenessBySection.get(section.id)
+                if (!c) return null
+                return <SectionCompletenessBadge completeness={c} ai={aiConfidenceBySectionId?.get(section.id)} withSubSections={parentIds.has(section.id)} />
               })()}
 
               {/* Heading introduction flag: missing or stale. Opens the Section introductions panel. */}
@@ -415,7 +425,7 @@ export function SectionNavigator({
 
       {/* Footer — progress */}
       <div className="flex flex-none flex-col gap-2 border-t border-slate-200 px-4 py-3.5">
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[11px] text-slate-500" title={progressLabelSuffix === 'reviewed' ? undefined : t('page.section_navigator.progress_complete_tooltip')}>
           {progressLabelSuffix === 'reviewed'
             ? t('page.section_navigator.progress_reviewed', { complete: completeCount, total: sections.length, pct })
             : t('page.section_navigator.progress_complete', { complete: completeCount, total: sections.length, pct })}

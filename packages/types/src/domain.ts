@@ -106,6 +106,13 @@ export interface TeamMember {
   colourKey: string
 }
 
+/**
+ * Where a Clinical Writing document is in its life, the same for every document: Authoring → Review → Approval →
+ * Pending signature → Final document. Worked out from the status (and, while it awaits signature, whether any
+ * Approver has signed yet): a CRM meeting keeps the document in Review. Unlike `stage`, which follows the checklist.
+ */
+export type DocumentLifecycleStage = 'authoring' | 'review' | 'approval' | 'pending-signature' | 'final-document'
+
 export interface Document {
   id: string
   projectId: string
@@ -113,6 +120,8 @@ export interface Document {
   title: string
   status: DocumentStatus
   stage: DocumentStage
+  /** The document's lifecycle stage (see DocumentLifecycleStage); absent on older payloads, then read from the status. */
+  lifecycleStage?: DocumentLifecycleStage
   version: string
   therapeuticArea: string
   assigneeId: string
@@ -222,13 +231,11 @@ export interface ChecklistItem {
   // 'Q' (Quality Control) joined the RACI set when QC became a first-class
   // letter per docs/roles-and-permissions.md §4.
   ownerRaci?: 'R' | 'A' | 'C' | 'I' | 'Q'
+  // The five stages every document goes through; items stored under the old six names (study_start_up …) are
+  // read as the stage they map to (apps/web/src/utils/checklistStage.ts).
   stage?:
-    | 'study_start_up'
-    | 'during_study'
-    | 'reporting'
-    | 'cross_functional_review'
-    | 'crm'
-    | 'final_output'
+    | 'authoring' | 'review' | 'approval' | 'pending_signature' | 'final_document'
+    | 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
   // Autocheck trigger. Historical legacy values were a fixed set of
   // workflow hooks ('submit_for_review' | 'crm_complete' | 'document_signed');
   // the autocheck engine (apps/api/.../checklist/autocheck/) now accepts
@@ -470,6 +477,10 @@ export interface SubmitForReviewBody {
   reviewType: 'parallel' | 'sequential'
   reviewers: Array<{ userId: string; raci: RACIRole }>
   dueDate: string
+  /** Submitting signs the document as Author: the Author's login password, local time and device. */
+  password?: string
+  localTime?: string
+  deviceInfo?: string
 }
 
 export interface AddCommentBody {

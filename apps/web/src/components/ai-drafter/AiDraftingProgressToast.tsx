@@ -17,6 +17,7 @@ import type { AiDraftSummary } from '../../hooks/useAiDraftStatus'
 import { aiDrafterApi, type AiDraftState } from '../../api/ai-drafter'
 import { ApiError } from '../../api/client'
 import { useAiDebugLayoutOptional } from './AiDebugLayoutContext'
+import { useDocumentStore } from '../../store'
 
 interface Props {
   state:      AiDraftState | null
@@ -107,6 +108,7 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
   // avoid duplicate UI + the toast getting hidden under the docked
   // panel's position. Hook must come before any early return.
   const aiDebug = useAiDebugLayoutOptional()
+  const setActivePanel = useDocumentStore(s => s.setActivePanel)
   if (!state) return null
   if (!summary.inFlight && state !== 'not_configured' && state !== 'paused') return null
   if (aiDebug?.isOpen) return null
@@ -123,7 +125,7 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
   const canResume      = state === 'paused'
   // The drafting progress bar: while sections are being written, and on a pause that came before the last one.
   // Once every section is written the bar gives way to the confidence bar (validation).
-  const showDraftedBar = summary.totalSections > 0 && (state === 'drafting' || (state === 'paused' && summary.draftedSections < summary.totalSections))
+  const showDraftedBar = summary.totalSections > 0 && (state === 'drafting' || (state === 'paused' && !summary.aiDraftingDone))
   // Re-drafting the sections a validation pass flagged: its own bar, so the toast moves while it runs.
   const redraft = state === 'validating' && summary.activity?.kind === 'redraft' ? summary.activity : null
   const redraftPercent = redraft && redraft.total > 0 ? Math.round((redraft.done / redraft.total) * 100) : 0
@@ -151,7 +153,24 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="text-[13px] font-semibold text-slate-900">{headline}</div>
-        <div className="text-[12px] text-slate-500">{line}</div>
+        <div className="text-[12px] text-slate-500">
+          {line}
+          {/* Sections the AI review raised a concern about: opens the report, which lists each one and why. */}
+          {state === 'validating' && summary.flaggedSections > 0 && (
+            <>
+              {' · '}
+              <button
+                type="button"
+                onClick={() => setActivePanel('ai-drafting-report')}
+                className="font-medium text-rose-700 underline decoration-dotted underline-offset-2 hover:text-rose-800"
+                title={t('component.ai_drafting_progress_toast.flagged_tooltip')}
+                data-action="open-flagged-sections"
+              >
+                {t('component.ai_drafting_progress_toast.line_validating_flagged', { count: summary.flaggedSections })}
+              </button>
+            </>
+          )}
+        </div>
         {showDraftedBar && (
           <div className="mt-1 flex items-center gap-2" data-testid="ai-drafting-progress">
             <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200">
@@ -293,16 +312,26 @@ function NotConfiguredToast({ onDismiss, t }: { onDismiss: () => void; t: TFunct
   )
 }
 
+// "· 3 built by code": the sections of the total that code builds (table of contents, abbreviations, references)
+// rather than the AI. They count as done once built: the table of contents as soon as drafting ends, the others when
+// the checking passes end.
+function codeBuiltNote(summary: AiDraftSummary, t: TFunction): string {
+  return summary.builtByCodeSections > 0
+    ? t('component.ai_drafting_progress_toast.line_built_by_code', { count: summary.builtByCodeSections })
+    : ''
+}
+
 function buildStatusLine(state: AiDraftState, summary: AiDraftSummary, t: TFunction): string {
   if (state === 'pending') return t('component.ai_drafting_progress_toast.line_pending')
   if (state === 'drafting') {
     return summary.totalSections > 0
       ? t('component.ai_drafting_progress_toast.line_drafting_progress', { count: summary.totalSections, done: summary.draftedSections, pct: summary.draftedPercent })
+        + codeBuiltNote(summary, t)
       : t('component.ai_drafting_progress_toast.line_drafting_no_count')
   }
   if (state === 'paused' && summary.totalSections > 0) {
     // What was kept, and where Resume picks up (the sections already written are skipped).
-    return summary.draftedSections >= summary.totalSections
+    return summary.aiDraftingDone
       ? t('component.ai_drafting_progress_toast.line_paused_all_drafted', { count: summary.totalSections })
       : t('component.ai_drafting_progress_toast.line_paused_progress', { count: summary.totalSections, done: summary.draftedSections })
   }
@@ -314,10 +343,9 @@ function buildStatusLine(state: AiDraftState, summary: AiDraftSummary, t: TFunct
     const pass = summary.currentPass > 0
       ? t('component.ai_drafting_progress_toast.line_validating_pass', { current: summary.currentPass })
       : t('component.ai_drafting_progress_toast.line_validating_pass_running')
-    const flagged = summary.flaggedSections === 0
-      ? t('component.ai_drafting_progress_toast.line_validating_all_clean')
-      : t('component.ai_drafting_progress_toast.line_validating_flagged', { count: summary.flaggedSections })
-    return t('component.ai_drafting_progress_toast.line_validating_combined', { pass, flagged })
+    // The flagged count is a link, added by the toast itself.
+    if (summary.flaggedSections > 0) return pass
+    return t('component.ai_drafting_progress_toast.line_validating_combined', { pass, flagged: t('component.ai_drafting_progress_toast.line_validating_all_clean') })
   }
   return ''
 }

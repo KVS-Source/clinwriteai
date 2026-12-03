@@ -3,7 +3,9 @@
 // (case, spaces and a few synonyms), stages accept the key or the label shown on screen, and every row that can't
 // be used is reported with its line number instead of being dropped silently.
 
-export type ImportStage = 'study_start_up' | 'during_study' | 'reporting' | 'cross_functional_review' | 'crm' | 'final_output'
+export type ImportStage = ChecklistStageKey
+import type { ChecklistStageKey } from '../../utils/checklistStage'
+
 export type ImportRaci = 'R' | 'A' | 'C' | 'Q' | 'I'
 export interface ImportedItem {
   text: string
@@ -18,9 +20,9 @@ export interface ImportResult { items: ImportedItem[]; errors: string[] }
 /** A sample file the dialog offers for download, so the columns are right the first time. */
 export const CHECKLIST_CSV_SAMPLE =
   'Item,Framework,Mandatory,Owner,Stage,Auto complete\n' +
-  '"Synopsis matches the protocol objectives",ICH E3,Yes,R,Post-Study,\n' +
-  '"QC of all in-text tables against TFLs",SOP-QC-01,No,Q,Cross-Functional Review,\n' +
-  '"Document signed by the medical monitor",21 CFR Part 11,Yes,A,Final Output,document_signed\n'
+  '"Synopsis matches the protocol objectives",ICH E3,Yes,R,Authoring,\n' +
+  '"QC of all in-text tables against TFLs",SOP-QC-01,No,Q,Review,\n' +
+  '"Document signed by the medical monitor",21 CFR Part 11,Yes,A,Final Document,document_signed\n'
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
 
@@ -33,13 +35,18 @@ const HEADER_ALIASES: Record<keyof ImportedItem, string[]> = {
   autoCompleteOn:     ['auto_complete', 'autocomplete', 'auto_complete_on', 'autocompleteon', 'auto_rule'],
 }
 
+// The five stages every document goes through, and the old six names a file made earlier may still use.
 const STAGE_ALIASES: Record<string, ImportStage> = {
-  study_start_up: 'study_start_up', study_startup: 'study_start_up', start_up: 'study_start_up', startup: 'study_start_up',
-  during_study: 'during_study',
-  reporting: 'reporting', post_study: 'reporting',
-  cross_functional_review: 'cross_functional_review', cross_functional: 'cross_functional_review', review: 'cross_functional_review',
-  crm: 'crm', comment_resolution: 'crm', comment_resolution_meeting: 'crm',
-  final_output: 'final_output', final: 'final_output',
+  authoring: 'authoring',
+  study_start_up: 'authoring', study_startup: 'authoring', start_up: 'authoring', startup: 'authoring',
+  during_study: 'authoring',
+  reporting: 'authoring', post_study: 'authoring',
+  review: 'review',
+  cross_functional_review: 'review', cross_functional: 'review',
+  crm: 'review', comment_resolution: 'review', comment_resolution_meeting: 'review',
+  approval: 'approval',
+  pending_signature: 'pending_signature', signature: 'pending_signature',
+  final_document: 'final_document', final_output: 'final_document', final: 'final_document',
 }
 
 /** RFC 4180-style CSV: quoted fields, doubled quotes, commas and newlines inside quotes, CRLF or LF. */

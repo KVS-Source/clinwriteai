@@ -287,6 +287,22 @@ describe('renderFinalDocumentPdf', () => {
     expect(second).toBeGreaterThan(3)
   })
 
+  it('a document with its own table of contents: printed as drafted, with page numbers, and no Contents page of the export’s own', async () => {
+    const long = '<p>x</p>'.repeat(400)
+    const text = await textOf((await renderFinalDocumentPdf(input({
+      sections: [
+        { number: 'iii', title: 'Table of Contents', contentHtml: '<ul><li>1 First</li><li>2 Second &amp; Last</li></ul>' },
+        { number: '1', title: 'First', contentHtml: long },
+        { number: '2', title: 'Second & Last', contentHtml: '<p>y</p>' },
+      ],
+    }))).pdf)
+    expect(text).not.toMatch(/(^|\n)\s*Contents\s*(\n|$)/)
+    const toc = text.slice(text.indexOf('iii. Table of Contents'), text.indexOf('1. First'))
+    expect(toc).toMatch(/1 First\s+\d+/)
+    expect(Number(/2 Second & Last\s+(\d+)/.exec(toc)?.[1])).toBeGreaterThan(Number(/1 First\s+(\d+)/.exec(toc)?.[1]))
+    expect(toc).not.toContain('Appendix — Compliance Summary')
+  })
+
   it('sections follow the screen order: front matter, then numeric', () => {
     const ordered = orderSections([{ number: '§10' }, { number: '§2' }, { number: 'ES' }, { number: '§11.4' }, { number: '§11.10' }])
     expect(ordered.map(s => s.number)).toEqual(['ES', '§2', '§10', '§11.4', '§11.10'])

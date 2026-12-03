@@ -134,6 +134,14 @@ const collator = new Intl.Collator(undefined, { numeric: true })
 const sectionKey = (s: { number: string }) => s.number.replace(/^§/, '')
 const isFrontMatter = (s: { number: string }) => !/^\d/.test(sectionKey(s))
 
+const TOC_TITLE = /^\s*table of contents\s*$/i
+/** The entries of a table-of-contents section: the text of each list item, as drafted. */
+export function tocItems(html: string | null | undefined): string[] {
+  return [...(html ?? '').matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)]
+    .map(m => m[1]!.replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+}
+
 export function orderSections<T extends { number: string }>(sections: readonly T[]): T[] {
   return [...sections].sort((a, b) => Number(isFrontMatter(b)) - Number(isFrontMatter(a)) || collator.compare(sectionKey(a), sectionKey(b)))
 }
@@ -505,7 +513,27 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
       { label: 'Appendix — Compliance Summary', key: 'appendix' },
       ...(blockSection < 0 ? [{ label: 'Signature Page', key: 'signatures' }] : []),
     ]
-    if (!lib) {
+    // The document's own table of contents (built by code once drafting ends). When the template has one, it is
+    // printed as drafted, with only the page numbers added, and no Contents page is written here.
+    const tocIndex = lib ? -1 : sections.findIndex(s => TOC_TITLE.test(s.title))
+    const pageOfEntry = (text: string): number | undefined => {
+      const key = text.replace(/\s+/g, ' ').trim()
+      const i = sections.findIndex(s => `${s.number} ${s.title}`.replace(/\s+/g, ' ').trim() === key || sectionLabel(s).replace(/\s+/g, ' ').trim() === key)
+      return i < 0 ? undefined : labels.get(`section:${i}`)
+    }
+    const drawTocEntries = (items: string[]) => {
+      for (const text of items) {
+        ensureRoom(18)
+        const y = doc.y
+        doc.font(FONT.body).fontSize(10).fillColor(INK).text(t(text), left, y, { width: contentWidth() - 40 })
+        const after = doc.y
+        const page = pageOfEntry(text)
+        if (page) doc.text(String(page), left + contentWidth() - 34, y, { width: 34, align: 'right' })
+        doc.x = left
+        doc.y = after + 3
+      }
+    }
+    if (!lib && tocIndex < 0) {
       startPage()
       heading('Contents', 16)
       for (const e of entries) {
@@ -562,7 +590,8 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
         para('The signatures were added to this block when this file was generated, in place of its unfilled rows. The signed text itself is unchanged.', { size: 9, colour: MUTED, after: 4 })
         signatureRecord()
         drawBlocks(filled.blocks.slice(filled.index + 1), left)
-      } else if (blocks.length === 0) para('No content recorded for this section.', { italic: true, colour: MUTED })
+      } else if (i === tocIndex && tocItems(s.contentHtml).length > 0) drawTocEntries(tocItems(s.contentHtml))
+      else if (blocks.length === 0) para('No content recorded for this section.', { italic: true, colour: MUTED })
       else drawBlocks(blocks, left)
     })
 

@@ -1,5 +1,8 @@
 import { isPastDate, localToday } from '../utils/formatDate'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+// How long the "your part is submitted" notice stays before the panel closes itself.
+const PART_SUBMITTED_CLOSE_MS = 2500
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -8,6 +11,9 @@ import { fromSQLEnum } from '../utils/enumConvert'
 import { documentsApi, projectsApi } from '../api'
 import { ApiError } from '../api/client'
 import { useDocumentStore } from '../store'
+import { SigningPasswordInput } from '../components/ui/SigningPasswordInput'
+import { lifecycleStageLabel, lifecycleStageOf } from '../utils/documentLabels'
+import { normalizeChecklistStage } from '../utils/checklistStage'
 
 // Plain-language reason for a failed submit — never the server's internal wording
 // (e.g. "Invalid document transition: crm_in_progress → in_review").
@@ -18,6 +24,11 @@ function submitErrorMessage(err: unknown, currentStatus: string, t: TFunction): 
   if (err.status === 403 && (err.body as { error?: string } | null)?.error === 'submit_forbidden') {
     return t('page.review_assignment_panel.err_submit_forbidden')
   }
+  // Submitting signs the document as Author: the signing refusals say what to do.
+  const signError = (err.body as { error?: string; message?: string } | null)
+  if (signError?.error === 'wrong_password') return t('page.e_signature.err_wrong_password')
+  if (signError?.error === 'no_password_on_file') return t('page.e_signature.err_no_password')
+  if (signError?.error === 'switch_role_to_sign' || signError?.error === 'password_required') return signError.message ?? t('page.review_assignment_panel.err_network')
   if (err.status === 409) {
     const body = err.body as { error?: string; blocking?: Array<{ text: string; framework: string }>; blockingCount?: number } | null
     // Comments still open: the author resolves every one before submitting.
@@ -181,14 +192,40 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
   })
   const openCommentCount = commentList.filter(c => c.status === 'open' && c.verdict !== 'approve').length
 
+  // The authoring checklist (start-up, during study, reporting): a reminder to finish it before submitting. It never
+  // blocks Submit. CRM and sign-off items are not the Author's to finish now. Same query key as the Checklist panel.
+  const { data: checklist = [] } = useQuery({
+    queryKey: ['checklist', documentId],
+    queryFn:  () => documentsApi.getChecklist(documentId),
+    enabled:  !!documentId,
+    retry:    false,
+  })
+  // The Authoring group: the items the Author is to finish before submitting (items with no stage count too).
+  const authoringPending = checklist.filter(i =>
+    i.status === 'pending' && (!i.stage || normalizeChecklistStage(i.stage) === 'authoring')).length
+  const setActivePanel = useDocumentStore(s => s.setActivePanel)
+
   const [reviewType, setReviewType] = useState<'parallel' | 'sequential'>('parallel')
   const [dueDate,    setDueDate]    = useState('')
   const [dateError,  setDateError]  = useState<string | null>(null)
   const [reviewers,  setReviewers]  = useState<TeamMember[]>([])
   const [showPreview, setShowPreview] = useState(false)
+  // Submitting signs the document as Author (Authored), so the Author confirms with their login password.
+  const [password,    setPassword]    = useState('')
   const [adding,      setAdding]      = useState(false)
   // Set when this author's part is in but other authors (R) still have to submit theirs.
   const [waitingFor,  setWaitingFor]  = useState<string[] | null>(null)
+
+  // Once the Author has submitted and signed, the panel closes by itself (after a moment, so the "your part is
+  // submitted" notice can be read). The editor header then reads "You submitted for review ✓", and its tooltip
+  // names who is still to submit.
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  useEffect(() => {
+    if (!waitingFor) return
+    const timer = window.setTimeout(() => onCloseRef.current(), PART_SUBMITTED_CLOSE_MS)
+    return () => window.clearTimeout(timer)
+  }, [waitingFor])
 
   // Seed reviewers from project.team on first load
   useEffect(() => {
@@ -205,6 +242,9 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
       reviewType,
       reviewers:  nonOwnerReviewers.map(r => ({ userId: r.userId, raci: r.raci })),
       dueDate,
+      password,
+      localTime:  new Date().toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
+      deviceInfo: navigator.userAgent.slice(0, 200),
     }),
     onSuccess: (updated) => {
       if (updated && 'partSubmitted' in updated && updated.partSubmitted) {
@@ -212,6 +252,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
         setWaitingFor(updated.pendingAuthors.map(a => a.name))
         qc.invalidateQueries({ queryKey: ['document',  documentId] })
         qc.invalidateQueries({ queryKey: ['document-raci', documentId] })
+        qc.invalidateQueries({ queryKey: ['signatures', 'chains', documentId] })   // the E-Signature page's list
         return
       }
       // The server may answer with the raw row (snake_case status, no sections), so apply the new
@@ -222,6 +263,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
       if (document) setActiveDocument({ ...document, status: newStatus })
       qc.invalidateQueries({ queryKey: ['document',  documentId] })
       qc.invalidateQueries({ queryKey: ['documents', projectId] })
+      qc.invalidateQueries({ queryKey: ['signatures', 'chains', documentId] })     // the E-Signature page's list
       onClose()
     },
   })
@@ -276,7 +318,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
       <div className="flex flex-col gap-2 border-b border-slate-200 px-4 py-3" style={{ backgroundColor: '#F8FAFC' }}>
         <p className="text-[14px] font-bold leading-snug">{document.title}</p>
         <p className="text-xs text-slate-500">
-          {document.type.toUpperCase()} · v{String(document.version).replace(/^v/i, '')} · {document.stage.replace(/-/g, ' ')}
+          {document.type.toUpperCase()} · v{String(document.version).replace(/^v/i, '')} · {lifecycleStageLabel(lifecycleStageOf(document))}
         </p>
         <div className="flex items-center gap-2">
           <span
@@ -445,9 +487,35 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
             {t('page.review_assignment_panel.open_comments_block', { count: openCommentCount })}
           </div>
         )}
+        {authoringPending > 0 && !waitingFor && (
+          <div className="flex items-start justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="status" data-checklist-reminder>
+            <span>{t('page.review_assignment_panel.checklist_reminder', { count: authoringPending })}</span>
+            <button
+              type="button"
+              onClick={() => setActivePanel('checklist')}
+              className="flex-none whitespace-nowrap font-semibold text-amber-900 underline hover:text-amber-950"
+              data-action="open-checklist-from-submit"
+            >
+              {t('page.review_assignment_panel.checklist_reminder_open')}
+            </button>
+          </div>
+        )}
         {submitMut.isError && (
           <div className="whitespace-pre-line rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">
             {submitErrorMessage(submitMut.error, statusMeta.label, t)}
+          </div>
+        )}
+        {!waitingFor && (
+          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-submit-signs>
+            <p className="text-[12px] leading-snug text-slate-700">{t('page.review_assignment_panel.sign_notice')}</p>
+            <label htmlFor="submit-sign-password" className="mt-2 block text-[12px] font-medium text-slate-800">{t('page.e_signature.password_label')}</label>
+            <SigningPasswordInput
+              id="submit-sign-password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              placeholder={t('page.e_signature.password_placeholder')}
+              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
           </div>
         )}
         <div className="flex gap-2">
@@ -462,7 +530,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={submitMut.isPending || !dueDate || isPastDate(dueDate) || !!waitingFor || openCommentCount > 0}
+            disabled={submitMut.isPending || !dueDate || isPastDate(dueDate) || !!waitingFor || openCommentCount > 0 || !password}
             title={!dueDate ? t('page.review_assignment_panel.pick_due_first_title') : undefined}
             className="flex-1 rounded-md bg-blue-600 py-2.5 text-[13px] font-semibold text-white hover:bg-blue-700 transition-colors disabled:cursor-not-allowed disabled:bg-slate-300 disabled:hover:bg-slate-300"
           >

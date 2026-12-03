@@ -1,6 +1,7 @@
-// E-Signature tab with no running chain. Nobody starts a chain by hand any more: signing starts by itself
-// when the CRM is finished, Approvers first (Approve & E-sign), then everyone else. This says so, or, when
-// the document awaits signature but the automatic start was blocked, why.
+// E-Signature tab with no running chain. Nobody starts a chain by hand: signing starts when the first Author
+// submits for review, and each person signs as their work finishes (Authors at Submit for review, Reviewers at
+// Mark review done, Approvers last with Approve & E-sign). This says so. For a document submitted before that
+// flow, which awaits signature but whose automatic start was blocked, it says why.
 
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'

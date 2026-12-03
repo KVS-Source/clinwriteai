@@ -42,7 +42,7 @@ const FLAG_KEY: Record<string, string> = {
   'press_release_structure_invalid': 'flag_press_release_structure_invalid',
 }
 
-function friendlyFlag(code: string, t: TFunction): string {
+export function friendlyFlag(code: string, t: TFunction): string {
   const key = FLAG_KEY[code]
   return key ? t(`component.ai_section_confidence_badge.${key}`) : code
 }

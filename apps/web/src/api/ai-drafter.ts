@@ -55,6 +55,9 @@ export interface AiDraftStatusResponse {
    *  and mock data don't send them). */
   draftedSections?:   number
   totalSections?:     number
+  /** Of totalSections: the sections built by code rather than drafted by the AI, and how many code has built. */
+  builtByCodeSections?: number
+  builtByCodeDone?:     number
   /** Why a failed or stopped draft ended (its last error or warning); null otherwise. */
   stopReason?:        string | null
   /** What the worker is doing now: re-drafting the sections a validation pass flagged, or running a pass. */

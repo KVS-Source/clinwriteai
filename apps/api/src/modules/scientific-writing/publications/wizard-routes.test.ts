@@ -236,8 +236,8 @@ describe('GET type-cards', () => {
     const prisma = {
       publicationTypePolicy: {
         findMany: vi.fn(async () => [
-          { id: 'p1', docType: 'manuscript',                    version: 1, guidelineKey: 'CONSORT', templateId: 't1', checklistTemplateId: 'c1', requirements: { enforceCostLimit: true } },
-          { id: 'p2', docType: 'abstract_conference',           version: 2, guidelineKey: null,       templateId: null, checklistTemplateId: null, requirements: {} },
+          { id: 'p1', docType: 'manuscript',                    version: 1, guidelineKey: 'CONSORT', guidelineKeys: ['CONSORT', 'ICMJE_RECOMMENDATIONS'], templateId: 't1', checklistTemplateId: 'c1', requirements: {}, costLimitEnabled: true,  costEstimateEnabled: true,  referenceStyle: 'numbered' },
+          { id: 'p2', docType: 'abstract_conference',           version: 2, guidelineKey: null,       guidelineKeys: [],                                     templateId: null, checklistTemplateId: null, requirements: {}, costLimitEnabled: false, costEstimateEnabled: false, referenceStyle: 'author_year' },
         ]),
       },
     }

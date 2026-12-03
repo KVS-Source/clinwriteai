@@ -7,7 +7,9 @@
 // columns stay as a legacy fallback until Phase 3 of the pointer refactor
 // (same migration path Module A is on).
 
-import type { PrismaClient, Prisma } from '@prisma/client'
+import type { PrismaClient } from '@prisma/client'
+// Prisma is imported as a value for Prisma.JsonNull (nullable JSON writes).
+import { Prisma } from '@prisma/client'
 import type { PolicyRequirements } from '../../platform/policy-requirements.js'
 import { DEFAULT_POLICY_REQUIREMENTS } from '../../platform/policy-requirements.js'
 
@@ -19,6 +21,14 @@ export interface PublicationTypePolicyEditableFields {
   checklistTemplateId?: string | null
   guidelineKey?:        string | null
   requirements?:        PolicyRequirements
+  // Migration 122 — structural parity with DocumentTypePolicy. Same
+  // semantics + defaults as the CW equivalents.
+  guidelineKeys?:       string[]                      // multi-value guideline pins
+  buildPlan?:           unknown | null                 // signed policy-package build plan
+  buildPlanSource?:     unknown | null                 // { packageId, packageVersion, sha256, importedAt, importedBy }
+  referenceStyle?:      'numbered' | 'author_year'
+  costEstimateEnabled?: boolean
+  costLimitEnabled?:    boolean
 }
 
 export interface PublicationTypePolicyCreateBody extends PublicationTypePolicyEditableFields {
@@ -66,7 +76,13 @@ export class PublicationTypePolicyService {
         templateId:          input.templateId          ?? null,
         checklistTemplateId: input.checklistTemplateId ?? null,
         guidelineKey:        input.guidelineKey        ?? null,
+        guidelineKeys:       input.guidelineKeys       ?? [],
         requirements:        (input.requirements ?? DEFAULT_POLICY_REQUIREMENTS) as unknown as Prisma.InputJsonValue,
+        ...(input.buildPlan       !== undefined ? { buildPlan:       input.buildPlan       as unknown as Prisma.InputJsonValue }       : {}),
+        ...(input.buildPlanSource !== undefined ? { buildPlanSource: input.buildPlanSource as unknown as Prisma.InputJsonValue } : {}),
+        referenceStyle:      input.referenceStyle      ?? 'numbered',
+        costEstimateEnabled: input.costEstimateEnabled ?? false,
+        costLimitEnabled:    input.costLimitEnabled    ?? false,
         createdBy: actorId,
         updatedBy: actorId,
       },
@@ -86,7 +102,14 @@ export class PublicationTypePolicyService {
         ...(input.templateId          !== undefined && { templateId:          input.templateId }),
         ...(input.checklistTemplateId !== undefined && { checklistTemplateId: input.checklistTemplateId }),
         ...(input.guidelineKey        !== undefined && { guidelineKey:        input.guidelineKey }),
+        ...(input.guidelineKeys       !== undefined && { guidelineKeys:       input.guidelineKeys }),
         ...(input.requirements        !== undefined && { requirements:        input.requirements as unknown as Prisma.InputJsonValue }),
+        // Prisma: nullable JSON columns need Prisma.JsonNull (not plain null) for null writes.
+        ...(input.buildPlan           !== undefined && { buildPlan:           (input.buildPlan       ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue }),
+        ...(input.buildPlanSource     !== undefined && { buildPlanSource:     (input.buildPlanSource ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue }),
+        ...(input.referenceStyle      !== undefined && { referenceStyle:      input.referenceStyle }),
+        ...(input.costEstimateEnabled !== undefined && { costEstimateEnabled: input.costEstimateEnabled }),
+        ...(input.costLimitEnabled    !== undefined && { costLimitEnabled:    input.costLimitEnabled }),
         updatedBy: actorId,
       },
     })

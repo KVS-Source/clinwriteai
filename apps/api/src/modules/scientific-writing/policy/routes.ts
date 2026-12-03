@@ -147,6 +147,16 @@ function shapePolicy(row: {
 export const publicationTypePolicyRoutes: FastifyPluginAsync = async (app) => {
   const svc = new PublicationTypePolicyService(app.prisma)
 
+  // Migration 122 — structural parity with DocumentTypePolicy.
+  const parityFieldsSchema = {
+    guidelineKeys:       z.array(z.string().min(1).max(80)).optional(),
+    buildPlan:           z.unknown().nullable().optional(),
+    buildPlanSource:     z.unknown().nullable().optional(),
+    referenceStyle:      z.enum(['numbered', 'author_year']).optional(),
+    costEstimateEnabled: z.boolean().optional(),
+    costLimitEnabled:    z.boolean().optional(),
+  }
+
   const createSchema = z.object({
     docType:             z.string().min(1).max(80),
     smePrompt:           z.string().min(1).max(100_000),
@@ -156,6 +166,7 @@ export const publicationTypePolicyRoutes: FastifyPluginAsync = async (app) => {
     checklistTemplateId: z.string().nullable().optional(),
     guidelineKey:        z.string().nullable().optional(),
     requirements:        policyRequirementsSchema.optional(),
+    ...parityFieldsSchema,
   })
 
   const patchSchema = z.object({
@@ -166,6 +177,7 @@ export const publicationTypePolicyRoutes: FastifyPluginAsync = async (app) => {
     checklistTemplateId: z.string().nullable().optional(),
     guidelineKey:        z.string().nullable().optional(),
     requirements:        policyRequirementsSchema.optional(),
+    ...parityFieldsSchema,
   })
 
   function mapServiceError(err: unknown): { code: number; body: Record<string, unknown> } | null {

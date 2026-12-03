@@ -404,7 +404,7 @@ function Step1Type({
   cards, loading, error, selected, onSelect, templateCheck, templateChecking,
   pinnedGuideline, guidelineOverride, setGuidelineOverride,
 }: {
-  cards: Array<{ docType: string; label: string; guidelineKey: string | null; templateId: string | null; policyVersion: number; policyId: string; costLimitEnabled: boolean; requiresSubtype: boolean }>
+  cards: Array<{ docType: string; label: string; guidelineKey: string | null; guidelineKeys: string[]; templateId: string | null; policyVersion: number; policyId: string; costLimitEnabled: boolean; costEstimateEnabled: boolean; referenceStyle: string; requiresSubtype: boolean }>
   loading:  boolean
   error:    boolean
   selected: string | null
@@ -720,7 +720,7 @@ function Step5Ai({
   aiDraft: boolean; setAiDraft: (v: boolean) => void
   aiInstructions: string; setAiInstructions: (v: string) => void
   costEstimate: Awaited<ReturnType<typeof publicationsApi.costEstimate>> | undefined
-  card: { costLimitEnabled: boolean } | null
+  card: { costLimitEnabled: boolean; costEstimateEnabled: boolean } | null
   useBatchValidation: boolean | null
   setUseBatchValidation: (v: boolean | null) => void
   gppPreview: GppPreview
@@ -769,7 +769,7 @@ function Step5Ai({
         </p>
       </div>
 
-      {card?.costLimitEnabled && costEstimate?.enabled && (
+      {card?.costEstimateEnabled && costEstimate?.enabled && (
         <CostEstimateCard estimate={costEstimate} />
       )}
 

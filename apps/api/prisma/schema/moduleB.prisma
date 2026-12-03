@@ -516,6 +516,12 @@ model PublicationTypePolicy {
   templateId               String?                                          // PublicationTemplate.id (pin override)
   checklistTemplateId      String?                                          // PublicationChecklistTemplate.id (pin override)
   guidelineKey             String?                                          // CONSORT | STROBE | PRISMA | MOOSE | ICMJE_RECOMMENDATIONS | …
+  // Multi-value guideline pins (migration 122) — analogue of
+  // DocumentTypePolicy.ichFrameworkNames. Each entry is a known
+  // EQUATOR / ICMJE slug; empty array = resolver falls back to
+  // the single guidelineKey above. Publications that cite multiple
+  // (e.g. CONSORT + ICMJE for an RCT manuscript) list them here.
+  guidelineKeys            String[]  @default([]) @map("guideline_keys")
 
   // Legacy mirror fields — same role as DocumentTypePolicy.smePrompt /
   // bestPracticeDigest / sectionRules: fallback for documents created
@@ -528,6 +534,25 @@ model PublicationTypePolicy {
 
   // Author-input requirements (migration 101) — see /platform/policy-requirements.ts.
   requirements             Json      @default("{\"requireSources\": true, \"requireTemplate\": true, \"requirePurpose\": true}")
+
+  // ---- AI build plan (migration 122) ----
+  // Same shape + semantics as document_type_policies.build_plan — drafting
+  // order, section dependencies, fact-sheet opt-in, source-page budget.
+  // Imported from signed policy packages; never edited in-app.
+  // NULL = no plan (drafter uses default section ordering).
+  buildPlan                Json?     @map("build_plan")
+  buildPlanSource          Json?     @map("build_plan_source")
+
+  // Reference style for the References section builder (migration 122).
+  // 'numbered' (Vancouver) is the default — matches CW. Journals that
+  // use APA / Chicago can be flipped to 'author_year'.
+  referenceStyle           String    @default("numbered") @map("reference_style")
+
+  // Cost surfacing toggles on the New-Publication wizard (migration 122).
+  // Both OFF by default; admin flips per docType. Replaces the
+  // requirements.enforceCostLimit stand-in the wizard was reading.
+  costEstimateEnabled      Boolean   @default(false) @map("cost_estimate_enabled")
+  costLimitEnabled         Boolean   @default(false) @map("cost_limit_enabled")
 
   effectiveDate            DateTime  @default(now())
   retiredAt                DateTime?

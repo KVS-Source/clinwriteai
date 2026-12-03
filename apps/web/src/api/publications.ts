@@ -244,12 +244,15 @@ export const publicationsApi = {
     api.get<Array<{
       docType:          string
       label:            string
-      guidelineKey:     string | null
+      guidelineKey:     string | null                 // legacy single pin
+      guidelineKeys:    string[]                     // migration 122 — multi-value
       templateId:       string | null
       checklistTemplateId: string | null
       policyVersion:    number
       policyId:         string
       costLimitEnabled: boolean
+      costEstimateEnabled: boolean                   // migration 122
+      referenceStyle:   string                       // 'numbered' | 'author_year'
       requiresSubtype:  boolean
     }>>('/publications/type-cards'),
 

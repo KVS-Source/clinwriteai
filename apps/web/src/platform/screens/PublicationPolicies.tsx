@@ -120,6 +120,7 @@ export function PublicationPolicies() {
     qc.invalidateQueries({ queryKey: ['publication-best-practice-records-approved'] })
     qc.invalidateQueries({ queryKey: ['publication-ai-prompt-versions'] })
     qc.invalidateQueries({ queryKey: ['publication-bp-versions'] })
+    qc.invalidateQueries({ queryKey: ['publication-type-policy-versions'] })
   }
 
   const loading = policiesQ.isLoading || promptsQ.isLoading || bpQ.isLoading
@@ -593,6 +594,10 @@ function AssociationsPanel({
       </section>
 
       <PubBuildPlanCard plan={policy.buildPlan ?? null} source={policy.buildPlanSource ?? null} />
+
+      <PubExtractSectionRulesCard docType={policy.docType} smePrompt={policy.smePrompt} aiReady={aiReady} />
+
+      <PubPolicyVersionsPanel docType={policy.docType} currentVersion={policy.version} />
 
       <footer className="mt-2 flex items-center justify-between border-t border-slate-200 pt-3">
         <p className="font-mono text-[10px] text-slate-400">
@@ -1102,6 +1107,163 @@ function PubBuildPlanCard({ plan, source }: { plan: unknown; source: unknown }) 
             {JSON.stringify(plan, null, 2)}
           </pre>
         </>
+      )}
+    </section>
+  )
+}
+
+/** Non-destructive AI extract — hands the SME prompt to Claude and
+ *  previews the parsed cross-cutting + per-section rules. The admin
+ *  copy-pastes into the editors in each own tab; nothing auto-writes. */
+function PubExtractSectionRulesCard({
+  docType, smePrompt, aiReady,
+}: {
+  docType:   string
+  smePrompt: string
+  aiReady:   boolean
+}) {
+  const [parsed, setParsed] = useState<{
+    crossCuttingRules: Array<{ severity: 'must' | 'should' | 'nice'; text: string }>
+    sectionRules:      Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
+    summary:           string
+  } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const extract = useMutation({
+    mutationFn: () => platformApi.extractPublicationSectionRules(docType),
+    onSuccess: (res) => {
+      setError(null)
+      const ruleTotal  = res.ruleCount
+      const crossTotal = res.crossCuttingCount
+      setParsed({
+        crossCuttingRules: res.crossCuttingRules,
+        sectionRules:      res.sectionRules,
+        summary: (ruleTotal === 0 && crossTotal === 0)
+          ? 'AI found no actionable rules — both buckets are empty.'
+          : `AI parsed ${crossTotal} general + ${ruleTotal} per-section rule${ruleTotal === 1 ? '' : 's'} across ${res.sectionCount} section${res.sectionCount === 1 ? '' : 's'}.`,
+      })
+    },
+    onError: (err: unknown) => { setError(errMessage(err, 'Extract failed')); setParsed(null) },
+  })
+
+  const disabled = extract.isPending || !aiReady || !smePrompt.trim()
+  const disabledReason = !aiReady
+    ? 'AI is not set up — configure an AI engine first.'
+    : !smePrompt.trim()
+      ? 'This policy has no SME prompt yet — save one first.'
+      : undefined
+
+  return (
+    <section className="rounded-md border border-slate-200 bg-white p-3" data-section="extract-section-rules">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-[13px] font-semibold text-slate-900">Extract section rules from SME prompt</h3>
+          <p className="mt-1 text-[12px] text-slate-500">
+            Hand the current SME prompt to Claude and get back the per-section + cross-cutting rules it
+            can infer. Nothing is written — paste the parts you want into the AI Prompt + Section Rules
+            editors.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => extract.mutate()}
+          disabled={disabled}
+          title={disabledReason}
+          className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          data-action="pub-extract-section-rules"
+        >
+          {extract.isPending ? 'Extracting…' : 'Extract'}
+        </button>
+      </div>
+
+      {error && <p className="mt-2 text-[11px] text-rose-700">{error}</p>}
+
+      {parsed && (
+        <div className="mt-3 flex flex-col gap-2">
+          <p className="text-[11px] text-slate-600">{parsed.summary}</p>
+          {parsed.crossCuttingRules.length > 0 && (
+            <details className="rounded border border-slate-200 bg-slate-50 p-2 text-[11px]" open>
+              <summary className="cursor-pointer font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                Cross-cutting ({parsed.crossCuttingRules.length})
+              </summary>
+              <ul className="mt-1 flex flex-col gap-0.5 text-slate-800">
+                {parsed.crossCuttingRules.map((r, i) => (
+                  <li key={i}><span className="font-mono text-[10px] text-slate-500">[{r.severity.toUpperCase()}]</span> {r.text}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {Object.keys(parsed.sectionRules).length > 0 && (
+            <details className="rounded border border-slate-200 bg-slate-50 p-2 text-[11px]" open>
+              <summary className="cursor-pointer font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                Per-section ({Object.keys(parsed.sectionRules).length})
+              </summary>
+              <pre className="mt-1 max-h-72 overflow-auto rounded border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-800">
+                {JSON.stringify(parsed.sectionRules, null, 2)}
+              </pre>
+            </details>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Version-history panel — lists every version of the policy for this
+ *  docType with its effective / retired dates + supersededBy pointer.
+ *  Read-only; the Bump action is intentionally out of scope here (admins
+ *  bump by editing + hitting Save in the main panel). */
+function PubPolicyVersionsPanel({
+  docType, currentVersion,
+}: {
+  docType:        string
+  currentVersion: number
+}) {
+  const versionsQ = useQuery({
+    queryKey: ['publication-type-policy-versions', docType],
+    queryFn:  () => platformApi.listPublicationTypePolicyVersions(docType),
+  })
+  const versions = versionsQ.data?.versions ?? []
+
+  return (
+    <section className="rounded-md border border-slate-200 bg-white p-3" data-section="policy-versions">
+      <h3 className="text-[13px] font-semibold text-slate-900">Version history</h3>
+      <p className="mt-1 text-[12px] text-slate-500">
+        Every version of this policy — the current version (v{currentVersion}) sits on top. Older
+        versions are kept for audit replay: when a publication was signed, the rules in effect at that
+        version are what the auditor sees.
+      </p>
+      {versionsQ.isLoading && <p className="mt-2 text-[11px] text-slate-500">Loading…</p>}
+      {versionsQ.error && <p className="mt-2 text-[11px] text-rose-700">{errMessage(versionsQ.error, 'Could not load versions')}</p>}
+      {!versionsQ.isLoading && versions.length === 0 && (
+        <p className="mt-2 text-[11px] text-slate-500">No version history yet.</p>
+      )}
+      {versions.length > 0 && (
+        <ol className="mt-2 flex flex-col gap-1.5 text-[12px]">
+          {versions.map(v => (
+            <li
+              key={v.id}
+              className={`rounded border p-2 ${v.isCurrent ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}
+              data-policy-version={v.version}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] font-semibold text-slate-900">v{v.version}</span>
+                {v.isCurrent && <span className="rounded-full bg-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-emerald-900">current</span>}
+                {v.retiredAt && <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-slate-700">retired</span>}
+                <span className="font-mono text-[10px] text-slate-500">
+                  effective {new Date(v.effectiveDate).toLocaleDateString()} · by {v.updatedBy}
+                </span>
+              </div>
+              {(v.retireReason || v.supersededBy) && (
+                <p className="mt-1 text-[11px] text-slate-600">
+                  {v.retireReason && <>Retired: {v.retireReason}</>}
+                  {v.retireReason && v.supersededBy && ' · '}
+                  {v.supersededBy && <>Superseded by <span className="font-mono text-[10px]">{v.supersededBy}</span></>}
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   )

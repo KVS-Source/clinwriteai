@@ -621,6 +621,20 @@ export const platformApi = {
     api.patch<PublicationTypePolicy>(`/publication-type-policies/${encodeURIComponent(docType)}`, body),
   retirePublicationTypePolicy: (docType: string, reason: string) =>
     api.post<PublicationTypePolicy>(`/publication-type-policies/${encodeURIComponent(docType)}/retire`, { reason }),
+  // Migration 122 / C2 — version history + bump + AI-extract. Mirrors the
+  // DocumentTypePolicy surface (listVersions, bump, extractSectionRules).
+  listPublicationTypePolicyVersions: (docType: string) =>
+    api.get<{ versions: PublicationTypePolicy[] }>(`/publication-type-policies/${encodeURIComponent(docType)}/versions`),
+  bumpPublicationTypePolicy: (docType: string, body: PublicationTypePolicyBumpBody) =>
+    api.post<PublicationTypePolicy>(`/publication-type-policies/${encodeURIComponent(docType)}/bump`, body),
+  extractPublicationSectionRules: (docType: string) =>
+    api.post<{
+      crossCuttingRules: Array<{ severity: 'must' | 'should' | 'nice'; text: string }>
+      sectionRules:      Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
+      crossCuttingCount: number
+      sectionCount:      number
+      ruleCount:         number
+    }>(`/publication-type-policies/${encodeURIComponent(docType)}/extract-section-rules`, {}),
   /** Admin BP PDF upload — stores as a platform DocumentUpload and
    *  enqueues publications.distill_best_practice. Worker writes to a
    *  draft PublicationBestPracticeRecord; admin approves separately. */
@@ -1410,6 +1424,13 @@ export interface PublicationTypePolicyCreateBody {
 
 export type PublicationTypePolicyPatchBody = Omit<PublicationTypePolicyCreateBody, 'docType' | 'smePrompt'> & {
   smePrompt?: string
+}
+
+/** Bump a new version — the admin re-posts the full policy body + a
+ *  changeReason captured in the audit chain. Mirror of
+ *  DocumentTypePolicyBumpBody. */
+export type PublicationTypePolicyBumpBody = Omit<PublicationTypePolicyCreateBody, 'docType'> & {
+  changeReason: string
 }
 
 export interface PublicationAiPromptRecord {

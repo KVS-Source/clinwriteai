@@ -621,6 +621,18 @@ export const platformApi = {
     api.patch<PublicationTypePolicy>(`/publication-type-policies/${encodeURIComponent(docType)}`, body),
   retirePublicationTypePolicy: (docType: string, reason: string) =>
     api.post<PublicationTypePolicy>(`/publication-type-policies/${encodeURIComponent(docType)}/retire`, { reason }),
+
+  // Unified templates (migration 124, 2026-12-03). One CRUD surface + one
+  // parse-file endpoint for every module. The five legacy per-module
+  // template routes stay mounted during the one-release deprecation window.
+  listUnifiedTemplates: (filters?: { moduleKey?: ModuleKey; docType?: string; includeRetired?: boolean }) => {
+    const qs = new URLSearchParams()
+    if (filters?.moduleKey)             qs.set('moduleKey', filters.moduleKey)
+    if (filters?.docType)               qs.set('docType', filters.docType)
+    if (filters?.includeRetired)        qs.set('includeRetired', '1')
+    const q = qs.toString()
+    return api.get<{ templates: UnifiedTemplate[] }>(`/templates${q ? `?${q}` : ''}`)
+  },
   // Migration 122 / C2 — version history + bump + AI-extract. Mirrors the
   // DocumentTypePolicy surface (listVersions, bump, extractSectionRules).
   listPublicationTypePolicyVersions: (docType: string) =>
@@ -1372,6 +1384,30 @@ export interface BestPracticePatchBody {
 // --- Publication (Module B) policy stack — Phase M-B.1 (migration 75) ---
 // Mirror shapes of DocumentTypePolicy / AiPromptRecord / BestPracticeRecord
 // scoped to publication doctypes. Admin tab lives at
+// Unified templates (migration 124, 2026-12-03). One row shape for every
+// module's template; moduleKey discriminates and moduleSpecific carries
+// per-module extras (framework / requiredSourceCategories / spec for A;
+// empty for B/C/D/E today).
+export type ModuleKey = 'A' | 'B' | 'C' | 'D' | 'E'
+export interface UnifiedTemplate {
+  id:             string
+  moduleKey:      ModuleKey
+  docType:        string
+  label:          string
+  description:    string
+  sections:       unknown
+  version:        number
+  isCurrent:      boolean
+  supersededBy:   string | null
+  retiredAt:      string | null
+  retiredBy:      string | null
+  moduleSpecific: Record<string, unknown>
+  createdBy:      string
+  updatedBy:      string
+  createdAt:      string
+  updatedAt:      string
+}
+
 // /master-library/publication-policies.
 export interface PublicationTypePolicy {
   id:                   string

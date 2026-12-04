@@ -258,14 +258,49 @@ function SignedPanel({ record }: { record: ChainRecord }) {
   )
 }
 
-function PendingPanel({ record, previous, state, waitingOn }: { record: ChainRecord; previous?: ChainRecord; state: 'awaiting' | 'queued'; waitingOn?: string }) {
+// Signed as work finishes, nobody signs on this page except through the step that finishes their work: where each
+// role signs, and (for the signed-in user's own row) the button that takes them there.
+const SIGNS_WHERE_KEY: Partial<Record<ChainRecord['meaning'], string>> = {
+  authored: 'page.e_signature.signs_where_authored',
+  reviewed: 'page.e_signature.signs_where_reviewed',
+  approved: 'page.e_signature.signs_where_approved',
+}
+const GO_SIGN_KEY: Partial<Record<ChainRecord['meaning'], string>> = {
+  authored: 'page.e_signature.go_sign_editor',
+  reviewed: 'page.e_signature.go_sign_reviewer_view',
+  approved: 'page.e_signature.approver_use_approve_cta',
+}
+
+function PendingPanel({ record, previous, state, waitingOn, workflow, onGoSign }: {
+  record: ChainRecord; previous?: ChainRecord; state: 'awaiting' | 'queued'; waitingOn?: string
+  /** Signed as work finishes: say where this person signs. */
+  workflow?: boolean
+  /** The signed-in user's own row: go to where they sign. */
+  onGoSign?: () => void
+}) {
   const { t } = useTranslation()
+  const whereKey = workflow ? SIGNS_WHERE_KEY[record.meaning] : undefined
+  const goKey = GO_SIGN_KEY[record.meaning]
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-lg border border-slate-200 p-3 pl-3.5" style={{ backgroundColor: '#F8FAFC' }}>
         <MonoLabel>{t('page.e_signature.meaning_required_label')}</MonoLabel>
         <p className="mt-1 text-[13px] leading-relaxed text-slate-900">{t(MEANING_KEY[record.meaning])}</p>
       </div>
+      {whereKey && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 pl-3.5" data-signs-where={record.meaning}>
+          <MonoLabel color="#1D4ED8">{t('page.e_signature.signs_where_label')}</MonoLabel>
+          <p className="mt-1 text-[12px] leading-relaxed text-slate-900">{t(whereKey, { name: record.signerName })}</p>
+          {onGoSign && goKey && (
+            <button
+              type="button"
+              onClick={onGoSign}
+              className="mt-3 rounded-md bg-blue-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-blue-700"
+              data-action="go-sign"
+            >{t(goKey)}</button>
+          )}
+        </div>
+      )}
       <div>
         <MonoLabel>{t('page.e_signature.pending_label')}</MonoLabel>
         <div className="mt-1.5">
@@ -885,7 +920,16 @@ export function ESignature() {
               {selectedState === 'signed' && <SignedPanel record={selected} />}
               {selectedState === 'returned' && <ReturnedPanel record={selected} />}
               {(selectedState === 'awaiting' || selectedState === 'queued') && (
-                <PendingPanel record={selected} previous={records[selectedIndex! - 1]} state={selectedState} waitingOn={groupedWaitingOn(chain.chainType, records, selected)} />
+                <PendingPanel
+                  record={selected} previous={records[selectedIndex! - 1]} state={selectedState}
+                  waitingOn={groupedWaitingOn(chain.chainType, records, selected)}
+                  workflow={workflow}
+                  // The signed-in user's own row: Authors sign in the Editor, Reviewers in the Reviewer View, and
+                  // Approvers in the Approver View (the same page as the Reviewer View, shown to an Approver).
+                  onGoSign={workflow && selected.signerId === me?.id
+                    ? () => navigate(selected.meaning === 'authored' ? `/projects/${projectId}/clinical-writing/documents/${documentId}` : approverViewPath)
+                    : undefined}
+                />
               )}
               {selectedState === 'you' && approveInApproverView && (
                 <div className="rounded-lg border border-green-200 bg-green-50 p-3.5" data-approver-use-approve-and-sign>

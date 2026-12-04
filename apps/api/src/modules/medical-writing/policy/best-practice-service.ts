@@ -4,6 +4,9 @@
 // (med_content.distill_best_practice) upserts drafts here.
 
 import type { PrismaClient, Prisma } from '@prisma/client'
+import { mirrorBestPracticeRow, safeMirror } from '../../platform/policy-sync/mirror.js'
+
+const noopLog = { warn(_obj: object, _msg: string): void { /* intentional */ } }
 
 export type MedContentBestPracticeStatus = 'draft' | 'approved' | 'retired'
 
@@ -33,7 +36,40 @@ export interface MedContentBpDistillUpsertInput {
 }
 
 export class MedContentBestPracticeService {
+  private log: { warn(obj: object, msg: string): void } = noopLog
   constructor(private readonly prisma: PrismaClient) {}
+
+  setLogger(log: { warn(obj: object, msg: string): void }): void {
+    this.log = log
+  }
+
+  private async mirrorRow(row: Awaited<ReturnType<PrismaClient['medContentBestPracticeRecord']['create']>>): Promise<void> {
+    const r = row as unknown as Record<string, unknown>
+    await safeMirror(
+      () => mirrorBestPracticeRow(this.prisma, 'C', {
+        id:             String(r.id),
+        docType:        String(r.docType),
+        version:        Number(r.version),
+        status:         String(r.status),
+        digest:         r.digest ?? { principles: [] },
+        sourcePdfId:    (r.sourcePdfId as string | null) ?? null,
+        distilledAt:    (r.distilledAt as Date | null) ?? null,
+        distilledModel: (r.distilledModel as string | null) ?? null,
+        supersededBy:   (r.supersededBy as string | null) ?? null,
+        effectiveDate:  (r.effectiveDate as Date | null) ?? null,
+        retiredAt:      (r.retiredAt as Date | null) ?? null,
+        retireReason:   (r.retireReason as string | null) ?? null,
+        approvedBy:     (r.approvedBy as string | null) ?? null,
+        approvedAt:     (r.approvedAt as Date | null) ?? null,
+        createdBy:      String(r.createdBy),
+        updatedBy:      String(r.updatedBy),
+        createdAt:      r.createdAt as Date,
+        updatedAt:      r.updatedAt as Date,
+      }),
+      this.log,
+      { service: 'MedContentBestPracticeService', bpId: String(r.id), moduleKey: 'C' },
+    )
+  }
 
   async getApproved(docType: string) {
     return this.prisma.medContentBestPracticeRecord.findFirst({
@@ -64,15 +100,17 @@ export class MedContentBestPracticeService {
     const row = await this.prisma.medContentBestPracticeRecord.findUnique({ where: { id } })
     if (!row) throw new MedContentBpServiceError('not_found', `MedContentBestPracticeRecord ${id} not found.`)
     if (row.status !== 'draft') {
-      throw new MedContentBpServiceError('not_a_draft', `Row is '${row.status}' and immutable.`)
+      throw new MedContentBpServiceError('not_a_draft', `Row is '${row.status}' and immutable. Start a new draft to change the digest.`)
     }
-    return this.prisma.medContentBestPracticeRecord.update({
+    const updated = await this.prisma.medContentBestPracticeRecord.update({
       where: { id },
       data:  {
         ...(input.digest !== undefined && { digest: input.digest as unknown as Prisma.InputJsonValue }),
         updatedBy: actorId,
       },
     })
+    await this.mirrorRow(updated)
+    return updated
   }
 
   async approve(id: string, actorId: string) {
@@ -81,24 +119,24 @@ export class MedContentBestPracticeService {
     if (row.status !== 'draft') {
       throw new MedContentBpServiceError('not_a_draft', `Only drafts can be approved (this row is '${row.status}').`)
     }
-    return this.prisma.$transaction(async (tx) => {
+    const { approved, previouslyApproved } = await this.prisma.$transaction(async (tx) => {
       const now = new Date()
       const previous = await tx.medContentBestPracticeRecord.findFirst({
         where: { docType: row.docType, status: 'approved' },
       })
-      if (previous) {
-        await tx.medContentBestPracticeRecord.update({
-          where: { id: previous.id },
-          data: {
-            status:       'retired',
-            retiredAt:    now,
-            retireReason: 'superseded',
-            supersededBy: row.id,
-            updatedBy:    actorId,
-          },
-        })
-      }
-      return tx.medContentBestPracticeRecord.update({
+      const previouslyApproved = previous
+        ? await tx.medContentBestPracticeRecord.update({
+            where: { id: previous.id },
+            data: {
+              status:       'retired',
+              retiredAt:    now,
+              retireReason: 'superseded',
+              supersededBy: row.id,
+              updatedBy:    actorId,
+            },
+          })
+        : null
+      const approved = await tx.medContentBestPracticeRecord.update({
         where: { id: row.id },
         data: {
           status:        'approved',
@@ -108,7 +146,11 @@ export class MedContentBestPracticeService {
           updatedBy:     actorId,
         },
       })
+      return { approved, previouslyApproved }
     })
+    await this.mirrorRow(approved)
+    if (previouslyApproved) await this.mirrorRow(previouslyApproved)
+    return approved
   }
 
   async retire(id: string, reason: string, actorId: string) {
@@ -117,7 +159,7 @@ export class MedContentBestPracticeService {
     if (row.status === 'retired') {
       throw new MedContentBpServiceError('already_retired', 'Row is already retired.')
     }
-    return this.prisma.medContentBestPracticeRecord.update({
+    const updated = await this.prisma.medContentBestPracticeRecord.update({
       where: { id },
       data: {
         status:       'retired',
@@ -126,6 +168,8 @@ export class MedContentBestPracticeService {
         updatedBy:    actorId,
       },
     })
+    await this.mirrorRow(updated)
+    return updated
   }
 
   async upsertDraftFromDistillation(input: MedContentBpDistillUpsertInput) {
@@ -135,7 +179,7 @@ export class MedContentBestPracticeService {
     })
     const now = new Date()
     if (existingDraft) {
-      return this.prisma.medContentBestPracticeRecord.update({
+      const updated = await this.prisma.medContentBestPracticeRecord.update({
         where: { id: existingDraft.id },
         data: {
           digest:         input.digest as unknown as Prisma.InputJsonValue,
@@ -145,6 +189,8 @@ export class MedContentBestPracticeService {
           updatedBy:      input.actorId,
         },
       })
+      await this.mirrorRow(updated)
+      return updated
     }
     const last = await this.prisma.medContentBestPracticeRecord.findFirst({
       where:   { docType },
@@ -152,7 +198,7 @@ export class MedContentBestPracticeService {
       select:  { version: true },
     })
     const nextVersion = (last?.version ?? 0) + 1
-    return this.prisma.medContentBestPracticeRecord.create({
+    const created = await this.prisma.medContentBestPracticeRecord.create({
       data: {
         docType,
         version:        nextVersion,
@@ -165,6 +211,8 @@ export class MedContentBestPracticeService {
         updatedBy:      input.actorId,
       },
     })
+    await this.mirrorRow(created)
+    return created
   }
 }
 

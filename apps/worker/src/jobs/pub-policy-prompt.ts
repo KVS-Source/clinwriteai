@@ -46,23 +46,28 @@ export interface PubPolicyRowForAi {
 }
 
 interface PrismaLike {
-  publicationTypePolicy: {
+  // Unified read surface (migration 126 cutover, 2026-12-04). Legacy
+  // tables stay dual-written one release; readers moved here.
+  policy: {
     findFirst(args: {
-      where: { docType: string; version?: number; isCurrent?: boolean; retiredAt?: null }
+      where: { moduleKey: 'B'; docType: string; version?: number; isCurrent?: boolean; retiredAt?: null }
       orderBy?: { version?: 'desc' | 'asc' }
     }): Promise<unknown>
+    findUnique(args: {
+      where: { moduleKey_docType_version: { moduleKey: 'B'; docType: string; version: number } }
+    }): Promise<unknown>
   }
-  publicationAiPromptRecord: {
+  aiPrompt: {
     findUnique(args: { where: { id: string } }): Promise<unknown>
     findFirst(args: {
-      where: { docType: string; status: 'approved' }
+      where: { moduleKey: 'B'; docType: string; status: 'approved' }
       orderBy: { version: 'desc' }
     }): Promise<unknown>
   }
-  publicationBestPracticeRecord: {
+  bestPractice: {
     findUnique(args: { where: { id: string } }): Promise<unknown>
     findFirst(args: {
-      where: { docType: string; status: 'approved' }
+      where: { moduleKey: 'B'; docType: string; status: 'approved' }
       orderBy: { version: 'desc' }
     }): Promise<unknown>
   }
@@ -99,44 +104,47 @@ export async function resolvePubPolicyForPublication(
   const docType = args.docType.replace(/-/g, '_')
 
   const promptRaw = args.publicationAiPromptRecordId
-    ? await prisma.publicationAiPromptRecord.findUnique({
+    ? await prisma.aiPrompt.findUnique({
         where: { id: args.publicationAiPromptRecordId },
       })
-    : await prisma.publicationAiPromptRecord.findFirst({
-        where:   { docType, status: 'approved' },
+    : await prisma.aiPrompt.findFirst({
+        where:   { moduleKey: 'B', docType, status: 'approved' },
         orderBy: { version: 'desc' },
       })
   const promptRow = promptRaw ? (promptRaw as Record<string, unknown>) : null
 
   const bpRaw = args.publicationBestPracticeRecordId
-    ? await prisma.publicationBestPracticeRecord.findUnique({
+    ? await prisma.bestPractice.findUnique({
         where: { id: args.publicationBestPracticeRecordId },
       })
-    : await prisma.publicationBestPracticeRecord.findFirst({
-        where:   { docType, status: 'approved' },
+    : await prisma.bestPractice.findFirst({
+        where:   { moduleKey: 'B', docType, status: 'approved' },
         orderBy: { version: 'desc' },
       })
   const bpRow = bpRaw ? (bpRaw as Record<string, unknown>) : null
 
   const policyRaw = args.pubTypePolicyVersionAtCreate !== null
-    ? await prisma.publicationTypePolicy.findFirst({
-        where: { docType, version: args.pubTypePolicyVersionAtCreate },
+    ? await prisma.policy.findUnique({
+        where: { moduleKey_docType_version: { moduleKey: 'B', docType, version: args.pubTypePolicyVersionAtCreate } },
       })
-    : await prisma.publicationTypePolicy.findFirst({
-        where: { docType, isCurrent: true, retiredAt: null },
+    : await prisma.policy.findFirst({
+        where: { moduleKey: 'B', docType, isCurrent: true, retiredAt: null },
       })
   const policyRow = policyRaw ? (policyRaw as Record<string, unknown>) : null
 
   if (!promptRow && !bpRow && !policyRow) return null
 
   const digestSource = (bpRow?.digest ?? policyRow?.bestPracticeDigest) as PubPolicyDigest | undefined
-  const refStyleRaw = policyRow?.referenceStyle
+  // moduleSpecific JSONB on unified policies holds the SW-specific fields.
+  const ms = (policyRow?.moduleSpecific as Record<string, unknown> | undefined) ?? {}
+  const refStyleRaw = ms.referenceStyle
   const referenceStyle: 'numbered' | 'author_year' =
     refStyleRaw === 'author_year' ? 'author_year' : 'numbered'
-  const guidelineKeysRaw = policyRow?.guidelineKeys
+  const guidelineKeysRaw = ms.guidelineKeys
   const guidelineKeys = Array.isArray(guidelineKeysRaw)
     ? guidelineKeysRaw.filter((k): k is string => typeof k === 'string' && k.length > 0)
     : []
+  const guidelineKey = typeof ms.guidelineKey === 'string' ? ms.guidelineKey : null
   return {
     id:                 String(promptRow?.id        ?? policyRow?.id        ?? bpRow!.id),
     docType:            String(promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType),
@@ -144,7 +152,7 @@ export async function resolvePubPolicyForPublication(
     smePrompt:          String(promptRow?.smePrompt ?? policyRow?.smePrompt ?? ''),
     bestPracticeDigest: digestSource                                     ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as PubPolicySectionRules) ?? {},
-    guidelineKey:       policyRow?.guidelineKey ? String(policyRow.guidelineKey) : null,
+    guidelineKey,
     guidelineKeys,
     referenceStyle,
   }

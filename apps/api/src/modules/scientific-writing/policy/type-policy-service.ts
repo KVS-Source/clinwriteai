@@ -12,6 +12,22 @@ import type { PrismaClient } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import type { PolicyRequirements } from '../../platform/policy-requirements.js'
 import { DEFAULT_POLICY_REQUIREMENTS } from '../../platform/policy-requirements.js'
+import { mirrorPolicyRow, safeMirror } from '../../platform/policy-sync/mirror.js'
+
+const noopLog = { warn(_obj: object, _msg: string): void { /* intentional */ } }
+
+/** Build the Module-B moduleSpecific JSONB payload from a legacy row. */
+function mkModuleSpecificB(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    guidelineKey:        (row.guidelineKey        as string | null) ?? null,
+    guidelineKeys:       (row.guidelineKeys       as string[] | undefined) ?? [],
+    buildPlan:           row.buildPlan            ?? null,
+    buildPlanSource:     row.buildPlanSource      ?? null,
+    referenceStyle:      (row.referenceStyle      as string | undefined) ?? 'numbered',
+    costEstimateEnabled: (row.costEstimateEnabled as boolean | undefined) ?? false,
+    costLimitEnabled:    (row.costLimitEnabled    as boolean | undefined) ?? false,
+  }
+}
 
 export interface PublicationTypePolicyEditableFields {
   smePrompt?:           string
@@ -45,7 +61,43 @@ export interface PublicationTypePolicyBumpBody extends PublicationTypePolicyEdit
 }
 
 export class PublicationTypePolicyService {
+  private log: { warn(obj: object, msg: string): void } = noopLog
   constructor(private readonly prisma: PrismaClient) {}
+
+  /** Inject a log for mirror-write failures. Non-fatal when unset (tests). */
+  setLogger(log: { warn(obj: object, msg: string): void }): void {
+    this.log = log
+  }
+
+  private async mirrorRow(row: Awaited<ReturnType<PrismaClient['publicationTypePolicy']['create']>>): Promise<void> {
+    const r = row as unknown as Record<string, unknown>
+    await safeMirror(
+      () => mirrorPolicyRow(this.prisma, 'B', {
+        id:                   String(r.id),
+        docType:              String(r.docType),
+        version:              Number(r.version),
+        isCurrent:            Boolean(r.isCurrent),
+        templateId:           (r.templateId as string | null) ?? null,
+        checklistTemplateId:  (r.checklistTemplateId as string | null) ?? null,
+        smePrompt:            String(r.smePrompt ?? ''),
+        bestPracticeDigest:   r.bestPracticeDigest ?? { principles: [] },
+        sectionRules:         r.sectionRules ?? {},
+        requirements:         r.requirements ?? DEFAULT_POLICY_REQUIREMENTS,
+        effectiveDate:        r.effectiveDate as Date,
+        retiredAt:            (r.retiredAt as Date | null) ?? null,
+        retiredBy:            (r.retiredBy as string | null) ?? null,
+        retireReason:         (r.retireReason as string | null) ?? null,
+        supersededBy:         (r.supersededBy as string | null) ?? null,
+        createdBy:            String(r.createdBy),
+        updatedBy:            (r.updatedBy as string | null) ?? String(r.createdBy),
+        createdAt:            r.createdAt as Date,
+        updatedAt:            r.updatedAt as Date,
+        moduleSpecific:       mkModuleSpecificB(r),
+      }),
+      this.log,
+      { service: 'PublicationTypePolicyService', policyId: String(r.id), moduleKey: 'B' },
+    )
+  }
 
   async listAll() {
     return this.prisma.publicationTypePolicy.findMany({
@@ -90,7 +142,7 @@ export class PublicationTypePolicyService {
         `A current policy already exists for '${docType}' (version ${existing.version}). Bump a new version instead.`,
       )
     }
-    return this.prisma.publicationTypePolicy.create({
+    const row = await this.prisma.publicationTypePolicy.create({
       data: {
         docType,
         version:            1,
@@ -112,13 +164,15 @@ export class PublicationTypePolicyService {
         updatedBy: actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 
   async update(docType: string, input: PublicationTypePolicyEditableFields, actorId: string) {
     const normalised = docType.replace(/-/g, '_')
     const current = await this.getCurrent(normalised)
     if (!current) throw new PublicationTypePolicyServiceError('not_found', `No current policy for '${normalised}'.`)
-    return this.prisma.publicationTypePolicy.update({
+    const row = await this.prisma.publicationTypePolicy.update({
       where: { id: current.id },
       data: {
         ...(input.smePrompt           !== undefined && { smePrompt:           input.smePrompt }),
@@ -138,6 +192,8 @@ export class PublicationTypePolicyService {
         updatedBy: actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 
   /** Bump a new version. Atomically flips the current row to
@@ -154,7 +210,7 @@ export class PublicationTypePolicyService {
         `No current policy for '${normalised}'. Use create() first.`,
       )
     }
-    return this.prisma.$transaction(async (tx) => {
+    const { next, retired } = await this.prisma.$transaction(async (tx) => {
       const next = await tx.publicationTypePolicy.create({
         data: {
           docType:             normalised,
@@ -185,19 +241,22 @@ export class PublicationTypePolicyService {
           updatedBy:           actorId,
         },
       })
-      await tx.publicationTypePolicy.update({
+      const retired = await tx.publicationTypePolicy.update({
         where: { id: current.id },
         data:  { isCurrent: false, supersededBy: next.id, updatedBy: actorId },
       })
-      return next
+      return { next, retired }
     })
+    await this.mirrorRow(next)
+    await this.mirrorRow(retired)
+    return next
   }
 
   async retire(docType: string, reason: string, actorId: string) {
     const normalised = docType.replace(/-/g, '_')
     const current = await this.getCurrent(normalised)
     if (!current) throw new PublicationTypePolicyServiceError('not_found', `No current policy for '${normalised}'.`)
-    return this.prisma.publicationTypePolicy.update({
+    const row = await this.prisma.publicationTypePolicy.update({
       where: { id: current.id },
       data: {
         isCurrent:    false,
@@ -207,6 +266,8 @@ export class PublicationTypePolicyService {
         updatedBy:    actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 }
 

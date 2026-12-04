@@ -19,9 +19,77 @@ import { defaultPlaceholderSmePrompt, DEFAULT_POLICY_REQUIREMENTS } from './sche
 import type {
   BestPracticeDigest, CreatePolicyInput, SectionRules, UpdatePolicyInput, BumpVersionInput,
 } from './schema.js'
+import { mirrorPolicyRow, safeMirror } from '../policy-sync/mirror.js'
+
+// Minimal logger fallback the service uses when a mirror write fails.
+// Fastify / worker callers can replace it via setLogger() — tests just
+// swallow. Keeps the mirror non-fatal without threading a log parameter
+// through every mutation method's public signature.
+const noopLog = { warn(_obj: object, _msg: string): void { /* intentional */ } }
+
+/** Build the Module-A moduleSpecific JSONB payload from a legacy row. */
+function mkModuleSpecificA(row: {
+  ichFramework?: string | null
+  ichFrameworkNames?: string[]
+  buildPlan?: unknown
+  buildPlanSource?: unknown
+  referenceStyle?: string | null
+  costEstimateEnabled?: boolean
+  costLimitEnabled?: boolean
+}): Record<string, unknown> {
+  return {
+    ichFramework:        row.ichFramework        ?? null,
+    ichFrameworkNames:   row.ichFrameworkNames   ?? [],
+    buildPlan:           row.buildPlan           ?? null,
+    buildPlanSource:     row.buildPlanSource     ?? null,
+    referenceStyle:      row.referenceStyle      ?? 'numbered',
+    costEstimateEnabled: row.costEstimateEnabled ?? false,
+    costLimitEnabled:    row.costLimitEnabled    ?? false,
+  }
+}
 
 export class DocumentTypePolicyService {
+  private log: { warn(obj: object, msg: string): void } = noopLog
   constructor(private readonly prisma: PrismaClient) {}
+
+  /** Inject a pino / Fastify log so mirror failures surface in prod
+   *  observability. Falls back to no-op when not set (tests). */
+  setLogger(log: { warn(obj: object, msg: string): void }): void {
+    this.log = log
+  }
+
+  /** Mirror a freshly-written DocumentTypePolicy row into the unified
+   *  `policies` table. Non-fatal — if the mirror throws, the legacy row
+   *  is the authoritative write; a reconciliation job can catch the gap. */
+  private async mirrorRow(row: Awaited<ReturnType<PrismaClient['documentTypePolicy']['create']>>): Promise<void> {
+    const r = row as unknown as Record<string, unknown>
+    await safeMirror(
+      () => mirrorPolicyRow(this.prisma, 'A', {
+        id:                   String(r.id),
+        docType:              String(r.docType),
+        version:              Number(r.version),
+        isCurrent:            Boolean(r.isCurrent),
+        templateId:           (r.templateId as string | null) ?? null,
+        checklistTemplateId:  (r.checklistTemplateId as string | null) ?? null,
+        smePrompt:            String(r.smePrompt ?? ''),
+        bestPracticeDigest:   r.bestPracticeDigest ?? { principles: [] },
+        sectionRules:         r.sectionRules ?? {},
+        requirements:         r.requirements ?? DEFAULT_POLICY_REQUIREMENTS,
+        effectiveDate:        r.effectiveDate as Date,
+        retiredAt:            (r.retiredAt as Date | null) ?? null,
+        retiredBy:            (r.retiredBy as string | null) ?? null,
+        retireReason:         (r.retireReason as string | null) ?? null,
+        supersededBy:         (r.supersededBy as string | null) ?? null,
+        createdBy:            String(r.createdBy),
+        updatedBy:            (r.updatedBy as string | null) ?? String(r.createdBy),
+        createdAt:            r.createdAt as Date,
+        updatedAt:            r.updatedAt as Date,
+        moduleSpecific:       mkModuleSpecificA(r as never),
+      }),
+      this.log,
+      { service: 'DocumentTypePolicyService', policyId: String(r.id), moduleKey: 'A' },
+    )
+  }
 
   // ---------------------------------------------------------------- reads
 
@@ -71,7 +139,7 @@ export class DocumentTypePolicyService {
       throw new PolicyServiceError('already_exists', `A current policy already exists for docType '${input.docType}' (version ${existing.version}). Use bumpVersion.`)
     }
     const smePrompt = input.smePrompt?.trim() || defaultPlaceholderSmePrompt(input.docType)
-    return this.prisma.documentTypePolicy.create({
+    const row = await this.prisma.documentTypePolicy.create({
       data: {
         docType:             input.docType,
         version:             1,
@@ -90,6 +158,8 @@ export class DocumentTypePolicyService {
         updatedBy:           actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 
   /** Bump a new version. Atomically flips the old row to isCurrent=false +
@@ -99,7 +169,7 @@ export class DocumentTypePolicyService {
     if (!current) {
       throw new PolicyServiceError('no_current_policy', `No current policy for docType '${docType}'. Use create() first.`)
     }
-    return this.prisma.$transaction(async (tx) => {
+    const { next, retired } = await this.prisma.$transaction(async (tx) => {
       const next = await tx.documentTypePolicy.create({
         data: {
           docType,
@@ -121,12 +191,15 @@ export class DocumentTypePolicyService {
           updatedBy:           actorId,
         },
       })
-      await tx.documentTypePolicy.update({
+      const retired = await tx.documentTypePolicy.update({
         where: { id: current.id },
         data:  { isCurrent: false, supersededBy: next.id },
       })
-      return next
+      return { next, retired }
     })
+    await this.mirrorRow(next)
+    await this.mirrorRow(retired)
+    return next
   }
 
   /**
@@ -134,11 +207,11 @@ export class DocumentTypePolicyService {
    * doc type, the first version is created with the defaults, so a plan can arrive before anyone writes a policy.
    */
   async newVersionWithPlan(docType: string, buildPlan: object, buildPlanSource: object, actorId: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const { next, retired } = await this.prisma.$transaction(async (tx) => {
       const current = await tx.documentTypePolicy.findFirst({ where: { docType, isCurrent: true, retiredAt: null } })
       if (!current) {
         const last = await tx.documentTypePolicy.findFirst({ where: { docType }, orderBy: { version: 'desc' }, select: { version: true } })
-        return tx.documentTypePolicy.create({
+        const firstVersion = await tx.documentTypePolicy.create({
           data: {
             docType,
             version:      (last?.version ?? 0) + 1,
@@ -151,6 +224,7 @@ export class DocumentTypePolicyService {
             updatedBy:    actorId,
           },
         })
+        return { next: firstVersion, retired: null }
       }
       const next = await tx.documentTypePolicy.create({
         data: {
@@ -173,9 +247,15 @@ export class DocumentTypePolicyService {
           updatedBy:           actorId,
         },
       })
-      await tx.documentTypePolicy.update({ where: { id: current.id }, data: { isCurrent: false, supersededBy: next.id } })
-      return next
+      const retired = await tx.documentTypePolicy.update({
+        where: { id: current.id },
+        data: { isCurrent: false, supersededBy: next.id },
+      })
+      return { next, retired }
     })
+    await this.mirrorRow(next)
+    if (retired) await this.mirrorRow(retired)
+    return next
   }
 
   /** In-place edit of the current version. Fails 409 if any Document
@@ -196,7 +276,7 @@ export class DocumentTypePolicyService {
       if (keys.length > 0 && keys.every(k => SETTING_KEYS.has(k))) return this.nextVersionWith(current, input, actorId)
       throw new PolicyServiceError('version_in_use', `Policy version ${current.version} has been pinned by ${usedCount} document(s). Use bumpVersion to create a new editable version.`)
     }
-    return this.prisma.documentTypePolicy.update({
+    const row = await this.prisma.documentTypePolicy.update({
       where: { id: current.id },
       data: {
         ...(input.smePrompt           !== undefined && { smePrompt: input.smePrompt }),
@@ -212,6 +292,8 @@ export class DocumentTypePolicyService {
         updatedBy: actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 
   /** The current version with these settings changed, as a new current version (updateCurrent on a used version). */
@@ -220,7 +302,7 @@ export class DocumentTypePolicyService {
     input: UpdatePolicyInput,
     actorId: string,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const { next, retired } = await this.prisma.$transaction(async (tx) => {
       const next = await tx.documentTypePolicy.create({
         data: {
           docType:             current.docType,
@@ -242,9 +324,15 @@ export class DocumentTypePolicyService {
           updatedBy:           actorId,
         },
       })
-      await tx.documentTypePolicy.update({ where: { id: current.id }, data: { isCurrent: false, supersededBy: next.id } })
-      return next
+      const retired = await tx.documentTypePolicy.update({
+        where: { id: current.id },
+        data: { isCurrent: false, supersededBy: next.id },
+      })
+      return { next, retired }
     })
+    await this.mirrorRow(next)
+    await this.mirrorRow(retired)
+    return next
   }
 
   /** Retire the current policy. isCurrent flips to false; retiredAt +
@@ -255,7 +343,7 @@ export class DocumentTypePolicyService {
     if (!current) {
       throw new PolicyServiceError('no_current_policy', `No current policy for docType '${docType}'.`)
     }
-    return this.prisma.documentTypePolicy.update({
+    const row = await this.prisma.documentTypePolicy.update({
       where: { id: current.id },
       data: {
         isCurrent:    false,
@@ -265,6 +353,8 @@ export class DocumentTypePolicyService {
         updatedBy:    actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 }
 

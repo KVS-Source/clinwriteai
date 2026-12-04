@@ -50,6 +50,13 @@ export type QueueJobName =
   // per-module distill_template queues above as the canonical path once
   // the route cutover completes.
   | 'templates.distill'
+  // Publisher-profile distiller (migration 127, 2026-12-04). Takes a
+  // {publisherProfileId, uploadId, moduleKey, publisherKind} payload;
+  // runs the template-distill 4-phase pipeline with a 'publisher'
+  // framing + the Phase 3.5 fact scrubber + Phase 4 verifier; validates
+  // the parsed output against the publisher-profiles/validation.ts
+  // gates before writing it to the row. Worker ships in step 3.
+  | 'publisher_profiles.distill'
   // Module D CSR / source-document indexer — Package RD-1. Aggregates
   // structural identifiers (tables, sections, figures, study IDs,
   // citation markers) across a source Document's section bodies and

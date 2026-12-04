@@ -6,6 +6,16 @@
 import type { PrismaClient, Prisma } from '@prisma/client'
 import type { PolicyRequirements } from '../../platform/policy-requirements.js'
 import { DEFAULT_POLICY_REQUIREMENTS } from '../../platform/policy-requirements.js'
+import { mirrorPolicyRow, safeMirror } from '../../platform/policy-sync/mirror.js'
+
+const noopLog = { warn(_obj: object, _msg: string): void { /* intentional */ } }
+
+function mkModuleSpecificC(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    complianceTrack:   (row.complianceTrack   as string | null) ?? null,
+    reviewTierFormula: (row.reviewTierFormula as string | null) ?? null,
+  }
+}
 
 export interface MedContentTypePolicyEditableFields {
   smePrompt?:           string
@@ -24,7 +34,42 @@ export interface MedContentTypePolicyCreateBody extends MedContentTypePolicyEdit
 }
 
 export class MedContentTypePolicyService {
+  private log: { warn(obj: object, msg: string): void } = noopLog
   constructor(private readonly prisma: PrismaClient) {}
+
+  setLogger(log: { warn(obj: object, msg: string): void }): void {
+    this.log = log
+  }
+
+  private async mirrorRow(row: Awaited<ReturnType<PrismaClient['medContentTypePolicy']['create']>>): Promise<void> {
+    const r = row as unknown as Record<string, unknown>
+    await safeMirror(
+      () => mirrorPolicyRow(this.prisma, 'C', {
+        id:                  String(r.id),
+        docType:             String(r.docType),
+        version:             Number(r.version),
+        isCurrent:           Boolean(r.isCurrent),
+        templateId:          (r.templateId as string | null) ?? null,
+        checklistTemplateId: (r.checklistTemplateId as string | null) ?? null,
+        smePrompt:           String(r.smePrompt ?? ''),
+        bestPracticeDigest:  r.bestPracticeDigest ?? { principles: [] },
+        sectionRules:        r.sectionRules ?? {},
+        requirements:        r.requirements ?? DEFAULT_POLICY_REQUIREMENTS,
+        effectiveDate:       r.effectiveDate as Date,
+        retiredAt:           (r.retiredAt as Date | null) ?? null,
+        retiredBy:           (r.retiredBy as string | null) ?? null,
+        retireReason:        (r.retireReason as string | null) ?? null,
+        supersededBy:        (r.supersededBy as string | null) ?? null,
+        createdBy:           String(r.createdBy),
+        updatedBy:           (r.updatedBy as string | null) ?? String(r.createdBy),
+        createdAt:           r.createdAt as Date,
+        updatedAt:           r.updatedAt as Date,
+        moduleSpecific:      mkModuleSpecificC(r),
+      }),
+      this.log,
+      { service: 'MedContentTypePolicyService', policyId: String(r.id), moduleKey: 'C' },
+    )
+  }
 
   async listAll() {
     return this.prisma.medContentTypePolicy.findMany({
@@ -52,7 +97,7 @@ export class MedContentTypePolicyService {
         `A current policy already exists for '${docType}' (version ${existing.version}). Bump a new version instead.`,
       )
     }
-    return this.prisma.medContentTypePolicy.create({
+    const row = await this.prisma.medContentTypePolicy.create({
       data: {
         docType,
         version:            1,
@@ -69,13 +114,15 @@ export class MedContentTypePolicyService {
         updatedBy: actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 
   async update(docType: string, input: MedContentTypePolicyEditableFields, actorId: string) {
     const normalised = docType.replace(/-/g, '_')
     const current = await this.getCurrent(normalised)
     if (!current) throw new MedContentTypePolicyServiceError('not_found', `No current policy for '${normalised}'.`)
-    return this.prisma.medContentTypePolicy.update({
+    const row = await this.prisma.medContentTypePolicy.update({
       where: { id: current.id },
       data: {
         ...(input.smePrompt           !== undefined && { smePrompt:           input.smePrompt }),
@@ -89,13 +136,15 @@ export class MedContentTypePolicyService {
         updatedBy: actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 
   async retire(docType: string, reason: string, actorId: string) {
     const normalised = docType.replace(/-/g, '_')
     const current = await this.getCurrent(normalised)
     if (!current) throw new MedContentTypePolicyServiceError('not_found', `No current policy for '${normalised}'.`)
-    return this.prisma.medContentTypePolicy.update({
+    const row = await this.prisma.medContentTypePolicy.update({
       where: { id: current.id },
       data: {
         isCurrent:    false,
@@ -105,6 +154,8 @@ export class MedContentTypePolicyService {
         updatedBy:    actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 }
 

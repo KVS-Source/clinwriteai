@@ -127,15 +127,17 @@ async function resolveContextLine(
     }
     case 'B': {
       // Scientific Writing — pull the reporting guideline off the current
-      // PublicationTypePolicy for this docType. Same lookup the legacy
-      // distill-pub-template worker did.
+      // unified Policy row for this docType (migration 126 cutover,
+      // 2026-12-04). guidelineKey lives inside moduleSpecific JSONB.
       try {
-        const pol = await prisma.publicationTypePolicy.findFirst({
-          where:   { docType, isCurrent: true },
-          select:  { guidelineKey: true },
+        const pol = await prisma.policy.findFirst({
+          where:  { moduleKey: 'B', docType, isCurrent: true, retiredAt: null },
+          select: { moduleSpecific: true },
         })
-        return pol?.guidelineKey
-          ? `Reporting guideline: ${pol.guidelineKey} (follow its structural recommendations when deciding section boundaries).`
+        const ms = (pol?.moduleSpecific as Record<string, unknown> | undefined) ?? {}
+        const guidelineKey = typeof ms.guidelineKey === 'string' ? ms.guidelineKey : null
+        return guidelineKey
+          ? `Reporting guideline: ${guidelineKey} (follow its structural recommendations when deciding section boundaries).`
           : 'Reporting guideline: not specified; infer from the headings.'
       } catch {
         return 'Reporting guideline: not specified; infer from the headings.'

@@ -4403,7 +4403,7 @@
       "progress_value": "{{total}} 件中 {{signed}} 件記録済み",
       "all_recorded": "✓ すべての署名が記録されました — ドキュメントは署名済みとなり、透かしは削除されました。",
       "open_final": "最終ドキュメントを開く",
-      "missing_summary": "すべての署名が記録されると最終ドキュメントが利用可能になります。{{total}} 件中 {{missing}} 件が未署名です。",
+      "missing_summary": "以下の全員が署名すると、ドキュメントは署名済みになります。{{total}} 件中 {{missing}} 件が未署名です。",
       "missing_meta": "· {{role}} · ステップ {{step}} · {{state}}",
       "missing_queued": "順番待ち",
       "missing_awaiting": "署名待ち",

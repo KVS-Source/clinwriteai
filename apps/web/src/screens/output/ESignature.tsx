@@ -745,10 +745,9 @@ export function ESignature() {
               </div>
             )}
 
-            {/* Missing-signatures callout — makes it obvious why Final
-                Document is still locked. Lists every unsigned record by
-                name + role. The current user's own pending step is
-                flagged so they can see at a glance it's their turn. */}
+            {/* Missing-signatures callout: who still has to sign before the document is signed (the Final Document
+                page is a draft preview until then, never locked). Lists every unsigned record by name + role. The
+                current user's own pending step is flagged so they can see at a glance it's their turn. */}
             {chain.status !== 'complete' && missingRecords.length > 0 && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3" data-missing-signatures>
                 <p className="text-[13px] font-semibold text-amber-900">

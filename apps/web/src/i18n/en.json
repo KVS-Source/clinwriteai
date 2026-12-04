@@ -4200,7 +4200,7 @@
       "progress_value": "{{signed}} of {{total}} recorded",
       "all_recorded": "✓ All signatures recorded — the document is signed and the watermark has been removed.",
       "open_final": "Open Final Document",
-      "missing_summary": "Final Document unlocks when all signatures are recorded. {{missing}} of {{total}} still missing.",
+      "missing_summary": "The document is signed when everyone below has signed. {{missing}} of {{total}} still to sign.",
       "missing_meta": "· {{role}} · step {{step}} · {{state}}",
       "missing_queued": "queued",
       "missing_awaiting": "awaiting",

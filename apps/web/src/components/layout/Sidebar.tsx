@@ -280,8 +280,66 @@ function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null 
               })}
             </div>
           )}
+
+          {/* Module menu for the currently-shown project — mirrors the
+              GenRAC Cycle Workspace list under the selected cycle. */}
+          {displayProject && (
+            <ProjectModulesMenu projectId={displayProject.id} />
+          )}
         </>
       )}
+    </div>
+  )
+}
+
+// Short labels + brand colours for the per-project module menu. Kept
+// local to the sidebar so this file doesn't depend on the row-strip
+// component's internals.
+const SIDEBAR_MODULE_ORDER: ModuleSlug[] = [
+  'clinical-writing', 'scientific-writing', 'medical-writing', 'regulatory-writing', 'ideation-publishing',
+]
+const SIDEBAR_SHORT_LABELS: Record<ModuleSlug, string> = {
+  'clinical-writing':    'Clinical',
+  'scientific-writing':  'Scientific',
+  'medical-writing':     'Medical',
+  'regulatory-writing':  'Regulatory',
+  'ideation-publishing': 'Ideation',
+}
+
+function ProjectModulesMenu({ projectId }: { projectId: string }) {
+  const navigate = useNavigate()
+  const currentUser = usePlatformStore(s => s.currentUser)
+  const isAdmin = isAdminRole(currentUser.role)
+  const userModuleKeys = new Set(currentUser.modules ?? [])
+
+  // Same double gate as DocumentCountChips: install must be licensed
+  // AND user must have permission (admins bypass permission).
+  const items = SIDEBAR_MODULE_ORDER.filter(slug => {
+    const key = MODULE_SLUG_TO_KEY[slug]
+    if (!isModuleEnabled(key)) return false
+    if (!isAdmin && !userModuleKeys.has(key)) return false
+    return true
+  })
+  if (items.length === 0) return null
+
+  return (
+    <div className="mt-2 flex flex-col gap-0.5" data-project-modules-menu>
+      {items.map(slug => {
+        const colour = MODULE_COLOURS[slug] ?? '#64748B'
+        const label  = SIDEBAR_SHORT_LABELS[slug]
+        return (
+          <button
+            key={slug}
+            type="button"
+            onClick={() => navigate(`/projects/${projectId}/${slug}`)}
+            data-module-nav={slug}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+          >
+            <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: colour }} />
+            <span>{label}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }

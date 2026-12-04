@@ -4153,7 +4153,7 @@
       "field_timestamp": "Timestamp",
       "field_hash": "Document hash",
       "scope_whole_document": "Whole document",
-      "manifest_note": "Signature manifest is immutable. The document is locked against editing while signatures are collected and once it is signed.",
+      "manifest_note": "Signature manifest is immutable: a recorded signature can't be changed and stays bound to the version it was given on. Someone who has signed can no longer edit, and the whole document is locked for editing from the moment it goes to review.",
       "meaning_required_label": "Meaning required at signing",
       "pending_label": "Pending signature",
       "awaiting_name": "Awaiting {{name}}",

@@ -26,6 +26,7 @@ import { hasSectionContent, sectionPlaceholderCount } from '../ich-e3/catalog.js
 import { areSectionHtmlsVisiblyEqual } from './html-dedupe.js'
 import { deriveBeforeHtml } from './edit-history-before.js'
 import { placeholderPattern } from './placeholder-pattern.js'
+import { countInText, replaceInText } from './text-replace.js'
 import { SECTION_LOCK_STALE_SECONDS } from '../section-locks/service.js'
 import { extractManifest } from './must-preserve.js'
 
@@ -601,17 +602,24 @@ export class DocumentService {
    *
    * One transaction, one contentHash recompute, one EditHistory row per affected section. Each row
    * keeps the section's previous HTML so the whole replace can be undone (undoReplace).
+   *
+   * `match: 'text'` (the editor Search tab) matches any text instead, in the visible text only, never inside
+   * HTML tags, with or without case (text-replace.ts). There `expected` is the total over the scope, and
+   * `occurrence` is not used. Without `match` (the TBDs tab, Auto-fill) nothing about the replace changes.
    */
   async replaceAcrossSections(args: {
-    documentId:   string
-    find:         string
-    replace:      string
-    editorUserId: string
-    sectionId?:   string
-    occurrence?:  number
-    expected?:    number
+    documentId:     string
+    find:           string
+    replace:        string
+    editorUserId:   string
+    sectionId?:     string
+    occurrence?:    number
+    expected?:      number
+    match?:         'placeholder' | 'text'
+    caseSensitive?: boolean
   }) {
     const value = escapeHtmlText(args.replace)
+    const textMode = args.match === 'text'
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${args.documentId}))`
 
@@ -624,9 +632,15 @@ export class DocumentService {
       const current  = doc.currentVersion
       const scoped   = args.sectionId ? current.sections.filter(s => s.sectionId === args.sectionId) : current.sections
       const pattern  = placeholderPattern(args.find)
-      const countIn  = (html: string) => html.match(pattern)?.length ?? 0
+      const countIn  = textMode
+        ? (html: string) => countInText(html, args.find, args.caseSensitive === true)
+        : (html: string) => html.match(pattern)?.length ?? 0
       const affected = scoped.filter(s => countIn(s.contentHtml) > 0)
-      if (args.sectionId) {
+      if (textMode) {
+        // The Search tab sends the total it showed; anything else means the text changed since.
+        const found = affected.reduce((n, s) => n + countIn(s.contentHtml), 0)
+        if (args.expected !== undefined && found !== args.expected) throw new Error('content_changed')
+      } else if (args.sectionId) {
         const found = affected[0] ? countIn(affected[0].contentHtml) : 0
         if (args.expected !== undefined && found !== args.expected) throw new Error('content_changed')
         if (args.occurrence !== undefined && args.occurrence >= found) throw new Error('content_changed')
@@ -643,10 +657,12 @@ export class DocumentService {
       const updated: ReplacedSection[] = []
       const nextHtmlById = new Map<string, string>()
       for (const s of affected) {
-        const only = args.occurrence
+        const only = textMode ? undefined : args.occurrence
         let seen = 0
         // A function, so "$" in the value is not read as a pattern.
-        const nextHtml = s.contentHtml.replace(pattern, match => (only === undefined || seen++ === only ? value : match))
+        const nextHtml = textMode
+          ? replaceInText(s.contentHtml, args.find, args.replace, args.caseSensitive === true).html
+          : s.contentHtml.replace(pattern, match => (only === undefined || seen++ === only ? value : match))
         nextHtmlById.set(s.sectionId, nextHtml)
         const history = await writeSectionContent(tx, {
           documentId: doc.id, versionId: current.id, sectionId: s.sectionId, actorId: args.editorUserId,

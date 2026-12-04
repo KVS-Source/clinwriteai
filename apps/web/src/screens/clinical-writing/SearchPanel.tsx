@@ -10,13 +10,14 @@
 // via the same pendingTbdFocus hook the TBDs tab uses — one jump mechanism
 // for every "take me to this text" surface.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Section } from '@platform/types'
 import { documentsApi } from '../../api/documents'
 import { ApiError } from '../../api/client'
 import { useDocumentStore } from '../../store'
+import { countInText } from './text-replace'
 
 interface Props {
   documentId: string
@@ -65,21 +66,63 @@ export function SearchPanel({ documentId, sections, canEdit, lockNote }: Props) 
   )
   const totalMatches = hits.reduce((n, h) => n + h.count, 0)
 
+  // What a replace would actually change: matches in the visible text only, by the server's own rule
+  // (text-replace.ts), so the button and the confirmation say exactly what will happen. A match that runs
+  // across formatting or paragraphs is listed above but can't be replaced from here.
+  const replaceable = useMemo(() => {
+    if (!canEdit || !query.trim()) return { count: 0, sections: 0 }
+    let count = 0, inSections = 0
+    for (const s of targetSections) {
+      const n = countInText(s.contentHtml || '', query, caseSensitive)
+      count += n
+      if (n > 0) inSections += 1
+    }
+    return { count, sections: inSections }
+  }, [canEdit, targetSections, query, caseSensitive])
+  const notReplaceable = Math.max(0, totalMatches - replaceable.count)
+  const replaceInSection = scope === 'section' && !!activeSectionId
+  const activeSectionNumber = sections.find(s => s.id === activeSectionId)?.number ?? ''
+
+  const [confirming, setConfirming] = useState(false)
+  // A confirmation is for exactly what it showed: any change to the search, value or scope takes it away.
+  useEffect(() => { setConfirming(false) }, [query, replacement, scope, caseSensitive, activeSectionId])
+  const lastReplace    = useDocumentStore(s => s.lastTbdReplace)
+  const setLastReplace = useDocumentStore(s => s.setLastTbdReplace)
+  // The same "undo last replace" as the TBDs tab: either tab can undo the other's last replace.
+  const undoable = lastReplace?.documentId === documentId ? lastReplace : null
+
+  const refreshAfterEdit = () => {
+    void qc.invalidateQueries({ queryKey: ['document', documentId] })
+    void qc.invalidateQueries({ queryKey: ['versions', documentId] })
+    void qc.invalidateQueries({ queryKey: ['document-audit', documentId] })
+  }
+  const serverReason = (err: unknown, fallback: string) =>
+    (err instanceof ApiError ? (err.body as { message?: string } | null)?.message : undefined)
+    ?? (err instanceof Error ? err.message : fallback)
+
   const replace = useMutation({
-    mutationFn: (args: { find: string; replace: string; sectionId?: string }) =>
-      documentsApi.replaceTbd(documentId, args),
-    onSuccess: () => {
+    mutationFn: (args: { find: string; replace: string; sectionId?: string; expected: number }) =>
+      documentsApi.replaceTbd(documentId, { ...args, match: 'text', caseSensitive }),
+    onSuccess: (res) => {
       setReplacement('')
       setErrorMessage(null)
-      void qc.invalidateQueries({ queryKey: ['document', documentId] })
-      void qc.invalidateQueries({ queryKey: ['versions', documentId] })
-      void qc.invalidateQueries({ queryKey: ['document-audit', documentId] })
+      const historyIds = res.updated.flatMap(u => (u.historyId ? [u.historyId] : []))
+      if (historyIds.length > 0) {
+        setLastReplace({ documentId, historyIds, occurrences: res.totalOccurrences, sections: res.sectionsAffected })
+      }
+      refreshAfterEdit()
     },
     onError: (err: unknown) => {
-      // The server's own explanation (e.g. who is editing the section), when it gave one.
-      const reason = err instanceof ApiError ? (err.body as { message?: string } | null)?.message : undefined
-      setErrorMessage(reason ?? (err instanceof Error ? err.message : 'Replace failed'))
+      // The server's own explanation (e.g. who is editing the section, or that the text changed), when it gave one.
+      setErrorMessage(serverReason(err, 'Replace failed'))
+      refreshAfterEdit()
     },
+  })
+
+  const undo = useMutation({
+    mutationFn: (historyIds: string[]) => documentsApi.undoTbdReplace(documentId, historyIds),
+    onSuccess: () => { setLastReplace(null); replace.reset(); setErrorMessage(null); refreshAfterEdit() },
+    onError: (err: unknown) => setErrorMessage(serverReason(err, t('page.tbds_panel.undo_failed'))),
   })
 
   function handleHitClick(h: Hit) {
@@ -94,9 +137,19 @@ export function SearchPanel({ documentId, sections, canEdit, lockNote }: Props) 
     const trimmedFind = query.trim()
     if (!trimmedFind) { setErrorMessage('Enter a search term first.'); return }
     if (!replacement) { setErrorMessage('Enter a replacement value (or leave blank — but confirm first).'); return }
+    if (replaceable.count === 0 || replace.isPending) return
     setErrorMessage(null)
-    // "Active section" limits the replace, not just the list of results.
-    replace.mutate({ find: trimmedFind, replace: replacement, ...(scope === 'section' && activeSectionId && { sectionId: activeSectionId }) })
+    setConfirming(true)
+  }
+
+  function handleConfirm() {
+    setConfirming(false)
+    // "Active section" limits the replace, not just the list of results. `expected` is the count the writer
+    // was shown: if the text changed since, the server replaces nothing and says so.
+    replace.mutate({
+      find: query.trim(), replace: replacement, expected: replaceable.count,
+      ...(replaceInSection && { sectionId: activeSectionId! }),
+    })
   }
 
   return (
@@ -213,18 +266,44 @@ export function SearchPanel({ documentId, sections, canEdit, lockNote }: Props) 
           disabled={!query || replace.isPending}
           className="mt-1 h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-[12px] outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 disabled:opacity-50"
         />
-        <button
-          type="button"
-          onClick={handleReplaceAll}
-          disabled={!query || !replacement || replace.isPending || totalMatches === 0}
-          className="mt-2 h-8 w-full rounded-md bg-blue-600 px-3 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {replace.isPending
-            ? 'Replacing…'
-            : scope === 'document'
-              ? `Replace all ${totalMatches} occurrence${totalMatches === 1 ? '' : 's'}`
-              : 'Replace in section'}
-        </button>
+        {query.trim() && notReplaceable > 0 && (
+          <p className="mt-1 text-[11px] text-amber-700" data-search-not-replaceable>
+            {notReplaceable} match{notReplaceable === 1 ? '' : 'es'} {notReplaceable === 1 ? 'runs' : 'run'} across formatting
+            or paragraphs and won’t be replaced here; edit {notReplaceable === 1 ? 'it' : 'them'} in the section.
+          </p>
+        )}
+        {confirming ? (
+          // The same confirmation as the TBDs tab.
+          <div className="mt-2 flex flex-col gap-1.5 rounded border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900" data-search-confirm>
+            <p className="break-words">
+              {replaceInSection
+                ? t('page.tbds_panel.confirm_section', { count: replaceable.count, section: activeSectionNumber, value: replacement })
+                : t('page.tbds_panel.confirm_all', { count: replaceable.count, sections: replaceable.sections, value: replacement })}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={handleConfirm} data-search-confirm-yes className="h-7 min-w-[5.5rem] flex-1 whitespace-nowrap rounded bg-blue-600 px-3 text-[11px] font-medium text-white hover:bg-blue-700">
+                {t('page.tbds_panel.confirm')}
+              </button>
+              <button type="button" onClick={() => setConfirming(false)} className="h-7 min-w-[5.5rem] flex-1 whitespace-nowrap rounded border border-slate-300 bg-white px-3 text-[11px] text-slate-700 hover:bg-slate-50">
+                {t('button.cancel')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleReplaceAll}
+            disabled={!query || !replacement || replace.isPending || replaceable.count === 0}
+            className="mt-2 h-8 w-full rounded-md bg-blue-600 px-3 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            data-search-replace-button
+          >
+            {replace.isPending
+              ? 'Replacing…'
+              : replaceInSection
+                ? `Replace ${replaceable.count} in section`
+                : `Replace all ${replaceable.count} occurrence${replaceable.count === 1 ? '' : 's'}`}
+          </button>
+        )}
         {errorMessage && (
           <p className="mt-1 text-[11px] text-red-600">{errorMessage}</p>
         )}
@@ -233,6 +312,19 @@ export function SearchPanel({ documentId, sections, canEdit, lockNote }: Props) 
             Replaced {replace.data?.totalOccurrences} across {replace.data?.sectionsAffected} section
             {(replace.data?.sectionsAffected ?? 0) === 1 ? '' : 's'}.
           </p>
+        )}
+        {undoable && (
+          <button
+            type="button"
+            onClick={() => undo.mutate(undoable.historyIds)}
+            disabled={undo.isPending}
+            className="mt-2 w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-700 disabled:opacity-50"
+            data-search-undo
+          >
+            {undo.isPending
+              ? t('page.tbds_panel.undoing')
+              : t('page.tbds_panel.undo', { occurrences: undoable.occurrences, sections: undoable.sections })}
+          </button>
         )}
       </div>
       )}

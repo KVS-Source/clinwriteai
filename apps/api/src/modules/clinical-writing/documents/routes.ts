@@ -158,13 +158,18 @@ const sectionUpdateSchema = z.object({
 // doesn't guess format; `replace` is the user's chosen value. Length caps
 // match the section-edit protection against pathological payloads.
 // `sectionId` limits the replace to one section; `occurrence` (from 0) to one match in it.
+// `match: 'text'` is the editor Search tab: any text, visible text only (never inside tags), `caseSensitive`
+// as the writer chose, `expected` = the total they saw. Left out, it is the TBD placeholder replace as before.
 const tbdReplaceSchema = z.object({
-  find:       z.string().min(1).max(500),
-  replace:    z.string().max(2_000),
-  sectionId:  z.string().min(1).optional(),
-  occurrence: z.number().int().min(0).optional(),
-  expected:   z.number().int().min(0).optional(),
+  find:          z.string().min(1).max(500),
+  replace:       z.string().max(2_000),
+  sectionId:     z.string().min(1).optional(),
+  occurrence:    z.number().int().min(0).optional(),
+  expected:      z.number().int().min(0).optional(),
+  match:         z.enum(['placeholder', 'text']).optional(),
+  caseSensitive: z.boolean().optional(),
 }).refine(v => v.occurrence === undefined || !!v.sectionId, { message: 'occurrence needs a sectionId' })
+  .refine(v => v.match !== 'text' || v.occurrence === undefined, { message: 'occurrence is not used with match text' })
 
 const tbdReplaceUndoSchema = z.object({
   historyIds: z.array(z.string().min(1)).min(1).max(500),
@@ -1228,6 +1233,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       sectionId:    parsed.data.sectionId,
       occurrence:   parsed.data.occurrence,
       expected:     parsed.data.expected,
+      match:        parsed.data.match,
+      caseSensitive: parsed.data.caseSensitive,
     }).catch((err: Error) => {
       if (err instanceof SectionsBeingEditedError) return err
       if (err.message === 'content_changed') return 'changed' as const
@@ -1241,7 +1248,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     }
     if (result === 'notfound') return reply.code(404).send({ error: 'not_found' })
     if (result === 'sealed')   return reply.code(409).send({ error: 'version_sealed', message: 'The current version is signed and cannot be edited.' })
-    if (result === 'changed')  return reply.code(409).send({ error: 'content_changed', message: 'The section changed since you looked at it. Refresh and try again.' })
+    if (result === 'changed')  return reply.code(409).send({ error: 'content_changed', message: parsed.data.match === 'text' && !parsed.data.sectionId
+      ? 'The document changed since you searched it, so nothing was replaced. Search again and retry.'
+      : 'The section changed since you looked at it. Refresh and try again.' })
 
     const totalOccurrences = result.updated.reduce((n, u) => n + u.occurrences, 0)
     await app.audit.append({
@@ -1256,6 +1265,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         sectionsAffected:  result.updated.length,
         totalOccurrences,
         sectionIds:        result.updated.map(u => u.sectionId),
+        // Only for the Search tab's text replace, so a TBD replace's audit line is unchanged.
+        ...(parsed.data.match === 'text' && { match: 'text', caseSensitive: parsed.data.caseSensitive === true }),
       },
       ipAddress:  request.ip ?? null,
     })

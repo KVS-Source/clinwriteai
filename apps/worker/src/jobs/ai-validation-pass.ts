@@ -42,7 +42,7 @@ import { finishSafely } from './finishing-run.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind } from './source-files.js'
 import { projectTenantId } from '../ai-engine-settings.js'
-import { messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
+import { failoverEngines, messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
 import { recordAiCall } from './ai-call-record.js'
@@ -208,9 +208,11 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   let modelUsed: string | null = null
   // The engine the document was drafted with — the company's default model (Admin Panel -> AI engine) — and its key.
   const tenantId = await projectTenantId(prisma, job.data.projectId)
-  const draftEngine = await resolveDraftEngine(prisma, tenantId)
+  // `let`: when this engine fails, the next engine with a key takes over (as in the drafter).
+  let draftEngine = await resolveDraftEngine(prisma, tenantId)
+  const triedEngines = new Set<string>([draftEngine.id])
   // Truthy when the engine can be called; a self-hosted engine may need no key.
-  const apiKey = draftEngine.kind === 'anthropic'
+  let apiKey = draftEngine.kind === 'anthropic'
     ? await resolveAnthropicKey(prisma, tenantId)
     : draftEngine.configured ? (draftEngine.key || 'keyless-engine') : ''
   const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
@@ -228,6 +230,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   let critiqueStartMs = 0
   let critiqueRecorded = false
   if (apiKey && hasDraftedContent) {
+    for (;;) {
     try {
       modelUsed = draftEngine.model
       const sourcePdfs = await loadSourcePdfsForJob(prisma, documentId, job.data.sourceUploadIds, log)
@@ -287,14 +290,28 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
             sourcesAttached: sourcePdfs.length,
           },
         })
+      break
     } catch (err) {
-      if (critiqueStartMs && !critiqueRecorded && modelUsed) {
+      const callFailed = !!critiqueStartMs && !critiqueRecorded && !!modelUsed
+      if (callFailed) {
         await recordAiCall(prisma, log, {
           documentId, projectId: job.data.projectId, actorId: job.data.actorId, documentVersionId: versionId ?? null,
-          intent: 'validation_pass', model: modelUsed, latencyMs: Date.now() - critiqueStartMs, errorCode: 'provider_err',
+          intent: 'validation_pass', model: modelUsed!, latencyMs: Date.now() - critiqueStartMs, errorCode: 'provider_err',
         })
       }
       const message = err instanceof Error ? err.message : String(err)
+      // The engine failed: the next engine with a key takes over and runs the critique (the saved default stays).
+      const next = callFailed ? (await failoverEngines(prisma, tenantId, triedEngines))[0] : undefined
+      if (next) {
+        triedEngines.add(next.id)
+        await steps.emit('warning', `${draftEngine.label} failed (${message.replace(/\s+/g, ' ').slice(0, 200)}). ${next.label} takes over for this check (${next.model}).`, {
+          details: { iteration, failover: { from: draftEngine.id, to: next.id, model: next.model, error: message.slice(0, 200) } },
+        })
+        draftEngine = next
+        apiKey = next.key || 'keyless-engine'
+        critiqueStartMs = 0
+        continue
+      }
       // Out of credit, or the key is refused: the re-drafts this pass would queue are refused too. End as failed.
       const accountIssue = providerAccountProblem(err)
       if (accountIssue) {
@@ -311,6 +328,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         `Pass ${iteration} critique call failed — continuing with completeness-only check. ${message.slice(0, 200)}`, {
           details: { iteration, err: message },
         })
+      break
+    }
     }
   }
 

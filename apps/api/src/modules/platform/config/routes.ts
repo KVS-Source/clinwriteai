@@ -19,13 +19,16 @@ import {
   AI_ENGINE_SAVED, availableEngineOptions, engineOfModel, resolveAiEngineSettings, validateAiEngineSettings, withRequiredModels,
   type AiEngineSettings,
 } from './ai-engine-settings.js'
-import { MAX_MODEL_ID, resolveEngine } from './ai-providers.js'
-import { AI_TEST_ACTION, testEngineConnection } from './ai-engines-routes.js'
+import { engineName, MAX_MODEL_ID, resolveEngine, type AiProviderId } from './ai-providers.js'
+import { failoverEngines } from './engine-failover.js'
+import { AI_TEST_ACTION, deletedBuiltInEngines, testEngineConnection } from './ai-engines-routes.js'
 import { z } from 'zod'
 
 const saveAiEngineSchema = z.object({
   default:                  z.string().min(1).max(MAX_MODEL_ID),
-  fallback:                 z.string().min(1).max(MAX_MODEL_ID),
+  // No longer used: when the default engine fails, the next engine with a key takes over (engine-failover.ts).
+  // Accepted (and ignored) from older clients.
+  fallback:                 z.string().max(MAX_MODEL_ID).optional(),
   perModuleOverrideEnabled: z.boolean(),
   // Each engine's default model (Admin Panel -> AI engine). Optional: older clients send only the three above.
   engineModels:             z.record(z.string().min(1).max(MAX_MODEL_ID)).optional(),
@@ -73,7 +76,10 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
     // The key saved in Admin Panel -> AI engine for the default engine (company, else platform); an added engine
     // that needs no key (self-hosted) counts once it has an address.
     const resolved = provider === 'unknown' ? null : await resolveEngine(app.prisma, provider, tenantId)
-    const configured = !!resolved?.configured || (provider !== 'anthropic' && hasEnvKey(provider))
+    const ownKey = !!resolved?.configured || (provider !== 'anthropic' && hasEnvKey(provider))
+    // Without one, another engine with a key takes over (engine-failover.ts): AI still works.
+    const takeOver = ownKey ? [] : await failoverEngines(app.prisma, tenantId, new Set(provider === 'unknown' ? [] : [provider]))
+    const configured = ownKey || takeOver.length > 0
     const blockers: string[] = []
     if (!configured) {
       if (provider === 'anthropic') {
@@ -85,7 +91,8 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
     return {
       configured,
       defaultModel: engine.default,
-      fallbackModel: engine.fallback,
+      // The model that answers while the default engine has no key (no separate fallback setting any more).
+      fallbackModel: takeOver[0]?.model ?? engine.default,
       provider,
       blockers,
       // The web uses this to build the "Set up AI" CTA link. Centralised
@@ -114,13 +121,21 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
 
     // Saved for the IT admin's company (the platform's when they have none). The default engine's model is the default.
     const tenantId = request.user!.tenantId ?? null
+    // A deleted engine (Admin Panel -> AI engine -> Delete) can't hold the default model.
+    const deleted = await deletedBuiltInEngines(app.prisma, tenantId)
+    const defaultEngine = engineOfModel(parsed.data.default)
+    if (defaultEngine && deleted.has(defaultEngine as AiProviderId)) {
+      return reply.code(400).send({ error: 'validation', message: `${engineName(defaultEngine)} was deleted. Bring it back with Add engine first.` })
+    }
+    // Stored as the default (the field stays for older readers): there is no separate fallback model.
+    const fallback = parsed.data.default
     const previous = await resolveAiEngineSettings(app.prisma, process.env, tenantId)
     const engineModels = { ...previous.engineModels, ...(parsed.data.engineModels ?? {}), [engineOfModel(parsed.data.default)!]: parsed.data.default }
     const enabledModels = withRequiredModels({
-      default: parsed.data.default, fallback: parsed.data.fallback, engineModels,
+      default: parsed.data.default, fallback, engineModels,
       enabledModels: { ...previous.enabledModels, ...(parsed.data.enabledModels ?? {}) },
     })
-    const next: AiEngineSettings = { ...parsed.data, engineModels, enabledModels }
+    const next: AiEngineSettings = { ...parsed.data, fallback, engineModels, enabledModels }
     await app.audit.append({
       timestamp: new Date().toISOString(),
       actorId: request.user!.id,

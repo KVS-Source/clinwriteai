@@ -5,19 +5,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import {
-  EngineCallError, engineForModel, messagesClientFor, resolveDraftEngine, type DraftEngine,
+  EngineCallError, engineForModel, failoverEngines, messagesClientFor, resolveDraftEngine, type DraftEngine,
 } from '../../../../../worker/src/jobs/engine-client.js'
+import { BUILT_IN_DEFAULT_MODELS, PRESET_DEFAULT_MODELS } from '../../../../../worker/src/jobs/engine-models.js'
+import { AI_ENGINE_PRESETS, AI_PROVIDERS } from './ai-providers.js'
 import { buildSourceBlocks } from '../../../../../worker/src/jobs/source-blocks.js'
 import { providerAccountProblem } from '../../../../../worker/src/jobs/provider-account-problem.js'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 type Row = { apiId: string; tenantId: string | null; apiKey: string | null; baseUrl?: string | null; username?: string | null; notes?: string | null }
-const prismaWith = (rows: Row[], saved: Record<string, unknown> | null = null) => ({
+const prismaWith = (rows: Row[], saved: Record<string, unknown> | null = null, deleted: string[] = []) => ({
   externalApiCredential: {
     findFirst: async ({ where }: { where: { apiId: string; tenantId: string | null } }) => rows.find(r => r.apiId === where.apiId && r.tenantId === where.tenantId) ?? null,
+    // Added engines, in the order added (the rows' order here).
+    findMany: async ({ where }: { where: { apiId: { startsWith: string }; OR: Array<{ tenantId: string | null }> } }) =>
+      rows.filter(r => r.apiId.startsWith(where.apiId.startsWith) && where.OR.some(o => o.tenantId === r.tenantId)),
   },
-  $queryRaw: async () => (saved ? [{ details: saved }] : []),
+  // Deleted built-in engines (Admin Panel -> AI engine -> Delete), else the saved settings.
+  $queryRaw: async (sql: TemplateStringsArray) => (sql.join('').includes('ai_engine_removed')
+    ? deleted.map(engine => ({ engine, action: 'ai_engine_removed' }))
+    : saved ? [{ details: saved }] : []),
 })
 
 const MISTRAL: Row = { apiId: 'ai-mistral', tenantId: 't-acme', apiKey: 'mk-1', baseUrl: 'https://api.mistral.ai/v1', username: 'Mistral AI', notes: 'preset:mistral' }
@@ -65,11 +73,31 @@ describe('the engine a company drafts with', () => {
     expect(await engineForModel(prismaWith([]), 'gemini-2.5-pro', null)).toMatchObject({ kind: 'gemini', configured: false, contextTokens: 1_000_000 })
   })
 
-  it('the default model’s engine; its fallback when the default engine has no key; unconfigured when neither has', async () => {
-    const saved = { default: 'gpt-4.1', fallback: 'ai-mistral::mistral-small-latest', perModuleOverrideEnabled: true }
+  it('the default model’s engine; when it has no key, the first engine that takes over; unconfigured when none can', async () => {
+    // The saved fallback is not used any more: the next engine with a key, in the order of the AI engine page.
+    const saved = { default: 'gpt-4.1', fallback: 'gemini-2.5-pro', perModuleOverrideEnabled: true, engineModels: { 'ai-mistral': 'ai-mistral::mistral-small-latest' } }
     expect(await resolveDraftEngine(prismaWith([MISTRAL], saved) as never, 't-acme')).toMatchObject({ id: 'ai-mistral', model: 'ai-mistral::mistral-small-latest' })
     expect(await resolveDraftEngine(prismaWith([{ apiId: 'openai', tenantId: 't-acme', apiKey: 'sk-a' }, MISTRAL], saved) as never, 't-acme')).toMatchObject({ id: 'openai', model: 'gpt-4.1' })
     expect(await resolveDraftEngine(prismaWith([], saved) as never, 't-acme')).toMatchObject({ id: 'openai', configured: false })
+  })
+
+  it('the engines that take over: the AI engine page’s order, each with its own default model; no key, no model or deleted — left out', async () => {
+    const saved = { default: 'claude-sonnet-4-6', perModuleOverrideEnabled: true, engineModels: { openai: 'gpt-5' } }
+    const rows: Row[] = [
+      { apiId: 'anthropic', tenantId: null, apiKey: 'sk-ant' }, { apiId: 'openai', tenantId: 't-acme', apiKey: 'sk-a' },
+      MISTRAL, { apiId: 'ai-acme', tenantId: 't-acme', apiKey: 'k', baseUrl: 'https://104.18.2.3/v1', username: 'Acme', notes: 'preset:custom' },
+    ]
+    const steps = await failoverEngines(prismaWith(rows, saved), 't-acme', new Set(['anthropic']))
+    // GPT with the model picked for it; Gemini has no key; Mistral with its preset's default; the custom engine has no model.
+    expect(steps.map(e => [e.id, e.model])).toEqual([['openai', 'gpt-5'], ['ai-mistral', 'ai-mistral::mistral-large-latest']])
+    expect((await failoverEngines(prismaWith(rows, saved, ['openai']), 't-acme', new Set(['anthropic']))).map(e => e.id)).toEqual(['ai-mistral'])
+    // Never throws.
+    expect(await failoverEngines({ externalApiCredential: { findFirst: async () => { throw new Error('db') } } }, 't-acme', new Set())).toEqual([])
+  })
+
+  it('the worker’s default models are the API’s (built-in engines and presets)', () => {
+    expect(BUILT_IN_DEFAULT_MODELS).toEqual(AI_PROVIDERS.map(p => [p.id, p.defaultModel]))
+    expect(PRESET_DEFAULT_MODELS).toEqual(Object.fromEntries(AI_ENGINE_PRESETS.filter(p => p.defaultModel).map(p => [p.id, p.defaultModel])))
   })
 })
 

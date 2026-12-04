@@ -35,8 +35,14 @@ async function build(opts: { saved: Record<string, unknown> | null; keys: Array<
 const GPT_DEFAULT = { default: 'gpt-4.1', fallback: 'claude-sonnet-4-6', perModuleOverrideEnabled: true }
 
 describe('GET /ai/status', () => {
-  it('GPT is the default but has no key: not configured (even with a Claude key)', async () => {
+  it('GPT is the default but has no key: Claude, which has one, takes over — configured', async () => {
     const app = await build({ saved: GPT_DEFAULT, keys: [{ apiId: 'anthropic', tenantId: null }], tenantId: 't-acme' })
+    expect((await app.inject({ method: 'GET', url: '/ai/status' })).json()).toEqual({ configured: true })
+    await app.close()
+  })
+
+  it('GPT is the default and no engine has a key: not configured', async () => {
+    const app = await build({ saved: GPT_DEFAULT, keys: [], tenantId: 't-acme' })
     expect((await app.inject({ method: 'GET', url: '/ai/status' })).json()).toEqual({ configured: false })
     await app.close()
   })

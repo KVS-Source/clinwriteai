@@ -134,10 +134,11 @@ describe('validateAiEngineSettings', () => {
     expect(validateAiEngineSettings(ok, ENV)).toBeNull()
     expect(validateAiEngineSettings({ ...ok, default: 'gpt-4.1', engineModels: { openai: 'gpt-4.1', gemini: 'gemini-2.5-flash' } }, ENV)).toBeNull()
   })
-  it('rejects a model no engine claims, a fallback equal to the default, and a model filed under the wrong engine', () => {
+  it('rejects a model no engine claims and a model filed under the wrong engine; there is no fallback model to check', () => {
     expect(validateAiEngineSettings({ ...ok, default: 'llama-3' }, ENV)).toMatch(/not a model of a known AI engine/)
-    expect(validateAiEngineSettings({ ...ok, fallback: 'nope' }, ENV)).toMatch(/not a model of a known AI engine/)
-    expect(validateAiEngineSettings({ ...ok, fallback: 'opu' }, ENV)).toMatch(/must be different/)
+    // The next engine with a key takes over (engine-failover.ts): a fallback from an older client is ignored.
+    expect(validateAiEngineSettings({ ...ok, fallback: 'nope' }, ENV)).toBeNull()
+    expect(validateAiEngineSettings({ ...ok, fallback: ok.default }, ENV)).toBeNull()
     expect(validateAiEngineSettings({ ...ok, engineModels: { openai: 'claude-sonnet-4-6' } }, ENV)).toMatch(/not a model of OpenAI \(GPT\)/)
     expect(validateAiEngineSettings({ ...ok, engineModels: { mistral: 'x' } as never }, ENV)).toMatch(/not a known AI engine/)
   })

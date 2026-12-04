@@ -25,7 +25,7 @@ const TEMPLATE = [
   ...ALL.filter(s => !FRONT.includes(s.number)).sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true })),
 ].map(s => ({ ...s, id: `s${s.number}` }))
 
-const state = vi.hoisted(() => ({ requests: [] as Array<{ url: string; auth?: string; body: { model: string; max_tokens?: number; messages: Array<{ role: string; content: string }> } }>, pdf: Buffer.alloc(0), refuse: false }))
+const state = vi.hoisted(() => ({ requests: [] as Array<{ url: string; auth?: string; body: { model: string; max_tokens?: number; messages: Array<{ role: string; content: string }> } }>, pdf: Buffer.alloc(0), refuse: false, mistralFailsFrom: 0 }))
 // Claude must not be called at all.
 vi.mock('@anthropic-ai/sdk', () => ({ default: class { constructor() { throw new Error('Claude was called') } } }))
 vi.mock('../../../../../worker/src/blob-reader.js', async (original) => ({
@@ -33,7 +33,7 @@ vi.mock('../../../../../worker/src/blob-reader.js', async (original) => ({
 }))
 vi.mock('../../../../../worker/src/jobs/resolve-anthropic-key.js', () => ({ resolveAnthropicKey: async () => '' }))
 vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({
-  resolveDraftModel: async () => ({ model: 'ai-mistral::mistral-large-latest', fallback: null }),
+  resolveDraftModel: async () => 'ai-mistral::mistral-large-latest',
   projectTenantId: async () => null,
 }))
 vi.mock('../../../../../worker/src/jobs/policy-prompt.js', () => ({
@@ -44,6 +44,8 @@ vi.mock('../../../../../worker/src/jobs/ai-draft-step.js', () => ({ createStepLo
 const HEADING_ONLY = { ...PLAN, headings: 'template_only' }
 // The platform added Mistral for every company (a platform row: tenantId null).
 const MISTRAL = { apiId: 'ai-mistral', tenantId: null, apiKey: 'mk-PLATFORM', baseUrl: 'https://api.mistral.ai/v1', username: 'Mistral AI', notes: 'preset:mistral' }
+// A second engine the platform added, after Mistral: it takes over when Mistral fails.
+const DEEPSEEK = { apiId: 'ai-deepseek', tenantId: null, apiKey: 'dk-PLATFORM', baseUrl: 'https://api.deepseek.com/v1', username: 'DeepSeek', notes: 'preset:deepseek' }
 
 async function pdf(text: string): Promise<Buffer> {
   const doc = await PDFDocument.create()
@@ -55,11 +57,17 @@ async function pdf(text: string): Promise<Buffer> {
 beforeEach(async () => {
   state.requests.length = 0
   state.refuse = false
+  state.mistralFailsFrom = 0
   state.pdf = await pdf('Protocol MP-301 is a study of Moonazumab in adults with moderate asthma.')
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { headers: Record<string, string>; body: string }) => {
     const body = JSON.parse(init.body)
     state.requests.push({ url, auth: init.headers.authorization, body })
     if (state.refuse) return new Response(JSON.stringify({ error: { message: 'Incorrect API key provided' } }), { status: 401 })
+    // Mistral goes down from its Nth section call on.
+    const mistralSections = state.requests.filter(q => q.url.includes('mistral') && q.body.messages.some(m => /Draft section /.test(m.content))).length
+    if (state.mistralFailsFrom && url.includes('mistral') && mistralSections >= state.mistralFailsFrom) {
+      return new Response(JSON.stringify({ error: { message: 'Service unavailable' } }), { status: 503 })
+    }
     const prompt = body.messages.map((m: { content: string }) => m.content).join('\n')
     const n = /Draft section (\S+) /.exec(prompt)?.[1]
     const text = prompt.includes('Extract the key facts') ? '[]' : `<!-- sources-used: 1 --><p>Facts of ${n}</p>`
@@ -68,7 +76,8 @@ beforeEach(async () => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-function run() {
+function run(opts: { engines?: Array<typeof MISTRAL> } = {}) {
+  const engines = opts.engines ?? [MISTRAL]
   const written: Array<{ id: string; html: string }> = []
   const updates: Array<Record<string, unknown>> = []
   const aiCalls: Array<Record<string, unknown>> = []
@@ -79,7 +88,8 @@ function run() {
     },
     project: { findUnique: async () => null },
     externalApiCredential: {
-      findFirst: async ({ where }: { where: { apiId: string; tenantId: string | null } }) => (where.apiId === MISTRAL.apiId && where.tenantId === null ? MISTRAL : null),
+      findFirst: async ({ where }: { where: { apiId: string; tenantId: string | null } }) => engines.find(e => e.apiId === where.apiId && where.tenantId === null) ?? null,
+      findMany: async () => engines,
     },
     documentTypePolicy: { findUnique: vi.fn(async () => ({ buildPlan: HEADING_ONLY })) },
     documentTemplate: { findFirst: async () => ({ sections: TEMPLATE }) },
@@ -154,5 +164,34 @@ describe('an answered call is recorded once, even when its answer is unusable', 
     const r = run()            // the stub answers the fact-sheet call with "[]"
     await r.done
     expect(r.aiCalls.filter(c => c.intent === 'extract_fact_sheet')).toEqual([expect.objectContaining({ errorCode: null })])
+  })
+})
+
+describe('the default engine fails mid-draft: the next engine with a key takes over', () => {
+  it('Mistral goes down at the 6th section: DeepSeek redrafts it and drafts the rest — every section written, the failure recorded', async () => {
+    state.mistralFailsFrom = 6
+    const r = run({ engines: [MISTRAL, DEEPSEEK] })
+    await r.done
+    const sectionCalls = state.requests.filter(q => q.body.messages.some(m => /Draft section /.test(m.content)))
+    const toMistral = sectionCalls.filter(q => q.url.includes('mistral'))
+    const toDeepSeek = sectionCalls.filter(q => q.url.includes('deepseek'))
+    // 5 drafted by Mistral, the 6th failed there, then DeepSeek: the 6th again and the other 46.
+    expect(toMistral).toHaveLength(6)
+    expect(toDeepSeek).toHaveLength(47)
+    expect(toDeepSeek.every(q => q.auth === 'Bearer dk-PLATFORM' && q.body.model === 'deepseek-chat')).toBe(true)
+    expect(toDeepSeek[0]!.body.messages.find(m => m.role === 'user')!.content).toBe(toMistral[5]!.body.messages.find(m => m.role === 'user')!.content)
+    expect(new Set(r.written.map(w => w.id)).size).toBe(54)      // 52 by AI, two built by code
+    expect(r.updates.map(u => u.aiDraftState)).not.toContain('failed')
+    const sections = r.aiCalls.filter(c => c.intent === 'draft_section')
+    expect(sections.filter(c => c.errorCode === 'provider_err')).toEqual([expect.objectContaining({ model: 'ai-mistral::mistral-large-latest' })])
+    expect(sections.filter(c => c.model === 'ai-deepseek::deepseek-chat' && c.errorCode === null)).toHaveLength(47)
+  })
+
+  it('no other engine has a key: the draft stops as before', async () => {
+    state.refuse = true
+    const r = run({ engines: [MISTRAL, { ...DEEPSEEK, apiKey: null }] })
+    await r.done
+    expect(state.requests.every(q => q.url.includes('mistral'))).toBe(true)
+    expect(r.updates.map(u => u.aiDraftState)).toContain('failed')
   })
 })

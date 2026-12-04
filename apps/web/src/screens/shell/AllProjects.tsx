@@ -1,6 +1,6 @@
 import { formatDate } from '../../utils/formatDate'
-import { useEffect, useState, useMemo } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useState, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -14,7 +14,6 @@ import { useTaLabels } from '../../hooks'
 import { NewProjectForm } from './NewProject'
 import { DocumentCountChips } from './DocumentCountChips'
 import { ProjectSettingsPanel } from './ProjectSettingsPanel'
-import { ProjectOverviewPanel } from './ProjectOverviewPanel'
 import { holdsRole } from '../../config/roles'
 
 function SearchIcon() {
@@ -143,8 +142,9 @@ export function AllProjects() {
   // Row click now opens a quick-view overview panel (header + KPIs +
   // Cost & Performance) instead of navigating straight to the full
   // dashboard page. Panel carries "Open full dashboard →" for deeper
-  // drill-down (module cards, status history, documents list).
-  const [overviewFor, setOverviewFor] = useState<Project | null>(null)
+  // Overview slide panel retired 2026-12-04 — row clicks now navigate
+  // straight into /projects/:id. The ?open=<id> deep-link handler went
+  // with it; legacy URLs resolve to the project page directly.
   const [newProjectOpen, setNewProjectOpen] = useState(false)
   const [sort, setSort] = useState<SortState>(null)
 
@@ -157,25 +157,6 @@ export function AllProjects() {
     () => (HIDE_CLOSED_PROJECTS ? allProjects.filter((p: Project) => p.status !== 'closed') : allProjects),
     [allProjects],
   )
-
-  // Deep-link support — `/projects?open=<id>` auto-opens the overview
-  // panel for that project once its row has loaded. ProjectDashboardRedirect
-  // sends users here when they hit the legacy /projects/:id URL; share links
-  // keep working without the full dashboard page behind them. The query
-  // param is cleared from the URL after the panel opens so a subsequent
-  // Close doesn't re-open on every render.
-  const [searchParams, setSearchParams] = useSearchParams()
-  const openParam = searchParams.get('open')
-  useEffect(() => {
-    if (!openParam || projects.length === 0) return
-    const match = projects.find((p: Project) => p.id === openParam)
-    if (!match) return
-    setActiveProject(match)
-    setOverviewFor(match)
-    const next = new URLSearchParams(searchParams)
-    next.delete('open')
-    setSearchParams(next, { replace: true })
-  }, [openParam, projects, searchParams, setSearchParams, setActiveProject])
 
   // AC-A-004b: filterable by TA tag. Offer the master list plus any TA a
   // project already carries that predates it, so no project is unreachable.
@@ -469,12 +450,6 @@ export function AllProjects() {
         onClose={() => setSettingsFor(null)}
         projectId={settingsFor?.id ?? null}
         projectName={settingsFor?.shortTitle}
-      />
-
-      <ProjectOverviewPanel
-        open={!!overviewFor}
-        onClose={() => setOverviewFor(null)}
-        project={overviewFor}
       />
     </div>
   )

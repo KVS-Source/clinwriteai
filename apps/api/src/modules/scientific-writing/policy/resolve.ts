@@ -47,7 +47,11 @@ export interface PubPolicyRowForAi {
 }
 
 /** Resolve the publication policy that applies to a publication for AI
- *  assembly. Mirrors Module A's resolver shape. */
+ *  assembly. Reads from the unified `policies` + `ai_prompts` +
+ *  `best_practices` tables (migration 126). The legacy
+ *  publicationTypePolicy / publicationAiPromptRecord /
+ *  publicationBestPracticeRecord tables stay dual-written one release
+ *  for rollback safety; readers moved here in the 2026-12-04 cutover. */
 export async function resolveForPublication(
   prisma: PrismaClient,
   args: {
@@ -60,34 +64,41 @@ export async function resolveForPublication(
   const docType = args.docType.replace(/-/g, '_')
 
   const promptRow = args.publicationAiPromptRecordId
-    ? await prisma.publicationAiPromptRecord.findUnique({ where: { id: args.publicationAiPromptRecordId } })
-    : await prisma.publicationAiPromptRecord.findFirst({
-        where:   { docType, status: 'approved' },
+    ? await prisma.aiPrompt.findUnique({ where: { id: args.publicationAiPromptRecordId } })
+    : await prisma.aiPrompt.findFirst({
+        where:   { moduleKey: 'B', docType, status: 'approved' },
         orderBy: { version: 'desc' },
       })
 
   const bpRow = args.publicationBestPracticeRecordId
-    ? await prisma.publicationBestPracticeRecord.findUnique({ where: { id: args.publicationBestPracticeRecordId } })
-    : await prisma.publicationBestPracticeRecord.findFirst({
-        where:   { docType, status: 'approved' },
+    ? await prisma.bestPractice.findUnique({ where: { id: args.publicationBestPracticeRecordId } })
+    : await prisma.bestPractice.findFirst({
+        where:   { moduleKey: 'B', docType, status: 'approved' },
         orderBy: { version: 'desc' },
       })
 
   const policyRow = args.pubTypePolicyVersionAtCreate !== null
-    ? await prisma.publicationTypePolicy.findFirst({
-        where: { docType, version: args.pubTypePolicyVersionAtCreate },
+    ? await prisma.policy.findUnique({
+        where: { moduleKey_docType_version: { moduleKey: 'B', docType, version: args.pubTypePolicyVersionAtCreate } },
       })
-    : await prisma.publicationTypePolicy.findFirst({
-        where: { docType, isCurrent: true, retiredAt: null },
+    : await prisma.policy.findFirst({
+        where: { moduleKey: 'B', docType, isCurrent: true, retiredAt: null },
       })
 
   if (!promptRow && !bpRow && !policyRow) return null
 
-  const refStyle = policyRow?.referenceStyle === 'author_year' ? 'author_year' : 'numbered'
-  const keys = policyRow?.guidelineKeys
-  const guidelineKeys = Array.isArray(keys)
-    ? keys.filter((k): k is string => typeof k === 'string' && k.length > 0)
+  // moduleSpecific JSONB on unified policies holds the SW-specific fields
+  // (guidelineKey, guidelineKeys, referenceStyle, …). Extract them with
+  // the same safety as the legacy inline columns had.
+  const ms = (policyRow?.moduleSpecific as Record<string, unknown> | undefined) ?? {}
+  const refStyleRaw = ms.referenceStyle
+  const refStyle: 'numbered' | 'author_year' = refStyleRaw === 'author_year' ? 'author_year' : 'numbered'
+  const keysRaw = ms.guidelineKeys
+  const guidelineKeys = Array.isArray(keysRaw)
+    ? keysRaw.filter((k): k is string => typeof k === 'string' && k.length > 0)
     : []
+  const guidelineKey = typeof ms.guidelineKey === 'string' ? ms.guidelineKey : null
+
   return {
     id:                 promptRow?.id        ?? policyRow?.id        ?? bpRow!.id,
     docType:            promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType,
@@ -95,7 +106,7 @@ export async function resolveForPublication(
     smePrompt:          promptRow?.smePrompt ?? policyRow?.smePrompt ?? '',
     bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as unknown as PubBestPracticeDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as unknown as PubPolicySectionRules) ?? {},
-    guidelineKey:       policyRow?.guidelineKey ?? null,
+    guidelineKey,
     guidelineKeys,
     referenceStyle:     refStyle,
   }

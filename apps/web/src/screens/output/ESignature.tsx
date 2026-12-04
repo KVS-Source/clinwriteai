@@ -179,7 +179,11 @@ function KVRow({ label, value, mono }: { label: string; value: string; mono?: bo
 
 // --- Signer row ---
 
-function SignerRow({ record, state, isSelected, onSelect, grouped }: { record: ChainRecord; state: RowState; isSelected: boolean; onSelect: () => void; grouped?: boolean }) {
+function SignerRow({ record, state, isSelected, onSelect, grouped, notYet }: {
+  record: ChainRecord; state: RowState; isSelected: boolean; onSelect: () => void; grouped?: boolean
+  /** Signed as work finishes: an Approver whose turn hasn't come (the document isn't awaiting signature yet). */
+  notYet?: boolean
+}) {
   const { t } = useTranslation()
   const baseStyle: React.CSSProperties =
     state === 'signed' ? { border: '1px solid #BBF7D0', borderLeft: '4px solid #16A34A', backgroundColor: '#F0FDF4' }
@@ -191,6 +195,7 @@ function SignerRow({ record, state, isSelected, onSelect, grouped }: { record: C
   const meta =
     state === 'signed'   ? t('page.e_signature.row_signed', { time: fmtUtc(record.timestampUtc) })
     : state === 'you'    ? t('page.e_signature.row_you')
+    : state === 'awaiting' && notYet ? t('page.e_signature.row_approver_after')
     : state === 'awaiting' ? t('page.e_signature.row_awaiting')
     : state === 'returned' ? t('page.e_signature.row_returned', { time: fmtUtc(record.returnedAt ?? null) })
     : grouped ? t('page.e_signature.row_queued_grouped') : t('page.e_signature.row_queued')
@@ -841,6 +846,8 @@ export function ESignature() {
                     key={record.id}
                     record={record}
                     state={states[i]}
+                    // An Approver signs only once every Author and Reviewer has: until then they aren't holding it up.
+                    notYet={workflow && record.meaning === 'approved' && !approverMaySign}
                     isSelected={selectedIndex === i}
                     onSelect={() => { setSelectedIndex(i); signMut.reset() }}
                   />

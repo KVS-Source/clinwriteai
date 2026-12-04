@@ -41,6 +41,9 @@ export interface PubPolicyRowForAi {
   bestPracticeDigest: PubBestPracticeDigest
   sectionRules:       PubPolicySectionRules
   guidelineKey:       string | null
+  // Migration 122 parity fields — same semantics as the worker-side shape.
+  guidelineKeys:      string[]
+  referenceStyle:     'numbered' | 'author_year'
 }
 
 /** Resolve the publication policy that applies to a publication for AI
@@ -80,6 +83,11 @@ export async function resolveForPublication(
 
   if (!promptRow && !bpRow && !policyRow) return null
 
+  const refStyle = policyRow?.referenceStyle === 'author_year' ? 'author_year' : 'numbered'
+  const keys = policyRow?.guidelineKeys
+  const guidelineKeys = Array.isArray(keys)
+    ? keys.filter((k): k is string => typeof k === 'string' && k.length > 0)
+    : []
   return {
     id:                 promptRow?.id        ?? policyRow?.id        ?? bpRow!.id,
     docType:            promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType,
@@ -88,6 +96,8 @@ export async function resolveForPublication(
     bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as unknown as PubBestPracticeDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as unknown as PubPolicySectionRules) ?? {},
     guidelineKey:       policyRow?.guidelineKey ?? null,
+    guidelineKeys,
+    referenceStyle:     refStyle,
   }
 }
 
@@ -130,8 +140,18 @@ export function renderPubPolicyPromptBlock(
   if (policy && policy.smePrompt.trim().length > 0) {
     parts.push(`SME PROMPT (publication policy v${policy.version})`, policy.smePrompt.trim())
   }
-  if (policy?.guidelineKey) {
-    parts.push('', `REPORTING GUIDELINE: ${policy.guidelineKey}`)
+  // Multi-value guideline pins (migration 122) take precedence over the
+  // legacy single `guidelineKey`. Empty array → fall back to the single key.
+  const activeGuidelines = policy
+    ? (policy.guidelineKeys.length > 0
+        ? policy.guidelineKeys
+        : (policy.guidelineKey ? [policy.guidelineKey] : []))
+    : []
+  if (activeGuidelines.length > 0) {
+    parts.push('', `REPORTING GUIDELINE${activeGuidelines.length > 1 ? 'S' : ''}: ${activeGuidelines.join(', ')}`)
+  }
+  if (policy) {
+    parts.push('', `REFERENCE STYLE: ${policy.referenceStyle === 'author_year' ? 'author–year (e.g. Smith et al., 2024)' : 'numbered (Vancouver)'}`)
   }
   // BP removed per product decision — BP is author guidance, not AI steering. (M-F.1)
   const whole = "" // was: renderPubWholeDocPrinciples(policy.bestPracticeDigest)

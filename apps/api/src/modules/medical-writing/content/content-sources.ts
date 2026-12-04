@@ -50,8 +50,9 @@ export async function loadMedContentDocuments(
   const documents: AttachedDocument[] = []
   const attachedUploadIds: string[] = []
   try {
-    const uploads = await prisma.contentUpload.findMany({
-      where:   { contentItemId },
+    // Migration 125 — MW uploads live in document_uploads with mwContentItemId.
+    const uploads = await prisma.documentUpload.findMany({
+      where:   { mwContentItemId: contentItemId },
       select:  { id: true, fileName: true, blobKey: true, contentType: true },
       orderBy: { createdAt: 'asc' },
     })
@@ -85,7 +86,7 @@ export async function loadMedContentDocuments(
       }
     }
   } catch (err) {
-    log.warn({ contentItemId, err: err instanceof Error ? err.message : String(err) }, 'med ai-suggest: ContentUpload lookup failed')
+    log.warn({ contentItemId, err: err instanceof Error ? err.message : String(err) }, 'med ai-suggest: DocumentUpload lookup failed')
   }
   return { documents, attachedUploadIds }
 }

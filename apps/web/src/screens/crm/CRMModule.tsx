@@ -735,6 +735,9 @@ export function CRMModule() {
   // Starting, ending and the note-taker belong to the chair (action table row 18: Close only if chair); the
   // API also lets an admin, so the screen does too. Everyone else watches and, where allowed, logs resolutions.
   const informedNonChair = !meeting || !(meeting.chair.userId === me?.id || (!!me && ['admin', 'tenant-admin', 'super-admin'].includes(me.role)))
+  // Start follows the API's rule exactly: the chair, or the legacy 'admin' role. A tenant or super admin
+  // who isn't the chair would only be refused.
+  const canStart = !!meeting && (meeting.chair.userId === me?.id || (me?.role as string | undefined) === 'admin')
 
   const meetingDateLabel = (iso: string) => new Date(iso).toLocaleDateString(dateLocale(), { day: '2-digit', month: 'short', year: 'numeric' })
   const rows = [...meetings].reverse()   // newest first
@@ -902,7 +905,7 @@ export function CRMModule() {
               <div data-crm-queue>
                 <PanelSection title={`${t('page.crm_module.queue_title')} (${queueIds.length})`}>
                   <div className="mb-3 flex flex-wrap items-center gap-2">
-                    {meeting.status === 'scheduled' && !informedNonChair && (
+                    {meeting.status === 'scheduled' && canStart && (
                       <button
                         type="button"
                         onClick={() => startMut.mutate()}

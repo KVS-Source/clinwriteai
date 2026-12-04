@@ -35,6 +35,7 @@ import { handleDistillPubTemplate } from './jobs/distill-pub-template.js'
 import { handleDistillMedTemplate } from './jobs/distill-med-template.js'
 import { handleDistillRegTemplate } from './jobs/distill-reg-template.js'
 import { handleDistillIdeationTemplate } from './jobs/distill-ideation-template.js'
+import { handleDistillUnifiedTemplate } from './jobs/distill-unified-template.js'
 import { handleIndexCsrSource } from './jobs/index-csr-source.js'
 import { handleGenerateMedSlide } from './jobs/generate-med-slide.js'
 import { handlePresenceReaper } from './jobs/presence-reaper.js'
@@ -48,6 +49,7 @@ import { handleClassifySource } from './jobs/classify-source.js'
 import { handleDistillExample } from './jobs/distill-example.js'
 import { handleDistillMasterDoc } from './jobs/distill-master-doc.js'
 import { handleExtractUploadText } from './jobs/extract-upload-text.js'
+import { handleAiValidationPassBatch } from './jobs/ai-validation-pass-batch.js'
 
 // Local/dev convenience: pick up the API's env files when present. Existing
 // process env always wins (loadEnvFile never overrides), so systemd/CI
@@ -162,6 +164,11 @@ const handlers = {
   // Module E — same but for the ideation / communications template
   // library (migration 105 Package E-2).
   'ideation.distill_template':     handleDistillIdeationTemplate,
+  // Unified template distiller (migration 124, 2026-12-03). One worker,
+  // one queue, every module. Dispatches on job.data.moduleKey; reads
+  // from the shared `templates` table. The five per-module queues above
+  // stay registered one-release for rollback safety.
+  'templates.distill':             handleDistillUnifiedTemplate,
   // Module D — CSR / source-document indexer (Package RD-1). One job
   // per (submission, source doc); emits a CanonicalJsonEntry row the
   // ai-suggest grounding helper reads.
@@ -182,6 +189,10 @@ const handlers = {
   // DocumentUpload — writes extractedText / extractedTextChars so
   // source-blocks.ts can prefer the column over re-parsing on every call.
   'clinical.extract_upload_text': handleExtractUploadText,
+  // Batch validator (Commit F, 2026-12-03). Mirror of ai_validation_pass
+  // scoped to the Anthropic Batch API (~50% off, async). Picked by the
+  // drafter when FEATURE_BATCH_VALIDATION is on.
+  'clinical.ai_validation_pass_batch': handleAiValidationPassBatch,
 } as const
 type JobName = keyof typeof handlers
 
@@ -230,6 +241,7 @@ const concurrency: Record<JobName, number> = {
   'med_content.distill_template':  1,
   'regulatory.distill_template':   1,
   'ideation.distill_template':     1,
+  'templates.distill':             1,
   // Indexer is a pure regex pass + a single Postgres write; fine to
   // parallelise modestly — a submission typically has 5-20 source docs.
   'regulatory.index_csr_source':   3,
@@ -254,6 +266,10 @@ const concurrency: Record<JobName, number> = {
   // Text extraction is a local pdf-parse / mammoth call — no provider
   // rate pressure, so parallelise generously to drain a burst of uploads.
   'clinical.extract_upload_text': 4,
+  // Batch validator holds a worker slot while polling (up to 30 min).
+  // Concurrency=2 — low enough that a burst doesn't starve other jobs,
+  // high enough that two documents can validate in parallel.
+  'clinical.ai_validation_pass_batch': 2,
 }
 
 const workers: Worker[] = []

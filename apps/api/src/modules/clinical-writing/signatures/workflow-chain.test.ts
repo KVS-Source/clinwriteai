@@ -122,7 +122,11 @@ describe('recording a signature', () => {
 
 describe('Approve & E-sign', () => {
   it('waits until every Author and Reviewer has signed', async () => {
-    const w = world({ raci: RACI, signed: [{ signerId: 'u-author', meaning: 'authored' }] })
+    // The Reviewer marked their review done (the document awaits signature) but their signature is not on the chain.
+    const w = world({
+      raci: [{ userId: 'u-author', letter: 'R', submittedAt: new Date() }, { userId: 'u-rev', letter: 'C', reviewedAt: new Date() }, { userId: 'u-app', letter: 'A' }],
+      signed: [{ signerId: 'u-author', meaning: 'authored' }],
+    })
     const res = await approve(w)
     expect(res.statusCode).toBe(409)
     expect(res.json()).toMatchObject({ error: 'signatures_pending' })
@@ -192,6 +196,30 @@ describe('Approve & E-sign', () => {
     expect(res.json().returnedToAuthoring).toBeUndefined()
     expect(bounce).not.toHaveBeenCalled()
     expect(w.document.status).toBe('pending_signature')
+  })
+
+  it('someone added after their step passed takes part from the next round: not waited for now (2026-12-03)', async () => {
+    // A Reviewer added once the document awaits signature, and an Author added once it went to review: neither has
+    // finished their step, and neither holds up the Approvers.
+    const w = world({
+      raci: [
+        { userId: 'u-author', letter: 'R', submittedAt: new Date() }, { userId: 'u-rev', letter: 'C', reviewedAt: new Date() },
+        { userId: 'u-app2', letter: 'C' }, { userId: 'u-rev', letter: 'R' }, { userId: 'u-app', letter: 'A' },
+      ],
+      signed: [{ signerId: 'u-author', meaning: 'authored' }, { signerId: 'u-rev', meaning: 'reviewed' }],
+    })
+    const res = await approve(w)
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ documentSigned: true, pendingSigners: [] })
+    expect(w.document.status).toBe('signed')
+  })
+
+  it('while the document is in authoring nobody counts as added late: every Author is waited for', async () => {
+    const state = await workflowSigningState(
+      world({ raci: [{ userId: 'u-author', letter: 'R' }, { userId: 'u-app', letter: 'A' }] }).prisma as never,
+      { id: DOC, projectId: 'P-1', status: 'in_authoring' }, [],
+    )
+    expect(state.pending.map(p => p.meaning)).toEqual(['authored', 'approved'])
   })
 
   it('someone who is not an Approver on the document cannot use it', async () => {

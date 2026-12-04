@@ -596,6 +596,16 @@ model DocumentUpload {
   extractedText        String?
   extractedTextChars   Int?
 
+  // ---- MW content item pointer (migration 125, 2026-12-03) ----
+  // Medical-Writing uploads moved into this table in the uploads
+  // consolidation. Points at MedContentItem.id (soft FK — no @relation
+  // for the same reason the legacy content_uploads.contentItemId was
+  // soft: the content item is often created AFTER the upload is
+  // classified). sourceCategory='mw_content' tags these rows so the
+  // SOURCE_CATEGORIES catalogue stays coherent. For all other modules,
+  // leave null.
+  mwContentItemId      String?
+
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -605,6 +615,7 @@ model DocumentUpload {
   @@index([documentId])
   @@index([contentHash])
   @@index([sourceKind])
+  @@index([mwContentItemId])
 }
 
 // --------------------------------------------------------------------------

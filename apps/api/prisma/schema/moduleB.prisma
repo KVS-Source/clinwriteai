@@ -96,6 +96,21 @@ model Publication {
   congressSubmissions  CongressSubmission[]
   slideDeckJobs        SlideDeckJob[]
 
+  // ---- Source-distillation list (migration 119, 2026-12-04) ----
+  // The author picks sources from a unified distilled pool (Project
+  // Source Uploads + Master Library) in the New Publication wizard. Each
+  // selection is an ExampleDistillation id; the drafter resolves this
+  // list to distilled per-section records (style references, facts
+  // stripped). Empty for pre-wizard legacy rows.
+  sourceDistillationIds String[] @default([]) @map("source_distillation_ids")
+
+  // ---- Batch-validation toggle (migration 121, 2026-12-04) ----
+  // Per-publication override for FEATURE_BATCH_VALIDATION. Null = fall
+  // back to the env flag; true/false = force the path for this row.
+  // The validator (pub-ai-validation-pass.ts) reads this before deciding
+  // whether to submit via Anthropic's Batch API (~50% off, 30-min cap).
+  useBatchValidation    Boolean? @map("use_batch_validation")
+
   @@map("publications")
   @@index([projectId])
   @@index([stage])
@@ -501,6 +516,12 @@ model PublicationTypePolicy {
   templateId               String?                                          // PublicationTemplate.id (pin override)
   checklistTemplateId      String?                                          // PublicationChecklistTemplate.id (pin override)
   guidelineKey             String?                                          // CONSORT | STROBE | PRISMA | MOOSE | ICMJE_RECOMMENDATIONS | …
+  // Multi-value guideline pins (migration 122) — analogue of
+  // DocumentTypePolicy.ichFrameworkNames. Each entry is a known
+  // EQUATOR / ICMJE slug; empty array = resolver falls back to
+  // the single guidelineKey above. Publications that cite multiple
+  // (e.g. CONSORT + ICMJE for an RCT manuscript) list them here.
+  guidelineKeys            String[]  @default([]) @map("guideline_keys")
 
   // Legacy mirror fields — same role as DocumentTypePolicy.smePrompt /
   // bestPracticeDigest / sectionRules: fallback for documents created
@@ -513,6 +534,25 @@ model PublicationTypePolicy {
 
   // Author-input requirements (migration 101) — see /platform/policy-requirements.ts.
   requirements             Json      @default("{\"requireSources\": true, \"requireTemplate\": true, \"requirePurpose\": true}")
+
+  // ---- AI build plan (migration 122) ----
+  // Same shape + semantics as document_type_policies.build_plan — drafting
+  // order, section dependencies, fact-sheet opt-in, source-page budget.
+  // Imported from signed policy packages; never edited in-app.
+  // NULL = no plan (drafter uses default section ordering).
+  buildPlan                Json?     @map("build_plan")
+  buildPlanSource          Json?     @map("build_plan_source")
+
+  // Reference style for the References section builder (migration 122).
+  // 'numbered' (Vancouver) is the default — matches CW. Journals that
+  // use APA / Chicago can be flipped to 'author_year'.
+  referenceStyle           String    @default("numbered") @map("reference_style")
+
+  // Cost surfacing toggles on the New-Publication wizard (migration 122).
+  // Both OFF by default; admin flips per docType. Replaces the
+  // requirements.enforceCostLimit stand-in the wizard was reading.
+  costEstimateEnabled      Boolean   @default(false) @map("cost_estimate_enabled")
+  costLimitEnabled         Boolean   @default(false) @map("cost_limit_enabled")
 
   effectiveDate            DateTime  @default(now())
   retiredAt                DateTime?
@@ -764,4 +804,32 @@ model PublicationSectionComment {
   @@index([publicationId])
   @@index([publicationId, sectionId])
   @@index([parentCommentId])
+}
+
+// --------------------------------------------------------------------------
+// JournalProfile — per-journal format rules (migration 120, 2026-12-04).
+//
+// Before this: Publication.journal was free text, captured but unused.
+// Now the drafter looks up a JournalProfile by case-insensitive name
+// match on Publication.journal and injects the profile's formatRules
+// into its system prompt so output targets that journal's house style
+// (word caps, abstract shape, citation style, mandatory subsections).
+//
+// Admin-maintained (no UI shipped yet — populate via the wizard API or
+// a seed script). Four well-known targets (NEJM / Lancet / JAMA / BMJ)
+// are seeded in migration 120.
+// --------------------------------------------------------------------------
+
+model JournalProfile {
+  id                String    @id
+  name              String                                                 // human-facing journal name — case-insensitive unique
+  formatRules       String                                                 // short NL rules fed into every drafter call for this journal
+  // Optional per-section word caps: { abstract?: number; manuscript?: number; discussion?: number }
+  wordCountCaps     Json?
+  // Author-facing notes shown in the wizard preview (word caps, portal, registration reminders).
+  submissionNotes   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("journal_profiles")
 }

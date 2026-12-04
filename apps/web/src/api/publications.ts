@@ -236,6 +236,74 @@ export const publicationsApi = {
       body,
     ),
 
+  // --- New Publication wizard (Commit 2, 2026-12-04) ---------------------
+  // Mirrors the CW New Document wizard: DB-driven type cards, unified
+  // distilled source pool, source/template/cost preflights. Backed by
+  // apps/api/src/modules/scientific-writing/publications/wizard-routes.ts.
+  getTypeCards: () =>
+    api.get<Array<{
+      docType:          string
+      label:            string
+      guidelineKey:     string | null                 // legacy single pin
+      guidelineKeys:    string[]                     // migration 122 — multi-value
+      templateId:       string | null
+      checklistTemplateId: string | null
+      policyVersion:    number
+      policyId:         string
+      costLimitEnabled: boolean
+      costEstimateEnabled: boolean                   // migration 122
+      referenceStyle:   string                       // 'numbered' | 'author_year'
+      requiresSubtype:  boolean
+    }>>('/publications/type-cards'),
+
+  // Journal profiles — DB-driven list for the wizard's Step 4 journal
+  // datalist + preview of applicable format rules.
+  getJournalProfiles: () =>
+    api.get<Array<{
+      id:              string
+      name:            string
+      formatRules:     string
+      wordCountCaps:   { abstract?: number; manuscript?: number; discussion?: number } | null
+      submissionNotes: string | null
+    }>>('/publications/journal-profiles'),
+
+  getSourcePool: (projectId: string) =>
+    api.get<Array<{
+      distillationId:   string
+      contentHash:      string
+      originalFileName: string
+      status:           'approved' | 'awaiting_review' | 'distilling'
+      origin:           'upload' | 'library'
+      uploadId:         string | null
+      librarySectionId: string | null
+      title:            string | null
+      pageCount:        number | null
+      approvedAt:       string | null
+    }>>(`/projects/${projectId}/publications/source-pool`),
+
+  sourceCheck: (projectId: string, body: { distillationIds: string[] }) =>
+    api.post<{
+      ok:       boolean
+      approved: Array<{ distillationId: string; originalFileName: string }>
+      pending:  Array<{ distillationId: string; originalFileName: string; reason: string }>
+      rejected: Array<{ distillationId: string; originalFileName: string; reason: string }>
+      missing:  Array<{ distillationId: string }>
+    }>(`/projects/${projectId}/publications/source-check`, body),
+
+  templateCheck: (projectId: string, body: { type: string; subtype?: string }) =>
+    api.post<
+      | { ok: true;  templateRequired: false; reason: 'no_template_pinned' }
+      | { ok: true;  templateRequired: true;  templateId: string; sectionCount: number }
+      | { ok: false; templateRequired: true;  reason: string; templateId?: string; sectionsMissingRules?: number; message?: string }
+    >(`/projects/${projectId}/publications/template-check`, body),
+
+  costEstimate: (projectId: string, body: { type: string; subtype?: string; distillationIds?: string[] }) =>
+    api.post<
+      | { enabled: false }
+      | { enabled: true; available: false }
+      | { enabled: true; available: true; lowUsd: number; highUsd: number; sectionCount: number; sourcePages: number; basis: { outputTokensPerSection: number; inputTokensPerSourcePage: number } }
+    >(`/projects/${projectId}/publications/cost-estimate`, body),
+
   // --- Section comments (Phase M-B.5) ------------------------------------
   listComments: (publicationId: string, sectionId?: string) =>
     api.get<{ publicationId: string; comments: PublicationSectionCommentRow[] }>(

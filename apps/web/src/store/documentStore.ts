@@ -17,7 +17,7 @@ interface DocumentStore {
   // then clears the field. `nonce` forces re-firing when the same TBD
   // is clicked twice in a row. `current` (from 0) singles out one exact
   // occurrence, the one a single replace would change.
-  pendingTbdFocus: { sectionId: string; placeholder: string; current?: number; nonce: number } | null
+  pendingTbdFocus: { sectionId: string; placeholder: string; nonce: number } | null
   // The writer's last TBD replace, kept so it can be undone as a whole.
   lastTbdReplace: { documentId: string; historyIds: string[]; occurrences: number; sections: number } | null
   setLastTbdReplace: (batch: DocumentStore['lastTbdReplace']) => void
@@ -32,7 +32,7 @@ interface DocumentStore {
   clearRestoreSelection: () => void
   setPresence: (presence: PresenceState[]) => void
   setVersions: (versions: DocumentVersion[]) => void
-  focusTbd: (sectionId: string, placeholder: string, current?: number) => void
+  focusTbd: (sectionId: string, placeholder: string) => void
   clearTbdFocus: () => void
 }
 
@@ -65,7 +65,7 @@ export const useDocumentStore = create<DocumentStore>(set => ({
   setVersions: (versions) => set({ versions }),
   lastTbdReplace: null,
   setLastTbdReplace: (lastTbdReplace) => set({ lastTbdReplace }),
-  focusTbd: (sectionId, placeholder, current) =>
-    set({ pendingTbdFocus: { sectionId, placeholder, current, nonce: Date.now() } }),
+  focusTbd: (sectionId, placeholder) =>
+    set({ pendingTbdFocus: { sectionId, placeholder, nonce: Date.now() } }),
   clearTbdFocus: () => set({ pendingTbdFocus: null }),
 }))

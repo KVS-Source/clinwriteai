@@ -54,6 +54,17 @@ import { swapExamplesForDistillations } from './source-distillation/render.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 
+// Cost-optimisation Commit F: when FEATURE_BATCH_VALIDATION is on, the
+// drafter chains to the batch-API validator queue (~50% off the LLM call)
+// instead of the sync validator. Read live so tests can flip the env var
+// after import; defaults off so existing deployments keep the sync path.
+function batchValidationEnabled(): boolean {
+  const v = (process.env.FEATURE_BATCH_VALIDATION ?? '').trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
+}
+const validationQueueName = (): 'clinical.ai_validation_pass_batch' | 'clinical.ai_validation_pass' =>
+  batchValidationEnabled() ? 'clinical.ai_validation_pass_batch' : 'clinical.ai_validation_pass'
+
 /** Feature flag — read from process.env on every draft so a tenant can flip
  *  it on without a worker restart (the Env schema caches at first load). */
 function sourceDistillationEnabled(): boolean {
@@ -125,6 +136,12 @@ interface SourceSummary {
   // Source-distillation (migration 114, X-9). SHA-256 of the file bytes. Null for
   // uploads that pre-date the column, or were saved by a client without the field.
   contentHash: string | null
+  // Pre-extracted text (migration 118, Commit C). Populated by the
+  // extract-upload-text worker once per unique content hash. When non-
+  // null + non-empty, the drafter skips the blob read + pdf-parse and
+  // sends the cached text straight to buildSourceBlocks.
+  extractedText:      string | null
+  extractedTextChars: number | null
 }
 
 interface SourcePdfPayload {
@@ -495,7 +512,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     const state = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
     if (state === 'cancelled' || state === 'paused' || state === 'failed') return
     try {
-      await enqueue('clinical.ai_validation_pass', {
+      await enqueue(validationQueueName(), {
         documentId,
         versionId,
         projectId:       job.data.projectId,
@@ -686,6 +703,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   }
 
   // --- Load the sources (metadata) --------------------------------------
+  // Pull extractedText + extractedTextChars with the metadata (migration 118
+  // / Commit C reader fast-path). When the extract-upload-text worker has
+  // already parsed the file, we skip the blob read + pdf-parse entirely
+  // and send the cached text straight to buildSourceBlocks.
   const sources: SourceSummary[] = sourceUploadIds.length === 0
     ? []
     : (await prisma.documentUpload.findMany({
@@ -693,6 +714,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         select: {
           id: true, title: true, fileName: true, sourceCategory: true,
           blobKey: true, contentType: true, contentHash: true,
+          extractedText: true, extractedTextChars: true,
         },
       })).map(u => ({
         id: u.id,
@@ -702,12 +724,23 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         blobKey: u.blobKey,
         contentType: u.contentType,
         contentHash: u.contentHash,
+        extractedText:      u.extractedText,
+        extractedTextChars: u.extractedTextChars,
       }))
 
   // --- Load source PDF bytes once (reused across every section call) ----
   // Non-PDF sources are skipped; the stub path doesn't need the bytes at
   // all. Only runs when the Anthropic key is present to avoid wasting IO
   // on stub-mode drafts.
+  //
+  // Fast path (migration 118 / Commit C): when the DocumentUpload row
+  // has `extractedText` populated, skip the blob read + pdf-parse
+  // entirely and hand the cached text to buildSourceBlocks. This removes
+  // one blob fetch + one pdf-parse per source per draft invocation.
+  // Threshold: >= MIN_EXTRACTED_CHARS so near-empty extractions
+  // (scanned PDFs) still fall through to the blob+pdf path, where
+  // buildSourceBlocks can still deliver pages as PDF images.
+  const MIN_EXTRACTED_CHARS = 500
   const sourcePdfs: SourcePdfPayload[] = []
   const unreadable: string[] = []
   if (apiKey && sources.length > 0) {
@@ -722,6 +755,21 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         await steps.emit('source_skipped',
           `Skipped "${title}" — the AI can't read this type of file (${src.contentType ?? 'unknown type'}).`, {
             details: { sourceId: src.id, contentType: src.contentType },
+          })
+        continue
+      }
+      // Cache hit: extract-upload-text worker already parsed this file.
+      // Use the cached text, skip the blob read entirely.
+      if (src.extractedText && (src.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+        const role = roleOf(src.id)
+        sourcePdfs.push({
+          id: src.id, title, category: src.category,
+          bytes: Buffer.alloc(0), text: src.extractedText, role,
+          contentHash: src.contentHash,
+        })
+        await steps.emit('source_loaded',
+          `Loaded "${title}" from text cache (${src.extractedTextChars} chars) as ${role === 'example' ? 'an EXAMPLE — structure and wording only, no facts' : 'evidence'} — attached to every section call.`, {
+            details: { sourceId: src.id, chars: src.extractedTextChars, category: src.category, role, asText: true, fromCache: true },
           })
         continue
       }
@@ -740,7 +788,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         sourcePdfs.push({ id: src.id, title, category: src.category, bytes, text, role, contentHash: src.contentHash })
         await steps.emit('source_loaded',
           `Loaded "${title}" (${(bytes.length / 1024).toFixed(0)}KB${text !== undefined ? ', as text' : ''}) as ${role === 'example' ? 'an EXAMPLE — structure and wording only, no facts' : 'evidence'} — attached to every section call.`, {
-            details: { sourceId: src.id, bytes: bytes.length, category: src.category, role, asText: text !== undefined },
+            details: { sourceId: src.id, bytes: bytes.length, category: src.category, role, asText: text !== undefined, fromCache: false },
           })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
@@ -1310,7 +1358,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       log.warn({ err, documentId }, 'ai_initial_draft: could not set aiDraftState=validating')
     })
     try {
-      await enqueue('clinical.ai_validation_pass', {
+      await enqueue(validationQueueName(), {
         documentId,
         versionId,
         projectId:       job.data.projectId,

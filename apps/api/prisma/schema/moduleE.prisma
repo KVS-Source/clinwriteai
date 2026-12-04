@@ -257,7 +257,10 @@ model KolContact {
   ideationProjectId      String
   name                   String
   email                  String
-  // TODO(encrypt): rotate to envelope-encrypted TEXT once KMS strategy picked.
+  // AES-256-GCM envelope ciphertext in `v1:${iv}:${tag}:${ct}` form —
+  // see apps/api/src/modules/platform/compliance/column-crypto.ts. Key
+  // lives in COLUMN_ENC_KEY env; a future KMS swap is a provider-class
+  // change (versioned prefix lets an old row round-trip during migration).
   mobileEncrypted        String?
   reviewLinkToken        String                                    // one-time JWT, 7-day expiry
   reviewLinkExpiry       DateTime
@@ -278,7 +281,8 @@ model MaContact {
   role                   String                                    // lead | member
   name                   String
   email                  String
-  // TODO(encrypt): same as KolContact.
+  // Same envelope-encrypted shape as KolContact.mobileEncrypted — see
+  // the comment there for the format + key-management contract.
   mobileEncrypted        String?
   notificationPreference String   @default("email_sms")
 

@@ -41,6 +41,7 @@ import { resetRaciRound } from '../../platform/document-raci/access.js'
 import { approvalRoundState, bounceToAuthoring } from '../../platform/document-raci/return-to-authoring.js'
 import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.js'
 import { autoPushSignedDocument } from '../../platform/library/auto-push.js'
+import { afterWorkflowSigned, completeWorkflowChain, ensureFinalVersion as ensureFinalVersionFor, publishWorkflowSigned } from './finish-workflow.js'
 import { nextCommentId } from '../comments/routes.js'
 import { APPROVE_DOCUMENT_REF } from './auto-start.js'
 import {
@@ -91,32 +92,8 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
   // AC-A-046: the signed document becomes v1.0 — a "Final" snapshot of the exact content that was
   // signed. Never overwrites an existing v1.0. A failure is retried, then reported (versionNumber
   // null) so the caller can record it — it must not undo a signature that is already committed.
-  const ensureFinalVersion = async (
-    documentId: string, userId: string, chainId: string,
-  ): Promise<{ versionNumber: string | null; created: boolean }> => {
-    const existing = await app.prisma.documentVersion.findFirst({
-      where: { documentId, versionNumber: 'v1.0' },
-      select: { id: true },
-    })
-    if (existing) return { versionNumber: 'v1.0', created: false }
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        const snap = await new DocumentService(app.prisma).createVersionSnapshot({
-          documentId,
-          createdBy: userId,
-          label:     'Final',
-          reason:    'final_signature',
-          note:      `Signed — signature chain ${chainId} complete`,
-          versionNumber: 'v1.0',
-        })
-        return { versionNumber: snap.version.versionNumber, created: true }
-      } catch (err) {
-        app.log.error({ err, documentId, attempt }, 'final v1.0 version snapshot failed')
-        if (attempt < 3) await new Promise(r => setTimeout(r, 150 * attempt))
-      }
-    }
-    return { versionNumber: null, created: false }
-  }
+  const ensureFinalVersion = (documentId: string, userId: string, chainId: string) =>
+    ensureFinalVersionFor(app, documentId, userId, chainId)
 
   // --- Chain initiation + listing ----------------------------------------
 
@@ -614,21 +591,7 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
 
     // The last required signature: the chain is complete and the document signed.
     const after = await workflowSigningState(app.prisma, doc, [...chain.records, signed.record])
-    let complete = false
-    if (after.complete) {
-      complete = await app.prisma.$transaction(async (tx) => {
-        const closed = await tx.signatureChain.updateMany({
-          where: { id: chain.id, status: { in: ['initiated', 'in_progress'] } },
-          data:  { status: 'complete', completedAt: now },
-        })
-        if (closed.count === 0) return false
-        await tx.document.updateMany({
-          where: { id: documentId, status: 'pending_signature' },
-          data:  { status: 'signed', signedAt: now, watermarked: false },
-        })
-        return true
-      })
-    }
+    const complete = after.complete ? await completeWorkflowChain(app, { documentId, chainId: chain.id, now }) : false
 
     // The approval shows in Comments like any approval, with the comment if one was written. Never fails it.
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -647,21 +610,9 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
       }
     }
 
-    let finalVersionNumber: string | null = null
-    let finalSnapshotFailed = false
-    let autoCompletedCount = 0
-    if (complete) {
-      const final = await ensureFinalVersion(documentId, actor.id, chain.id)
-      finalVersionNumber = final.created ? final.versionNumber : null
-      finalSnapshotFailed = final.versionNumber === null
-      const autoReport = await fireAutoComplete(app.prisma, app.audit, {
-        trigger: 'document_signed', documentId, actorId: actor.id, ipAddress: request.ip ?? null,
-      }).catch(err => {
-        app.log.warn({ err, documentId }, 'auto_complete document_signed failed — items left pending')
-        return null
-      })
-      autoCompletedCount = autoReport?.completedCount ?? 0
-    }
+    const { finalVersionNumber, finalSnapshotFailed, autoCompletedCount } = complete
+      ? await afterWorkflowSigned(app, { documentId, chainId: chain.id, actorId: actor.id, ipAddress: request.ip ?? null })
+      : { finalVersionNumber: null, finalSnapshotFailed: false, autoCompletedCount: 0 }
 
     // The signature is already committed, so a failed audit write must not make it look like the signing failed.
     const entry = signatureAuditEntry({
@@ -679,10 +630,7 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
       }
     }
 
-    if (complete) {
-      await autoPushSignedDocument(app, documentId, { trigger: 'signing', signedBy: actor.id, ipAddress: request.ip ?? null })
-      await notifyInformedSigned(app, doc, chain.id)
-    }
+    if (complete) await publishWorkflowSigned(app, { doc, chainId: chain.id, actorId: actor.id, ipAddress: request.ip ?? null })
 
     // Every Approver has now finished (signed or returned) and at least one returned the document: it goes back to
     // authoring, as if the last of them had returned it, and the chain is cancelled. The signature stays on the trail.

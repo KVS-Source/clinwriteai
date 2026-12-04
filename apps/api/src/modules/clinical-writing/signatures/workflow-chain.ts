@@ -204,23 +204,60 @@ export function signatureAuditEntry(args: {
 
 export interface PendingSigner { userId: string; name: string; meaning: SignatureMeaning }
 
-/** Who still has to sign, by the document's RACI as it is now, and whether the Authors and Reviewers are done. */
+/**
+ * Who still has to sign, by the document's RACI as it is now, and whether the Authors and Reviewers are done.
+ * Someone added after their own step has passed this round (an Author once the document is in review, a Reviewer once
+ * it awaits signature) takes part from the next round (SME decision, 2026-12-03): they are not waited for now. A return
+ * to authoring starts that round (resetRaciRound), and they sign in it like everyone else.
+ */
 export async function workflowSigningState(
   prisma: PrismaClient,
-  doc: { id: string; projectId: string },
+  doc: { id: string; projectId: string; status?: string },
   records: ReadonlyArray<{ signerId: string; meaning: string; status: string }>,
 ): Promise<{ pending: PendingSigner[]; authorsAndReviewersDone: boolean; complete: boolean; hasApprover: boolean }> {
   const named = await requiredSigners(prisma, doc)
+  const nextRound = doc.status ? await nextRoundSigners(prisma, doc.id, doc.status) : new Set<string>()
   const pending: PendingSigner[] = []
   let hasApprover = false
   for (const n of named) {
     for (const meaning of n.meanings) {
+      if (nextRound.has(`${n.userId}:${meaning}`)) continue
       if (meaning === 'approved') hasApprover = true
       if (!hasSigned(records, n.userId, meaning)) pending.push({ userId: n.userId, name: n.name, meaning })
     }
   }
   const authorsAndReviewersDone = pending.every(p => p.meaning === 'approved')
   return { pending, authorsAndReviewersDone, hasApprover, complete: hasApprover && pending.length === 0 }
+}
+
+// The statuses past each letter's own step: an Author's ends at Submit for review, a Reviewer's at the move to
+// awaiting signature. Approvers act last, so they are never added "too late" before the document is signed.
+const AUTHOR_STEP_PASSED = new Set(['in_review', 'crm_in_progress', 'pending_signature', 'signed'])
+const REVIEWER_STEP_PASSED = new Set(['pending_signature', 'signed'])
+
+/**
+ * "userId:meaning" for each signer who takes part from the next round: every part they hold for that meaning was
+ * added after its step had passed and isn't finished. The document only moves past a step once everyone then on it
+ * has finished it (or been removed), so an unfinished part past its step is one added afterwards.
+ */
+export async function nextRoundSigners(prisma: PrismaClient, documentId: string, status: string): Promise<Set<string>> {
+  const authorsLate = AUTHOR_STEP_PASSED.has(status)
+  const reviewersLate = REVIEWER_STEP_PASSED.has(status)
+  if (!authorsLate && !reviewersLate) return new Set()
+  const rows = await prisma.documentRaci.findMany({
+    where:  { documentId, removedAt: null, letter: { in: ['R', 'C'] } },
+    select: { userId: true, letter: true, submittedAt: true, reviewedAt: true, rejectedAt: true },
+  })
+  const late = new Map<string, boolean>()   // "userId:meaning" → every part is late
+  for (const r of rows) {
+    const meaning = r.letter === 'R' ? 'authored' : 'reviewed'
+    const isLate = r.letter === 'R'
+      ? authorsLate && !r.submittedAt && !r.rejectedAt
+      : reviewersLate && !r.reviewedAt && !r.rejectedAt
+    const key = `${r.userId}:${meaning}`
+    late.set(key, (late.get(key) ?? true) && isLate)
+  }
+  return new Set([...late].filter(([, isLate]) => isLate).map(([key]) => key))
 }
 
 /** A CRM meeting for the document that is scheduled or running — Approvers wait until it is closed. */

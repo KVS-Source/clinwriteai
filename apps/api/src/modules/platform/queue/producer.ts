@@ -44,6 +44,12 @@ export type QueueJobName =
   | 'regulatory.distill_template'
   // Module E ideation / communications template PDF distiller — migration 105 Package E-2.
   | 'ideation.distill_template'
+  // Unified template distiller (migration 124, 2026-12-03). One queue for
+  // every module's template parse; the worker dispatches to the right
+  // Claude framing based on job.data.moduleKey. Replaces the five
+  // per-module distill_template queues above as the canonical path once
+  // the route cutover completes.
+  | 'templates.distill'
   // Module D CSR / source-document indexer — Package RD-1. Aggregates
   // structural identifiers (tables, sections, figures, study IDs,
   // citation markers) across a source Document's section bodies and
@@ -76,6 +82,11 @@ export type QueueJobName =
   // the row. Hash-deduped so the same file uploaded twice parses once.
   // source-blocks.ts reads the column instead of re-parsing on every call.
   | 'clinical.extract_upload_text'
+  // Batch validator (cost-optimisation Commit F, 2026-12-03). Same shape
+  // as clinical.ai_validation_pass but submits the LLM check via the
+  // Anthropic Batch API (~50% off), then polls up to 30 min. Picked by
+  // the drafter when FEATURE_BATCH_VALIDATION is on.
+  | 'clinical.ai_validation_pass_batch'
   // BP distill queues retired — BP is author guidance now, not AI steering.
   // SectionTemplate (migration 90) carries the formatting rules the model
   // used to pick up from BP.

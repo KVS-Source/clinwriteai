@@ -45,6 +45,11 @@ interface SectionTemplate {
 interface SourcePdfPayload {
   title: string
   bytes: Buffer
+  // Migration 125 / cost-optimisation Commit C — pre-extracted text when
+  // the PDF's text is cached on document_uploads.extractedText. When set,
+  // the Anthropic request attaches a text document (cheaper + faster)
+  // instead of base64 PDF bytes.
+  text?: string
 }
 
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024
@@ -140,8 +145,23 @@ async function draftWithClaude(args: {
   ].filter(Boolean).join('\n')
 
   // Cache the attached PDFs for 1h (Commit E) so every section call and
-  // the validator cache-read the same prefix.
-  const pdfBlocks = buildCachedPdfBlocks(args.sourcePdfs, { cacheTtl: '1h' })
+  // the validator cache-read the same prefix. Split between PDF-bytes
+  // (legacy) and pre-extracted text (migration 118 fast-path, unlocked
+  // for MW by migration 125).
+  const pdfOnly  = args.sourcePdfs.filter(p => !p.text)
+  const textOnly = args.sourcePdfs.filter(p =>  p.text)
+  const pdfBlocks = buildCachedPdfBlocks(pdfOnly, { cacheTtl: '1h' })
+  const textBlocks = textOnly.map((p, i, arr) => {
+    const block: { type: 'document'; title: string; source: { type: 'text'; media_type: 'text/plain'; data: string }; cache_control?: { type: 'ephemeral'; ttl: '1h' } } = {
+      type:   'document',
+      title:  p.title,
+      source: { type: 'text', media_type: 'text/plain', data: p.text! },
+    }
+    if (pdfBlocks.length === 0 && i === arr.length - 1) {
+      block.cache_control = { type: 'ephemeral', ttl: '1h' }
+    }
+    return block
+  })
 
   const userPrompt = [
     `Draft section ${args.section.number} "${args.section.title}" of a ${args.docType}.`,
@@ -158,7 +178,7 @@ async function draftWithClaude(args: {
     max_tokens: MAX_SECTION_OUTPUT_TOKENS,
     system,
     messages: [
-      { role: 'user', content: [...pdfBlocks, { type: 'text', text: userPrompt }] },
+      { role: 'user', content: [...pdfBlocks, ...textBlocks, { type: 'text', text: userPrompt }] },
     ],
   })
 
@@ -280,16 +300,30 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
     log.info({ contentItemId, policyId: policy.id, policyVersion: policy.version, complianceTrack: policy.complianceTrack }, 'med_ai_initial_draft: policy resolved')
   }
 
-  // Load source PDFs: ContentUpload rows scoped to this content item.
+  // Load source PDFs: DocumentUpload rows tagged mwContentItemId.
+  // (Migration 125 unified MW uploads into document_uploads — this
+  // also unlocks the migration-118 extractedText fast-path: when text
+  // is cached on the row, skip the blob read + pdf-parse and attach
+  // as a text document instead of base64 PDF. Same shape as every
+  // other module's drafter.)
   const sourcePdfs: SourcePdfPayload[] = []
   if (process.env.ANTHROPIC_API_KEY?.trim()) {
-    const uploads = await prisma.contentUpload.findMany({
-      where:  { contentItemId },
-      select: { id: true, fileName: true, blobKey: true, contentType: true },
+    const uploads = await prisma.documentUpload.findMany({
+      where:  { mwContentItemId: contentItemId },
+      select: {
+        id: true, fileName: true, blobKey: true, contentType: true,
+        extractedText: true, extractedTextChars: true,
+      },
     }).catch(() => [])
+    const MIN_EXTRACTED_CHARS = 500
     const reader = createBlobReaderFromEnv()
     for (const u of uploads) {
       if ((u.contentType ?? '').toLowerCase() !== 'application/pdf') continue
+      // Cache hit: skip blob read + pdf-parse.
+      if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+        sourcePdfs.push({ title: u.fileName, bytes: Buffer.alloc(0), text: u.extractedText })
+        continue
+      }
       try {
         const { bytes } = await reader.read('documents', u.blobKey)
         if (bytes.length > MAX_SOURCE_BYTES) {

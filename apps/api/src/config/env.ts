@@ -52,6 +52,13 @@ const EnvSchema = z.object({
   // example source is non-approved. Off by default across deployments — flip
   // per tenant once the Author team is briefed on the review queue.
   FEATURE_SOURCE_DISTILLATION: z.coerce.boolean().default(false),
+  // Validator Batch-API opt-in (cost-optimisation Commit F, 2026-12-03).
+  // When ON, the drafter enqueues clinical.ai_validation_pass_batch instead
+  // of clinical.ai_validation_pass. The batch handler submits the LLM check
+  // as an Anthropic batch request (~50% off input + output), then polls up
+  // to 30 min for completion. Off by default — flip per tenant once the
+  // batch-queue latency has been measured against the chain's SLA.
+  FEATURE_BATCH_VALIDATION: z.coerce.boolean().default(false),
 
   // Comma-separated list of enabled business modules (A|B|C|D|E).
   // Default 'A,B,C,D,E' — the 2026-10-06 pivot froze B/C/D/E to run

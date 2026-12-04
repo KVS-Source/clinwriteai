@@ -299,7 +299,7 @@ export const documentsApi = {
   // Search-and-replace of a TBD placeholder: every section of the current version, one section
   // (`sectionId`), or one occurrence in it (`occurrence`, from 0). One tx, one audit entry.
   // `historyId`s undo it.
-  replaceTbd: (documentId: string, body: { find: string; replace: string; sectionId?: string; occurrence?: number; expected?: number }) =>
+  replaceTbd: (documentId: string, body: { find: string; replace: string; sectionId?: string; expected?: number }) =>
     api.post<{
       sectionsAffected: number
       totalOccurrences: number

@@ -101,8 +101,7 @@ export const handleDistillMasterDoc: JobHandler<DistillMasterDocPayload, Report>
     return { status: 'skipped', reason: 'not_pdf' }
   }
 
-  // Fetch blob + compute content hash. No content-hash column on
-  // LibrarySection today — always compute it from the bytes.
+  // Fetch blob + compute content hash.
   const reader = createBlobReaderFromEnv()
   let pdfBytes: Buffer
   try {
@@ -113,6 +112,19 @@ export const handleDistillMasterDoc: JobHandler<DistillMasterDocPayload, Report>
     return { status: 'failed', reason: 'blob_read_failed' }
   }
   const contentHash = sha256Hex(pdfBytes)
+
+  // Stamp the hash on the LibrarySection row (migration 119, 2026-12-04)
+  // so the Publications wizard's source-pool endpoint can resolve
+  // library sections → distillations without re-reading blobs. Idempotent
+  // write — the column is nullable and set once per row's lifetime.
+  if (row.contentHash !== contentHash) {
+    await prisma.librarySection.update({
+      where: { id: librarySectionId },
+      data:  { contentHash },
+    }).catch(err => {
+      log.warn({ err, librarySectionId }, 'distill-master-doc: contentHash stamp failed (non-fatal)')
+    })
+  }
 
   // Hash dedup — same file already distilled (possibly via the example path)?
   const existing = await findActiveByHash(prisma, contentHash)

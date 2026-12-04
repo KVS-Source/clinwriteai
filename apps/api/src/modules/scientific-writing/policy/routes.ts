@@ -3,12 +3,14 @@
 // Module A's three policy-admin route plugins.
 //
 // Reads: any authenticated user. Writes: PM-only (content-admin pattern).
-// AI readiness gated on prompt + distill writes.
+// AI readiness gated on bump + extract-section-rules + prompt writes.
 
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { requireAuth } from '../../../auth/rbac.js'
 import { resolveAiEngineSettings } from '../../platform/config/ai-engine-settings.js'
+import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
+import { buildStubSectionRules, extractSectionRulesWithClaude } from '../../platform/document-type-policy/ai-extract-section-rules.js'
 import { PublicationAiPromptService, PublicationAiPromptServiceError } from './ai-prompt-service.js'
 import { PublicationBestPracticeService, PublicationBpServiceError } from './best-practice-service.js'
 import { PublicationTypePolicyService, PublicationTypePolicyServiceError } from './type-policy-service.js'
@@ -112,6 +114,12 @@ function shapeBp(row: {
 function shapePolicy(row: {
   id: string; docType: string; version: number; isCurrent: boolean
   templateId: string | null; checklistTemplateId: string | null; guidelineKey: string | null
+  // Parity fields (migration 122) — optional in the row type so downstream
+  // mocks (tests, legacy rows) can omit them and the shape still renders.
+  guidelineKeys?: string[]
+  buildPlan?: unknown; buildPlanSource?: unknown
+  referenceStyle?: string | null
+  costEstimateEnabled?: boolean; costLimitEnabled?: boolean
   smePrompt: string; bestPracticeDigest: unknown; sectionRules: unknown
   requirements: unknown
   effectiveDate: Date; retiredAt: Date | null; retiredBy: string | null
@@ -127,10 +135,17 @@ function shapePolicy(row: {
     templateId:          row.templateId,
     checklistTemplateId: row.checklistTemplateId,
     guidelineKey:        row.guidelineKey,
+    guidelineKeys:       row.guidelineKeys ?? [],
     smePrompt:           row.smePrompt,
     bestPracticeDigest:  row.bestPracticeDigest,
     sectionRules:        row.sectionRules,
     requirements:        requirementsOf(row),
+    // Read-only here: set by importing a signed policy package.
+    buildPlan:           row.buildPlan       ?? null,
+    buildPlanSource:     row.buildPlanSource ?? null,
+    referenceStyle:      row.referenceStyle  ?? 'numbered',
+    costEstimateEnabled: row.costEstimateEnabled ?? false,
+    costLimitEnabled:    row.costLimitEnabled    ?? false,
     effectiveDate:       row.effectiveDate.toISOString(),
     retiredAt:           row.retiredAt?.toISOString() ?? null,
     retiredBy:           row.retiredBy,
@@ -147,6 +162,24 @@ function shapePolicy(row: {
 export const publicationTypePolicyRoutes: FastifyPluginAsync = async (app) => {
   const svc = new PublicationTypePolicyService(app.prisma)
 
+  // Admin AI-touching writes (bump, extract-section-rules) refuse early
+  // when the platform has no AI configured — mirrors Module A's
+  // /document-type-policies gate so the UI can render a dedicated banner.
+  async function assertAiReady(): Promise<boolean> {
+    const engine = await resolveAiEngineSettings(app.prisma)
+    return app.aiGateway.isConfigured(engine.default)
+  }
+
+  // Migration 122 — structural parity with DocumentTypePolicy.
+  const parityFieldsSchema = {
+    guidelineKeys:       z.array(z.string().min(1).max(80)).optional(),
+    buildPlan:           z.unknown().nullable().optional(),
+    buildPlanSource:     z.unknown().nullable().optional(),
+    referenceStyle:      z.enum(['numbered', 'author_year']).optional(),
+    costEstimateEnabled: z.boolean().optional(),
+    costLimitEnabled:    z.boolean().optional(),
+  }
+
   const createSchema = z.object({
     docType:             z.string().min(1).max(80),
     smePrompt:           z.string().min(1).max(100_000),
@@ -156,6 +189,7 @@ export const publicationTypePolicyRoutes: FastifyPluginAsync = async (app) => {
     checklistTemplateId: z.string().nullable().optional(),
     guidelineKey:        z.string().nullable().optional(),
     requirements:        policyRequirementsSchema.optional(),
+    ...parityFieldsSchema,
   })
 
   const patchSchema = z.object({
@@ -166,6 +200,23 @@ export const publicationTypePolicyRoutes: FastifyPluginAsync = async (app) => {
     checklistTemplateId: z.string().nullable().optional(),
     guidelineKey:        z.string().nullable().optional(),
     requirements:        policyRequirementsSchema.optional(),
+    ...parityFieldsSchema,
+  })
+
+  // Bump re-posts the whole policy body (smePrompt required) + a change
+  // reason captured in the audit chain. Mirror of Module A's
+  // bumpVersionSchema — a new version is a conscious re-author, not a
+  // single-field edit (that's what PATCH is for, when the version is unused).
+  const bumpSchema = z.object({
+    smePrompt:           z.string().min(1).max(100_000),
+    changeReason:        z.string().min(1).max(500),
+    bestPracticeDigest:  z.unknown().optional(),
+    sectionRules:        sectionRulesSchema.optional(),
+    templateId:          z.string().nullable().optional(),
+    checklistTemplateId: z.string().nullable().optional(),
+    guidelineKey:        z.string().nullable().optional(),
+    requirements:        policyRequirementsSchema.optional(),
+    ...parityFieldsSchema,
   })
 
   function mapServiceError(err: unknown): { code: number; body: Record<string, unknown> } | null {
@@ -184,6 +235,25 @@ export const publicationTypePolicyRoutes: FastifyPluginAsync = async (app) => {
   app.get('/:docType', { preHandler: readGate }, async (request, reply) => {
     const { docType } = request.params as { docType: string }
     const row = await svc.getCurrent(docType.replace(/-/g, '_'))
+    if (!row) return reply.code(404).send({ error: 'not_found' })
+    return shapePolicy(row as Parameters<typeof shapePolicy>[0])
+  })
+
+  // GET /publication-type-policies/:docType/versions — full history
+  app.get('/:docType/versions', { preHandler: readGate }, async (request) => {
+    const { docType } = request.params as { docType: string }
+    const rows = await svc.listVersions(docType)
+    return { versions: rows.map(r => shapePolicy(r as Parameters<typeof shapePolicy>[0])) }
+  })
+
+  // GET /publication-type-policies/:docType/versions/:version — specific pin
+  app.get('/:docType/versions/:version', { preHandler: readGate }, async (request, reply) => {
+    const { docType, version } = request.params as { docType: string; version: string }
+    const v = Number(version)
+    if (!Number.isInteger(v) || v < 1) {
+      return reply.code(400).send({ error: 'validation', message: 'version must be a positive integer' })
+    }
+    const row = await svc.getByVersion(docType, v)
     if (!row) return reply.code(404).send({ error: 'not_found' })
     return shapePolicy(row as Parameters<typeof shapePolicy>[0])
   })
@@ -230,6 +300,98 @@ export const publicationTypePolicyRoutes: FastifyPluginAsync = async (app) => {
       const mapped = mapServiceError(err)
       if (mapped) return reply.code(mapped.code).send(mapped.body)
       throw err
+    }
+  })
+
+  // POST /publication-type-policies/:docType/bump — new version
+  app.post('/:docType/bump', { preHandler: writeGate }, async (request, reply) => {
+    if (!(await assertAiReady())) return reply.code(503).send(AI_NOT_CONFIGURED)
+    const { docType } = request.params as { docType: string }
+    const parsed = bumpSchema.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
+    try {
+      const row = await svc.bumpVersion(docType, parsed.data, request.user!.id)
+      await app.audit.append({
+        timestamp:  new Date().toISOString(),
+        actorId:    request.user!.id,
+        action:     'publication_type_policy.bumped',
+        entityType: 'publication_type_policy',
+        entityId:   row.id,
+        details:    { docType: row.docType, newVersion: row.version, changeReason: parsed.data.changeReason },
+        ipAddress:  request.ip ?? null,
+      })
+      return reply.code(201).send(shapePolicy(row as Parameters<typeof shapePolicy>[0]))
+    } catch (err) {
+      const mapped = mapServiceError(err)
+      if (mapped) return reply.code(mapped.code).send(mapped.body)
+      throw err
+    }
+  })
+
+  // POST /publication-type-policies/:docType/extract-section-rules —
+  // run the SME prompt through Claude and get back a sectionRules JSON
+  // object. Does NOT write to the policy — returns the extracted shape
+  // so the admin reviews, edits, then clicks Save. Mirror of Module A's
+  // /document-type-policies/:docType/extract-section-rules.
+  app.post('/:docType/extract-section-rules', { preHandler: writeGate }, async (request, reply) => {
+    if (!(await assertAiReady())) return reply.code(503).send(AI_NOT_CONFIGURED)
+    const { docType } = request.params as { docType: string }
+
+    const policy = await svc.getCurrent(docType.replace(/-/g, '_'))
+    if (!policy) return reply.code(404).send({ error: 'no_current_policy' })
+    if (!policy.smePrompt.trim()) {
+      return reply.code(422).send({
+        error:   'empty_sme_prompt',
+        message: 'Nothing to extract from — this policy has no SME prompt yet. Save a prompt first, then try again.',
+      })
+    }
+
+    const engine = await resolveAiEngineSettings(app.prisma)
+    const apiKey = await resolveAnthropicKey(app.prisma)
+    const stubAllowed = process.env.AI_ALLOW_STUB === '1'
+
+    let rules: Awaited<ReturnType<typeof extractSectionRulesWithClaude>>
+    try {
+      rules = apiKey
+        ? await extractSectionRulesWithClaude({
+            prisma:    app.prisma,
+            docType:   policy.docType,
+            smePrompt: policy.smePrompt,
+            model:     engine.default,
+            apiKey,
+          })
+        : stubAllowed
+          ? buildStubSectionRules()
+          : (() => { throw new Error('ai_not_configured') })()
+    } catch (err) {
+      app.log.warn({ err, docType }, 'publication section-rules extract: Claude call failed')
+      return reply.code(502).send({
+        error:   'ai_call_failed',
+        message: err instanceof Error ? err.message : 'AI extraction failed',
+      })
+    }
+
+    const sectionCount      = Object.keys(rules.sectionRules).length
+    const ruleCount         = Object.values(rules.sectionRules).reduce((n, arr) => n + arr.length, 0)
+    const crossCuttingCount = rules.crossCuttingRules.length
+
+    await app.audit.append({
+      timestamp:  new Date().toISOString(),
+      actorId:    request.user!.id,
+      action:     'publication_type_policy.section_rules_extracted',
+      entityType: 'publication_type_policy',
+      entityId:   policy.id,
+      details:    {
+        docType, version: policy.version, sectionCount, ruleCount, crossCuttingCount,
+        extractionEngine: apiKey ? engine.default : 'stub',
+      },
+      ipAddress:  request.ip ?? null,
+    })
+
+    return {
+      crossCuttingRules: rules.crossCuttingRules,
+      sectionRules:      rules.sectionRules,
+      crossCuttingCount, sectionCount, ruleCount,
     }
   })
 

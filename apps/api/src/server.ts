@@ -266,6 +266,33 @@ async function buildServer() {
     await import('./modules/clinical-writing/document-templates/routes.js')
   await app.register(documentTemplatesRoutes, { prefix: '/document-templates' })
 
+  // Unified templates (migration 124, 2026-12-03). One CRUD surface for
+  // every module's template catalogue, reads/writes the shared `templates`
+  // table, enqueues the unified `templates.distill` worker. The five
+  // per-module template routes above/below stay registered for one release.
+  const { unifiedTemplatesRoutes } =
+    await import('./modules/platform/templates/routes.js')
+  await app.register(unifiedTemplatesRoutes, { prefix: '/templates' })
+
+  // Unified policies (migration 126, 2026-12-04). One CRUD surface for
+  // every module's policy catalogue, reads/writes the shared `policies`
+  // table. The five per-module policy routes elsewhere stay registered
+  // for one release.
+  const { unifiedPoliciesRoutes } =
+    await import('./modules/platform/policies/routes.js')
+  await app.register(unifiedPoliciesRoutes, { prefix: '/policies' })
+
+  // Unified AI prompts + BP records (same migration 126). Mounted at
+  // /platform/* so the legacy CW /ai-prompts route (same shape, CW-only)
+  // keeps answering during the one-release deprecation window.
+  const { unifiedAiPromptsRoutes } =
+    await import('./modules/platform/ai-prompts-unified/routes.js')
+  await app.register(unifiedAiPromptsRoutes, { prefix: '/platform/ai-prompts' })
+
+  const { unifiedBestPracticesRoutes } =
+    await import('./modules/platform/best-practices/routes.js')
+  await app.register(unifiedBestPracticesRoutes, { prefix: '/platform/best-practices' })
+
   // Source distillation (migration 114, X-9) — Author review queue +
   // wizard preflight + re-distill. When FEATURE_SOURCE_DISTILLATION=0
   // every route returns 503 feature_off; when on, reads are open and
@@ -458,6 +485,14 @@ async function buildServer() {
     await import('./modules/scientific-writing/publications/routes.js')
   await app.register(publicationsProjectScopedRoutes, { prefix: '/projects' })
   await app.register(publicationsRoutes, { prefix: '/publications' })
+
+  // New Publication wizard — DB-driven type cards, distilled source pool,
+  // and preflight checks (source-check / template-check / cost-estimate).
+  // See wizard-routes.ts header for the 5-step shape.
+  const { publicationsWizardProjectRoutes, publicationsWizardRoutes } =
+    await import('./modules/scientific-writing/publications/wizard-routes.js')
+  await app.register(publicationsWizardProjectRoutes, { prefix: '/projects' })
+  await app.register(publicationsWizardRoutes, { prefix: '/publications' })
 
   // Phase M-B.2 — publication versioning, section-content save, section
   // locks. Mirrors clinical-writing section-locks + document-version

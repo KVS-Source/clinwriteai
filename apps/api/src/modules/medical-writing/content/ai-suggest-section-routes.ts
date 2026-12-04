@@ -90,18 +90,19 @@ export const medContentAiSuggestSectionRoutes: FastifyPluginAsync = async (app) 
     const policyBlock = renderMedPolicyPromptBlock(policy, section.sectionId)
 
     // --- Source auto-attach ------------------------------------------------
-    // ContentUpload rows scoped to this content item are the primary
-    // references. Always attached regardless of Scope toggle.
+    // DocumentUpload rows tagged mwContentItemId are the primary references.
+    // Always attached regardless of Scope toggle. (Migration 125 unified MW
+    // uploads into document_uploads.)
     const explicitAttachedIds = parsed.data.attachedSourceIds ?? []
     let autoAttachedUploadIds: string[] = []
     try {
-      const uploads = await app.prisma.contentUpload.findMany({
-        where:  { contentItemId: id },
+      const uploads = await app.prisma.documentUpload.findMany({
+        where:  { mwContentItemId: id },
         select: { id: true },
       })
       autoAttachedUploadIds = uploads.map(u => u.id)
     } catch (err) {
-      request.log.warn({ err, contentId: id }, 'med ai-suggest: ContentUpload lookup failed')
+      request.log.warn({ err, contentId: id }, 'med ai-suggest: DocumentUpload lookup failed')
     }
     const effectiveAttachedIds = Array.from(new Set([...explicitAttachedIds, ...autoAttachedUploadIds]))
 
@@ -112,7 +113,7 @@ export const medContentAiSuggestSectionRoutes: FastifyPluginAsync = async (app) 
     const scope = effectiveAttachedIds.length > 0 ? 'source' : (parsed.data.scope ?? 'section')
     if (scope === 'source' && effectiveAttachedIds.length > 0) {
       try {
-        const uploads = await app.prisma.contentUpload.findMany({
+        const uploads = await app.prisma.documentUpload.findMany({
           where:  { id: { in: effectiveAttachedIds } },
           select: { id: true, fileName: true, blobKey: true, contentType: true },
         })

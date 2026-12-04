@@ -776,7 +776,9 @@ export function ESignature() {
                             : t('page.e_signature.missing_awaiting'),
                         })}
                       </span>
-                      {me?.id === r.signerId && r.status === 'awaiting' && (
+                      {/* Only when the row itself is the signed-in user's to sign now ('you'): not a Reviewer who signs at
+                          Mark review done in the Reviewer View, nor an Approver while the document is still in review. */}
+                      {states[records.indexOf(r)] === 'you' && (
                         <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                           {t('page.e_signature.your_turn')}
                         </span>

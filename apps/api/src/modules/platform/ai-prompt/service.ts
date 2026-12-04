@@ -13,6 +13,9 @@
 //     affect the approved row until it is itself approved.
 
 import type { PrismaClient, Prisma } from '@prisma/client'
+import { mirrorAiPromptRow, safeMirror } from '../policy-sync/mirror.js'
+
+const noopLog = { warn(_obj: object, _msg: string): void { /* intentional */ } }
 
 export type AiPromptStatus = 'draft' | 'approved' | 'retired'
 
@@ -33,7 +36,39 @@ export interface UpdateDraftInput {
 }
 
 export class AiPromptService {
+  private log: { warn(obj: object, msg: string): void } = noopLog
   constructor(private readonly prisma: PrismaClient) {}
+
+  setLogger(log: { warn(obj: object, msg: string): void }): void {
+    this.log = log
+  }
+
+  private async mirrorRow(row: Awaited<ReturnType<PrismaClient['aiPromptRecord']['create']>>): Promise<void> {
+    const r = row as unknown as Record<string, unknown>
+    await safeMirror(
+      () => mirrorAiPromptRow(this.prisma, 'A', {
+        id:                String(r.id),
+        docType:           String(r.docType),
+        version:           Number(r.version),
+        status:            String(r.status),
+        smePrompt:         String(r.smePrompt),
+        sectionRules:      r.sectionRules ?? {},
+        crossCuttingRules: r.crossCuttingRules ?? [],
+        supersededBy:      (r.supersededBy as string | null) ?? null,
+        effectiveDate:     (r.effectiveDate as Date | null) ?? null,
+        retiredAt:         (r.retiredAt as Date | null) ?? null,
+        retireReason:      (r.retireReason as string | null) ?? null,
+        approvedBy:        (r.approvedBy as string | null) ?? null,
+        approvedAt:        (r.approvedAt as Date | null) ?? null,
+        createdBy:         String(r.createdBy),
+        updatedBy:         String(r.updatedBy),
+        createdAt:         r.createdAt as Date,
+        updatedAt:         r.updatedAt as Date,
+      }),
+      this.log,
+      { service: 'AiPromptService', aiPromptId: String(r.id), moduleKey: 'A' },
+    )
+  }
 
   // ---------------------------------------------------------------- reads
 
@@ -114,7 +149,7 @@ export class AiPromptService {
       select:  { version: true },
     })
     const nextVersion = (last?.version ?? 0) + 1
-    return this.prisma.aiPromptRecord.create({
+    const row = await this.prisma.aiPromptRecord.create({
       data: {
         docType,
         version:           nextVersion,
@@ -126,6 +161,8 @@ export class AiPromptService {
         updatedBy:         actorId,
       },
     })
+    await this.mirrorRow(row)
+    return row
   }
 
   /** Edit a draft in place. 409 for non-draft rows (approved + retired
@@ -139,7 +176,7 @@ export class AiPromptService {
         `Row is '${row.status}' and immutable. Start a new draft to change the prompt — approved/retired rows are audit snapshots.`,
       )
     }
-    return this.prisma.aiPromptRecord.update({
+    const updated = await this.prisma.aiPromptRecord.update({
       where: { id },
       data:  {
         ...(input.smePrompt          !== undefined && { smePrompt:          input.smePrompt }),
@@ -148,6 +185,8 @@ export class AiPromptService {
         updatedBy: actorId,
       },
     })
+    await this.mirrorRow(updated)
+    return updated
   }
 
   /** Promote a draft to approved. Flips the currently-approved row of
@@ -158,24 +197,24 @@ export class AiPromptService {
     if (row.status !== 'draft') {
       throw new AiPromptServiceError('not_a_draft', `Only drafts can be approved (this row is '${row.status}').`)
     }
-    return this.prisma.$transaction(async (tx) => {
+    const { approved, previouslyApproved } = await this.prisma.$transaction(async (tx) => {
       const now = new Date()
       const previous = await tx.aiPromptRecord.findFirst({
         where: { docType: row.docType, status: 'approved' },
       })
-      if (previous) {
-        await tx.aiPromptRecord.update({
-          where: { id: previous.id },
-          data: {
-            status:       'retired',
-            retiredAt:    now,
-            retireReason: 'superseded',
-            supersededBy: row.id,
-            updatedBy:    actorId,
-          },
-        })
-      }
-      return tx.aiPromptRecord.update({
+      const previouslyApproved = previous
+        ? await tx.aiPromptRecord.update({
+            where: { id: previous.id },
+            data: {
+              status:       'retired',
+              retiredAt:    now,
+              retireReason: 'superseded',
+              supersededBy: row.id,
+              updatedBy:    actorId,
+            },
+          })
+        : null
+      const approved = await tx.aiPromptRecord.update({
         where: { id: row.id },
         data: {
           status:        'approved',
@@ -185,7 +224,11 @@ export class AiPromptService {
           updatedBy:     actorId,
         },
       })
+      return { approved, previouslyApproved }
     })
+    await this.mirrorRow(approved)
+    if (previouslyApproved) await this.mirrorRow(previouslyApproved)
+    return approved
   }
 
   /** Retire a draft or an approved row. Approved rows should normally be
@@ -198,7 +241,7 @@ export class AiPromptService {
     if (row.status === 'retired') {
       throw new AiPromptServiceError('already_retired', 'Row is already retired.')
     }
-    return this.prisma.aiPromptRecord.update({
+    const updated = await this.prisma.aiPromptRecord.update({
       where: { id },
       data: {
         status:       'retired',
@@ -207,6 +250,8 @@ export class AiPromptService {
         updatedBy:    actorId,
       },
     })
+    await this.mirrorRow(updated)
+    return updated
   }
 }
 

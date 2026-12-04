@@ -14,6 +14,9 @@
 //     multiple drafts per docType.
 
 import type { PrismaClient, Prisma } from '@prisma/client'
+import { mirrorBestPracticeRow, safeMirror } from '../policy-sync/mirror.js'
+
+const noopLog = { warn(_obj: object, _msg: string): void { /* intentional */ } }
 
 export type BestPracticeStatus = 'draft' | 'approved' | 'retired'
 
@@ -43,7 +46,40 @@ export interface DistillUpsertInput {
 }
 
 export class BestPracticeService {
+  private log: { warn(obj: object, msg: string): void } = noopLog
   constructor(private readonly prisma: PrismaClient) {}
+
+  setLogger(log: { warn(obj: object, msg: string): void }): void {
+    this.log = log
+  }
+
+  private async mirrorRow(row: Awaited<ReturnType<PrismaClient['bestPracticeRecord']['create']>>): Promise<void> {
+    const r = row as unknown as Record<string, unknown>
+    await safeMirror(
+      () => mirrorBestPracticeRow(this.prisma, 'A', {
+        id:             String(r.id),
+        docType:        String(r.docType),
+        version:        Number(r.version),
+        status:         String(r.status),
+        digest:         r.digest ?? { principles: [] },
+        sourcePdfId:    (r.sourcePdfId as string | null) ?? null,
+        distilledAt:    (r.distilledAt as Date | null) ?? null,
+        distilledModel: (r.distilledModel as string | null) ?? null,
+        supersededBy:   (r.supersededBy as string | null) ?? null,
+        effectiveDate:  (r.effectiveDate as Date | null) ?? null,
+        retiredAt:      (r.retiredAt as Date | null) ?? null,
+        retireReason:   (r.retireReason as string | null) ?? null,
+        approvedBy:     (r.approvedBy as string | null) ?? null,
+        approvedAt:     (r.approvedAt as Date | null) ?? null,
+        createdBy:      String(r.createdBy),
+        updatedBy:      String(r.updatedBy),
+        createdAt:      r.createdAt as Date,
+        updatedAt:      r.updatedAt as Date,
+      }),
+      this.log,
+      { service: 'BestPracticeService', bpId: String(r.id), moduleKey: 'A' },
+    )
+  }
 
   // ---------------------------------------------------------------- reads
 
@@ -88,13 +124,15 @@ export class BestPracticeService {
         `Row is '${row.status}' and immutable. Start a new draft to change the digest — approved/retired rows are audit snapshots.`,
       )
     }
-    return this.prisma.bestPracticeRecord.update({
+    const updated = await this.prisma.bestPracticeRecord.update({
       where: { id },
       data:  {
         ...(input.digest !== undefined && { digest: input.digest as unknown as Prisma.InputJsonValue }),
         updatedBy: actorId,
       },
     })
+    await this.mirrorRow(updated)
+    return updated
   }
 
   /** Promote a draft to approved. Flips the previously-approved row of
@@ -105,24 +143,24 @@ export class BestPracticeService {
     if (row.status !== 'draft') {
       throw new BestPracticeServiceError('not_a_draft', `Only drafts can be approved (this row is '${row.status}').`)
     }
-    return this.prisma.$transaction(async (tx) => {
+    const { approved, previouslyApproved } = await this.prisma.$transaction(async (tx) => {
       const now = new Date()
       const previous = await tx.bestPracticeRecord.findFirst({
         where: { docType: row.docType, status: 'approved' },
       })
-      if (previous) {
-        await tx.bestPracticeRecord.update({
-          where: { id: previous.id },
-          data: {
-            status:       'retired',
-            retiredAt:    now,
-            retireReason: 'superseded',
-            supersededBy: row.id,
-            updatedBy:    actorId,
-          },
-        })
-      }
-      return tx.bestPracticeRecord.update({
+      const previouslyApproved = previous
+        ? await tx.bestPracticeRecord.update({
+            where: { id: previous.id },
+            data: {
+              status:       'retired',
+              retiredAt:    now,
+              retireReason: 'superseded',
+              supersededBy: row.id,
+              updatedBy:    actorId,
+            },
+          })
+        : null
+      const approved = await tx.bestPracticeRecord.update({
         where: { id: row.id },
         data: {
           status:        'approved',
@@ -132,7 +170,11 @@ export class BestPracticeService {
           updatedBy:     actorId,
         },
       })
+      return { approved, previouslyApproved }
     })
+    await this.mirrorRow(approved)
+    if (previouslyApproved) await this.mirrorRow(previouslyApproved)
+    return approved
   }
 
   /** Retire a draft or approved row. Approved rows should normally be
@@ -143,7 +185,7 @@ export class BestPracticeService {
     if (row.status === 'retired') {
       throw new BestPracticeServiceError('already_retired', 'Row is already retired.')
     }
-    return this.prisma.bestPracticeRecord.update({
+    const updated = await this.prisma.bestPracticeRecord.update({
       where: { id },
       data: {
         status:       'retired',
@@ -152,6 +194,8 @@ export class BestPracticeService {
         updatedBy:    actorId,
       },
     })
+    await this.mirrorRow(updated)
+    return updated
   }
 
   /** Called by the distill-best-practice worker when a new BP PDF has
@@ -168,7 +212,7 @@ export class BestPracticeService {
     })
     const now = new Date()
     if (existingDraft) {
-      return this.prisma.bestPracticeRecord.update({
+      const updated = await this.prisma.bestPracticeRecord.update({
         where: { id: existingDraft.id },
         data: {
           digest:         input.digest as unknown as Prisma.InputJsonValue,
@@ -178,6 +222,8 @@ export class BestPracticeService {
           updatedBy:      input.actorId,
         },
       })
+      await this.mirrorRow(updated)
+      return updated
     }
     const last = await this.prisma.bestPracticeRecord.findFirst({
       where:   { docType },
@@ -185,7 +231,7 @@ export class BestPracticeService {
       select:  { version: true },
     })
     const nextVersion = (last?.version ?? 0) + 1
-    return this.prisma.bestPracticeRecord.create({
+    const created = await this.prisma.bestPracticeRecord.create({
       data: {
         docType,
         version:        nextVersion,
@@ -198,6 +244,8 @@ export class BestPracticeService {
         updatedBy:      input.actorId,
       },
     })
+    await this.mirrorRow(created)
+    return created
   }
 }
 

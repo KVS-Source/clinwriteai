@@ -4224,6 +4224,7 @@
       "missing_summary": "The document is signed when everyone below has signed. {{missing}} of {{total}} still to sign.",
       "missing_summary_returned": "Returned by {{returned}} Approver(s). It goes back to authoring once everyone else below has acted. {{missing}} still to act.",
       "missing_meta": "· {{role}} · step {{step}} · {{state}}",
+      "missing_meta_no_step": "· {{role}} · {{state}}",
       "missing_queued": "queued",
       "missing_returned": "returned",
       "missing_awaiting": "awaiting",

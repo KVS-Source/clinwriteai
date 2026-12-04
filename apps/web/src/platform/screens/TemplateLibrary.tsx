@@ -27,6 +27,8 @@ import {
   platformApi,
   type DocumentTemplateAdmin,
   type DocumentTemplateSection,
+  type UnifiedTemplate,
+  type ModuleKey,
 } from '../api/platformApi'
 import { useAiReadiness, isAiReady, AiReadinessBanner } from '../ai-readiness'
 
@@ -152,10 +154,13 @@ export function TemplateLibrary() {
         <MasterLibraryHeading>
           <h1 className="text-[20px] font-semibold text-slate-900">Template Library</h1>
           <p className="mt-0.5 text-[13px] text-slate-500">
-            One template per doc type: the section outline the New Document wizard seeds + the AI drafter
-            fills in. Upload a PDF of a completed exemplar and the parser extracts the sections into JSON.
+            One template per doc type: the section outline each module's wizard seeds + the AI drafter
+            fills in. Upload a PDF of a completed exemplar and the unified parser extracts the sections
+            into JSON for the right module automatically.
           </p>
         </MasterLibraryHeading>
+
+        <AllModulesOverview />
 
         <AiReadinessBanner
           readiness={readiness}
@@ -827,5 +832,121 @@ function NewTemplateForm({
         )}
       </div>
     </div>
+  )
+}
+
+// ---- All-modules overview (migration 124, 2026-12-03) ------------------
+//
+// One cross-module table at the top of the Template Library. Reads the
+// unified `/templates` endpoint so every module's catalogue (A/B/C/D/E)
+// appears in one place. Read-only here — the detail-level editor below
+// stays scoped to Module A for now; follow-up commits will expand the
+// panel to handle B/C/D/E edits via the same unified endpoint.
+
+const MODULE_LABELS: Readonly<Record<ModuleKey, string>> = {
+  A: 'Clinical Writing',
+  B: 'Scientific Writing',
+  C: 'Medical Writing',
+  D: 'Regulatory Writing',
+  E: 'Ideation & Publishing',
+}
+
+function AllModulesOverview() {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['templates-unified', 'all'],
+    queryFn:  () => platformApi.listUnifiedTemplates(),
+  })
+  const templates = data?.templates ?? []
+  const [moduleFilter, setModuleFilter] = useState<ModuleKey | 'all'>('all')
+
+  const filtered = useMemo(() => {
+    if (moduleFilter === 'all') return templates
+    return templates.filter(t => t.moduleKey === moduleFilter)
+  }, [templates, moduleFilter])
+
+  const counts = useMemo(() => {
+    const out: Record<ModuleKey | 'all', number> = { all: templates.length, A: 0, B: 0, C: 0, D: 0, E: 0 }
+    for (const t of templates) out[t.moduleKey] += 1
+    return out
+  }, [templates])
+
+  const sectionCount = (t: UnifiedTemplate) => Array.isArray(t.sections) ? t.sections.length : 0
+
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white" data-section="all-modules-overview">
+      <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[14px] font-semibold text-slate-900">All modules overview</h2>
+            <p className="mt-0.5 text-[12px] text-slate-500">
+              Every template across the five modules — the Clinical editor panel below is still the full-featured
+              screen for Module A. B/C/D/E rows show the parsed section skeleton; full-featured editing lands next.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-[11px]" role="radiogroup" aria-label="Filter by module">
+            {(['all', 'A', 'B', 'C', 'D', 'E'] as const).map(key => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setModuleFilter(key)}
+                className={`rounded-md border px-2.5 py-1 font-semibold transition ${
+                  moduleFilter === key
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+                data-module-filter={key}
+                aria-pressed={moduleFilter === key}
+              >
+                {key === 'all' ? 'All' : MODULE_LABELS[key]} <span className="font-mono text-[10px] opacity-70">({counts[key]})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {error && (
+        <p className="m-3 rounded-md bg-red-50 p-3 text-[12px] text-red-800" role="alert">
+          {errMessage(error, 'Could not load unified templates')}
+        </p>
+      )}
+      <div className="overflow-hidden">
+        <table className="w-full border-collapse text-[13px]">
+          <thead className="border-b border-slate-200 bg-slate-50 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+            <tr>
+              <th className="px-4 py-2 text-left">Module</th>
+              <th className="px-4 py-2 text-left">Doc type</th>
+              <th className="px-4 py-2 text-left">Label</th>
+              <th className="px-4 py-2 text-left">Sections</th>
+              <th className="px-4 py-2 text-left">Version</th>
+              <th className="px-4 py-2 text-left">Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {isLoading && (
+              <tr><td colSpan={6} className="px-4 py-6 text-center text-[12px] text-slate-500" data-state="loading">Loading…</td></tr>
+            )}
+            {!isLoading && !error && filtered.length === 0 && (
+              <tr><td colSpan={6} className="px-4 py-6 text-center text-[12px] text-slate-500" data-state="empty">
+                {moduleFilter === 'all' ? 'No templates yet.' : `No templates in ${MODULE_LABELS[moduleFilter]}.`}
+              </td></tr>
+            )}
+            {filtered.map(t => (
+              <tr key={t.id} className="border-t border-slate-100 hover:bg-slate-50" data-unified-template={t.id} data-module-key={t.moduleKey}>
+                <td className="px-4 py-2 text-slate-800">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-5 w-5 rounded bg-slate-900 text-center font-mono text-[10px] font-semibold leading-5 text-white">{t.moduleKey}</span>
+                    <span>{MODULE_LABELS[t.moduleKey]}</span>
+                  </span>
+                </td>
+                <td className="px-4 py-2 font-mono text-[12px] text-slate-700">{t.docType}</td>
+                <td className="px-4 py-2 text-slate-900">{t.label}</td>
+                <td className="px-4 py-2 text-slate-700">{sectionCount(t)}</td>
+                <td className="px-4 py-2 font-mono text-[11px] text-slate-600">v{t.version}</td>
+                <td className="px-4 py-2 font-mono text-[11px] text-slate-500">{formatDay(t.updatedAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   )
 }

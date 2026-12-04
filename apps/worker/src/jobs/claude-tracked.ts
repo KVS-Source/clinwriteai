@@ -197,8 +197,8 @@ async function getActiveRateCard(prisma: PrismaClient): Promise<CachedRateCard> 
           model: e.model,
           inputPer1M:                Number(e.inputPer1M),
           outputPer1M:               Number(e.outputPer1M),
-          cacheWritePer1M:           e.cacheWritePer1M !== null ? Number(e.cacheWritePer1M) : null,
-          cacheReadPer1M:            e.cacheReadPer1M  !== null ? Number(e.cacheReadPer1M)  : null,
+          cacheWritePer1M:           e.cacheWritePer1M != null ? Number(e.cacheWritePer1M) : null,
+          cacheReadPer1M:            e.cacheReadPer1M  != null ? Number(e.cacheReadPer1M)  : null,
           cachedInputPer1M:          Number(e.cachedInputPer1M),
           extendedContextMultiplier: Number(e.extendedContextMultiplier ?? 1.0),
         })
@@ -258,7 +258,8 @@ export function createClaudeTracker(ctx: TrackerContext): ClaudeTracker {
             errorCode:        args.errorCode ?? null,
             rateCardVersionId: card.versionId,
             documentId:       ctx.documentId ?? null,
-            sectionId:        ctx.sectionId  ?? null,
+            // One tracker serves every section of a draft, so a section call carries its own id.
+            sectionId:        ctx.sectionId ?? (args.entity.type === 'document_section' ? args.entity.id : null),
           },
         })
         id = rec.id

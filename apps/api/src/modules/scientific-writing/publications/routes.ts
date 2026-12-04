@@ -68,6 +68,9 @@ const createSchema = z.object({
   sourceDistillationIds: z.array(z.string()).default([]),
   aiInstructions: z.string().max(2000).optional(),
   aiDraft: z.boolean().default(true),
+  // Deferred #3 (2026-12-04): per-publication override of
+  // FEATURE_BATCH_VALIDATION. Null / omitted = defer to env flag.
+  useBatchValidation: z.boolean().optional(),
   teamRoles: z.array(z.object({
     userId: z.string(),
     raci: z.enum(['R', 'A', 'C', 'I']),
@@ -263,6 +266,7 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
           // New wizard fields (2026-12-04)
           sourceDistillationIds: parsed.data.sourceDistillationIds,
           aiInstructions:        parsed.data.aiInstructions?.trim() || null,
+          useBatchValidation:    parsed.data.useBatchValidation ?? null,
           ownerId,
           createdBy: request.user!.id,
           // Phase M-B.1 pins
@@ -313,6 +317,8 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
       return pub
     })
 
+    const pinnedGuideline = policy?.guidelineKey ?? null
+    const guidelineOverridden = pinnedGuideline !== null && pinnedGuideline !== parsed.data.guideline
     await app.audit.append({
       timestamp: new Date().toISOString(),
       actorId: request.user!.id,
@@ -323,6 +329,12 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
         projectId, type: created.type, subtype: created.subtype, title: created.title,
         sourceCount: parsed.data.sourceDistillationIds.length,
         aiDraft:     parsed.data.aiDraft,
+        guideline:   parsed.data.guideline,
+        // Deferred #2 (2026-12-04): author override of the policy-pinned
+        // guidelineKey. Captured here so audit trails show per-publication
+        // why a specific checklist attached (e.g. STROBE instead of the
+        // CONSORT the policy pins).
+        ...(guidelineOverridden ? { pinnedGuideline, guidelineOverridden: true } : {}),
       },
       ipAddress: request.ip ?? null,
     })

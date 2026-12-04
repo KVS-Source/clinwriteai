@@ -247,6 +247,8 @@ async function buildServer() {
   // ---------- Admin Panel config (sPM04) ----------
   const { adminConfigRoutes } = await import('./modules/platform/config/routes.js')
   await app.register(adminConfigRoutes)
+  const { aiEnginesRoutes } = await import('./modules/platform/config/ai-engines-routes.js')
+  await app.register(aiEnginesRoutes)
 
   // ---------- Module A — Clinical Writing ----------
   const { documentsProjectScopedRoutes, documentsRoutes } =
@@ -263,6 +265,33 @@ async function buildServer() {
   const { documentTemplatesRoutes } =
     await import('./modules/clinical-writing/document-templates/routes.js')
   await app.register(documentTemplatesRoutes, { prefix: '/document-templates' })
+
+  // Unified templates (migration 124, 2026-12-03). One CRUD surface for
+  // every module's template catalogue, reads/writes the shared `templates`
+  // table, enqueues the unified `templates.distill` worker. The five
+  // per-module template routes above/below stay registered for one release.
+  const { unifiedTemplatesRoutes } =
+    await import('./modules/platform/templates/routes.js')
+  await app.register(unifiedTemplatesRoutes, { prefix: '/templates' })
+
+  // Unified policies (migration 126, 2026-12-04). One CRUD surface for
+  // every module's policy catalogue, reads/writes the shared `policies`
+  // table. The five per-module policy routes elsewhere stay registered
+  // for one release.
+  const { unifiedPoliciesRoutes } =
+    await import('./modules/platform/policies/routes.js')
+  await app.register(unifiedPoliciesRoutes, { prefix: '/policies' })
+
+  // Unified AI prompts + BP records (same migration 126). Mounted at
+  // /platform/* so the legacy CW /ai-prompts route (same shape, CW-only)
+  // keeps answering during the one-release deprecation window.
+  const { unifiedAiPromptsRoutes } =
+    await import('./modules/platform/ai-prompts-unified/routes.js')
+  await app.register(unifiedAiPromptsRoutes, { prefix: '/platform/ai-prompts' })
+
+  const { unifiedBestPracticesRoutes } =
+    await import('./modules/platform/best-practices/routes.js')
+  await app.register(unifiedBestPracticesRoutes, { prefix: '/platform/best-practices' })
 
   // Source distillation (migration 114, X-9) — Author review queue +
   // wizard preflight + re-distill. When FEATURE_SOURCE_DISTILLATION=0

@@ -79,6 +79,15 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
     onError:   (err: unknown) => setStopError(extractErrorMessage(err, 'Resume failed')),
   })
 
+  // The draft moved on (e.g. resumed from AI Debug after a refused Resume, or paused and resumed): an old
+  // refusal no longer applies, and a finished Pause/Stop/Resume mustn't keep its button disabled. The refusal
+  // used to stay on screen next to Pause/Stop for the rest of the draft, and Pause stayed greyed out.
+  useEffect(() => {
+    setStopError(null)
+    pauseMut.reset(); stopMut.reset(); resumeMut.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the state changes
+  }, [state])
+
   // Reset the dismiss flag the moment the chain re-enters an in-flight
   // state (so a fresh regenerate shows the toast even if the user
   // dismissed the last one). Also force-show when state flips to
@@ -117,6 +126,9 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
   // The drafting progress bar: while sections are being written, and on a pause that came before the last one.
   // Once every section is written the bar gives way to the confidence bar (validation).
   const showDraftedBar = summary.totalSections > 0 && (state === 'drafting' || (state === 'paused' && !summary.aiDraftingDone))
+  // Re-drafting the sections a validation pass flagged: its own bar, so the toast moves while it runs.
+  const redraft = state === 'validating' && summary.activity?.kind === 'redraft' ? summary.activity : null
+  const redraftPercent = redraft && redraft.total > 0 ? Math.round((redraft.done / redraft.total) * 100) : 0
 
   return (
     <div
@@ -170,7 +182,15 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
             <span className="font-mono text-[10px] text-slate-500">{summary.draftedPercent}%</span>
           </div>
         )}
-        {!showDraftedBar && summary.hasConfidence && (
+        {redraft && (
+          <div className="mt-1 flex items-center gap-2" data-testid="ai-redraft-progress">
+            <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200">
+              <span className="block h-full" style={{ width: `${redraftPercent}%`, backgroundColor: '#2563EB', transition: 'width 300ms ease-out' }} />
+            </span>
+            <span className="font-mono text-[10px] text-slate-500">{redraft.done}/{redraft.total}</span>
+          </div>
+        )}
+        {!showDraftedBar && !redraft && summary.hasConfidence && (
           <div className="mt-1 flex items-center gap-2">
             <span className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200">
               <span
@@ -207,14 +227,13 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
             >
               {stopMut.isSuccess ? 'Stopping…' : stopMut.isPending ? 'Stopping…' : 'Stop'}
             </button>
-            {stopError && <span className="text-[10px] text-rose-700">{stopError}</span>}
           </div>
         )}
         {canResume && (
           <div className="mt-1 flex items-center gap-2">
             <button
               type="button"
-              onClick={() => resumeMut.mutate()}
+              onClick={() => { setStopError(null); resumeMut.mutate() }}
               disabled={resumeMut.isPending}
               className="rounded-md border border-emerald-600 bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               data-action="resume-ai-draft"
@@ -230,9 +249,10 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
             >
               {stopMut.isPending ? 'Discarding…' : 'Discard'}
             </button>
-            {stopError && <span className="text-[10px] text-rose-700">{stopError}</span>}
           </div>
         )}
+        {/* On its own line, readable: e.g. Resume refused because the AI cost limit is still reached. */}
+        {(canResume || canStopOrPause) && stopError && <p className="mt-1 max-w-xs text-[11px] leading-snug text-rose-700" role="alert" data-resume-error>{stopError}</p>}
       </div>
       {/* X is hidden while paused so the writer can't lose the Resume
           affordance by closing the toast. In-flight + not_configured
@@ -314,6 +334,10 @@ function buildStatusLine(state: AiDraftState, summary: AiDraftSummary, t: TFunct
     return summary.aiDraftingDone
       ? t('component.ai_drafting_progress_toast.line_paused_all_drafted', { count: summary.totalSections })
       : t('component.ai_drafting_progress_toast.line_paused_progress', { count: summary.totalSections, done: summary.draftedSections })
+  }
+  if (state === 'validating' && summary.activity?.kind === 'redraft') {
+    const a = summary.activity
+    return t('component.ai_drafting_progress_toast.line_redrafting', { done: a.done, total: a.total, current: a.current ?? '…' })
   }
   if (state === 'validating') {
     const pass = summary.currentPass > 0

@@ -54,6 +54,49 @@ const mockSubscriptionView = {
   monthlyCapUsd: subscription.monthlyFee,
 }
 
+const MOCK_ENGINES = [
+  {
+    id: 'anthropic', prefix: 'claude-', label: 'Anthropic (Claude)', keyUrl: 'console.anthropic.com → API keys', keyPlaceholder: 'sk-ant-…',
+    key: { hasKey: true, masked: '••••a1b2', source: 'platform', updatedAt: '2026-11-20T05:39:00Z' }, defaultModel: 'claude-sonnet-4-6',
+    models: [{ id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' }, { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }],
+  },
+  {
+    id: 'openai', prefix: 'gpt-', label: 'OpenAI (GPT)', keyUrl: 'platform.openai.com → API keys', keyPlaceholder: 'sk-…',
+    key: { hasKey: false, masked: null, source: null, updatedAt: null }, defaultModel: 'gpt-4.1',
+    models: [{ id: 'gpt-4.1', label: 'GPT-4.1' }, { id: 'gpt-5', label: 'GPT-5' }, { id: 'gpt-4o', label: 'GPT-4o' }],
+  },
+  {
+    id: 'gemini', prefix: 'gemini-', label: 'Google (Gemini)', keyUrl: 'aistudio.google.com → Get API key', keyPlaceholder: 'AIza…',
+    key: { hasKey: false, masked: null, source: null, updatedAt: null }, defaultModel: 'gemini-2.5-flash',
+    models: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }, { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }],
+  },
+]
+
+// Add engine (ai-engines-routes.ts): a few of the presets, and the engines added in this session (kept in memory).
+const MOCK_PRESETS = [
+  { id: 'mistral', label: 'Mistral AI', baseUrl: 'https://api.mistral.ai/v1', keyUrl: 'console.mistral.ai → API keys', keyPlaceholder: 'Mistral API key', keyOptional: false, editableUrl: false, defaultModel: 'mistral-large-latest',
+    models: [{ id: 'mistral-large-latest', label: 'Mistral Large' }, { id: 'mistral-small-latest', label: 'Mistral Small' }], note: 'EU-hosted models from Paris.' },
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', keyUrl: 'platform.deepseek.com → API keys', keyPlaceholder: 'sk-…', keyOptional: false, editableUrl: false, defaultModel: 'deepseek-chat',
+    models: [{ id: 'deepseek-chat', label: 'DeepSeek Chat' }], note: null },
+  { id: 'self-hosted', label: 'Self-hosted (Ollama, vLLM)', baseUrl: 'http://localhost:11434/v1', keyUrl: 'Your own server', keyPlaceholder: 'Key, if your server needs one', keyOptional: true, editableUrl: true, defaultModel: 'llama3.3',
+    models: [{ id: 'llama3.3', label: 'Llama 3.3' }], note: 'An open model on your own server.' },
+  { id: 'custom', label: 'Other engine (OpenAI-compatible)', baseUrl: '', keyUrl: 'The engine’s own console', keyPlaceholder: 'API key', keyOptional: true, editableUrl: true, defaultModel: '',
+    models: [], note: 'Any engine that answers OpenAI’s chat-completions format.' },
+]
+interface MockAdded { id: string; label: string; preset: string; baseUrl: string; hasKey: boolean }
+const mockAddedEngines: MockAdded[] = []
+function addedView(a: MockAdded) {
+  const preset = MOCK_PRESETS.find(p => p.id === a.preset)!
+  return {
+    id: a.id, prefix: `${a.id}::`, label: a.label, keyUrl: preset.keyUrl, keyPlaceholder: preset.keyPlaceholder,
+    key: a.hasKey ? { hasKey: true, masked: '••••9z9z', source: 'platform', updatedAt: new Date().toISOString() } : { hasKey: false, masked: null, source: null, updatedAt: null },
+    configured: a.hasKey || preset.keyOptional, readsPdf: false,
+    defaultModel: preset.defaultModel ? `${a.id}::${preset.defaultModel}` : '',
+    models: preset.models.map(m => ({ id: `${a.id}::${m.id}`, label: m.label })),
+    added: { preset: a.preset, baseUrl: a.baseUrl, addedBy: 'platform', keyOptional: preset.keyOptional, removable: true },
+  }
+}
+
 export const platformHandlers = [
   // --- sPM04 / sPM05 Admin + Super Admin config ---
   http.get(`${BASE}/admin/config`, async () => {
@@ -86,6 +129,66 @@ export const platformHandlers = [
     return HttpResponse.json({
       status: 'connected', model: 'claude-sonnet-4-6', latency: 340, message: null, testedAt: new Date().toISOString(),
     })
+  }),
+
+  // Admin Panel -> AI engine, per engine (ai-engines-routes.ts): Claude has a key and is the default; GPT and
+  // Gemini have none yet. Tests answer "connected" for Claude, "not configured" for the others.
+  http.get(`${BASE}/admin/ai-engines`, async () => {
+    await delay(150)
+    const saved = loadAiEngine()
+    const settings = {
+      default: saved?.default ?? 'claude-sonnet-4-6', fallback: saved?.fallback ?? 'claude-haiku-4-5',
+      perModuleOverrideEnabled: saved?.perModuleOverrideEnabled ?? true,
+      engineModels: { anthropic: 'claude-sonnet-4-6', ...(saved as { engineModels?: Record<string, string> } | null)?.engineModels },
+    }
+    const enabled = (saved as { enabledModels?: Record<string, string[]> } | null)?.enabledModels ?? {}
+    const builtIn = MOCK_ENGINES.map(e => ({ ...e, configured: e.key.hasKey, readsPdf: true, added: null }))
+    const engines = [...builtIn, ...mockAddedEngines.map(addedView)].map(e => {
+      const defaultModel = (settings.engineModels as Record<string, string>)[e.id] ?? e.defaultModel
+      return { ...e, defaultModel, enabledModels: enabled[e.id] ?? (defaultModel ? [defaultModel] : []), isDefault: settings.default.startsWith(e.prefix), lastTest: null }
+    })
+    return HttpResponse.json({ scope: 'platform', settings, draftingModel: settings.default, engines, presets: MOCK_PRESETS })
+  }),
+  http.post(`${BASE}/admin/ai-engines`, async ({ request }) => {
+    const body = await request.json() as { preset: string; label?: string; baseUrl?: string; apiKey?: string }
+    await delay(300)
+    const preset = MOCK_PRESETS.find(p => p.id === body.preset)
+    if (!preset) return HttpResponse.json({ error: 'validation', message: `"${body.preset}" is not an engine ClinWriteAI offers.` }, { status: 400 })
+    const label = body.label || (preset.id === 'custom' ? '' : preset.label)
+    if (!label) return HttpResponse.json({ error: 'validation', message: 'Give the engine a name.' }, { status: 400 })
+    const baseUrl = preset.editableUrl ? (body.baseUrl || preset.baseUrl) : preset.baseUrl
+    if (!/^https?:\/\//.test(baseUrl)) return HttpResponse.json({ error: 'validation', message: 'The engine’s address must start with https://.' }, { status: 400 })
+    if (!body.apiKey && !preset.keyOptional) return HttpResponse.json({ error: 'validation', message: `Paste the ${preset.label} API key.` }, { status: 400 })
+    if (mockAddedEngines.some(a => a.label.toLowerCase() === label.toLowerCase())) {
+      return HttpResponse.json({ error: 'engine_exists', message: `An engine named “${label}” is already added.` }, { status: 409 })
+    }
+    const id = `ai-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'engine'}`
+    mockAddedEngines.push({ id, label, preset: preset.id, baseUrl, hasKey: !!body.apiKey })
+    return HttpResponse.json({ id, label }, { status: 201 })
+  }),
+  http.delete(`${BASE}/admin/ai-engines/:engine`, async ({ params }) => {
+    await delay(200)
+    const i = mockAddedEngines.findIndex(a => a.id === params.engine)
+    if (i === -1) return HttpResponse.json({ error: 'unknown_engine' }, { status: 404 })
+    mockAddedEngines.splice(i, 1)
+    return new HttpResponse(null, { status: 204 })
+  }),
+  http.post(`${BASE}/admin/ai-engines/:engine/test`, async ({ params, request }) => {
+    const body = await request.json() as { apiKey?: string; model?: string }
+    await delay(700)
+    const added = mockAddedEngines.find(x => x.id === params.engine)
+    const e = MOCK_ENGINES.find(x => x.id === params.engine) ?? (added ? addedView(added) : undefined)
+    const model = body.model ?? e?.defaultModel ?? ''
+    const hasKey = !!body.apiKey || !!e?.key.hasKey || !!(added && addedView(added).configured)
+    return HttpResponse.json(hasKey
+      ? { status: 'connected', model, latency: 340, message: null, testedAt: new Date().toISOString(), provider: params.engine, keyTested: body.apiKey ? 'typed' : 'saved' }
+      : { status: 'not-configured', model, latency: null, message: `No ${e?.label ?? ''} API key is set. Paste the key, then Test connection.`, testedAt: new Date().toISOString(), provider: params.engine, keyTested: 'none' })
+  }),
+  http.get(`${BASE}/admin/ai-engines/:engine/models`, async ({ params }) => {
+    await delay(200)
+    const added = mockAddedEngines.find(x => x.id === params.engine)
+    const e = MOCK_ENGINES.find(x => x.id === params.engine) ?? (added ? addedView(added) : undefined)
+    return HttpResponse.json({ source: 'catalog', models: e?.models ?? [], message: 'Save a key to see every model it can use.' })
   }),
 
   // --- sPM06 User Management ---

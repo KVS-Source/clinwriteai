@@ -10,7 +10,7 @@ import { SOURCE_CATEGORIES, SOURCE_CATEGORY_LABEL } from './source-categories.js
 import { buildClassificationPrompt, classifySourceUpload, parseClassificationResponse } from './source-classifier.js'
 import { classifyByFilename, documentsUploadRoutes } from './upload-routes.js'
 
-vi.mock('../../platform/config/ai-engine-settings.js', () => ({ chooseModel: vi.fn(async () => 'claude-test') }))
+vi.mock('../../platform/config/ai-engine-settings.js', () => { const choose = vi.fn(async () => 'claude-test'); return { chooseModel: choose, chooseModelFor: choose } })
 
 const categoryRows = () => SOURCE_CATEGORIES.map(key => ({ tenantId: null, createdBy: null, key, label: SOURCE_CATEGORY_LABEL[key] }))
 

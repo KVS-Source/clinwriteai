@@ -241,7 +241,10 @@ export const medContentUploadRoutes: FastifyPluginAsync = async (app) => {
         }
       : { ...filenameClassification, classifiedBy: 'filename' as const }
 
-    const row = await app.prisma.contentUpload.create({
+    // Migration 125: MW uploads live in the cross-module document_uploads
+    // table. sourceCategory='mw_content' + mwContentItemId tag the row so
+    // MW routes can find it without crossing into CW's wiring.
+    const row = await app.prisma.documentUpload.create({
       data: {
         projectId,
         uploadedBy: request.user!.id,
@@ -252,14 +255,29 @@ export const medContentUploadRoutes: FastifyPluginAsync = async (app) => {
         virusScanStatus: 'passed',
         classification: classification as unknown as object,
         status: 'pending_classification',
+        sourceCategory: 'mw_content',
       },
     })
+
+    // Enqueue text extraction (migration 118) so the drafter + validator
+    // can read extractedText instead of re-parsing on every call. Shared
+    // worker across all modules now that MW uploads live in document_uploads
+    // (migration 125). Non-fatal — the drafter falls back to live parse.
+    try {
+      await app.queue.enqueue(
+        'clinical.extract_upload_text',
+        { uploadId: row.id },
+        { jobId: `extract-upload-text-${row.id}` },
+      )
+    } catch (err) {
+      app.log.warn({ err, uploadId: row.id }, 'med_content_upload_received: extract_upload_text enqueue failed (non-fatal)')
+    }
 
     await app.audit.append({
       timestamp: new Date().toISOString(),
       actorId: request.user!.id,
       action: 'med_content_upload_received',
-      entityType: 'content_upload',
+      entityType: 'document_upload',
       entityId: row.id,
       details: {
         projectId,
@@ -287,12 +305,12 @@ export const medContentUploadRoutes: FastifyPluginAsync = async (app) => {
     const parsed = confirmSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', message: parsed.error.issues[0]?.message ?? 'invalid request body', issues: parsed.error.issues })
 
-    const upload = await app.prisma.contentUpload.findFirst({
-      where: { id: parsed.data.uploadId, projectId },
+    const upload = await app.prisma.documentUpload.findFirst({
+      where: { id: parsed.data.uploadId, projectId, sourceCategory: 'mw_content' },
     })
     if (!upload) return reply.code(404).send({ error: 'upload_not_found' })
     if (upload.status === 'confirmed') {
-      return reply.code(409).send({ error: 'already_confirmed', contentItemId: upload.contentItemId })
+      return reply.code(409).send({ error: 'already_confirmed', contentItemId: upload.mwContentItemId })
     }
     if (upload.status === 'rejected') {
       return reply.code(409).send({ error: 'already_rejected' })
@@ -323,11 +341,11 @@ export const medContentUploadRoutes: FastifyPluginAsync = async (app) => {
       },
     })
 
-    await app.prisma.contentUpload.update({
+    await app.prisma.documentUpload.update({
       where: { id: upload.id },
       data: {
         status: 'confirmed',
-        contentItemId: created.id,
+        mwContentItemId: created.id,
       },
     })
 

@@ -8,7 +8,7 @@ import { costLimitAllowed, documentSpendUsd, estimateDraftCost, localCurrency, t
 import { CostGuard } from '../../../../../worker/src/jobs/cost-guard.js'
 
 vi.mock('../../platform/config/ai-engine-settings.js', async (original) => ({
-  ...(await original<object>()), chooseModel: async () => 'claude-sonnet-4-6',
+  ...(await original<object>()), chooseModel: async () => 'claude-sonnet-4-6', chooseModelFor: async () => 'claude-sonnet-4-6',
 }))
 
 const RATE = { model: 'claude-sonnet-4-6', inputPer1M: 3, outputPer1M: 15, cachedInputPer1M: 0.3 }

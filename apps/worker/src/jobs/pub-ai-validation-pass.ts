@@ -153,7 +153,8 @@ async function loadSourcesForPublication(
     }
   }
 
-  // Legacy PDF path.
+  // Legacy PDF path. Reader fast-path via extractedText mirrors the
+  // drafter (so the Commit E cache prefix hits byte-for-byte).
   if (!pub.sourceDocumentId) return out
   const links = await prisma.documentSource.findMany({
     where: { documentId: pub.sourceDocumentId },
@@ -162,11 +163,19 @@ async function loadSourcesForPublication(
   if (links.length === 0) return out
   const uploads = await prisma.documentUpload.findMany({
     where: { id: { in: links.map(l => l.uploadId) } },
-    select: { id: true, title: true, fileName: true, blobKey: true, contentType: true },
+    select: {
+      id: true, title: true, fileName: true, blobKey: true, contentType: true,
+      extractedText: true, extractedTextChars: true,
+    },
   })
+  const MIN_EXTRACTED_CHARS = 500
   const reader = createBlobReaderFromEnv()
   for (const u of uploads) {
     if (u.contentType !== 'application/pdf') continue
+    if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+      out.push({ title: u.title ?? u.fileName, bytes: Buffer.alloc(0), text: u.extractedText })
+      continue
+    }
     try {
       const { bytes } = await reader.read('documents', u.blobKey)
       if (bytes.length > MAX_SOURCE_BYTES_PER_DOC) continue
@@ -198,20 +207,29 @@ async function runLlmChecks(args: {
   model:         string
   docType:       string
   guidelineKey:  string | null
+  /** Multi-value guideline pins (migration 122). When present, takes
+   *  precedence over the single-value `guidelineKey` above. */
+  guidelineKeys?: string[]
   sections:      Array<{ id: string; number: string; title: string; html: string }>
   sourcePdfs:    SourcePdfPayload[]
   aiInstructions: string | null
   tracker?:       ClaudeTracker
   publicationId?: string
   log?:           { info(obj: object, msg: string): void; warn(obj: object, msg: string): void }
+  /** Per-publication override of FEATURE_BATCH_VALIDATION (deferred #3,
+   *  2026-12-04). Undefined = use env flag; true/false = force the path. */
+  useBatchApi?:   boolean
 }): Promise<AiCheckFlag[]> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
     throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
   })
   const client = new Anthropic({ apiKey: args.apiKey })
 
-  const guidelineLine = args.guidelineKey
-    ? `Reporting guideline to check: ${args.guidelineKey}. Flag any required checklist items that are missing from the drafted sections.`
+  const activeGuidelines = (args.guidelineKeys?.length ?? 0) > 0
+    ? args.guidelineKeys!
+    : (args.guidelineKey ? [args.guidelineKey] : [])
+  const guidelineLine = activeGuidelines.length > 0
+    ? `Reporting ${activeGuidelines.length > 1 ? 'guidelines' : 'guideline'} to check: ${activeGuidelines.join(', ')}. Flag any required checklist items that are missing from the drafted sections.`
     : 'No specific reporting guideline configured — skip guideline-compliance flags.'
 
   const authorBlock = args.aiInstructions
@@ -270,7 +288,9 @@ async function runLlmChecks(args: {
     `Return the JSON array now.`,
   ].join('\n')
 
-  const batchEnabled = batchValidationEnabled()
+  // Per-publication override wins; fall back to the env flag when the
+  // publication hasn't set a preference (deferred #3, 2026-12-04).
+  const batchEnabled = args.useBatchApi ?? batchValidationEnabled()
   const params = {
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
@@ -445,7 +465,7 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
         select: {
           type: true, subtype: true, sourceDocumentId: true,
           sourceDistillationIds: true,
-          aiInstructions: true,
+          aiInstructions: true, useBatchValidation: true,
           pubTypePolicyVersionAtCreate:    true,
           publicationAiPromptRecordId:     true,
           publicationBestPracticeRecordId: true,
@@ -479,11 +499,15 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           model:         modelUsed,
           docType,
           guidelineKey:  policy?.guidelineKey ?? null,
+          guidelineKeys: policy?.guidelineKeys ?? [],
           sections:      rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
           sourcePdfs,
           aiInstructions: pub.aiInstructions?.trim() || null,
           tracker, publicationId,
           log,
+          // Per-publication override (deferred #3, 2026-12-04). Null =
+          // fall back to FEATURE_BATCH_VALIDATION env flag at runtime.
+          useBatchApi: pub.useBatchValidation ?? undefined,
         })
         for (const flag of aiFlagged) {
           const bucket = flagsBySection.get(flag.sectionId)

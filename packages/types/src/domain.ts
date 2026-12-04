@@ -1769,7 +1769,77 @@ export interface AiEngineSaveBody {
   default:                  string
   fallback:                 string
   perModuleOverrideEnabled: boolean
+  /** Each engine's default model: { anthropic: 'claude-…', openai: 'gpt-…', gemini: 'gemini-…' }. */
+  engineModels?:            Partial<Record<string, string>>
+  /** Each engine's enabled models (the IT admin's ticks); the engine's default is always one of them. */
+  enabledModels?:           Partial<Record<string, string[]>>
 }
+
+// Admin Panel -> AI engine, per engine (GET /admin/ai-engines and its test / models calls).
+export interface AiModelOption { id: string; label: string }
+export interface AiEngineLastTest {
+  status:   string                 // 'connected' | 'failed' | 'not-configured'
+  model:    string | null
+  latency:  number | null
+  message:  string | null
+  testedAt: string
+}
+export interface AiEngineView {
+  id:             string           // 'anthropic' | 'openai' | 'gemini' | an added engine 'ai-…'
+  label:          string
+  keyUrl:         string
+  keyPlaceholder: string
+  key: {
+    hasKey:    boolean
+    masked:    string | null
+    /** 'company' = the company's own key; 'platform' = the platform key, used because the company has none. */
+    source:    'company' | 'platform' | null
+    updatedAt: string | null
+  }
+  /** Has what a call needs: a key, or (a self-hosted engine) an address that needs none. */
+  configured:     boolean
+  /** Claude, GPT and Gemini read the source PDFs; an added engine drafts from their text. */
+  readsPdf:       boolean
+  defaultModel:   string
+  /** The models the IT admin enabled for this engine, including its default. */
+  enabledModels:  string[]
+  models:         AiModelOption[]
+  isDefault:      boolean
+  lastTest:       AiEngineLastTest | null
+  /** An engine added with Add engine; null for Claude, GPT and Gemini. */
+  added:          AiAddedEngineInfo | null
+}
+export interface AiAddedEngineInfo {
+  preset:      string
+  baseUrl:     string | null
+  /** Added by this company, or by the platform for every company. */
+  addedBy:     'company' | 'platform'
+  keyOptional: boolean
+  removable:   boolean
+}
+/** An engine Add engine offers. */
+export interface AiEnginePreset {
+  id:             string
+  label:          string
+  baseUrl:        string
+  keyUrl:         string
+  keyPlaceholder: string
+  keyOptional:    boolean
+  editableUrl:    boolean
+  defaultModel:   string
+  models:         AiModelOption[]
+  note:           string | null
+}
+export interface AiEngineAddBody { preset: string; label?: string; baseUrl?: string; apiKey?: string }
+export interface AiEnginesView {
+  scope:         'company' | 'platform'
+  settings:      Required<AiEngineSaveBody>
+  /** The model documents are drafted with: the default model, on any engine. */
+  draftingModel: string
+  engines:       AiEngineView[]
+  presets:       AiEnginePreset[]
+}
+export interface AiEngineModelList { source: 'live' | 'catalog'; models: AiModelOption[]; message: string | null }
 
 // Result of POST /admin/test-connection (Admin Panel -> AI Engine).
 export interface AiConnectionTestResult {
@@ -1778,6 +1848,12 @@ export interface AiConnectionTestResult {
   latency:  number | null
   message:  string | null
   testedAt: string
+}
+
+// Result of POST /admin/ai-engines/:engine/test — shown under that engine's key.
+export interface AiEngineTestResult extends AiConnectionTestResult {
+  provider:  string
+  keyTested: 'typed' | 'saved' | 'none'
 }
 
 export interface PlatformConfig {
@@ -1792,6 +1868,8 @@ export interface PlatformConfig {
     default:                    string
     fallback:                   string
     perModuleOverrideEnabled:   boolean
+    engineModels?:              Partial<Record<string, string>>
+    enabledModels?:             Partial<Record<string, string[]>>
     availableEngines:           AiEngineOption[]
     // null until the first "Test connection"; status is what that test found
     // ('connected' | 'failed' | 'not-configured'), or 'never-tested' / 'not-configured'

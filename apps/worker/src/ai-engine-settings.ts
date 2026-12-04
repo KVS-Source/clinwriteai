@@ -1,48 +1,64 @@
-// Resolve the model id the AI draft/validation jobs should use.
+// Resolve the model id the AI draft/validation jobs use.
 //
-// Precedence (highest wins):
-//   1. ai.engine_saved audit event in the DB (what the Admin Panel's
-//      AI Engine tab writes when an operator picks a model + clicks
-//      Save Changes). Mirrors apps/api/src/modules/platform/config/
-//      ai-engine-settings.ts's loadSavedAiEngineSettings — same source
-//      of truth, no duplicate state.
-//   2. ANTHROPIC_DRAFT_MODEL env override (per-deployment).
-//   3. Hardcoded 'claude-sonnet-4-6' default (updated 2026-11-02 —
-//      claude-sonnet-4-5 was deprecated and Anthropic was warning
-//      "Please migrate to a newer model" on every call).
+// Source of truth: the company's AI engine settings (Admin Panel -> AI engine), saved as `ai_engine_config_saved`
+// audit events — the same rows apps/api/src/modules/platform/config/ai-engine-settings.ts reads. A company without
+// its own settings uses the platform's (tenantId null). (This used to read 'ai.engine_saved', an action nothing
+// writes, so a saved engine never reached the drafter.)
 //
-// Why not per-tenant yet: the current save flow writes a single global
-// row; a tenant filter would be the natural next step once the Admin
-// Panel grows a per-tenant AI-engine field. The lookup here already
-// takes a tenantId so swapping to a tenant-filtered query is a one-line
-// change — call sites don't move.
+// Documents are drafted with the company's default model, on whichever engine it is: Claude, GPT, Gemini, or an
+// engine the IT admin added ('ai-<name>::<model>'). engine-client.ts finds the engine's key and talks to it. With
+// nothing saved: ANTHROPIC_DRAFT_MODEL, else 'claude-sonnet-4-6'. Mirrors draftingModel() in the API.
 
 import type { PrismaClient } from '@prisma/client'
+import { engineOfModel } from './jobs/engine-models.js'
 
-const AI_ENGINE_SAVED_ACTION = 'ai.engine_saved'
+const AI_ENGINE_SAVED_ACTION = 'ai_engine_config_saved'
 const DEFAULT_MODEL = 'claude-sonnet-4-6'
+const MAX_MODEL_ID = 200
+const isEngineModel = (v: unknown): v is string =>
+  typeof v === 'string' && v.trim().length > 0 && v.length <= MAX_MODEL_ID && engineOfModel(v) !== null
+
+async function savedSettings(prisma: PrismaClient, tenantId: string | null): Promise<Record<string, unknown> | null> {
+  const rows = await prisma.$queryRaw<Array<{ details: Record<string, unknown> | null }>>`
+    SELECT details FROM audit_events
+    WHERE action = ${AI_ENGINE_SAVED_ACTION} AND (details->>'tenantId') IS NOT DISTINCT FROM ${tenantId}::text
+    ORDER BY id DESC LIMIT 1
+  `
+  return rows[0]?.details ?? null
+}
 
 /**
- * Returns the model id to use for AI drafting / validation. tenantId is
- * accepted for future per-tenant selection; the current lookup is
- * global (last ai.engine_saved audit row).
+ * The model the company's documents are drafted with (its default model, any engine). With withFallback, also its
+ * fallback model, for when the default engine has no key. Never throws: any lookup problem falls through to the
+ * defaults.
  */
+export async function resolveDraftModel(prisma: PrismaClient, tenantId: string | null | undefined): Promise<string>
+export async function resolveDraftModel(prisma: PrismaClient, tenantId: string | null | undefined, opts: { withFallback: true }): Promise<{ model: string; fallback: string | null }>
 export async function resolveDraftModel(
   prisma: PrismaClient,
-  _tenantId: string | null | undefined,
-): Promise<string> {
-  // DB-saved default — reads the most recent ai.engine_saved audit event.
-  // Falls through to env on any error (unreadable row, prisma hiccup, etc.)
-  // so the drafter never hard-fails on a config lookup.
+  tenantId: string | null | undefined,
+  opts?: { withFallback: true },
+): Promise<string | { model: string; fallback: string | null }> {
+  let model: string | null = null
+  let fallback: string | null = null
   try {
-    const rows = await prisma.$queryRaw<Array<{ details: Record<string, unknown> | null }>>`
-      SELECT details FROM audit_events WHERE action = ${AI_ENGINE_SAVED_ACTION} ORDER BY id DESC LIMIT 1
-    `
-    const def = rows[0]?.details?.default
-    if (typeof def === 'string' && def.length > 0) return def
+    const d = (tenantId ? await savedSettings(prisma, tenantId) : null) ?? await savedSettings(prisma, null)
+    if (d) {
+      if (isEngineModel(d.default)) model = d.default.trim()
+      if (isEngineModel(d.fallback)) fallback = d.fallback.trim()
+    }
   } catch { /* fall through */ }
+  const chosen = model ?? (process.env.ANTHROPIC_DRAFT_MODEL?.trim() || DEFAULT_MODEL)
+  return opts?.withFallback ? { model: chosen, fallback } : chosen
+}
 
-  const envModel = process.env.ANTHROPIC_DRAFT_MODEL?.trim()
-  if (envModel) return envModel
-  return DEFAULT_MODEL
+/** The company (tenant) a project belongs to; null for a platform project or when it can't be read. */
+export async function projectTenantId(prisma: PrismaClient, projectId: string | null | undefined): Promise<string | null> {
+  if (!projectId) return null
+  try {
+    const row = await prisma.project.findUnique({ where: { id: projectId }, select: { tenantId: true } })
+    return row?.tenantId ?? null
+  } catch {
+    return null
+  }
 }

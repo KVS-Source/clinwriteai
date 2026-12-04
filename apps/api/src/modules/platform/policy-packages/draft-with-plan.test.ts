@@ -25,7 +25,7 @@ const TEMPLATE = [
 ].map(s => ({ ...s, id: `s${s.number}` }))
 
 type Call = { temperature?: number; prompt: string; titles: string[] }
-const state = vi.hoisted(() => ({ calls: [] as Call[], pdf: Buffer.alloc(0), factAnswer: '[]' }))
+const state = vi.hoisted(() => ({ calls: [] as Call[], pdf: Buffer.alloc(0), factAnswer: '[]', outOfCredit: false }))
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class {
     messages = {
@@ -34,6 +34,10 @@ vi.mock('@anthropic-ai/sdk', () => ({
         state.calls.push({ temperature: body.temperature, prompt, titles: body.messages[0]!.content.filter(c => c.type === 'document').map(c => c.title!) })
         if (prompt.includes('Extract the key facts')) return { content: [{ type: 'text', text: state.factAnswer }], usage: { input_tokens: 100, output_tokens: 50 } }
         const n = /Draft section (\S+) /.exec(prompt)?.[1]
+        if (state.outOfCredit) {
+          // What the provider answers when the account has no credit left (seen on demo).
+          throw Object.assign(new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}'), { status: 400 })
+        }
         return { content: [{ type: 'text', text: `<!-- sources-used: 1 --><p>Facts of ${n}</p>` }], usage: { input_tokens: 10, output_tokens: 5 } }
       },
     }
@@ -43,7 +47,7 @@ vi.mock('../../../../../worker/src/blob-reader.js', async (original) => ({
   ...(await original<object>()), createBlobReaderFromEnv: () => ({ read: async () => ({ bytes: state.pdf, contentType: 'application/pdf' }) }),
 }))
 vi.mock('../../../../../worker/src/jobs/resolve-anthropic-key.js', () => ({ resolveAnthropicKey: async () => 'k' }))
-vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({ resolveDraftModel: async () => 'claude-sonnet-4-6' }))
+vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({ resolveDraftModel: async () => 'claude-sonnet-4-6', projectTenantId: async () => null }))
 vi.mock('../../../../../worker/src/jobs/policy-prompt.js', () => ({
   resolveForDocument: async () => null, renderPolicyPromptBlock: () => '', SECTION_GROUNDING_RULES: '',
 }))
@@ -56,6 +60,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
   const written: string[] = []
   const updates: Array<Record<string, unknown>> = []
   const notifications: Array<Record<string, unknown>> = []
+  const aiCalls: Array<Record<string, unknown>> = []
   const prisma = {
     document: {
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { updates.push(data); return {} }),
@@ -77,15 +82,19 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
     projectMember: { findMany: async () => [{ userId: 'pm-1' }, { userId: 'pm-2' }] },
     notification: { create: async ({ data }: { data: Record<string, unknown> }) => { notifications.push(data); return {} } },
     aiSectionDraftTrace: { create: async () => ({}) },
+    aiCallRecord: { create: async ({ data }: { data: Record<string, unknown> }) => { aiCalls.push(data); return {} } },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prisma),
   }
+  const enqueue = vi.fn()
   return {
     written,
     updates,
     notifications,
+    aiCalls,
+    enqueue,
     done: handleAiInitialDraft(
       { data: { documentId: 'd', versionId: 'v', projectId: 'p', type: 'protocol', sourceUploadIds: ['u1'], assigneeId: 'u', actorId: 'u' } } as never,
-      { prisma, log: { info() {}, warn() {}, error() {} }, enqueue: vi.fn() } as never,
+      { prisma, log: { info() {}, warn() {}, error() {} }, enqueue } as never,
     ),
   }
 }
@@ -102,7 +111,44 @@ describe('drafting with the Protocol build plan', () => {
   beforeEach(async () => {
     state.calls.length = 0
     state.factAnswer = '[]'
+    state.outOfCredit = false
     state.pdf = await pdf([''])
+  })
+
+  it('the AI account is out of credit: stops at the first section, marks the draft failed, and queues no validation', async () => {
+    state.outOfCredit = true
+    const { written, updates, enqueue, done } = run(2)
+    await done
+    expect(state.calls.filter(c => c.prompt.includes('Draft section ')).length).toBe(1)   // not one refused call per section
+    expect(written).toEqual([])
+    expect(updates.map(u => u.aiDraftState).filter(Boolean)).toContain('failed')
+    expect(updates.map(u => u.aiDraftState)).not.toContain('validating')
+    expect(enqueue).not.toHaveBeenCalled()
+  })
+
+  it('every AI call the drafter makes is in ai_call_records (AI Usage Report): priced, and a refused one as failed', async () => {
+    state.pdf = await pdf(['Protocol MP-301 is a study of Moonazumab in adults with moderate asthma.'])
+    state.factAnswer = JSON.stringify([{ key: 'protocol_number', value: 'MP-301', source: 1, page: 1, quote: 'Protocol MP-301 is a study of Moonazumab' }])
+    const ok = run(2)
+    await ok.done
+    // One row per call (the cost tracker's), not one from the tracker and another from ai-call-record.ts.
+    const facts = ok.aiCalls.filter(c => c.intent === 'extract_fact_sheet')
+    expect(facts).toHaveLength(1)
+    expect(facts[0]).toMatchObject({ module: 'A', projectId: 'p', actorId: 'u', documentId: 'd', model: 'claude-sonnet-4-6', inputTokens: 100, outputTokens: 50, errorCode: null, rateCardVersionId: 'rc' })
+    expect(Number(facts[0]!.costUsd)).toBe(0.00105)   // 100 in / 50 out on claude-sonnet-4-6 at $3 / $15 per 1M
+    const sections = ok.aiCalls.filter(c => c.intent === 'draft_section')
+    // One per section the AI drafted: of the 54 written, the table of contents and the list of tables are built by
+    // code (no AI call, so no record).
+    expect(sections).toHaveLength(52)
+    expect(sections[0]).toMatchObject({ sectionId: 's3.1', inputTokens: 10, outputTokens: 5, errorCode: null })
+
+    state.calls.length = 0
+    state.outOfCredit = true
+    const refused = run(2)
+    await refused.done
+    expect(refused.aiCalls.filter(c => c.intent === 'draft_section')).toEqual([
+      expect.objectContaining({ errorCode: 'provider_err', inputTokens: 0, outputTokens: 0, costUsd: 0 }),
+    ])
   })
 
   it('drafts in the plan’s order, gives each section what it depends on, and leaves headings and References alone', async () => {

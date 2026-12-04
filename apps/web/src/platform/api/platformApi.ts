@@ -3,6 +3,7 @@ import { api, ApiError } from '../../api/client'
 import type { TherapeuticArea } from '../../api/taxonomy'
 import type {
   PlatformConfig, AiConnectionTestResult, AiEngineSaveBody, PlatformUser, MasterLibraryItem,
+  AiEnginesView, AiEngineTestResult, AiEngineModelList, AiEngineAddBody,
   MasterLibraryShareRecord, MasterLibraryVersion, MasterLibraryAuditPage, BestPractice,
   AuditTrailEntry, RateCard, Subscription, ReportDefinition,
   ModuleHealthScore, TATag, RegulatoryFramework, SlideDeckJob, Slide,
@@ -202,6 +203,18 @@ export const platformApi = {
   // Saves the default / fallback engine and the per-module override switch; AI calls use it from then on.
   saveAiEngine: (body: AiEngineSaveBody) => api.put<AiEngineSaveBody>('/admin/config/ai-engine', body),
   testAiConnection: () => api.post<AiConnectionTestResult>('/admin/test-connection', {}),
+  // Admin Panel -> AI engine, per engine: keys (masked), each engine's model, last test.
+  getAiEngines: () => api.get<AiEnginesView>('/admin/ai-engines'),
+  // Test one engine: the key typed but not saved yet (apiKey), else the saved key.
+  testAiEngine: (engine: string, body: { apiKey?: string; model?: string }) =>
+    api.post<AiEngineTestResult>(`/admin/ai-engines/${encodeURIComponent(engine)}/test`, body),
+  // The models this engine's key can use (live), or the built-in list.
+  listAiEngineModels: (engine: string) =>
+    api.get<AiEngineModelList>(`/admin/ai-engines/${encodeURIComponent(engine)}/models`),
+  /** Add engine: a preset or a custom OpenAI-compatible engine. */
+  addAiEngine: (body: AiEngineAddBody) => api.post<{ id: string; label: string }>('/admin/ai-engines', body),
+  /** Remove an added engine (not while it holds the default or fallback model). */
+  removeAiEngine: (engine: string) => api.delete<void>(`/admin/ai-engines/${encodeURIComponent(engine)}`),
   getConfig: () =>
     api.get<PlatformConfig>('/admin/config'),
 
@@ -621,6 +634,57 @@ export const platformApi = {
     api.patch<PublicationTypePolicy>(`/publication-type-policies/${encodeURIComponent(docType)}`, body),
   retirePublicationTypePolicy: (docType: string, reason: string) =>
     api.post<PublicationTypePolicy>(`/publication-type-policies/${encodeURIComponent(docType)}/retire`, { reason }),
+
+  // Unified templates (migration 124, 2026-12-03). One CRUD surface + one
+  // parse-file endpoint for every module. The five legacy per-module
+  // template routes stay mounted during the one-release deprecation window.
+  listUnifiedTemplates: (filters?: { moduleKey?: ModuleKey; docType?: string; includeRetired?: boolean }) => {
+    const qs = new URLSearchParams()
+    if (filters?.moduleKey)             qs.set('moduleKey', filters.moduleKey)
+    if (filters?.docType)               qs.set('docType', filters.docType)
+    if (filters?.includeRetired)        qs.set('includeRetired', '1')
+    const q = qs.toString()
+    return api.get<{ templates: UnifiedTemplate[] }>(`/templates${q ? `?${q}` : ''}`)
+  },
+
+  // Unified policy stack (migration 126, 2026-12-04). One CRUD + lifecycle
+  // surface per resource type across all five modules. The per-module
+  // legacy routes stay mounted during the one-release deprecation window.
+  listUnifiedPolicies: (filters?: { moduleKey?: ModuleKey; docType?: string; includeRetired?: boolean }) => {
+    const qs = new URLSearchParams()
+    if (filters?.moduleKey)      qs.set('moduleKey', filters.moduleKey)
+    if (filters?.docType)        qs.set('docType', filters.docType)
+    if (filters?.includeRetired) qs.set('includeRetired', '1')
+    const q = qs.toString()
+    return api.get<{ policies: UnifiedPolicy[] }>(`/policies${q ? `?${q}` : ''}`)
+  },
+  getUnifiedPolicy: (moduleKey: ModuleKey, docType: string) =>
+    api.get<UnifiedPolicy>(`/policies/${moduleKey}/${encodeURIComponent(docType)}`),
+  listUnifiedPolicyVersions: (moduleKey: ModuleKey, docType: string) =>
+    api.get<{ versions: UnifiedPolicy[] }>(`/policies/${moduleKey}/${encodeURIComponent(docType)}/versions`),
+
+  listUnifiedAiPrompts: (filters?: { moduleKey?: ModuleKey }) => {
+    const q = filters?.moduleKey ? `?moduleKey=${filters.moduleKey}` : ''
+    return api.get<{ prompts: UnifiedAiPrompt[] }>(`/platform/ai-prompts${q}`)
+  },
+  listUnifiedBestPractices: (filters?: { moduleKey?: ModuleKey }) => {
+    const q = filters?.moduleKey ? `?moduleKey=${filters.moduleKey}` : ''
+    return api.get<{ records: UnifiedBestPractice[] }>(`/platform/best-practices${q}`)
+  },
+  // Migration 122 / C2 — version history + bump + AI-extract. Mirrors the
+  // DocumentTypePolicy surface (listVersions, bump, extractSectionRules).
+  listPublicationTypePolicyVersions: (docType: string) =>
+    api.get<{ versions: PublicationTypePolicy[] }>(`/publication-type-policies/${encodeURIComponent(docType)}/versions`),
+  bumpPublicationTypePolicy: (docType: string, body: PublicationTypePolicyBumpBody) =>
+    api.post<PublicationTypePolicy>(`/publication-type-policies/${encodeURIComponent(docType)}/bump`, body),
+  extractPublicationSectionRules: (docType: string) =>
+    api.post<{
+      crossCuttingRules: Array<{ severity: 'must' | 'should' | 'nice'; text: string }>
+      sectionRules:      Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
+      crossCuttingCount: number
+      sectionCount:      number
+      ruleCount:         number
+    }>(`/publication-type-policies/${encodeURIComponent(docType)}/extract-section-rules`, {}),
   /** Admin BP PDF upload — stores as a platform DocumentUpload and
    *  enqueues publications.distill_best_practice. Worker writes to a
    *  draft PublicationBestPracticeRecord; admin approves separately. */
@@ -1358,6 +1422,100 @@ export interface BestPracticePatchBody {
 // --- Publication (Module B) policy stack — Phase M-B.1 (migration 75) ---
 // Mirror shapes of DocumentTypePolicy / AiPromptRecord / BestPracticeRecord
 // scoped to publication doctypes. Admin tab lives at
+// Unified policy stack (migration 126, 2026-12-04). Three row shapes
+// — Policy, AiPrompt, BestPractice — each keyed by (moduleKey, docType)
+// with the module-specific policy fields in a JSONB payload.
+export interface UnifiedPolicy {
+  id:                  string
+  moduleKey:           ModuleKey
+  docType:             string
+  version:             number
+  isCurrent:           boolean
+  templateId:          string | null
+  checklistTemplateId: string | null
+  smePrompt:           string
+  bestPracticeDigest:  unknown
+  sectionRules:        unknown
+  requirements:        PolicyRequirements
+  moduleSpecific:      Record<string, unknown>
+  effectiveDate:       string
+  retiredAt:           string | null
+  retiredBy:           string | null
+  retireReason:        string | null
+  supersededBy:        string | null
+  createdBy:           string
+  updatedBy:           string
+  createdAt:           string
+  updatedAt:           string
+}
+
+export interface UnifiedAiPrompt {
+  id:                string
+  moduleKey:         ModuleKey
+  docType:           string
+  version:           number
+  status:            AiPromptStatus
+  smePrompt:         string
+  sectionRules:      unknown
+  crossCuttingRules: unknown
+  supersededBy:      string | null
+  effectiveDate:     string | null
+  retiredAt:         string | null
+  retireReason:      string | null
+  approvedBy:        string | null
+  approvedAt:        string | null
+  createdBy:         string
+  updatedBy:         string
+  createdAt:         string
+  updatedAt:         string
+}
+
+export interface UnifiedBestPractice {
+  id:             string
+  moduleKey:      ModuleKey
+  docType:        string
+  version:        number
+  status:         AiPromptStatus
+  digest:         unknown
+  sourcePdfId:    string | null
+  distilledAt:    string | null
+  distilledModel: string | null
+  supersededBy:   string | null
+  effectiveDate:  string | null
+  retiredAt:      string | null
+  retireReason:   string | null
+  approvedBy:     string | null
+  approvedAt:     string | null
+  createdBy:      string
+  updatedBy:      string
+  createdAt:      string
+  updatedAt:      string
+}
+
+// Unified templates (migration 124, 2026-12-03). One row shape for every
+// module's template; moduleKey discriminates and moduleSpecific carries
+// per-module extras (framework / requiredSourceCategories / spec for A;
+// empty for B/C/D/E today).
+export type ModuleKey = 'A' | 'B' | 'C' | 'D' | 'E'
+export interface UnifiedTemplate {
+  id:             string
+  moduleKey:      ModuleKey
+  docType:        string
+  label:          string
+  description:    string
+  sections:       unknown
+  version:        number
+  isCurrent:      boolean
+  supersededBy:   string | null
+  retiredAt:      string | null
+  retiredBy:      string | null
+  moduleSpecific: Record<string, unknown>
+  createdBy:      string
+  updatedBy:      string
+  createdAt:      string
+  updatedAt:      string
+}
+
 // /master-library/publication-policies.
 export interface PublicationTypePolicy {
   id:                   string
@@ -1367,6 +1525,14 @@ export interface PublicationTypePolicy {
   templateId:           string | null
   checklistTemplateId:  string | null
   guidelineKey:         string | null
+  // Migration 122 parity fields (structural parity with DocumentTypePolicy).
+  // Server always returns these — safe defaults on legacy rows.
+  guidelineKeys:        string[]
+  buildPlan:            unknown | null
+  buildPlanSource:      unknown | null
+  referenceStyle:       'numbered' | 'author_year'
+  costEstimateEnabled:  boolean
+  costLimitEnabled:     boolean
   smePrompt:            string
   bestPracticeDigest:   unknown
   sectionRules:         unknown
@@ -1391,10 +1557,24 @@ export interface PublicationTypePolicyCreateBody {
   checklistTemplateId?: string | null
   guidelineKey?:        string | null
   requirements?:        PolicyRequirements
+  // Migration 122 parity fields.
+  guidelineKeys?:       string[]
+  buildPlan?:           unknown | null
+  buildPlanSource?:     unknown | null
+  referenceStyle?:      'numbered' | 'author_year'
+  costEstimateEnabled?: boolean
+  costLimitEnabled?:    boolean
 }
 
 export type PublicationTypePolicyPatchBody = Omit<PublicationTypePolicyCreateBody, 'docType' | 'smePrompt'> & {
   smePrompt?: string
+}
+
+/** Bump a new version — the admin re-posts the full policy body + a
+ *  changeReason captured in the audit chain. Mirror of
+ *  DocumentTypePolicyBumpBody. */
+export type PublicationTypePolicyBumpBody = Omit<PublicationTypePolicyCreateBody, 'docType'> & {
+  changeReason: string
 }
 
 export interface PublicationAiPromptRecord {

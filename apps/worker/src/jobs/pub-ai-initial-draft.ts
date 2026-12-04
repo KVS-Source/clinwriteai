@@ -103,6 +103,33 @@ function stripCodeFence(text: string): string {
   return (m ? m[1]! : text).trim()
 }
 
+/** Section-aware journal block — surfaces the word cap for the current
+ *  section only + the house format rules. Matches section titles loosely
+ *  (contains-ignore-case) so 'Abstract'/'Structured Abstract' both pick
+ *  up the 'abstract' cap. Keep this short — every char is tokens on
+ *  every per-section call. */
+function renderJournalBlock(
+  profile: { name: string; formatRules: string; wordCountCaps: unknown },
+  section: { title: string },
+): string {
+  const caps = (profile.wordCountCaps && typeof profile.wordCountCaps === 'object')
+    ? profile.wordCountCaps as Record<string, number | undefined>
+    : {}
+  const titleLower = section.title.toLowerCase()
+  let cap: number | undefined
+  if      (titleLower.includes('abstract'))   cap = caps.abstract
+  else if (titleLower.includes('discussion')) cap = caps.discussion
+  // No "manuscript" per-section cap — that's a whole-document hint;
+  // the per-section call shouldn't enforce it.
+  const lines: string[] = [
+    ``,
+    `JOURNAL HOUSE STYLE — ${profile.name}:`,
+    profile.formatRules,
+  ]
+  if (cap) lines.push(`Word cap for this section: ≤ ${cap} words.`)
+  return lines.join('\n')
+}
+
 async function draftWithClaude(args: {
   section:        SectionTemplate
   sourcePdfs:     SourcePdfPayload[]
@@ -113,6 +140,10 @@ async function draftWithClaude(args: {
   policy:         PubPolicyRowForAi | null
   sectionTemplateInstructions: string | null
   sectionTemplateGuidance:     string | null
+  /** Journal house style rules (Commit 4 for deferred-items, 2026-12-04).
+   *  Pulled from JournalProfile when Publication.journal matches a profile
+   *  by case-insensitive name. Null when no profile matched. */
+  journalProfile: { name: string; formatRules: string; wordCountCaps: unknown } | null
   tracker?:       ClaudeTracker
   publicationId?: string
 }): Promise<string> {
@@ -128,8 +159,14 @@ async function draftWithClaude(args: {
   const policyBlock = renderPubPolicyPromptBlock(args.policy, args.section.id)
   const policySection = policyBlock ? `\n\n${policyBlock}\n` : ''
 
-  const guidelineHint = args.policy?.guidelineKey
-    ? `Reporting guideline: ${args.policy.guidelineKey}. Draft content so the final document can be mapped onto that checklist.`
+  // Multi-value guidelineKeys (migration 122) take precedence; fall back
+  // to the legacy single-value field when the array is empty so pre-122
+  // policies keep working unchanged.
+  const guidelines = args.policy?.guidelineKeys.length
+    ? args.policy.guidelineKeys
+    : (args.policy?.guidelineKey ? [args.policy.guidelineKey] : [])
+  const guidelineHint = guidelines.length > 0
+    ? `Reporting ${guidelines.length > 1 ? 'guidelines' : 'guideline'}: ${guidelines.join(', ')}. Draft content so the final document can be mapped onto ${guidelines.length > 1 ? 'those checklists' : 'that checklist'}.`
     : ''
 
   // Per-section template content guidance (migration 105, Package B-6)
@@ -152,6 +189,14 @@ async function draftWithClaude(args: {
       ].filter(Boolean).join('\n')
     : ''
 
+  // Journal house-style block (deferred-item #1). Short + concrete so
+  // every per-section call carries it without bloating the prompt. Word
+  // caps only surface per-matching-section (abstract cap only on the
+  // abstract section, etc.) so the model doesn't see noise.
+  const journalBlock = args.journalProfile
+    ? renderJournalBlock(args.journalProfile, args.section)
+    : ''
+
   const system = [
     `You are drafting a single section of a scientific-writing deliverable (manuscript, abstract, poster, review, letter, or plain-language summary).`,
     `Document type: ${args.docType}.`,
@@ -166,6 +211,7 @@ async function draftWithClaude(args: {
     authorBlock,
     policySection,
     templateGuidanceBlock,
+    journalBlock,
   ].filter(Boolean).join('\n')
 
   // Cost-optimisation Commit E — cache the attached PDFs for 1h so every
@@ -243,6 +289,7 @@ async function draftSection(args: {
   policy:         PubPolicyRowForAi | null
   sectionTemplateInstructions: string | null
   sectionTemplateGuidance:     string | null
+  journalProfile: { name: string; formatRules: string; wordCountCaps: unknown } | null
   tracker?:       ClaudeTracker
   publicationId?: string
 }): Promise<{ contentHtml: string; engine: string }> {
@@ -291,7 +338,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
     where: { id: publicationId },
     select: {
       id: true, type: true, subtype: true, sourceDocumentId: true,
-      sourceDistillationIds: true,
+      sourceDistillationIds: true, journal: true,
       currentVersionId: true, aiInstructions: true,
       pubTypePolicyVersionAtCreate:           true,
       publicationAiPromptRecordId:            true,
@@ -338,7 +385,14 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
     publicationBestPracticeRecordId:  pub.publicationBestPracticeRecordId,
   })
   if (policy) {
-    log.info({ publicationId, policyId: policy.id, policyVersion: policy.version, guideline: policy.guidelineKey }, 'pub_ai_initial_draft: policy resolved')
+    log.info({
+      publicationId,
+      policyId:       policy.id,
+      policyVersion:  policy.version,
+      guideline:      policy.guidelineKey,
+      guidelineKeys:  policy.guidelineKeys,
+      referenceStyle: policy.referenceStyle,
+    }, 'pub_ai_initial_draft: policy resolved')
   }
 
   // Load sources — two provenance paths unioned:
@@ -370,6 +424,8 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
   }
 
   // Legacy PDF path (kept for backwards compat with pre-wizard publications).
+  // Picks up the migration 118 reader fast-path (same shape as CW): when
+  // extractedText is cached, skip the blob read + pdf-parse and send as text.
   if (process.env.ANTHROPIC_API_KEY?.trim() && pub.sourceDocumentId) {
     const links = await prisma.documentSource.findMany({
       where:  { documentId: pub.sourceDocumentId },
@@ -379,11 +435,20 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
       ? []
       : await prisma.documentUpload.findMany({
           where:  { id: { in: links.map(l => l.uploadId) } },
-          select: { id: true, title: true, fileName: true, blobKey: true, contentType: true },
+          select: {
+            id: true, title: true, fileName: true, blobKey: true, contentType: true,
+            extractedText: true, extractedTextChars: true,
+          },
         })
+    const MIN_EXTRACTED_CHARS = 500
     const reader = createBlobReaderFromEnv()
     for (const u of uploads) {
       if ((u.contentType ?? '').toLowerCase() !== 'application/pdf') continue
+      // Cache hit: skip blob read + pdf-parse.
+      if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+        sourcePdfs.push({ title: u.title ?? u.fileName, bytes: Buffer.alloc(0), text: u.extractedText })
+        continue
+      }
       try {
         const { bytes } = await reader.read('documents', u.blobKey)
         if (bytes.length > MAX_SOURCE_BYTES) {
@@ -404,6 +469,21 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
   // templateGuidance snapshotted at pub-create (Package B-4). Without
   // this read the initial draft would only see format rules + policy —
   // same gap Clinical Package 11 closed.
+  // Journal house-style profile (migration 120, 2026-12-04). Resolved
+  // by case-insensitive name match on Publication.journal. One lookup
+  // per job; result is passed into every per-section draftSection call.
+  let journalProfile: { name: string; formatRules: string; wordCountCaps: unknown } | null = null
+  if (pub.journal && pub.journal.trim().length > 0) {
+    const row = await prisma.journalProfile.findFirst({
+      where:  { name: { equals: pub.journal.trim(), mode: 'insensitive' } },
+      select: { name: true, formatRules: true, wordCountCaps: true },
+    }).catch(() => null)
+    if (row) {
+      journalProfile = row as unknown as { name: string; formatRules: string; wordCountCaps: unknown }
+      log.info({ publicationId, journal: row.name }, 'pub_ai_initial_draft: journal profile matched')
+    }
+  }
+
   const existing = await prisma.publicationSectionContent.findMany({
     where: { publicationVersionId: pub.currentVersionId },
     select: {
@@ -439,6 +519,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,
         sectionTemplateGuidance:     sec.templateGuidance     ?? null,
+        journalProfile,
         tracker,
         publicationId,
       })

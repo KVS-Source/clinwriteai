@@ -1,5 +1,5 @@
-// QA regression — the Administrative Panel (and RACI Matrix, Notifications) names itself in the top bar (not "Projects") and has no
-// "Platform > Administrative Panel > AI engine" breadcrumb above its heading, like Audit Trail.
+// QA regression — the admin panel ("Settings"; and RACI Matrix, Notifications) names itself in the top bar (not "Projects") and has no
+// "Platform > Settings > AI engine" breadcrumb above its heading, like Audit Trail.
 //
 //   E2E_BASE_URL=http://localhost:5173 npx playwright test playwright/smoke/55-admin-panel-header.spec.ts
 //
@@ -34,14 +34,15 @@ async function open(page: Page, language = 'en', path = '/admin') {
 const header = (page: Page) => page.locator('header').first()
 const screen = (page: Page) => page.locator('[data-screen="admin-panel"]')
 
-test('the top bar says Administrative Panel, and the page has no breadcrumb', async ({ page }) => {
+// The panel's title is "Settings" since the Settings rework (Branding / Localisation / SSO tabs, 2026-11-19).
+test('the top bar names the panel (Settings, not Projects), and the page has no breadcrumb', async ({ page }) => {
   await open(page)
-  await expect(screen(page).locator('h1')).toHaveText('Administrative Panel', { timeout: 60_000 })
-  await expect(header(page)).toContainText('Administrative Panel')
+  await expect(screen(page).locator('h1')).toHaveText('Settings', { timeout: 60_000 })
+  await expect(header(page)).toContainText('Settings')
   await expect(header(page)).not.toContainText('Projects')
   await expect(screen(page).locator('nav')).toHaveCount(0)
   // The heading is the first thing on the page: nothing (no "Platform > …") above it.
-  expect((await screen(page).innerText()).trimStart().startsWith('Administrative Panel')).toBe(true)
+  expect((await screen(page).innerText()).trimStart().startsWith('Settings')).toBe(true)
 })
 
 test('in Japanese the top bar uses the Japanese page title', async ({ page }) => {
@@ -71,14 +72,17 @@ test('Notifications: the top bar says Notifications (not Projects), and there is
   expect((await centre.innerText()).trimStart().startsWith('Notifications')).toBe(true)
 })
 
-test('the top bar adds the open tab: "Administrative Panel / AI engine", then "/ eCTD" after switching', async ({ page }) => {
+// The panel opens on its first tab, Branding.
+test('the top bar adds the open tab: "Settings / Branding", then "/ AI engine" and "/ eCTD" after switching', async ({ page }) => {
   await open(page)
   const crumbs = page.locator('header nav').first()
-  await expect(crumbs).toHaveText(/^Administrative Panel\s*\/\s*AI engine$/, { timeout: 60_000 })
+  await expect(crumbs).toHaveText(/^Settings\s*\/\s*Branding$/, { timeout: 60_000 })
+  await page.locator('[data-settings-tab="ai-engine"]').click()
+  await expect(crumbs).toHaveText(/^Settings\s*\/\s*AI engine$/)
   await page.locator('[data-settings-tab="ectd"]').click()
-  await expect(crumbs).toHaveText(/^Administrative Panel\s*\/\s*eCTD$/)
+  await expect(crumbs).toHaveText(/^Settings\s*\/\s*eCTD$/)
   await page.locator('[data-settings-tab="external-apis"]').click()
-  await expect(crumbs).toHaveText(/^Administrative Panel\s*\/\s*External APIs$/)
+  await expect(crumbs).toHaveText(/^Settings\s*\/\s*External APIs$/)
 })
 
 test('the tab name goes when the page is left: Notifications shows no "/ eCTD"', async ({ page }) => {

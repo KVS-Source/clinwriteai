@@ -86,22 +86,34 @@ function stripTags(html: string): string {
   return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-interface SourcePdfPayload { title: string; bytes: Buffer }
+interface SourcePdfPayload { title: string; bytes: Buffer; text?: string }
 
 async function loadSourcePdfs(
   prisma: Parameters<JobHandler>[1]['prisma'],
   contentItemId: string,
   log: Parameters<JobHandler>[1]['log'],
 ): Promise<SourcePdfPayload[]> {
-  const uploads = await prisma.contentUpload.findMany({
-    where:  { contentItemId },
-    select: { id: true, fileName: true, blobKey: true, contentType: true },
+  // Migration 125 — MW uploads live in document_uploads with mwContentItemId.
+  // Cache fast-path: if extractedText is populated by the extract-upload-text
+  // worker (migration 118), skip the blob read + attach as text document.
+  const uploads = await prisma.documentUpload.findMany({
+    where:  { mwContentItemId: contentItemId },
+    select: {
+      id: true, fileName: true, blobKey: true, contentType: true,
+      extractedText: true, extractedTextChars: true,
+    },
   }).catch(() => [])
   if (uploads.length === 0) return []
+  const MIN_EXTRACTED_CHARS = 500
   const reader = createBlobReaderFromEnv()
   const out: SourcePdfPayload[] = []
   for (const u of uploads) {
     if ((u.contentType ?? '').toLowerCase() !== 'application/pdf') continue
+    // Cache hit: skip blob read + pdf-parse.
+    if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+      out.push({ title: u.fileName, bytes: Buffer.alloc(0), text: u.extractedText })
+      continue
+    }
     try {
       const { bytes } = await reader.read('documents', u.blobKey)
       if (bytes.length > MAX_SOURCE_BYTES_PER_DOC) continue
@@ -170,7 +182,22 @@ async function runLlmChecks(args: {
 
   // Mirrors the drafter's buildCachedPdfBlocks call (Commit E) so this
   // validator cache-reads the attached-sources prefix the drafter wrote.
-  const pdfBlocks = buildCachedPdfBlocks(args.sourcePdfs, { cacheTtl: '1h' })
+  // Partition into PDF-bytes + text-documents in the same order the
+  // drafter did — otherwise the 1h cache prefix doesn't match.
+  const pdfOnly  = args.sourcePdfs.filter(p => !p.text)
+  const textOnly = args.sourcePdfs.filter(p =>  p.text)
+  const pdfBlocks = buildCachedPdfBlocks(pdfOnly, { cacheTtl: '1h' })
+  const textBlocks = textOnly.map((p, i, arr) => {
+    const block: { type: 'document'; title: string; source: { type: 'text'; media_type: 'text/plain'; data: string }; cache_control?: { type: 'ephemeral'; ttl: '1h' } } = {
+      type:   'document',
+      title:  p.title,
+      source: { type: 'text', media_type: 'text/plain', data: p.text! },
+    }
+    if (pdfBlocks.length === 0 && i === arr.length - 1) {
+      block.cache_control = { type: 'ephemeral', ttl: '1h' }
+    }
+    return block
+  })
 
   const draftedBlock = args.sections.map(s =>
     `--- SECTION id=${s.id} · ${s.number} · ${s.title} ---\n${s.html || '(empty)'}`,
@@ -190,7 +217,7 @@ async function runLlmChecks(args: {
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
     system,
-    messages: [{ role: 'user', content: [...pdfBlocks, { type: 'text', text: userPrompt }] }],
+    messages: [{ role: 'user', content: [...pdfBlocks, ...textBlocks, { type: 'text', text: userPrompt }] }],
   })
 
   if (args.tracker) {

@@ -38,7 +38,8 @@ export interface SchedulerOptions {
 }
 
 export class ComplianceGaugeScheduler {
-  private timer: NodeJS.Timeout | null = null
+  // ReturnType, not NodeJS.Timeout: a dependency's types pull in the DOM lib, whose setInterval returns a number.
+  private timer: ReturnType<typeof setInterval> | null = null
   private readonly repo: PostgresAuditRepository
 
   constructor(private readonly opts: SchedulerOptions) {
@@ -52,7 +53,7 @@ export class ComplianceGaugeScheduler {
     // which would false-positive the AuditChainBroken alert).
     void this.tick()
     this.timer = setInterval(() => void this.tick(), this.opts.tickMs)
-    this.timer.unref()      // don't block process exit on this
+    ;(this.timer as { unref?: () => void }).unref?.()      // don't block process exit on this
   }
 
   stop(): void {

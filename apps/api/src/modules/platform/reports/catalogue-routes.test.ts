@@ -56,7 +56,7 @@ describe('Reports belong to the PM', () => {
     const res = await app.inject({ method: 'GET', url: '/reports/available' })
     expect(res.statusCode).toBe(200)
     const types = (res.json() as Array<{ type: string }>).map(r => r.type)
-    expect(types).toEqual(['project-summary', 'module-activity', 'ai-usage'])
+    expect(types).toEqual(['project-summary', 'module-activity', 'ai-usage', 'ai-usage-calls'])
     expect((await app.inject({ method: 'GET', url: '/reports/compliance/download' })).statusCode).toBe(404)
     expect((await app.inject({ method: 'GET', url: '/reports/user-activity/download' })).statusCode).toBe(404)
     // Publishing Performance is Scientific Writing (Module B): Reports show Clinical Writing only.
@@ -116,14 +116,38 @@ describe('Reports belong to the PM', () => {
       summary: [{ label: 'Projects', value: 1 }, { label: 'Documents', value: 2 }, { label: 'Signed', value: 1 }, { label: 'Overdue', value: 1 }],
     })
 
-    prisma.aiCallRecord.findMany.mockResolvedValueOnce([
-      { createdAt: new Date('2026-11-02T10:00:00Z'), model: 'claude-x', intent: 'draft', inputTokens: 100, outputTokens: 50, costUsd: '0.0100', actorId: 'u-w' },
+    // AI Usage Report: one row per managed project, the biggest spender first; a project with no AI use shows 0.
+    prisma.project.findMany.mockResolvedValue([{ id: 'p-1', name: 'Alpha' }, { id: 'p-2', name: 'Beta' }, { id: 'p-3', name: 'Gamma' }])
+    const CALLS = [
+      { createdAt: new Date('2026-12-02T04:46:00Z'), projectId: 'p-2', model: 'claude-x', intent: 'draft_section', inputTokens: 0, outputTokens: 0, costUsd: '0', actorId: 'u-w', errorCode: 'provider_err' },
+      { createdAt: new Date('2026-12-01T10:00:00Z'), projectId: 'p-2', model: 'claude-x', intent: 'validation_critique', inputTokens: 900, outputTokens: 100, costUsd: '0.0300', actorId: 'u-w', errorCode: null },
+      { createdAt: new Date('2026-12-01T09:00:00Z'), projectId: 'p-1', model: 'claude-x', intent: 'source_classification', inputTokens: 0, outputTokens: 0, costUsd: '0', actorId: 'u-w', errorCode: 'rate_limited' },
+      { createdAt: new Date('2026-11-30T09:00:00Z'), projectId: 'p-1', model: 'claude-x', intent: 'edit', inputTokens: 400, outputTokens: 100, costUsd: '0.0100', actorId: 'u-w', errorCode: null },
+    ]
+    prisma.aiCallRecord.findMany.mockResolvedValueOnce(CALLS)
+    const ai = (await app.inject({ method: 'GET', url: '/reports/ai-usage/preview?dateFrom=2026-11-25&dateTo=2026-12-02' })).json()
+    expect(ai.header).toEqual(['Project', 'AI calls', 'Failed calls', 'Input tokens', 'Output tokens', 'Cost (USD)', 'Share of cost', 'Last AI call'])
+    expect(ai.rows).toEqual([
+      ['Beta',  2, 1, 900, 100, '0.0300', '75.0%', '2026-12-02T04:46:00.000Z'],
+      ['Alpha', 2, 1, 400, 100, '0.0100', '25.0%', '2026-12-01T09:00:00.000Z'],
+      ['Gamma', 0, 0, 0,   0,   '0.0000', '0.0%',  null],
     ])
-    const ai = await app.inject({ method: 'GET', url: '/reports/ai-usage/preview?dateFrom=2026-11-01&dateTo=2026-11-19' })
-    expect(ai.json()).toMatchObject({
-      rows: [['2026-11-02T10:00:00.000Z', 'claude-x', 'draft', 'Wanda Writer', 100, 50, '0.0100']],
-      summary: [{ label: 'AI calls', value: 1 }, { label: 'Tokens', value: '150' }, { label: 'Cost', value: '$0.01' }, { label: 'Models', value: 'claude-x (1)' }],
-    })
+    expect(ai.summary).toEqual([
+      { label: 'Projects using AI', value: '2 of 3' },
+      { label: 'AI calls', value: '4 (2 failed)' },
+      { label: 'Tokens', value: '1,500' },
+      { label: 'Cost', value: '$0.04' },
+    ])
+
+    // AI Usage by Call: every call with its project; refused calls show as failed, the drafter's calls in words.
+    prisma.aiCallRecord.findMany.mockResolvedValueOnce(CALLS)
+    const calls = (await app.inject({ method: 'GET', url: '/reports/ai-usage-calls/preview?dateFrom=2026-11-25&dateTo=2026-12-02' })).json()
+    expect(calls.header).toEqual(['When', 'Project', 'Model', 'Purpose', 'Status', 'User', 'Input tokens', 'Output tokens', 'Cost (USD)'])
+    expect(calls.rows[1]).toEqual(['2026-12-01T10:00:00.000Z', 'Beta', 'claude-x', 'validation check', 'ok', 'Wanda Writer', 900, 100, '0.0300'])
+    expect(calls.rows.map((r: unknown[]) => [r[1], r[3], r[4]])).toEqual([
+      ['Beta', 'section draft', 'failed'], ['Beta', 'validation check', 'ok'], ['Alpha', 'source_classification', 'refused: spend cap'], ['Alpha', 'edit', 'ok'],
+    ])
+    expect(calls.summary[0]).toEqual({ label: 'AI calls', value: '4 (2 failed)' })
     expect((await app.inject({ method: 'GET', url: '/reports/compliance/preview' })).statusCode).toBe(404)
     await app.close()
   })

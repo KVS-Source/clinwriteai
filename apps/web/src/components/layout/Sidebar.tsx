@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { NavLink, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { MonoLabel } from '../ui'
+import { GearIcon } from '../ui/GearIcon'
 import { usePlatformStore } from '../../platform/store'
 import { MODULE_LABELS, MODULE_SLUG_TO_KEY, isModuleEnabled, type ModuleSlug } from '../../config/modules'
 import { isAdminRole, holdsRole } from '../../config/roles'
@@ -76,7 +77,6 @@ function ShieldIcon() { return <svg width="16" height="16" viewBox="0 0 16 16" f
 function GridIcon()   { return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="1.5" y="1.5" width="5" height="5" rx="1"/><rect x="9.5" y="1.5" width="5" height="5" rx="1"/><rect x="1.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg> }
 
 const icon16 = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
-function GearIcon()        { return <svg {...icon16}><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3"/></svg> }
 function UsersIcon()       { return <svg {...icon16}><circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4M10.5 3.3a2.4 2.4 0 010 4.4M12 9.8c1.6.5 2.5 1.8 2.5 3.7"/></svg> }
 function ClipboardIcon()   { return <svg {...icon16}><rect x="3" y="2.5" width="10" height="11.5" rx="1.5"/><path d="M6 2.5v-1h4v1M5.5 7h5M5.5 9.5h5M5.5 12h3"/></svg> }
 function TagIcon()         { return <svg {...icon16}><path d="M1.5 2.5h6l7 7-5 5-7-7v-5Z"/><circle cx="5" cy="6" r="1"/></svg> }

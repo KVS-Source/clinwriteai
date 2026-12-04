@@ -13,7 +13,7 @@ const updateSection = vi.fn(async () => ({ created: true, mutated: true, version
 vi.mock('../../projects/visibility.js', async (original) => ({ ...(await original<object>()), canSeeDocument: async () => true }))
 vi.mock('../../platform/document-raci/access.js', async (original) => ({ ...(await original<object>()), actorIsDocumentAuthor: () => isAuthor() }))
 vi.mock('../section-locks/service.js', async (original) => ({ ...(await original<object>()), requireLockHeldBy: () => lockHolder() }))
-vi.mock('../../platform/config/ai-engine-settings.js', () => ({ chooseModel: async () => 'claude-sonnet-4-6' }))
+vi.mock('../../platform/config/ai-engine-settings.js', () => { const choose = async () => 'claude-sonnet-4-6'; return { chooseModel: choose, chooseModelFor: choose } })
 vi.mock('../checklist/autocheck/runner.js', () => ({ runAutocheckForDocument: async () => undefined }))
 vi.mock('../document-brief/service.js', () => ({ regenBriefInBackground: () => undefined }))
 vi.mock('./service.js', () => ({ DocumentService: class { updateSection = updateSection } }))

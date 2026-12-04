@@ -28,7 +28,7 @@ async function build(aiDraftState: string) {
       { sectionId: 's3_2', sectionNumber: '3.2', sectionTitle: 'Secondary', aiConfidence: null, aiFlags: [], aiSpanCount: 0 },
     ] },
     aiDraftingPass: { findMany: async () => [] },
-    aiDraftStep: { findFirst: vi.fn(async () => ({ message: '§3.2 failed: 529 overloaded' })) },
+    aiDraftStep: { findFirst: vi.fn(async () => ({ message: '§3.2 failed: 529 overloaded' })), findMany: async () => [] },
   } as never)
   app.decorate('audit', { append: vi.fn(async () => undefined) } as never)
   app.decorate('queue', { enqueue } as never)

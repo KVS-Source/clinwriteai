@@ -36,6 +36,9 @@ const putSchema = z.object({
 })
 
 const KNOWN_API_IDS = /^[a-z0-9][a-z0-9_-]{0,63}$/
+// An AI engine the IT admin added (Admin Panel -> AI engine -> Add engine, ai-engines-routes.ts): its row IS the
+// engine (name, address), so here only its key changes — it is never created or deleted through these routes.
+const isAddedAiEngine = (apiId: string) => apiId.startsWith('ai-')
 
 interface CredRow {
   id:        string
@@ -100,10 +103,15 @@ export const externalApiCredentialsRoutes: FastifyPluginAsync = async (app) => {
     const existing = await app.prisma.externalApiCredential.findFirst({
       where: { tenantId, apiId },
     })
+    if (isAddedAiEngine(apiId) && !existing) {
+      return reply.code(404).send({ error: 'unknown_engine', message: 'Add the engine first (Admin Panel -> AI engine -> Add engine).' })
+    }
     const row: CredRow = existing
       ? await app.prisma.externalApiCredential.update({
           where: { id: existing.id },
-          data:  { apiKey, username, baseUrl, notes, updatedBy: request.user!.id },
+          data:  isAddedAiEngine(apiId)
+            ? { apiKey, updatedBy: request.user!.id }
+            : { apiKey, username, baseUrl, notes, updatedBy: request.user!.id },
         })
       : await app.prisma.externalApiCredential.create({
           data: {
@@ -141,7 +149,12 @@ export const externalApiCredentialsRoutes: FastifyPluginAsync = async (app) => {
       select: { id: true },
     })
     if (existing) {
-      await app.prisma.externalApiCredential.delete({ where: { id: existing.id } })
+      // An added AI engine keeps its row (its name and address); only the key goes. It is removed on the AI engine tab.
+      if (isAddedAiEngine(apiId)) {
+        await app.prisma.externalApiCredential.update({ where: { id: existing.id }, data: { apiKey: null, updatedBy: request.user!.id } })
+      } else {
+        await app.prisma.externalApiCredential.delete({ where: { id: existing.id } })
+      }
     }
     await app.audit.append({
       timestamp:  new Date().toISOString(),

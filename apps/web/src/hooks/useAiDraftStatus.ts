@@ -11,7 +11,7 @@
 
 import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { aiDrafterApi, type AiDraftState, type AiDraftStatusResponse } from '../api/ai-drafter'
+import { aiDrafterApi, type AiDraftActivity, type AiDraftState, type AiDraftStatusResponse } from '../api/ai-drafter'
 
 /** States that mean the worker chain is still running — keep polling. */
 const IN_FLIGHT: ReadonlySet<AiDraftState> = new Set<AiDraftState>([
@@ -41,6 +41,8 @@ export interface AiDraftSummary {
   flaggedSections:  number
   /** 1-5 while running, final iteration number once settled. 0 before anything runs. */
   currentPass:      number
+  /** What the worker is doing now (re-drafting flagged sections, or a validation pass); null when not known. */
+  activity:         AiDraftActivity | null
 }
 
 export function useAiDraftStatus(documentId: string | undefined): UseQueryResult<AiDraftStatusResponse> & { summary: AiDraftSummary } {
@@ -77,7 +79,8 @@ export function useAiDraftStatus(documentId: string | undefined): UseQueryResult
   const lastSignalRef = useRef<string | null>(null)
   useEffect(() => {
     if (!documentId || !data) return
-    const signal = `${data.state}:${data.draftedSections ?? data.sections.length}:${data.lastPassNumber ?? 0}`
+    // lastSectionWrittenId: a re-draft during validation rewrites sections without changing the drafted count.
+    const signal = `${data.state}:${data.draftedSections ?? data.sections.length}:${data.lastPassNumber ?? 0}:${data.lastSectionWrittenId ?? ''}`
     if (signal === lastSignalRef.current) return
     lastSignalRef.current = signal
     void qc.invalidateQueries({ queryKey: ['document', documentId] })
@@ -102,6 +105,7 @@ export function useAiDraftStatus(documentId: string | undefined): UseQueryResult
   const summary: AiDraftSummary = {
     inFlight, confidence, hasConfidence, tone,
     totalSections, draftedSections, draftedPercent, builtByCodeSections, builtByCodeDone, aiDraftingDone, flaggedSections, currentPass,
+    activity: inFlight ? (data?.activity ?? null) : null,
   }
 
   return { ...result, summary }

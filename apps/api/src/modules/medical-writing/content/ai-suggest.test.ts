@@ -4,7 +4,7 @@ import Fastify from 'fastify'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthenticatedUser } from '../../../auth/rbac.js'
 
-vi.mock('../../platform/config/ai-engine-settings.js', () => ({ chooseModel: vi.fn(async () => 'claude-test') }))
+vi.mock('../../platform/config/ai-engine-settings.js', () => { const choose = vi.fn(async () => 'claude-test'); return { chooseModel: choose, chooseModelFor: choose } })
 
 const { medContentRoutes } = await import('./routes.js')
 

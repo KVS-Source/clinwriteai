@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { authApi } from '../../api'
+import { endClientSession } from '../../platform/store'
 import { AuthCard, AuthError, AuthField, AuthSubmit, PasswordRules, authErrorMessage, passwordMeetsPolicy } from './AuthCard'
 
 // Choose your own password (POST /auth/change-password).
@@ -50,6 +51,7 @@ export function SetPassword() {
 
   const signOut = async () => {
     await authApi.logout().catch(() => undefined)
+    endClientSession()
     window.location.assign('/sign-in')
   }
 

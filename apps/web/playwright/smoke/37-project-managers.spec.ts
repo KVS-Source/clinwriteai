@@ -229,13 +229,24 @@ test.describe('Project Settings', () => {
     await expect(section.locator('[data-pm-error]')).toContainText('Ask your tenant admin to change their role')
   })
 
-  test('removing asks first, and removing the last PM is explained', async ({ page }) => {
+  test('a PM has no Remove on their own row, and is told another PM removes them', async ({ page }) => {
+    await open(page, settings)
+    const section = page.locator('[data-section="project-managers"]')
+    await expect(section.locator('[data-pm-row="user-sa"]')).toBeVisible({ timeout: 60_000 })
+    await expect(section.locator('[data-pm-remove="user-sa"]')).toHaveCount(0)
+    await expect(section.locator('[data-pm-self-hint]')).toHaveText('To step down, add the new project manager, and they remove you.')
+  })
+
+  test('removing another PM asks first, and a refusal is explained', async ({ page }) => {
     await open(page, settings, { lastPm: true })
     page.on('dialog', d => void d.accept())
     const section = page.locator('[data-section="project-managers"]')
-    await section.locator('[data-pm-remove="user-sa"]').click({ timeout: 60_000 })
+    await section.locator('[data-pm-search]').fill('bo', { timeout: 60_000 })
+    await section.locator('[data-pm-add="u-boss"]').click()
+    await section.locator('[data-pm-remove="u-boss"]').click()
     await expect(section.locator('[data-pm-error]')).toContainText('at least one active project manager')
-    await expect(section.locator('[data-pm-row="user-sa"]')).toBeVisible()
+    await expect(section.locator('[data-pm-row="u-boss"]')).toBeVisible()
+    expect((await sent(page)).removed).toEqual(['u-boss'])
   })
 
   test('a project with no PMs listed says so, and the PM can add themselves', async ({ page }) => {

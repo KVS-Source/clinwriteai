@@ -21,12 +21,17 @@ import { PublicationTypePolicyService } from '../policy/type-policy-service.js'
 export interface PublicationTypeCard {
   docType:          string                     // 'manuscript_original_research' | 'abstract_conference' | ...
   label:            string                     // display label
-  guidelineKey:     string | null              // 'CONSORT' | 'STROBE' | ...
+  guidelineKey:     string | null              // legacy single-value — kept for callers that only care about the primary pin
+  // Migration 122 — multi-value list. Falls back to [guidelineKey] when
+  // the policy only set the legacy single column.
+  guidelineKeys:    string[]
   templateId:       string | null              // PublicationTemplate id — if set, template-check applies
   checklistTemplateId: string | null
   policyVersion:    number
   policyId:         string
-  costLimitEnabled: boolean
+  costLimitEnabled: boolean                    // migration 122 — dedicated column
+  costEstimateEnabled: boolean                 // migration 122 — show the estimate in the AI step
+  referenceStyle:   string                     // 'numbered' | 'author_year'
   requiresSubtype:  boolean                    // true for 'manuscript' parent types; UI shows subtype field
 }
 
@@ -250,11 +255,9 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
   })
 
   // POST /projects/:projectId/publications/cost-estimate
-  // Rough cost band for the AI initial draft + validator pass. Mirrors the
-  // CW cost-estimate route; only enabled when the policy allows cost limits
-  // (policy.costLimitEnabled on the Publications side ships in a follow-up —
-  // for first wire we respect the Policy-wide flag and otherwise return
-  // `enabled: false` so the UI hides step-4 cost fields).
+  // Rough cost band for the AI initial draft + validator pass. Mirrors
+  // the CW cost-estimate route; surfaces only when the admin flipped the
+  // dedicated costEstimateEnabled column on the policy (migration 122).
   app.post('/:projectId/publications/cost-estimate', { preHandler: requireAuth({ modules: ['B'] }) }, async (request, reply) => {
     const { projectId } = request.params as { projectId: string }
     const parsed = costEstimateSchema.safeParse(request.body)
@@ -267,13 +270,10 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
       .toLowerCase().replace(/-/g, '_')
     const policy = await app.prisma.publicationTypePolicy.findFirst({
       where: { docType, isCurrent: true, retiredAt: null },
-      select: { templateId: true, requirements: true },
+      select: { templateId: true, costEstimateEnabled: true },
     })
-    // Follow-up: add a dedicated costLimitEnabled column on
-    // PublicationTypePolicy, mirroring DocumentTypePolicy. For first wire
-    // we read policy.requirements.enforceCostLimit if present, else off.
-    const req = (policy?.requirements ?? {}) as { enforceCostLimit?: boolean }
-    if (!req.enforceCostLimit) return { enabled: false }
+    // Migration 122: dedicated column replaces the requirements.enforceCostLimit stand-in.
+    if (!policy?.costEstimateEnabled) return { enabled: false }
 
     // Section count from the pinned template (or 0 if nothing wired).
     const template = policy?.templateId
@@ -322,6 +322,22 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
 
 export const publicationsWizardRoutes: FastifyPluginAsync = async (app) => {
 
+  // GET /publications/journal-profiles
+  // Returns every JournalProfile row for the wizard's Step 4. The author
+  // types / picks a journal; the wizard previews the matched profile's
+  // formatRules + wordCountCaps + submissionNotes before Submit. The
+  // drafter does an independent lookup at draft time (case-insensitive
+  // name match) so stale profiles get picked up.
+  app.get('/journal-profiles', { preHandler: requireAuth({ modules: ['B'] }) }, async (_request, _reply) => {
+    const rows = await app.prisma.journalProfile.findMany({
+      orderBy: { name: 'asc' },
+      select: {
+        id: true, name: true, formatRules: true, wordCountCaps: true, submissionNotes: true,
+      },
+    })
+    return rows
+  })
+
   // GET /publications/type-cards
   // DB-driven type cards for the wizard's Step 1. Reads PublicationTypePolicy
   // isCurrent rows; derives the display label from the docType slug; flags
@@ -331,16 +347,20 @@ export const publicationsWizardRoutes: FastifyPluginAsync = async (app) => {
     const policies = await service.listAll()
     const out: PublicationTypeCard[] = []
     for (const p of policies) {
-      const req = (p.requirements ?? {}) as { enforceCostLimit?: boolean }
       out.push({
         docType:          p.docType,
         label:            displayLabelFromDocType(p.docType),
         guidelineKey:     p.guidelineKey ?? null,
+        // Migration 122 — multi-value list. Falls back to [guidelineKey]
+        // when the legacy single-value is set but the list is still empty.
+        guidelineKeys:    p.guidelineKeys.length > 0 ? p.guidelineKeys : (p.guidelineKey ? [p.guidelineKey] : []),
         templateId:       p.templateId ?? null,
         checklistTemplateId: p.checklistTemplateId ?? null,
         policyVersion:    p.version,
         policyId:         p.id,
-        costLimitEnabled: req.enforceCostLimit === true,
+        costLimitEnabled: p.costLimitEnabled,
+        costEstimateEnabled: p.costEstimateEnabled,
+        referenceStyle:   p.referenceStyle,
         requiresSubtype:  p.docType.startsWith('manuscript') && p.docType === 'manuscript',
       })
     }

@@ -15,31 +15,41 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { requireAuth } from '../../../auth/rbac.js'
 import { billingPeriod } from '../subscriptions/usage.js'
-import { createAnthropicClientWithKey } from '../ai-gateway/anthropic-client.js'
-import { resolveAnthropicKey } from '../ai-gateway/resolve-anthropic-key.js'
-import { runConnectionTest } from './test-connection.js'
 import {
-  AI_ENGINE_SAVED, availableEngineOptions, resolveAiEngineSettings, validateAiEngineSettings,
+  AI_ENGINE_SAVED, availableEngineOptions, engineOfModel, resolveAiEngineSettings, validateAiEngineSettings, withRequiredModels,
   type AiEngineSettings,
 } from './ai-engine-settings.js'
+import { MAX_MODEL_ID, resolveEngine } from './ai-providers.js'
+import { AI_TEST_ACTION, testEngineConnection } from './ai-engines-routes.js'
 import { z } from 'zod'
 
 const saveAiEngineSchema = z.object({
-  default:                  z.string().min(1),
-  fallback:                 z.string().min(1),
+  default:                  z.string().min(1).max(MAX_MODEL_ID),
+  fallback:                 z.string().min(1).max(MAX_MODEL_ID),
   perModuleOverrideEnabled: z.boolean(),
+  // Each engine's default model (Admin Panel -> AI engine). Optional: older clients send only the three above.
+  engineModels:             z.record(z.string().min(1).max(MAX_MODEL_ID)).optional(),
+  // Each engine's enabled models (Admin Panel -> AI engine -> Enabled models). Optional for older clients.
+  enabledModels:            z.record(z.array(z.string().min(1).max(MAX_MODEL_ID)).max(50)).optional(),
 })
 
 const SEAT_LIMIT = 50
 
-const AI_TEST_ACTION = 'ai_connection_tested'
+// A GPT / Gemini key set only in the server environment (older installs) still counts.
+function hasEnvKey(provider: string): boolean {
+  if (provider === 'openai') return !!process.env.OPENAI_API_KEY?.trim()
+  if (provider === 'gemini') return !!(process.env.GOOGLE_API_KEY ?? process.env.GEMINI_API_KEY)?.trim()
+  return false
+}
 
 export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
-  // The most recent Test-connection result, from the audit trail.
-  async function lastConnectionTest() {
+  // The company's most recent Test-connection result, from the audit trail (never another company's).
+  async function lastConnectionTest(tenantId: string | null) {
     try {
       const rows = await app.prisma.$queryRaw<Array<{ timestamp: Date; details: Record<string, unknown> | null }>>`
-        SELECT "timestamp", details FROM audit_events WHERE action = ${AI_TEST_ACTION} ORDER BY id DESC LIMIT 1
+        SELECT "timestamp", details FROM audit_events
+        WHERE action = ${AI_TEST_ACTION} AND (details->>'tenantId') IS NOT DISTINCT FROM ${tenantId}::text
+        ORDER BY id DESC LIMIT 1
       `
       return rows[0] ?? null
     } catch { return null }                  // an unreadable audit row must not break the Admin Panel
@@ -55,15 +65,15 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
   // Consulting this endpoint is cheap: the gateway's isConfigured()
   // walks in-memory client state only (no network call). It's safe for
   // every page render without rate-limit concerns.
-  app.get('/ai/readiness', { preHandler: requireAuth({ modules: [] }) }, async () => {
-    const engine   = await resolveAiEngineSettings(app.prisma)
-    const provider = engine.default.startsWith('claude-') ? 'anthropic' : engine.default.split('-')[0] ?? 'unknown'
-    // DB-first resolver so the admin-pasted key (Settings → AI engine →
-    // API keys) counts as "configured" even when ANTHROPIC_API_KEY env
-    // var is empty. Falls back to env. For non-Anthropic providers the
-    // gateway's env-based check still applies.
-    const anthropicKey = provider === 'anthropic' ? await resolveAnthropicKey(app.prisma) : ''
-    const configured = provider === 'anthropic' ? !!anthropicKey : app.aiGateway.isConfigured(engine.default)
+  app.get('/ai/readiness', { preHandler: requireAuth({ modules: [] }) }, async (request) => {
+    // The caller's company: its own engine settings and keys, else the platform's.
+    const tenantId = request.user?.tenantId ?? null
+    const engine   = await resolveAiEngineSettings(app.prisma, process.env, tenantId)
+    const provider = engineOfModel(engine.default) ?? 'unknown'
+    // The key saved in Admin Panel -> AI engine for the default engine (company, else platform); an added engine
+    // that needs no key (self-hosted) counts once it has an address.
+    const resolved = provider === 'unknown' ? null : await resolveEngine(app.prisma, provider, tenantId)
+    const configured = !!resolved?.configured || (provider !== 'anthropic' && hasEnvKey(provider))
     const blockers: string[] = []
     if (!configured) {
       if (provider === 'anthropic') {
@@ -85,27 +95,13 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
     }
   })
 
+  // Tests the company's default engine with its saved key. Each engine also has its own test
+  // (POST /admin/ai-engines/:engine/test, ai-engines-routes.ts), shown under that engine's key.
   app.post('/admin/test-connection', { preHandler: requireAuth({ roles: ['admin'] }) }, async (request) => {
-    const { default: model } = await resolveAiEngineSettings(app.prisma)   // test the engine the platform will actually use
-    // DB-first key resolver — admins who pasted a key via Settings should
-    // be able to Test connection without also shelling into the server to
-    // set ANTHROPIC_API_KEY env var.
-    const key = await resolveAnthropicKey(app.prisma)
-    const result = await runConnectionTest({
-      client: key ? createAnthropicClientWithKey(key) : null,   // null without a key — never the offline stub
-      model,
-      secrets: [key],
-    })
-    await app.audit.append({
-      timestamp: new Date().toISOString(),
-      actorId: request.user!.id,
-      action: AI_TEST_ACTION,
-      entityType: 'ai_engine',
-      entityId: model,
-      details: { status: result.status, model, latencyMs: result.latency, message: result.message },
-      ipAddress: request.ip ?? null,
-    })
-    return result
+    const tenantId = request.user!.tenantId ?? null
+    const { default: model } = await resolveAiEngineSettings(app.prisma, process.env, tenantId)   // the engine AI calls will actually use
+    const provider = engineOfModel(model) ?? 'anthropic'
+    return testEngineConnection(app, request, { provider, model, tenantId })
   })
 
   // Save the AI engine choice (PRD AC-PM-001). Written to the audit trail with the
@@ -113,18 +109,25 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
   app.put('/admin/config/ai-engine', { preHandler: requireAuth({ roles: ['admin'] }) }, async (request, reply) => {
     const parsed = saveAiEngineSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
-    const next: AiEngineSettings = parsed.data
-    const problem = validateAiEngineSettings(next)
+    const problem = validateAiEngineSettings(parsed.data)
     if (problem) return reply.code(400).send({ error: 'validation', message: problem })
 
-    const previous = await resolveAiEngineSettings(app.prisma)
+    // Saved for the IT admin's company (the platform's when they have none). The default engine's model is the default.
+    const tenantId = request.user!.tenantId ?? null
+    const previous = await resolveAiEngineSettings(app.prisma, process.env, tenantId)
+    const engineModels = { ...previous.engineModels, ...(parsed.data.engineModels ?? {}), [engineOfModel(parsed.data.default)!]: parsed.data.default }
+    const enabledModels = withRequiredModels({
+      default: parsed.data.default, fallback: parsed.data.fallback, engineModels,
+      enabledModels: { ...previous.enabledModels, ...(parsed.data.enabledModels ?? {}) },
+    })
+    const next: AiEngineSettings = { ...parsed.data, engineModels, enabledModels }
     await app.audit.append({
       timestamp: new Date().toISOString(),
       actorId: request.user!.id,
       action: AI_ENGINE_SAVED,
       entityType: 'ai_engine',
       entityId: next.default,
-      details: { ...next, previous },
+      details: { ...next, ...(tenantId && { tenantId }), previous },
       ipAddress: request.ip ?? null,
     })
     return { ...next, availableEngines: availableEngineOptions().map(e => ({ ...e, status: e.id === next.default ? 'active' : 'available' })) }
@@ -143,8 +146,8 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
       user.tenantId
         ? app.prisma.subscription.findFirst({ where: { tenantId: user.tenantId, endedAt: null }, orderBy: { startedAt: 'desc' } })
         : null,
-      lastConnectionTest(),
-      resolveAiEngineSettings(app.prisma),
+      lastConnectionTest(user.tenantId ?? null),
+      resolveAiEngineSettings(app.prisma, process.env, user.tenantId ?? null),
     ])
 
     const now = new Date()
@@ -152,7 +155,7 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
 
     // DB-first key check so the Admin Panel reflects a key the admin
     // just pasted via Settings → AI engine, not only the server env.
-    const aiConnected   = !!(await resolveAnthropicKey(app.prisma))
+    const aiConnected   = !!(await resolveEngine(app.prisma, engineOfModel(engine.default) ?? 'anthropic', user.tenantId ?? null))?.configured
     const smtpConnected = (env.EMAIL_PROVIDER ?? '').toLowerCase() === 'smtp' && !!env.SMTP_HOST
 
     const notConfigured = (id: string, label: string, extra: Record<string, string> = {}) =>
@@ -170,6 +173,8 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
         default:                  engine.default,
         fallback:                 engine.fallback,
         perModuleOverrideEnabled: engine.perModuleOverrideEnabled,
+        engineModels:             engine.engineModels,
+        enabledModels:            engine.enabledModels,
         availableEngines: availableEngineOptions().map(e => ({ ...e, status: e.id === engine.default ? 'active' : 'available' })),
         lastTested:          lastTest?.timestamp.toISOString() ?? null,
         lastTestedLatencyMs: typeof lastTest?.details?.latencyMs === 'number' ? lastTest.details.latencyMs : null,

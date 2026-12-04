@@ -29,7 +29,14 @@ import { CRMModule }            from '../screens/crm/CRMModule'
 import { ESignature }           from '../screens/output/ESignature'
 import { FinalDocument }        from '../screens/output/FinalDocument'
 import { ScientificWritingHome } from '../screens/scientific-writing/ScientificWritingHome'
-import { NewPublicationWizard } from '../screens/scientific-writing/NewPublicationWizard'
+// NewPublicationWizard now mounts inside a slide panel on
+// ScientificWritingHome. Legacy /scientific-writing/new URLs redirect
+// to the home with ?new=1 so the panel auto-opens.
+import { useParams as useParamsForRedirect } from 'react-router-dom'
+function NewPublicationRedirect() {
+  const { projectId } = useParamsForRedirect()
+  return <Navigate to={`/projects/${projectId}/scientific-writing?new=1`} replace />
+}
 import { ManuscriptEditor }    from '../screens/scientific-writing/ManuscriptEditor'
 import { ManuscriptLiveEditor } from '../screens/scientific-writing/ManuscriptLiveEditor'
 import { AuthorManagement }    from '../screens/scientific-writing/AuthorManagement'
@@ -277,7 +284,7 @@ export const router = createBrowserRouter([
             element: <ModuleGate slug="scientific-writing" />,
             children: [
               { index: true,                                element: <ScientificWritingHome /> },
-              { path: 'new',                                element: <NewPublicationWizard /> },
+              { path: 'new',                                element: <NewPublicationRedirect /> },
               { path: 'portfolio',                          element: <SciPortfolioDashboard /> },
               {
                 path: 'publications/:publicationId',

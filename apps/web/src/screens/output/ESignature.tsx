@@ -755,10 +755,16 @@ export function ESignature() {
                 </p>
                 <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-amber-800">
                   {missingRecords.map(r => (
-                    <li key={r.id} className="flex items-center gap-1.5" data-missing-signer={r.id}>
+                    <li key={r.id} className="flex items-center gap-1.5" data-missing-signer={r.id} data-missing-state={r.status}>
                       <span className="font-semibold">{r.signerName}</span>
-                      <span className="font-mono text-[10px] text-amber-700">
-                        {t('page.e_signature.missing_meta', { role: signerRoleLabel(r.signerRole), step: r.step, state: r.status === 'queued' ? t('page.e_signature.missing_queued') : t('page.e_signature.missing_awaiting') })}
+                      {/* An Approver who returned the document reads "returned", as on their row below, not "awaiting". */}
+                      <span className={`font-mono text-[10px] ${r.status === 'returned' ? 'font-semibold text-red-700' : 'text-amber-700'}`}>
+                        {t('page.e_signature.missing_meta', {
+                          role: signerRoleLabel(r.signerRole), step: r.step,
+                          state: r.status === 'returned' ? t('page.e_signature.missing_returned')
+                            : r.status === 'queued' ? t('page.e_signature.missing_queued')
+                            : t('page.e_signature.missing_awaiting'),
+                        })}
                       </span>
                       {me?.id === r.signerId && r.status === 'awaiting' && (
                         <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">

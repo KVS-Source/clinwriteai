@@ -4203,6 +4203,7 @@
       "missing_summary": "The document is signed when everyone below has signed. {{missing}} of {{total}} still to sign.",
       "missing_meta": "· {{role}} · step {{step}} · {{state}}",
       "missing_queued": "queued",
+      "missing_returned": "returned",
       "missing_awaiting": "awaiting",
       "your_turn": "your turn",
       "chain_label": "Signature chain · {{type}}",

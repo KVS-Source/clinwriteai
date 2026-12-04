@@ -4406,6 +4406,7 @@
       "missing_summary": "以下の全員が署名すると、ドキュメントは署名済みになります。{{total}} 件中 {{missing}} 件が未署名です。",
       "missing_meta": "· {{role}} · ステップ {{step}} · {{state}}",
       "missing_queued": "順番待ち",
+      "missing_returned": "差し戻し",
       "missing_awaiting": "署名待ち",
       "your_turn": "あなたの番です",
       "chain_label": "署名チェーン · {{type}}",

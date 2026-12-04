@@ -1011,6 +1011,88 @@ export const platformApi = {
     api.post<{ jobId: string; uploadId: string; supersededId: string }>(`/source-distillations/${encodeURIComponent(id)}/re-distill`, {}),
   sourceDistillationPreflight: (projectId: string) =>
     api.get<SourceDistillationPreflight>(`/source-distillations/preflight?projectId=${encodeURIComponent(projectId)}`),
+
+  // --- Publisher Profiles (migration 127) -------------------------------
+  // Per-publisher layer that overlays a Template + Policy with venue
+  // formatting (word caps, section renames, citation style, etc). Admins
+  // upload a published exemplar PDF or fetch it by public URL; the
+  // publisher_profiles.distill worker parses it. Admins review and
+  // approve each draft row before the drafter picks it up.
+  listPublisherProfiles: (moduleKey?: PublisherModuleKey) => {
+    const qs = moduleKey ? `?moduleKey=${encodeURIComponent(moduleKey)}` : ''
+    return api.get<{ profiles: PublisherProfile[] }>(`/publisher-profiles${qs}`)
+  },
+  getPublisherProfile: (id: string) =>
+    api.get<PublisherProfile>(`/publisher-profiles/${encodeURIComponent(id)}`),
+  listPublisherProfileVersions: (moduleKey: PublisherModuleKey, publisherKey: string) =>
+    api.get<{ versions: PublisherProfile[] }>(
+      `/publisher-profiles/${encodeURIComponent(moduleKey)}/${encodeURIComponent(publisherKey)}/versions`,
+    ),
+  uploadPublisherProfile: (args: { file: File; moduleKey: PublisherModuleKey; publisherKind: PublisherKind; publisherKey: string; name: string }) => {
+    const form = new FormData()
+    form.append('file', args.file, args.file.name)
+    form.append('moduleKey',     args.moduleKey)
+    form.append('publisherKind', args.publisherKind)
+    form.append('publisherKey',  args.publisherKey)
+    form.append('name',          args.name)
+    return api.upload<PublisherProfileIngestResponse>('/publisher-profiles/upload', form)
+  },
+  fetchPublisherProfileFromUrl: (body: { url: string; moduleKey: PublisherModuleKey; publisherKind: PublisherKind; publisherKey: string; name: string }) =>
+    api.post<PublisherProfileIngestResponse>('/publisher-profiles/fetch-from-url', body),
+  approvePublisherProfile: (id: string) =>
+    api.post<PublisherProfile>(`/publisher-profiles/${encodeURIComponent(id)}/approve`, {}),
+  retirePublisherProfile: (id: string, reason: string) =>
+    api.post<PublisherProfile>(`/publisher-profiles/${encodeURIComponent(id)}/retire`, { reason }),
+}
+
+// ---- Publisher Profile types -------------------------------------------
+export type PublisherModuleKey = 'A' | 'B' | 'C' | 'D' | 'E'
+export type PublisherKind      = 'journal' | 'congress' | 'health_authority' | 'society' | 'press' | 'other'
+export type PublisherStatus    = 'draft' | 'approved' | 'retired'
+export const PUBLISHER_KINDS: PublisherKind[] = ['journal', 'congress', 'health_authority', 'society', 'press', 'other']
+
+export interface PublisherProfile {
+  id:                  string
+  moduleKey:           PublisherModuleKey
+  publisherKind:       PublisherKind
+  publisherKey:        string
+  name:                string
+  version:             number
+  status:              PublisherStatus
+  formatRules:         Record<string, string>
+  wordCountCaps:       Record<string, number>
+  citationStyle:       string | null
+  sectionOverrides:    Record<string, unknown>
+  buildPlanDelta:      Record<string, unknown> | null
+  sourceUploadId:      string | null
+  sourceUrl:           string | null
+  sourceContentHash:   string | null
+  importedFromPackage: string | null
+  verifierReport:      unknown
+  scrubberReport:      unknown
+  effectiveDate:       string | null
+  supersededBy:        string | null
+  retiredAt:           string | null
+  retireReason:        string | null
+  approvedBy:          string | null
+  approvedAt:          string | null
+  createdBy:           string
+  updatedBy:           string
+  createdAt:           string
+  updatedAt:           string
+}
+
+export interface PublisherProfileIngestResponse {
+  jobId:        string
+  profileId:    string
+  version:      number
+  status:       PublisherStatus
+  moduleKey:    PublisherModuleKey
+  publisherKey: string
+  uploadId:     string
+  contentHash:  string
+  fileName:     string
+  sizeBytes:    number
 }
 
 // Source distillation (migration 114, X-9). The server-side design + the full

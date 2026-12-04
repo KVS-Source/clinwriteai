@@ -109,6 +109,7 @@ import { RegulatoryPolicies }           from '../platform/screens/RegulatoryPoli
 import { IdeationPolicies }             from '../platform/screens/IdeationPolicies'
 import { SourceDistillations }          from '../platform/screens/SourceDistillations'
 import { TemplateLibrary }              from '../platform/screens/TemplateLibrary'
+import { PublisherProfiles }            from '../platform/screens/PublisherProfiles'
 import { MasterLibraryShell }           from '../platform/screens/MasterLibraryShell'
 import { AdminGuard, NonAdminGuard, PmGuard }  from '../platform/components/guards'
 import { PublicationLayout }            from '../components/layout/PublicationLayout'
@@ -205,6 +206,7 @@ export const router = createBrowserRouter([
           { path: 'med-content-policies', element: <MedContentPolicies /> },
           { path: 'regulatory-policies',  element: <RegulatoryPolicies /> },
           { path: 'ideation-policies',    element: <IdeationPolicies /> },
+          { path: 'publishers',           element: <PublisherProfiles /> },
           // Source distillation (migration 114, X-9) — Author review queue.
           { path: 'distillations',        element: <SourceDistillations /> },
         ],

@@ -63,6 +63,9 @@ export const MASTER_LIBRARY_TABS: Tab[] = [
   // Phase M-E.1 — ideation / KOL engagement policy admin. PM-only
   // writes; reads allowed for any authed Module-E user.
   { slug: 'ideation-policies',     label: 'Ideation Policies' },
+  // Publisher profiles (migration 127, 2026-12-04) — per-venue formatting
+  // overlay on top of each module's templates. PM-only writes; reads open.
+  { slug: 'publishers',            label: 'Publishers' },
   // Source distillation (migration 114, X-9) — Author review queue for
   // example-source distillations. Tab is visible per the PM-only rule so
   // tenants that haven't enabled FEATURE_SOURCE_DISTILLATION just see a
@@ -104,6 +107,7 @@ function useTabCounts(isPm: boolean): Partial<Record<string, number>> {
   const medPolicies = useQuery({ queryKey: ['med-content-type-policies'], queryFn: () => platformApi.listMedContentTypePolicies(), ...pmOpts })
   const regPolicies = useQuery({ queryKey: ['regulatory-type-policies'], queryFn: () => platformApi.listRegulatoryTypePolicies(), ...pmOpts })
   const ideaPolicies = useQuery({ queryKey: ['ideation-type-policies'], queryFn: () => platformApi.listIdeationTypePolicies(), ...pmOpts })
+  const publishers = useQuery({ queryKey: ['publisher-profiles', null], queryFn: () => platformApi.listPublisherProfiles(), ...pmOpts })
   // section-templates query retired with migration 94 — formatRules live in Templates now.
   const checklists = useQuery({ queryKey: ['checklist-templates'], queryFn: () => documentsApi.listChecklistTemplates(), ...pmOpts })
   const frameworks = useQuery({ queryKey: ['regulatory-frameworks'], queryFn: () => platformApi.listFrameworks(), ...pmOpts })
@@ -130,6 +134,7 @@ function useTabCounts(isPm: boolean): Partial<Record<string, number>> {
     'med-content-policies': countOf(medPolicies.data?.policies),
     'regulatory-policies':  countOf(regPolicies.data?.policies),
     'ideation-policies':    countOf(ideaPolicies.data?.policies),
+    'publishers':           countOf(publishers.data?.profiles),
     'distillations':        typeof distillationHoldCount.data?.total === 'number' ? distillationHoldCount.data.total : undefined,
   }
 }

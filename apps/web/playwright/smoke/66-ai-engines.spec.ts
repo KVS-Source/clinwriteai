@@ -46,6 +46,8 @@ const ENGINES = {
       configured: true, readsPdf: true, added: null,
       defaultModel: 'gemini-2.5-flash', enabledModels: ['gemini-2.5-flash'], isDefault: false,
       models: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }, { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }], lastTest: null,
+      // Its last call failed and the next engine took over.
+      lastFailedAt: '2026-12-04T10:42:00Z',
     },
   ],
   presets: [],
@@ -117,6 +119,11 @@ test('every engine has its own key and Test connection; only an engine with a ke
   // Documents are drafted with the default model.
   await expect(page.locator('[data-drafting-note]')).toContainText('Claude Sonnet 4.6 — Anthropic (Claude)')
   await expect(page.locator('[data-drafting-text-only]')).toHaveCount(0)
+  // No fallback picker: when Claude fails, the next engine with a key takes over (GPT has none, so Gemini).
+  await expect(page.locator('[data-fallback-select]')).toHaveCount(0)
+  await expect(page.locator('[data-drafting-failover]')).toContainText('If Anthropic (Claude) fails, the next engine with a key takes over, in this order: Google (Gemini). The default stays Anthropic (Claude).')
+  await expect(card(page, 'gemini').locator('[data-engine-last-failed]')).toContainText('The last AI call failed (04 Dec 2026 10:42 UTC)')
+  await expect(card(page, 'anthropic').locator('[data-engine-last-failed]')).toHaveCount(0)
 })
 
 test('Test connection shows its result under that engine\'s key — a typed key is tested before it is saved', async ({ page }) => {
@@ -186,7 +193,7 @@ test('the IT admin enables several models from a searchable list above the field
   await expect(gemini).toHaveAttribute('data-engine-active', 'true')
   await expect(page.locator('[data-unsaved-indicator]')).toBeVisible()
   await expect(page.locator('[data-drafting-note]')).toContainText('Gemini 3 Pro Preview — Google (Gemini)')   // drafting follows the default
-  await expect(page.locator('[data-fallback-select] option[value="gemini-2.5-pro"]')).toHaveCount(1)   // fallback: enabled models
+  await expect(page.locator('[data-drafting-failover]')).toContainText('in this order: Anthropic (Claude).')   // Claude takes over from Gemini
 
   // The last model can't be removed.
   const claude = card(page, 'anthropic')
@@ -197,6 +204,7 @@ test('the IT admin enables several models from a searchable list above the field
   await page.locator('[data-save-changes]').click()
   await expect.poll(async () => (await calls(page)).find(c => c.method === 'PUT' && c.path.endsWith('/admin/config/ai-engine'))?.body).toMatchObject({
     default: 'gemini-3-pro-preview',
+    fallback: 'gemini-3-pro-preview',       // no separate fallback model
     engineModels: { gemini: 'gemini-3-pro-preview' },
     enabledModels: { gemini: ['gemini-3-pro-preview', 'gemini-2.5-pro', 'gemini-2.5-flash'], anthropic: ['claude-sonnet-4-6'] },
   })

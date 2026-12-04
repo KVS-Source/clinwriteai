@@ -1,7 +1,8 @@
 // Admin Panel -> AI engine -> Add engine: the IT admin adds engines beyond Claude, GPT and Gemini — one ClinWriteAI
 // knows (its address filled in) or any other OpenAI-compatible engine at its own address. The new engine gets a card
 // like the built-in ones (key, Test connection, Enabled models), can be made the default — then documents are drafted
-// with it, from the sources' text — and can be removed.
+// with it, from the sources' text — and can be deleted. Claude, GPT and Gemini can be deleted too (not the default),
+// and brought back with Add engine.
 //
 //   E2E_BASE_URL=http://localhost:5173 npx playwright test playwright/smoke/67-add-ai-engine.spec.ts
 //
@@ -25,6 +26,14 @@ const CLAUDE = {
   key: { hasKey: true, masked: '••••', source: 'platform', updatedAt: '2026-11-20T05:39:00Z' }, configured: true, readsPdf: true, added: null,
   defaultModel: 'claude-sonnet-4-6', enabledModels: ['claude-sonnet-4-6', 'claude-haiku-4-5'], isDefault: true,
   models: [{ id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' }, { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' }], lastTest: null,
+  removable: true,
+}
+
+const GPT = {
+  id: 'openai', label: 'OpenAI (GPT)', keyUrl: 'platform.openai.com → API keys', keyPlaceholder: 'sk-…',
+  key: { hasKey: true, masked: '••••9876', source: 'company', updatedAt: '2026-12-01T10:00:00Z' }, configured: true, readsPdf: true, added: null,
+  defaultModel: 'gpt-4.1', enabledModels: ['gpt-4.1'], isDefault: false,
+  models: [{ id: 'gpt-4.1', label: 'GPT-4.1' }], lastTest: null, removable: true,
 }
 
 const PRESETS = [
@@ -32,14 +41,14 @@ const PRESETS = [
     models: [{ id: 'mistral-large-latest', label: 'Mistral Large' }, { id: 'mistral-small-latest', label: 'Mistral Small' }], note: 'EU-hosted models from Paris.' },
   { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', keyUrl: 'platform.deepseek.com → API keys', keyPlaceholder: 'sk-…', keyOptional: false, editableUrl: false, defaultModel: 'deepseek-chat',
     models: [{ id: 'deepseek-chat', label: 'DeepSeek Chat' }], note: null },
-  { id: 'self-hosted', label: 'Self-hosted (Ollama, vLLM)', baseUrl: 'http://localhost:11434/v1', keyUrl: 'Your own server', keyPlaceholder: 'Key, if your server needs one', keyOptional: true, editableUrl: true, defaultModel: 'llama3.3',
+  { id: 'self-hosted', label: 'Self-hosted (Ollama, vLLM)', baseUrl: 'http://localhost:11434/v1', keyUrl: 'your own server', keyPlaceholder: 'Key, if your server needs one', keyOptional: true, editableUrl: true, defaultModel: 'llama3.3',
     models: [{ id: 'llama3.3', label: 'Llama 3.3' }], note: 'An open model on your own server.' },
-  { id: 'custom', label: 'Other engine (OpenAI-compatible)', baseUrl: '', keyUrl: 'The engine’s own console', keyPlaceholder: 'API key', keyOptional: true, editableUrl: true, defaultModel: '',
+  { id: 'custom', label: 'Other engine (OpenAI-compatible)', baseUrl: '', keyUrl: 'the engine’s own console', keyPlaceholder: 'if the engine needs one', keyOptional: true, editableUrl: true, defaultModel: '',
     models: [], note: 'Any engine that answers OpenAI’s chat-completions format.' },
 ]
 
-async function open(page: Page) {
-  await page.addInitScript(({ config, claude, presets }) => {
+async function open(page: Page, opts: { withGpt?: boolean } = {}) {
+  await page.addInitScript(({ config, claude, gpt, presets }) => {
     const me = { id: 'u-it', email: 'it@x.test', name: 'Ira IT', role: 'tenant-admin', modules: ['A'], status: 'active', lastActiveAt: null, tenantId: 'T-A' }
     localStorage.setItem('clinwrite.uiLanguage', 'en')
     localStorage.setItem('clinwrite.demo.currentUserId', me.id)
@@ -47,11 +56,15 @@ async function open(page: Page) {
     w.__calls = []
     // The engines the company added in this page (the server keeps them as ExternalApiCredential rows).
     const added: Array<{ id: string; label: string; preset: string; baseUrl: string; hasKey: boolean }> = []
+    // Built-in engines on the list (GPT only in the tests that ask for it), and the ones deleted.
+    const builtIn = gpt ? [claude, gpt] : [claude]
+    const deleted = new Set<string>()
     let settings = { default: 'claude-sonnet-4-6', fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true, engineModels: { anthropic: 'claude-sonnet-4-6' } as Record<string, string>, enabledModels: {} as Record<string, string[]> }
     const view = () => ({
       scope: 'company', settings, draftingModel: settings.default, presets,
+      deletedEngines: builtIn.filter(b => deleted.has(b.id)).map(b => ({ id: b.id, label: b.label })),
       engines: [
-        { ...claude, isDefault: settings.default.startsWith('claude-') },
+        ...builtIn.filter(b => !deleted.has(b.id)).map(b => ({ ...b, isDefault: b.id === 'anthropic' ? settings.default.startsWith('claude-') : settings.default.startsWith('gpt-') })),
         ...added.map(a => {
           const p = presets.find(x => x.id === a.preset)!
           const def = settings.engineModels[a.id] ?? (p.defaultModel ? `${a.id}::${p.defaultModel}` : '')
@@ -61,7 +74,7 @@ async function open(page: Page) {
             configured: a.hasKey || p.keyOptional, readsPdf: false,
             defaultModel: def, enabledModels: settings.enabledModels[a.id] ?? (def ? [def] : []),
             models: p.models.map(m => ({ id: `${a.id}::${m.id}`, label: m.label })),
-            isDefault: settings.default.startsWith(`${a.id}::`), lastTest: null,
+            isDefault: settings.default.startsWith(`${a.id}::`), lastTest: null, removable: true,
             added: { preset: a.preset, baseUrl: a.baseUrl, addedBy: 'company', keyOptional: p.keyOptional, removable: true },
           }
         }),
@@ -80,6 +93,7 @@ async function open(page: Page) {
       if (p.endsWith('/admin/config')) return json(config)
       if (p.endsWith('/admin/ai-engines') && method === 'GET') return json(view())
       if (p.endsWith('/admin/ai-engines') && method === 'POST') {
+        if (deleted.has(body.preset)) { deleted.delete(body.preset); return json({ id: body.preset, label: builtIn.find(b => b.id === body.preset)!.label }, 201) }
         const preset = presets.find(x => x.id === body.preset)!
         const label = body.label || preset.label
         if (added.some(a => a.label.toLowerCase() === label.toLowerCase())) return json({ error: 'engine_exists', message: `An engine named “${label}” is already added.` }, 409)
@@ -89,8 +103,12 @@ async function open(page: Page) {
         added.push({ id, label, preset: preset.id, baseUrl, hasKey: !!body.apiKey })
         return json({ id, label }, 201)
       }
-      const del = /\/admin\/ai-engines\/(ai-[\w-]+)$/.exec(p)
-      if (del && method === 'DELETE') { added.splice(added.findIndex(a => a.id === del[1]), 1); return new Response(null, { status: 204 }) }
+      const del = /\/admin\/ai-engines\/([\w-]+)$/.exec(p)
+      if (del && method === 'DELETE') {
+        if (del[1].startsWith('ai-')) added.splice(added.findIndex(a => a.id === del[1]), 1)
+        else deleted.add(del[1])
+        return new Response(null, { status: 204 })
+      }
       if (/\/admin\/ai-engines\/[\w-]+\/models$/.test(p)) return json({ source: 'catalog', models: [], message: 'Save a key to see every model it can use.' })
       if (/\/admin\/ai-engines\/ai-[\w-]+\/test$/.test(p)) {
         return json({ status: 'connected', model: body?.model, latency: 510, message: null, testedAt: '2026-12-04T06:00:00Z', provider: p.split('/').at(-2), keyTested: 'saved' })
@@ -98,10 +116,10 @@ async function open(page: Page) {
       if (p.endsWith('/admin/config/ai-engine')) { settings = { ...settings, ...body }; return json(body) }
       return json([])
     }
-  }, { config: CONFIG, claude: CLAUDE, presets: PRESETS })
+  }, { config: CONFIG, claude: CLAUDE, gpt: opts.withGpt ? GPT : null, presets: PRESETS })
   await page.goto('/admin')
   await page.locator('[data-settings-tab="ai-engine"]').click({ timeout: 60_000 })
-  await expect(page.locator('[data-engine-card]')).toHaveCount(1, { timeout: 60_000 })
+  await expect(page.locator('[data-engine-card]')).toHaveCount(opts.withGpt ? 2 : 1, { timeout: 60_000 })
 }
 
 const card = (page: Page, id: string) => page.locator(`[data-engine-card="${id}"]`)
@@ -117,7 +135,7 @@ test('Add engine: pick Mistral, paste the key — a new card with its address, i
   // A known engine's address is filled in and fixed; its name is prefilled.
   await expect(panel.locator('[data-add-engine-url-fixed]')).toHaveText('https://api.mistral.ai/v1')
   await expect(panel.locator('[data-add-engine-name]')).toHaveValue('Mistral AI')
-  await expect(panel.locator('[data-add-engine-text-only]')).toContainText('read the sources’ text')
+  await expect(panel.locator('[data-add-engine-text-only]')).toHaveCount(0)
   // The key is required for Mistral.
   await panel.locator('[data-add-engine-submit]').click()
   await expect(panel.locator('[data-add-engine-error]')).toBeVisible()
@@ -146,9 +164,9 @@ test('Add engine: pick Mistral, paste the key — a new card with its address, i
   await page.keyboard.press('Escape')
   await expect(mistral.locator('[data-engine-model-chip="ai-mistral-ai::codestral-latest"]')).toContainText('codestral-latest')
 
-  // Remove the engine.
+  // Delete the engine (the button in the card's corner).
   page.once('dialog', d => void d.accept())
-  await mistral.locator('[data-engine-remove]').click()
+  await mistral.locator('[data-engine-delete]').click()
   await expect(page.locator('[data-engine-card]')).toHaveCount(1)
   expect((await calls(page)).some(c => c.method === 'DELETE' && c.path.endsWith('/admin/ai-engines/ai-mistral-ai'))).toBe(true)
 })
@@ -166,9 +184,11 @@ test('an added engine made the default drafts the documents, from the sources’
   await expect(deepseek).toHaveAttribute('data-engine-active', 'true')
   await expect(page.locator('[data-drafting-note]')).toContainText('DeepSeek Chat — DeepSeek')
   await expect(page.locator('[data-drafting-text-only]')).toContainText('DeepSeek reads the sources’ text')
-  // The engine holding the default can't be removed until another is the default.
-  await deepseek.locator('[data-engine-remove]').click()
-  await expect(deepseek.locator('[role="alert"]')).toContainText('holds the default model')
+  // The engine holding the default can't be deleted until another is the default.
+  await expect(deepseek.locator('[data-engine-delete]')).toHaveAttribute('data-blocked', 'true')
+  await deepseek.locator('[data-engine-delete]').click({ force: true })   // aria-disabled: it explains instead of deleting
+  await expect(deepseek.locator('[role="alert"]')).toContainText('Make another engine the default and save, then delete this one')
+  expect((await calls(page)).some(c => c.method === 'DELETE')).toBe(false)
 
   await page.locator('[data-save-changes]').click()
   await expect.poll(async () => (await calls(page)).find(c => c.method === 'PUT' && c.path.endsWith('/admin/config/ai-engine'))?.body).toMatchObject({
@@ -212,4 +232,38 @@ test('Other engine: name and address required; a company’s self-hosted engine 
   await panel.locator('[data-add-engine-url]').fill('https://other.example.com/v1')
   await panel.locator('[data-add-engine-submit]').click()
   await expect(panel.locator('[data-add-engine-error]')).toContainText('already added')
+})
+
+test('Claude, GPT and Gemini have Delete too: not the default; a deleted one comes back from Add engine', async ({ page }) => {
+  await open(page, { withGpt: true })
+  // Claude is the default: Delete explains instead of deleting.
+  await expect(card(page, 'anthropic').locator('[data-engine-delete]')).toHaveAttribute('data-blocked', 'true')
+  await card(page, 'anthropic').locator('[data-engine-delete]').click({ force: true })
+  await expect(card(page, 'anthropic').locator('[role="alert"]')).toContainText('Make another engine the default')
+
+  // GPT is not: confirm, and it leaves the list.
+  let asked = ''
+  page.once('dialog', d => { asked = d.message(); void d.accept() })
+  await card(page, 'openai').locator('[data-engine-delete]').click()
+  await expect(page.locator('[data-engine-card]')).toHaveCount(1)
+  expect(asked).toContain('your company’s own key for it is erased')
+  expect((await calls(page)).some(c => c.method === 'DELETE' && c.path.endsWith('/admin/ai-engines/openai'))).toBe(true)
+
+  // Add engine offers to bring it back.
+  await page.locator('[data-add-engine-button]').click()
+  await page.locator('[data-add-engine-restore="openai"]').click()
+  await expect(page.locator('[data-add-engine-form="openai"]')).toContainText('OpenAI (GPT) goes back on the list')
+  await expect(page.locator('[data-add-engine-name]')).toHaveCount(0)
+  await page.locator('[data-add-engine-submit]').click()
+  await expect(card(page, 'openai')).toBeVisible()
+  await expect(page.locator('[data-add-engine-done]')).toContainText('OpenAI (GPT)')
+  expect((await calls(page)).find(c => c.method === 'POST' && c.path.endsWith('/admin/ai-engines'))?.body).toEqual({ preset: 'openai' })
+})
+
+test('Other engine: no made-up key hints — the key field says it is needed only if the engine uses one', async ({ page }) => {
+  await open(page)
+  await page.locator('[data-add-engine-button]').click()
+  await page.locator('[data-add-engine-preset="custom"]').click()
+  await expect(page.locator('[data-add-engine-key]')).toHaveAttribute('placeholder', 'Paste the API key (if the engine needs one)')
+  await expect(page.locator('[data-add-engine-form="custom"]')).toContainText('Get a key at the engine’s own console.')
 })

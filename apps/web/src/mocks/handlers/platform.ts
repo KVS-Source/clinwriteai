@@ -78,13 +78,15 @@ const MOCK_PRESETS = [
     models: [{ id: 'mistral-large-latest', label: 'Mistral Large' }, { id: 'mistral-small-latest', label: 'Mistral Small' }], note: 'EU-hosted models from Paris.' },
   { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', keyUrl: 'platform.deepseek.com → API keys', keyPlaceholder: 'sk-…', keyOptional: false, editableUrl: false, defaultModel: 'deepseek-chat',
     models: [{ id: 'deepseek-chat', label: 'DeepSeek Chat' }], note: null },
-  { id: 'self-hosted', label: 'Self-hosted (Ollama, vLLM)', baseUrl: 'http://localhost:11434/v1', keyUrl: 'Your own server', keyPlaceholder: 'Key, if your server needs one', keyOptional: true, editableUrl: true, defaultModel: 'llama3.3',
+  { id: 'self-hosted', label: 'Self-hosted (Ollama, vLLM)', baseUrl: 'http://localhost:11434/v1', keyUrl: 'your own server', keyPlaceholder: 'Key, if your server needs one', keyOptional: true, editableUrl: true, defaultModel: 'llama3.3',
     models: [{ id: 'llama3.3', label: 'Llama 3.3' }], note: 'An open model on your own server.' },
-  { id: 'custom', label: 'Other engine (OpenAI-compatible)', baseUrl: '', keyUrl: 'The engine’s own console', keyPlaceholder: 'API key', keyOptional: true, editableUrl: true, defaultModel: '',
+  { id: 'custom', label: 'Other engine (OpenAI-compatible)', baseUrl: '', keyUrl: 'the engine’s own console', keyPlaceholder: 'if the engine needs one', keyOptional: true, editableUrl: true, defaultModel: '',
     models: [], note: 'Any engine that answers OpenAI’s chat-completions format.' },
 ]
 interface MockAdded { id: string; label: string; preset: string; baseUrl: string; hasKey: boolean }
 const mockAddedEngines: MockAdded[] = []
+// Built-in engines deleted in this session (Delete on the card; Add engine brings them back).
+const mockDeletedBuiltIns = new Set<string>()
 function addedView(a: MockAdded) {
   const preset = MOCK_PRESETS.find(p => p.id === a.preset)!
   return {
@@ -114,11 +116,10 @@ export const platformHandlers = [
   }),
   // Save the AI engine choice: kept in localStorage so it survives a reload, like the real API would.
   http.put(`${BASE}/admin/config/ai-engine`, async ({ request }) => {
-    const body = await request.json() as { default: string; fallback: string; perModuleOverrideEnabled: boolean }
+    const sent = await request.json() as { default: string; fallback?: string; perModuleOverrideEnabled: boolean }
     await delay(300)
-    if (body.default === body.fallback) {
-      return HttpResponse.json({ error: 'validation', message: 'The fallback engine must be different from the default engine.' }, { status: 400 })
-    }
+    // No separate fallback model (the next engine with a key takes over): stored as the default, like the API.
+    const body = { ...sent, fallback: sent.default }
     try { localStorage.setItem(AI_ENGINE_KEY, JSON.stringify(body)) } catch { /* storage blocked: not persisted */ }
     return HttpResponse.json(body)
   }),
@@ -142,16 +143,22 @@ export const platformHandlers = [
       engineModels: { anthropic: 'claude-sonnet-4-6', ...(saved as { engineModels?: Record<string, string> } | null)?.engineModels },
     }
     const enabled = (saved as { enabledModels?: Record<string, string[]> } | null)?.enabledModels ?? {}
-    const builtIn = MOCK_ENGINES.map(e => ({ ...e, configured: e.key.hasKey, readsPdf: true, added: null }))
+    const builtIn = MOCK_ENGINES.filter(e => !mockDeletedBuiltIns.has(e.id)).map(e => ({ ...e, configured: e.key.hasKey, readsPdf: true, added: null }))
     const engines = [...builtIn, ...mockAddedEngines.map(addedView)].map(e => {
       const defaultModel = (settings.engineModels as Record<string, string>)[e.id] ?? e.defaultModel
-      return { ...e, defaultModel, enabledModels: enabled[e.id] ?? (defaultModel ? [defaultModel] : []), isDefault: settings.default.startsWith(e.prefix), lastTest: null }
+      return { ...e, defaultModel, enabledModels: enabled[e.id] ?? (defaultModel ? [defaultModel] : []), isDefault: settings.default.startsWith(e.prefix), lastTest: null, removable: true }
     })
-    return HttpResponse.json({ scope: 'platform', settings, draftingModel: settings.default, engines, presets: MOCK_PRESETS })
+    const deletedEngines = MOCK_ENGINES.filter(e => mockDeletedBuiltIns.has(e.id)).map(e => ({ id: e.id, label: e.label }))
+    return HttpResponse.json({ scope: 'platform', settings, draftingModel: settings.default, engines, deletedEngines, presets: MOCK_PRESETS })
   }),
   http.post(`${BASE}/admin/ai-engines`, async ({ request }) => {
     const body = await request.json() as { preset: string; label?: string; baseUrl?: string; apiKey?: string }
     await delay(300)
+    const builtIn = MOCK_ENGINES.find(e => e.id === body.preset)
+    if (builtIn) {
+      if (!mockDeletedBuiltIns.delete(builtIn.id)) return HttpResponse.json({ error: 'engine_exists', message: `${builtIn.label} is already on the list.` }, { status: 409 })
+      return HttpResponse.json({ id: builtIn.id, label: builtIn.label }, { status: 201 })
+    }
     const preset = MOCK_PRESETS.find(p => p.id === body.preset)
     if (!preset) return HttpResponse.json({ error: 'validation', message: `"${body.preset}" is not an engine ClinWriteAI offers.` }, { status: 400 })
     const label = body.label || (preset.id === 'custom' ? '' : preset.label)
@@ -168,6 +175,15 @@ export const platformHandlers = [
   }),
   http.delete(`${BASE}/admin/ai-engines/:engine`, async ({ params }) => {
     await delay(200)
+    const builtIn = MOCK_ENGINES.find(e => e.id === params.engine)
+    if (builtIn && !mockDeletedBuiltIns.has(builtIn.id)) {
+      const saved = loadAiEngine()
+      if ((saved?.default ?? 'claude-sonnet-4-6').startsWith(builtIn.prefix)) {
+        return HttpResponse.json({ error: 'engine_in_use', message: `${builtIn.label} holds the default model. Make another engine the default and save first.` }, { status: 409 })
+      }
+      mockDeletedBuiltIns.add(builtIn.id)
+      return new HttpResponse(null, { status: 204 })
+    }
     const i = mockAddedEngines.findIndex(a => a.id === params.engine)
     if (i === -1) return HttpResponse.json({ error: 'unknown_engine' }, { status: 404 })
     mockAddedEngines.splice(i, 1)

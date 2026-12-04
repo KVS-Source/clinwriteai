@@ -1805,7 +1805,11 @@ export interface AiEngineView {
   enabledModels:  string[]
   models:         AiModelOption[]
   isDefault:      boolean
+  /** Can be deleted here: Claude, GPT and Gemini (brought back with Add engine), or an engine this admin's scope added. */
+  removable:      boolean
   lastTest:       AiEngineLastTest | null
+  /** Its last AI call failed and the next engine with a key took over: when (ISO). Null when it last answered. */
+  lastFailedAt?:  string | null
   /** An engine added with Add engine; null for Claude, GPT and Gemini. */
   added:          AiAddedEngineInfo | null
 }
@@ -1837,6 +1841,8 @@ export interface AiEnginesView {
   /** The model documents are drafted with: the default model, on any engine. */
   draftingModel: string
   engines:       AiEngineView[]
+  /** Claude, GPT or Gemini deleted here; Add engine brings them back. */
+  deletedEngines: Array<{ id: string; label: string }>
   presets:       AiEnginePreset[]
 }
 export interface AiEngineModelList { source: 'live' | 'catalog'; models: AiModelOption[]; message: string | null }

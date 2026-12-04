@@ -186,7 +186,7 @@ export const AI_ENGINE_PRESETS: readonly AiEnginePreset[] = [
   },
   {
     id: 'self-hosted', label: 'Self-hosted (Ollama, vLLM)', baseUrl: 'http://localhost:11434/v1', editableUrl: true,
-    keyUrl: 'Your own server', keyPlaceholder: 'Key, if your server needs one', keyOptional: true, defaultModel: 'llama3.3',
+    keyUrl: 'your own server', keyPlaceholder: 'Key, if your server needs one', keyOptional: true, defaultModel: 'llama3.3',
     models: [
       { id: 'llama3.3',  label: 'Llama 3.3' },
       { id: 'qwen2.5',   label: 'Qwen 2.5' },
@@ -196,7 +196,7 @@ export const AI_ENGINE_PRESETS: readonly AiEnginePreset[] = [
   },
   {
     id: CUSTOM_PRESET, label: 'Other engine (OpenAI-compatible)', baseUrl: '', editableUrl: true,
-    keyUrl: 'The engine’s own console', keyPlaceholder: 'API key', keyOptional: true, defaultModel: '',
+    keyUrl: 'the engine’s own console', keyPlaceholder: 'if the engine needs one', keyOptional: true, defaultModel: '',
     models: [],
     note: 'Any engine that answers OpenAI’s chat-completions format: enter its address and a model name.',
   },

@@ -345,6 +345,8 @@ async function buildServer() {
   await app.register(licenseRoutes, { prefix: '/license' })
   const { policyPackageRoutes } = await import('./modules/platform/policy-packages/routes.js')
   await app.register(policyPackageRoutes, { prefix: '/policy-packages' })
+  const { publisherPackageRoutes } = await import('./modules/platform/publisher-packages/routes.js')
+  await app.register(publisherPackageRoutes, { prefix: '/publisher-packages' })
 
   // Platform Settings (migration 93) — install-wide Branding + Localisation
   // edited on Settings → Branding and Settings → Localisation. Single row,

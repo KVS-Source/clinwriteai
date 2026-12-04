@@ -50,6 +50,7 @@ import { handleDistillExample } from './jobs/distill-example.js'
 import { handleDistillMasterDoc } from './jobs/distill-master-doc.js'
 import { handleExtractUploadText } from './jobs/extract-upload-text.js'
 import { handleAiValidationPassBatch } from './jobs/ai-validation-pass-batch.js'
+import { handleDistillPublisherProfile } from './jobs/distill-publisher-profile.js'
 
 // Local/dev convenience: pick up the API's env files when present. Existing
 // process env always wins (loadEnvFile never overrides), so systemd/CI
@@ -193,6 +194,11 @@ const handlers = {
   // scoped to the Anthropic Batch API (~50% off, async). Picked by the
   // drafter when FEATURE_BATCH_VALIDATION is on.
   'clinical.ai_validation_pass_batch': handleAiValidationPassBatch,
+  // Publisher-profile distiller (migration 127, 2026-12-04). One Claude
+  // call per draft; extracts formatRules + wordCountCaps + citationStyle
+  // + sectionOverrides, scrubs facts, writes back to the row. Admin
+  // reviews + approves separately.
+  'publisher_profiles.distill':        handleDistillPublisherProfile,
 } as const
 type JobName = keyof typeof handlers
 
@@ -270,6 +276,10 @@ const concurrency: Record<JobName, number> = {
   // Concurrency=2 — low enough that a burst doesn't starve other jobs,
   // high enough that two documents can validate in parallel.
   'clinical.ai_validation_pass_batch': 2,
+  // Publisher-profile distiller — one Claude call per draft; serial so
+  // provider pressure stays predictable. Admins upload one profile at a
+  // time; a queue backlog is fine.
+  'publisher_profiles.distill':        1,
 }
 
 const workers: Worker[] = []

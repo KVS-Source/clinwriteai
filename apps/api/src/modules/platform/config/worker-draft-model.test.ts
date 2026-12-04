@@ -36,11 +36,9 @@ describe('resolveDraftModel', () => {
     expect(new Set(actions)).toEqual(new Set(['ai_engine_config_saved']))
   })
 
-  it('drafts with the default model on any engine — GPT, Gemini or an added engine — and gives the fallback when asked', async () => {
+  it('drafts with the default model on any engine — GPT, Gemini or an added engine (a saved fallback is ignored)', async () => {
     expect(await resolveDraftModel(prismaSaved({ platform: { default: 'gpt-4.1', fallback: 'gemini-2.5-pro', engineModels: { anthropic: 'claude-opus-5-5' } } }).prisma, null)).toBe('gpt-4.1')
     expect(await resolveDraftModel(prismaSaved({ platform: { default: 'ai-mistral::mistral-large-latest', fallback: 'claude-haiku-4-5' } }).prisma, null)).toBe('ai-mistral::mistral-large-latest')
-    expect(await resolveDraftModel(prismaSaved({ platform: { default: 'gemini-2.5-pro', fallback: 'claude-haiku-4-5' } }).prisma, null, { withFallback: true }))
-      .toEqual({ model: 'gemini-2.5-pro', fallback: 'claude-haiku-4-5' })
   })
 
   it('nothing saved, or no model of a known engine in it: ANTHROPIC_DRAFT_MODEL, else Sonnet 4.6', async () => {

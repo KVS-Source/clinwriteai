@@ -21,7 +21,7 @@
 //
 // Submit → POST /projects/:id/publications → redirect to editor.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { publicationsApi } from '../../api'
@@ -245,12 +245,19 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
 
   // Render -------------------------------------------------------------------
 
+  // Scroll the step body back to top whenever the step changes so the
+  // user always starts reading from the top (the slide panel itself does
+  // not reset scroll position between steps).
+  const stepBodyRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (stepBodyRef.current) stepBodyRef.current.scrollTop = 0
+  }, [step])
+
   return (
     <div className="flex h-full flex-col bg-white" data-form="new-publication">
-      <WizardHeader step={step} onClose={onClose} />
-      <ProgressBar step={step} />
+      <StepIndicator step={step} />
 
-      <div className="flex-1 overflow-y-auto px-8 py-6" data-step-body={step}>
+      <div ref={stepBodyRef} className="flex-1 overflow-y-auto px-6 py-5" data-step-body={step}>
         {step === 1 && <Step1Type cards={typeCardsQ.data ?? []} loading={typeCardsQ.isLoading} error={typeCardsQ.isError} selected={selectedDocType} onSelect={setSelectedDocType} templateCheck={templateCheckQ.data} templateChecking={templateCheckQ.isPending && !!selectedDocType} pinnedGuideline={selectedCard?.guidelineKey ?? null} guidelineOverride={guidelineOverride} setGuidelineOverride={setGuidelineOverride} />}
         {step === 2 && <Step2Sources pool={sourcePoolQ.data ?? []} loading={sourcePoolQ.isLoading} error={sourcePoolQ.isError} selected={selectedDistillationIds} onToggle={id => setSelectedDistillationIds(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])} />}
         {step === 3 && <Step3Authors authors={authors} setAuthors={setAuthors} candidates={assignableQ.data ?? []} />}
@@ -278,31 +285,23 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
 
 // --- Header / progress / footer -----------------------------------------------
 
-function WizardHeader({ step, onClose }: { step: Step; onClose?: () => void }) {
+// Compact step indicator + progress bar. Replaces the old WizardHeader
+// (which duplicated the SlidePanel's own title + close button) with just
+// the "Step X of 5 — <label>" line and the five-pill progress bar.
+function StepIndicator({ step }: { step: Step }) {
   return (
-    <div className="flex items-center justify-between border-b border-slate-200 px-8 py-4">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">New publication</h2>
-        <p className="mt-0.5 text-sm text-slate-500">Step {step} of 5 — {STEP_LABELS[step]}</p>
+    <div className="border-b border-slate-200 bg-slate-50 px-6 py-3">
+      <p className="text-[12px] font-medium text-slate-600">
+        Step {step} of 5 · <span className="text-slate-900">{STEP_LABELS[step]}</span>
+      </p>
+      <div className="mt-2 flex gap-1">
+        {([1, 2, 3, 4, 5] as Step[]).map(s => (
+          <div
+            key={s}
+            className={`h-1 flex-1 rounded-full transition-colors ${s <= step ? 'bg-indigo-600' : 'bg-slate-200'}`}
+          />
+        ))}
       </div>
-      {onClose && (
-        <button onClick={onClose} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
-          Cancel
-        </button>
-      )}
-    </div>
-  )
-}
-
-function ProgressBar({ step }: { step: Step }) {
-  return (
-    <div className="flex gap-1 px-8 pt-4">
-      {([1, 2, 3, 4, 5] as Step[]).map(s => (
-        <div
-          key={s}
-          className={`h-1 flex-1 rounded-full transition-colors ${s <= step ? 'bg-indigo-600' : 'bg-slate-200'}`}
-        />
-      ))}
     </div>
   )
 }
@@ -314,7 +313,7 @@ function FooterNav({
   onBack: () => void; onNext: () => void; onSubmit: () => void
 }) {
   return (
-    <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-8 py-3">
+    <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3">
       <button onClick={onBack} disabled={step === 1 || submitting} data-action="wizard-back" className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
         Back
       </button>
@@ -423,34 +422,44 @@ function Step1Type({
       </div>
     )
   }
-  if (cards.length === 0) {
-    return (
-      <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-empty="type-cards">
-        No publication types are configured yet. Ask an admin to create a Publication Type Policy in Master Library before using this wizard.
-      </div>
-    )
-  }
+  const selectedCard = cards.find(c => c.docType === selected) ?? null
   return (
     <div>
-      <h3 className="mb-2 text-sm font-medium text-slate-900">Choose a publication type</h3>
-      <p className="mb-4 text-sm text-slate-500">The type pins the reporting guideline (CONSORT / STROBE / …) and the section template the drafter uses.</p>
-      <div className="grid grid-cols-2 gap-3">
+      <label htmlFor="pub-type-select" className="mb-1 block text-sm font-medium text-slate-900">
+        Publication type
+      </label>
+      <p className="mb-3 text-xs text-slate-500">
+        The type pins the reporting guideline (CONSORT / STROBE / …) and the section template the drafter uses.
+      </p>
+      <select
+        id="pub-type-select"
+        value={selected ?? ''}
+        onChange={e => { const v = e.target.value; if (v) onSelect(v) }}
+        disabled={cards.length === 0}
+        data-doctype-select
+        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
+      >
+        <option value="" disabled>{cards.length === 0 ? 'No publication types configured' : 'Select a publication type…'}</option>
         {cards.map(c => (
-          <button
-            key={c.docType}
-            onClick={() => onSelect(c.docType)}
-            data-doctype={c.docType}
-            aria-pressed={selected === c.docType}
-            className={`rounded-md border px-4 py-3 text-left transition ${selected === c.docType ? 'border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600' : 'border-slate-200 bg-white hover:border-slate-400'}`}
-          >
-            <div className="text-sm font-medium text-slate-900">{c.label}</div>
-            <div className="mt-1 text-xs text-slate-500">
-              {c.guidelineKey ?? 'No reporting guideline pinned'}
-              {c.templateId ? ' · Template parsed' : ' · No template'}
-            </div>
-          </button>
+          <option key={c.docType} value={c.docType} data-doctype={c.docType}>
+            {c.label}
+          </option>
         ))}
-      </div>
+      </select>
+
+      {cards.length === 0 && (
+        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-empty="type-cards">
+          No publication types are configured yet. An admin needs to add at least one Publication Type Policy via <strong>Master Library → Policies → Scientific Writing</strong> before you can create a publication here.
+        </div>
+      )}
+
+      {selectedCard && (
+        <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700" data-type-summary>
+          <div><strong>Guideline:</strong> {selectedCard.guidelineKey ?? '— (none pinned)'}</div>
+          <div className="mt-1"><strong>Template:</strong> {selectedCard.templateId ? 'parsed' : 'not yet parsed'}</div>
+          <div className="mt-1"><strong>Policy version:</strong> v{selectedCard.policyVersion}</div>
+        </div>
+      )}
 
       {selected && templateChecking && (
         <div className="mt-4 text-xs text-slate-500" data-loading="template-check">Checking template readiness…</div>

@@ -634,7 +634,15 @@ export function ESignature() {
     : selectedState === 'you' ? t('page.e_signature.panel_you')
     : selectedState ? t('page.e_signature.panel_pending') : ''
   const title = document?.title ?? t('page.e_signature.title_fallback')
-  const statusLabel = chain.status === 'complete' ? t('page.e_signature.status_signed') : t('page.e_signature.status_pending')
+  // Signed as work finishes, the chain opens at the first Author's submit, so "Pending signature" would show while
+  // the document is still being written or reviewed: say which stage it is in. Older chains only run while the
+  // document awaits signature, so they keep "Pending signature".
+  const statusLabel =
+    chain.status === 'complete' || document?.status === 'signed' ? t('page.e_signature.status_signed')
+    : !workflow ? t('page.e_signature.status_pending')
+    : document?.status === 'in-authoring' || document?.status === 'not-started' ? t('page.e_signature.status_collecting_authoring')
+    : document?.status === 'in-review' || document?.status === 'crm-in-progress' ? t('page.e_signature.status_collecting_review')
+    : t('page.e_signature.status_awaiting_approvers')
 
   return (
     <div className="flex h-full flex-col" data-screen="e-signature">

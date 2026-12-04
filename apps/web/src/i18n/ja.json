@@ -4417,7 +4417,7 @@
       "confirm_cancel": "キャンセルを確定",
       "err_cancel_forbidden": "キャンセルできるのは、このドキュメントの作成者 (R) またはチェーンを開始した人のみです。",
       "err_cancel_generic": "チェーンをキャンセルできませんでした。もう一度お試しください。",
-      "chain_started": "{{version}} · チェーン開始 {{started}}",
+      "chain_started": "{{version}} で署名開始 · {{started}}",
       "chain_completed": " · 完了 {{completed}}",
       "progress_label": "署名の進捗",
       "progress_value": "{{total}} 件中 {{signed}} 件記録済み",

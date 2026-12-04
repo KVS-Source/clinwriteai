@@ -669,6 +669,11 @@ export function ESignature() {
   }
 
   const signedCount    = states.filter(s => s === 'signed').length
+  // The version signing started on: the first signature's version. Signing as work finishes, another Author can
+  // still edit after the first one signs, so the document's current version can be later (and v1.0 once signed).
+  // An older chain's records wait unsigned from the start, so until one is signed the current version is used.
+  const startVersion = [...(chain.records ?? [])].sort((a, b) => a.step - b.step).find(r => r.versionAtSigning)?.versionAtSigning
+    ?? document?.version ?? null
   // Approvers who returned the document won't sign this round: counted apart, not as still to sign.
   const returnedCount  = states.filter(s => s === 'returned').length
   const totalCount     = records.length
@@ -781,7 +786,7 @@ export function ESignature() {
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="text-sm font-bold">{title}</p>
                 <p className="font-mono text-[11px] text-slate-500">
-                  {t('page.e_signature.chain_started', { version: document?.version ?? '—', started: fmtUtc(chain.initiatedAt) })}
+                  {t('page.e_signature.chain_started', { version: startVersion ?? '—', started: fmtUtc(chain.initiatedAt) })}
                   {chain.completedAt ? t('page.e_signature.chain_completed', { completed: fmtUtc(chain.completedAt) }) : ''}
                 </p>
               </div>

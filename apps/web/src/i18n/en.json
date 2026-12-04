@@ -4214,7 +4214,7 @@
       "confirm_cancel": "Confirm cancel",
       "err_cancel_forbidden": "Only the document's Author (R) or the person who started the chain can cancel it.",
       "err_cancel_generic": "Could not cancel the chain. Please try again.",
-      "chain_started": "{{version}} · chain started {{started}}",
+      "chain_started": "Signing started on {{version}} · {{started}}",
       "chain_completed": " · completed {{completed}}",
       "progress_label": "Signature progress",
       "progress_value": "{{signed}} of {{total}} recorded",

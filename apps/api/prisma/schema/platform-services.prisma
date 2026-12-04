@@ -1008,6 +1008,71 @@ model BestPractice {
 }
 
 // --------------------------------------------------------------------------
+// PublisherProfile (migration 127, 2026-12-04)
+// --------------------------------------------------------------------------
+// Cross-module publisher/venue overlay. Template says WHICH sections to
+// produce; Policy says WHAT guidance to apply; PublisherProfile says HOW
+// a specific venue (NEJM, FDA, ESMO, EMA, …) wants it formatted. Each
+// Publication / Document / etc. optionally pins a publisherProfileId; the
+// drafter composes all three sources into one system prompt.
+//
+// Version-every-upload semantics: new PDF upload OR signed-package import
+// always INSERTs a new row at version N+1 with status='draft'. Approve
+// atomically retires the previous approved row. No in-place edits —
+// approved + retired rows are immutable audit snapshots. Same lifecycle
+// as AiPrompt + BestPractice.
+//
+// Hash sharing: sourceContentHash lets a second tenant uploading the same
+// NEJM exemplar reuse the first distillation (zero re-parse cost).
+
+model PublisherProfile {
+  id                   String    @id @default(uuid())
+  moduleKey            String                                           // 'A' | 'B' | 'C' | 'D' | 'E'
+  publisherKind        String                                           // 'journal' | 'congress' | 'health_authority' | 'society' | 'press' | 'other'
+  publisherKey         String                                           // stable slug — 'nejm', 'fda_er', 'esmo_abstract'
+  name                 String                                           // display — 'New England Journal of Medicine'
+  version              Int       @default(1)
+  status               String    @default("draft")                      // 'draft' | 'approved' | 'retired'
+
+  // Parsed output (distiller writes once; drafter reads verbatim).
+  formatRules          Json      @default("{}")                         // per-section NL formatting rules
+  wordCountCaps        Json      @default("{}")                         // { abstract: 250, body: 3000, references: 50 }
+  citationStyle        String?                                          // 'numbered' | 'author_year' | 'ama' | 'vancouver' | 'apa' | 'chicago'
+  sectionOverrides     Json      @default("{}")                         // section renames / inserts specific to this publisher
+  buildPlanDelta       Json?                                            // optional patches applied over the Policy's build plan
+
+  // Source provenance — at least one of these three must be set (DB CHECK).
+  sourceUploadId       String?                                          // DocumentUpload.id — the raw PDF stays viewable
+  sourceUrl            String?                                          // public URL if PM used the URL ingest path
+  sourceContentHash    String?                                          // SHA-256 of the raw bytes — hash-shared for repeat uploads
+  importedFromPackage  String?                                          // 'nejm.v3.2.publisher-pack.json' if signed import
+
+  // Parser rail reports (for admin review + audit replay).
+  verifierReport       Json?                                            // { claimsTotal, supportedCount, unsupportedCount, supportRatio, droppedFields }
+  scrubberReport       Json?                                            // { totalMatches, byPattern }
+
+  // Lifecycle
+  effectiveDate        DateTime?
+  supersededBy         String?
+  retiredAt            DateTime?
+  retireReason         String?
+  approvedBy           String?
+  approvedAt           DateTime?
+
+  createdBy            String
+  updatedBy            String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@map("publisher_profiles")
+  @@unique([moduleKey, publisherKey, version])
+  @@index([moduleKey, publisherKey, status])
+  @@index([moduleKey])
+  @@index([sourceContentHash])
+  @@index([sourceUploadId])
+}
+
+// --------------------------------------------------------------------------
 // Unified Template (migration 124, 2026-12-03)
 // --------------------------------------------------------------------------
 // One table for every module's template catalogue — Clinical Writing's

@@ -293,6 +293,16 @@ async function buildServer() {
     await import('./modules/platform/best-practices/routes.js')
   await app.register(unifiedBestPracticesRoutes, { prefix: '/platform/best-practices' })
 
+  // Publisher profiles (migration 127, 2026-12-04) — venue-specific
+  // formatting overlay. One admin surface for every module's publisher
+  // library (NEJM/Lancet for SW, FDA/EMA for RW, ESMO for SW abstracts,
+  // etc.). Two ingest paths: multipart PDF upload + server-side URL
+  // fetch; both enqueue the `publisher_profiles.distill` worker (step
+  // 3). Signed-pack import at /publisher-packages ships in step 4.
+  const { publisherProfilesRoutes } =
+    await import('./modules/platform/publisher-profiles/routes.js')
+  await app.register(publisherProfilesRoutes, { prefix: '/publisher-profiles' })
+
   // Source distillation (migration 114, X-9) — Author review queue +
   // wizard preflight + re-distill. When FEATURE_SOURCE_DISTILLATION=0
   // every route returns 503 feature_off; when on, reads are open and
@@ -335,6 +345,8 @@ async function buildServer() {
   await app.register(licenseRoutes, { prefix: '/license' })
   const { policyPackageRoutes } = await import('./modules/platform/policy-packages/routes.js')
   await app.register(policyPackageRoutes, { prefix: '/policy-packages' })
+  const { publisherPackageRoutes } = await import('./modules/platform/publisher-packages/routes.js')
+  await app.register(publisherPackageRoutes, { prefix: '/publisher-packages' })
 
   // Platform Settings (migration 93) — install-wide Branding + Localisation
   // edited on Settings → Branding and Settings → Localisation. Single row,

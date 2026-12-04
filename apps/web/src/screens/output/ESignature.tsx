@@ -611,6 +611,8 @@ export function ESignature() {
   }
 
   const signedCount    = states.filter(s => s === 'signed').length
+  // Approvers who returned the document won't sign this round: counted apart, not as still to sign.
+  const returnedCount  = states.filter(s => s === 'returned').length
   const totalCount     = records.length
   const progressPct    = totalCount > 0 ? Math.round((signedCount / totalCount) * 100) : 0
   // Every non-signed record — surfaced in the "Final Document is locked
@@ -727,7 +729,11 @@ export function ESignature() {
               </div>
               <div className="flex flex-none flex-col gap-0.5 text-right">
                 <p className="text-xs text-slate-500">{t('page.e_signature.progress_label')}</p>
-                <p className="text-sm font-bold" data-signature-progress>{t('page.e_signature.progress_value', { signed: signedCount, total: totalCount })}</p>
+                <p className="text-sm font-bold" data-signature-progress>
+                  {returnedCount > 0
+                    ? t('page.e_signature.progress_value_returned', { signed: signedCount, total: totalCount, returned: returnedCount })
+                    : t('page.e_signature.progress_value', { signed: signedCount, total: totalCount })}
+                </p>
               </div>
               <div className="w-[120px] flex-none">
                 <div className="h-1.5 overflow-hidden rounded-[3px]" style={{ backgroundColor: '#E2E8F0' }}>
@@ -751,7 +757,11 @@ export function ESignature() {
             {chain.status !== 'complete' && missingRecords.length > 0 && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3" data-missing-signatures>
                 <p className="text-[13px] font-semibold text-amber-900">
-                  {t('page.e_signature.missing_summary', { missing: missingRecords.length, total: totalCount })}
+                  {/* Once an Approver has returned it, the document goes back to authoring when the rest have acted,
+                      so "signed when everyone has signed" no longer applies. */}
+                  {returnedCount > 0
+                    ? t('page.e_signature.missing_summary_returned', { missing: missingRecords.length - returnedCount, returned: returnedCount })
+                    : t('page.e_signature.missing_summary', { missing: missingRecords.length, total: totalCount })}
                 </p>
                 <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-amber-800">
                   {missingRecords.map(r => (
@@ -766,7 +776,9 @@ export function ESignature() {
                             : t('page.e_signature.missing_awaiting'),
                         })}
                       </span>
-                      {me?.id === r.signerId && r.status === 'awaiting' && (
+                      {/* Only when the row itself is the signed-in user's to sign now ('you'): not a Reviewer who signs at
+                          Mark review done in the Reviewer View, nor an Approver while the document is still in review. */}
+                      {states[records.indexOf(r)] === 'you' && (
                         <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                           {t('page.e_signature.your_turn')}
                         </span>

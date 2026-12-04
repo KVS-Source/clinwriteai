@@ -14,7 +14,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import i18n from '../../i18n'
-import { documentsApi, type SignatureChain, type SignatureRecord as ChainRecord } from '../../api'
+import { crmApi, documentsApi, type SignatureChain, type SignatureRecord as ChainRecord } from '../../api'
+import type { CRMMeeting } from '@platform/types'
 import { ApiError } from '../../api/client'
 import { signerRoleLabel } from '../../utils/documentLabels'
 import { MyRaciRole } from '../clinical-writing/MyRaciRole'
@@ -179,10 +180,12 @@ function KVRow({ label, value, mono }: { label: string; value: string; mono?: bo
 
 // --- Signer row ---
 
-function SignerRow({ record, state, isSelected, onSelect, grouped, notYet }: {
+function SignerRow({ record, state, isSelected, onSelect, grouped, notYet, crmRef }: {
   record: ChainRecord; state: RowState; isSelected: boolean; onSelect: () => void; grouped?: boolean
   /** Signed as work finishes: an Approver whose turn hasn't come (the document isn't awaiting signature yet). */
   notYet?: boolean
+  /** An Approver held up by this open CRM meeting (the document awaits signature, the meeting isn't closed). */
+  crmRef?: string
 }) {
   const { t } = useTranslation()
   const baseStyle: React.CSSProperties =
@@ -195,6 +198,7 @@ function SignerRow({ record, state, isSelected, onSelect, grouped, notYet }: {
   const meta =
     state === 'signed'   ? t('page.e_signature.row_signed', { time: fmtUtc(record.timestampUtc) })
     : state === 'you'    ? t('page.e_signature.row_you')
+    : state === 'awaiting' && crmRef ? t('page.e_signature.row_approver_crm', { ref: crmRef })
     : state === 'awaiting' && notYet ? t('page.e_signature.row_approver_after')
     : state === 'awaiting' ? t('page.e_signature.row_awaiting')
     : state === 'returned' ? t('page.e_signature.row_returned', { time: fmtUtc(record.returnedAt ?? null) })
@@ -465,7 +469,16 @@ export function ESignature() {
   // An Approver's own row is theirs to act on ("Go to Approver View") only once the document awaits signature,
   // i.e. every Author and Reviewer — themselves included, if they review too — has signed. While it is in review
   // the row simply waits, with nothing to do.
-  const approverMaySign = document?.status === 'pending-signature'
+  // The last Reviewer can finish while a CRM meeting is still open, so the document can await signature with a
+  // meeting scheduled or under way; Approve & E-sign is refused until it is completed or cancelled. Same query (and
+  // cache) as the document tabs use.
+  const { data: crmMeetings = [] } = useQuery<CRMMeeting[]>({
+    queryKey: ['crm-meetings', documentId],
+    queryFn:  () => crmApi.getMeetings(documentId!),
+    enabled:  !!documentId && workflow && document?.status === 'pending-signature',
+  })
+  const openCrm = crmMeetings.find(m => m.status === 'scheduled' || m.status === 'in_progress')
+  const approverMaySign = document?.status === 'pending-signature' && !openCrm
   const states: RowState[] = useMemo(() => records.map(r =>
     r.status === 'signed' ? 'signed'
     : r.status === 'returned' ? 'returned'
@@ -848,6 +861,7 @@ export function ESignature() {
                     state={states[i]}
                     // An Approver signs only once every Author and Reviewer has: until then they aren't holding it up.
                     notYet={workflow && record.meaning === 'approved' && !approverMaySign}
+                    crmRef={workflow && record.meaning === 'approved' && openCrm ? openCrm.meetingRef : undefined}
                     isSelected={selectedIndex === i}
                     onSelect={() => { setSelectedIndex(i); signMut.reset() }}
                   />

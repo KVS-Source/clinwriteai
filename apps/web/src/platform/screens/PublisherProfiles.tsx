@@ -131,21 +131,21 @@ export function PublisherProfiles() {
     <div className="bg-slate-50" data-screen="publisher-profiles">
       <div className="flex flex-col gap-4" style={{ maxWidth: 1600, padding: '20px 24px 48px' }}>
         <MasterLibraryHeading>
-          <h1 className="text-[20px] font-semibold text-slate-900">Publishers</h1>
+          <h1 className="text-[20px] font-semibold text-slate-900">Venues</h1>
           <p className="mt-0.5 text-[13px] text-slate-500">
-            Per-venue formatting layer on top of each module's templates. Upload a published exemplar from the journal / congress / health authority; the parser extracts word counts, section renames, and citation style. Review and approve each draft before it overlays the drafter.
+            Per-venue formatting layer on top of each module's templates — journals, congresses, health-authority templates, society publications. Upload a published exemplar and the parser extracts word counts, section renames, and citation style. Review and approve each draft before it overlays the drafter.
           </p>
         </MasterLibraryHeading>
 
         <AiReadinessBanner
           readiness={readiness}
-          context="Uploading a publisher exemplar is blocked until an AI engine is configured — the parser needs Claude to extract format rules."
+          context="Uploading a venue exemplar is blocked until an AI engine is configured — the parser needs Claude to extract format rules."
         />
 
         <div className="flex flex-wrap items-center gap-3">
           <input
             type="search" value={search} onChange={e => setSearch(e.currentTarget.value)}
-            placeholder="Search publisher profiles" aria-label="Search publisher profiles"
+            placeholder="Search venues" aria-label="Search venues"
             className="h-10 w-full flex-[2_1_220px] min-w-[220px] rounded-md border border-slate-300 bg-white px-2.5 text-[12px] text-slate-800"
           />
           <select
@@ -165,13 +165,13 @@ export function PublisherProfiles() {
             disabled={!aiReady}
             className="h-10 flex-none rounded-md bg-blue-600 px-4 text-[12px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            New publisher
+            New venue
           </button>
         </div>
 
         {error && (
           <div className="rounded-md border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">
-            {errMessage(error, 'Could not load publisher profiles.')}
+            {errMessage(error, 'Could not load venues.')}
           </div>
         )}
 
@@ -179,7 +179,7 @@ export function PublisherProfiles() {
           <table className="min-w-full divide-y divide-slate-200 text-[13px]">
             <thead className="bg-slate-50 text-[11px] uppercase tracking-widest text-slate-500">
               <tr>
-                <SortHead label="Publisher"   asc="name-asc"    desc="name-desc" />
+                <SortHead label="Venue"       asc="name-asc"    desc="name-desc" />
                 <SortHead label="Module"      asc="module-asc"  desc="module-desc" />
                 <th className="px-4 py-3 text-left uppercase tracking-widest">Kind</th>
                 <th className="px-4 py-3 text-left uppercase tracking-widest">Key</th>
@@ -194,7 +194,7 @@ export function PublisherProfiles() {
               )}
               {!isLoading && filtered.length === 0 && (
                 <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                  No publisher profiles yet. Click <strong>New publisher</strong> to upload a published exemplar.
+                  No venues yet. Click <strong>New venue</strong> to upload a published exemplar.
                 </td></tr>
               )}
               {filtered.map(p => (
@@ -223,7 +223,7 @@ export function PublisherProfiles() {
       </div>
 
       {creating && (
-        <SlidePanel open onClose={closePanel} title="New publisher profile">
+        <SlidePanel open onClose={closePanel} title="New venue">
           <NewPublisherForm onClose={closePanel} onSuccess={() => { closePanel(); invalidate() }} />
         </SlidePanel>
       )}
@@ -390,7 +390,7 @@ function NewPublisherForm({ onClose, onSuccess }: { onClose: () => void; onSucce
       </div>
 
       <p className="text-[11px] text-slate-500">
-        The uploaded exemplar creates a <strong>draft</strong> — the parser extracts the publisher's formatting rules in the background. Approve the draft to make it available to the drafter.
+        The uploaded exemplar creates a <strong>draft</strong> — the parser extracts the venue's formatting rules in the background. Approve the draft to make it available to the drafter.
       </p>
     </div>
   )
@@ -510,7 +510,7 @@ function PublisherDetail({ profile, onChange, onClose }: { profile: PublisherPro
       {retiring && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
           <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
-            <h3 className="text-[15px] font-semibold text-slate-900 mb-2">Retire publisher profile</h3>
+            <h3 className="text-[15px] font-semibold text-slate-900 mb-2">Retire venue</h3>
             <p className="text-[13px] text-slate-700 mb-3">
               Retire <strong>{profile.name} v{profile.version}</strong>? The drafter will stop using it once retired.
             </p>
@@ -518,7 +518,7 @@ function PublisherDetail({ profile, onChange, onClose }: { profile: PublisherPro
             <input
               type="text" value={retireReason}
               onChange={e => setRetireReason(e.currentTarget.value)}
-              placeholder="Publisher updated their style guide"
+              placeholder="Venue updated their style guide"
               className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-[13px] mb-4"
             />
             <div className="flex items-center gap-2 justify-end">

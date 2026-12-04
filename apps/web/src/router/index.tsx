@@ -101,15 +101,13 @@ import { BestPracticesLibrary }         from '../platform/screens/BestPracticesL
 import { ServicesDashboard }            from '../platform/screens/ServicesDashboard'
 import { ReportsAnalytics }              from '../platform/screens/ReportsAnalytics'
 import { ChecklistTemplatesAdmin }      from '../platform/screens/ChecklistTemplatesAdmin'
-import { DocumentTypePolicies }         from '../platform/screens/DocumentTypePolicies'
 import { AiPrompts }                    from '../platform/screens/AiPrompts'
-import { PublicationPolicies }          from '../platform/screens/PublicationPolicies'
-import { MedContentPolicies }           from '../platform/screens/MedContentPolicies'
-import { RegulatoryPolicies }           from '../platform/screens/RegulatoryPolicies'
-import { IdeationPolicies }             from '../platform/screens/IdeationPolicies'
+// Per-module policy screens are now mounted inside PoliciesShell (one
+// consolidated top-level tab). Their imports moved there.
 import { SourceDistillations }          from '../platform/screens/SourceDistillations'
 import { TemplateLibrary }              from '../platform/screens/TemplateLibrary'
 import { PublisherProfiles }            from '../platform/screens/PublisherProfiles'
+import { PoliciesShell }                from '../platform/screens/PoliciesShell'
 import { MasterLibraryShell }           from '../platform/screens/MasterLibraryShell'
 import { AdminGuard, NonAdminGuard, PmGuard }  from '../platform/components/guards'
 import { PublicationLayout }            from '../components/layout/PublicationLayout'
@@ -201,11 +199,15 @@ export const router = createBrowserRouter([
           { path: 'section-templates',   element: <Navigate to="/master-library/templates" replace /> },
           { path: 'checklists',          element: <ChecklistTemplatesAdmin /> },
           { path: 'ich-frameworks',      element: <RegulatoryFrameworkAdmin /> },
-          { path: 'policies',            element: <DocumentTypePolicies /> },
-          { path: 'publication-policies', element: <PublicationPolicies /> },
-          { path: 'med-content-policies', element: <MedContentPolicies /> },
-          { path: 'regulatory-policies',  element: <RegulatoryPolicies /> },
-          { path: 'ideation-policies',    element: <IdeationPolicies /> },
+          // Policies shell (consolidated 2026-12-04) — one tab, five
+          // sub-tabs. The :moduleSlug segment is optional; default is
+          // clinical. Legacy per-module slugs redirect in below.
+          { path: 'policies',                      element: <PoliciesShell /> },
+          { path: 'policies/:moduleSlug',          element: <PoliciesShell /> },
+          { path: 'publication-policies',          element: <Navigate to="/master-library/policies/scientific" replace /> },
+          { path: 'med-content-policies',          element: <Navigate to="/master-library/policies/medical"    replace /> },
+          { path: 'regulatory-policies',           element: <Navigate to="/master-library/policies/regulatory" replace /> },
+          { path: 'ideation-policies',             element: <Navigate to="/master-library/policies/ideation"   replace /> },
           { path: 'publishers',           element: <PublisherProfiles /> },
           // Source distillation (migration 114, X-9) — Author review queue.
           { path: 'distillations',        element: <SourceDistillations /> },

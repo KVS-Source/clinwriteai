@@ -49,23 +49,17 @@ export const MASTER_LIBRARY_TABS: Tab[] = [
   // rules now live inside each Template's sections[] JSON.
   { slug: 'checklists',            label: 'Checklists'      },
   { slug: 'ich-frameworks',        label: 'ICH Frameworks'  },
-  { slug: 'policies',              label: 'Doc Type Policies' },
-  // Phase M-B.1 — mirror of Doc Type Policies for Module B (manuscripts,
-  // abstracts, posters, reviews, letters, PLS). PM-only writes; reads
-  // allowed for any authed user so contributors can see what's wired.
-  { slug: 'publication-policies',  label: 'Publication Policies' },
-  // Phase M-C.1 — medical-writing policy admin. PM-only writes; reads
-  // allowed for any authed Module-C user.
-  { slug: 'med-content-policies',  label: 'Medical Content Policies' },
-  // Phase M-D.1 — regulatory-writing policy admin. PM-only writes;
-  // reads allowed for any authed Module-D user.
-  { slug: 'regulatory-policies',   label: 'Regulatory Policies' },
-  // Phase M-E.1 — ideation / KOL engagement policy admin. PM-only
-  // writes; reads allowed for any authed Module-E user.
-  { slug: 'ideation-policies',     label: 'Ideation Policies' },
+  // Policies — consolidated 2026-12-04. One tab that opens a shell with
+  // module sub-tabs (Clinical / Scientific / Medical / Regulatory /
+  // Ideation). Legacy per-module slugs below redirect in so bookmarks
+  // keep working.
+  { slug: 'policies',              label: 'Policies' },
   // Publisher profiles (migration 127, 2026-12-04) — per-venue formatting
-  // overlay on top of each module's templates. PM-only writes; reads open.
-  { slug: 'publishers',            label: 'Publishers' },
+  // overlay on top of each module's templates. User-visible label is
+  // "Venues" to avoid confusion with the Publications module. Slug +
+  // internal names stay 'publishers' so backend routes don't move.
+  // PM-only writes; reads open.
+  { slug: 'publishers',            label: 'Venues' },
   // Source distillation (migration 114, X-9) — Author review queue for
   // example-source distillations. Tab is visible per the PM-only rule so
   // tenants that haven't enabled FEATURE_SOURCE_DISTILLATION just see a
@@ -129,11 +123,19 @@ function useTabCounts(isPm: boolean): Partial<Record<string, number>> {
     // One per template (deliverable + scope), not per version — matches the list, which shows each template's latest version.
     checklists:       Array.isArray(checklists.data) ? new Set(checklists.data.map(c => `${c.deliverableType}|${c.projectId ?? ''}`)).size : undefined,
     'ich-frameworks': countOf(frameworks.data),
-    policies:         countOf(policies.data?.policies),
-    'publication-policies': countOf(pubPolicies.data?.policies),
-    'med-content-policies': countOf(medPolicies.data?.policies),
-    'regulatory-policies':  countOf(regPolicies.data?.policies),
-    'ideation-policies':    countOf(ideaPolicies.data?.policies),
+    // Consolidated Policies tab count = sum across every module's
+    // policy catalogue (Clinical / Scientific / Medical / Regulatory /
+    // Ideation). Falls back to undefined when any one list fails to load.
+    policies: (() => {
+      const parts = [
+        countOf(policies.data?.policies),
+        countOf(pubPolicies.data?.policies),
+        countOf(medPolicies.data?.policies),
+        countOf(regPolicies.data?.policies),
+        countOf(ideaPolicies.data?.policies),
+      ]
+      return parts.every(p => typeof p === 'number') ? (parts as number[]).reduce((a, b) => a + b, 0) : undefined
+    })(),
     'publishers':           countOf(publishers.data?.profiles),
     'distillations':        typeof distillationHoldCount.data?.total === 'number' ? distillationHoldCount.data.total : undefined,
   }

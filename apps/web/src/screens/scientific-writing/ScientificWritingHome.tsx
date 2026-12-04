@@ -1,11 +1,45 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { Publication, PublicationStage, PublicationStatus, PublicationType } from '@platform/types'
-import { publicationsApi } from '../../api'
-import { SourceChip, SlidePanel } from '../../components/ui'
+import { publicationsApi, projectsApi } from '../../api'
+import { SlidePanel } from '../../components/ui'
 import { usePublicationStore } from '../../modules/scientific-writing/store'
 import { NewPublicationWizard } from './NewPublicationWizard'
+
+// Scientific Writing's five stages, in lifecycle order. Mirrors the
+// Clinical Writing stepper's shape so both home screens read the same
+// way — the only module-specific thing is the stage names + colour.
+const STAGES_ORDERED: readonly PublicationStage[] = ['planning', 'authoring', 'review', 'submission', 'published']
+const STAGE_PROGRESS_LABEL: Record<PublicationStage, string> = {
+  planning:   'Planning',
+  authoring:  'Authoring',
+  review:     'Review',
+  submission: 'Submission',
+  published:  'Final Output',
+}
+
+// Teal palette — the SW accent. Equivalent of the CW blue.
+const SW_PRIMARY       = '#0D9488'
+const SW_PRIMARY_HOVER = '#0F766E'
+const SW_PRIMARY_TINT  = '#F0FDFA'
+
+type StageState = 'complete' | 'in-progress' | 'pending'
+function computeStageProgress(pubs: ReadonlyArray<Pick<Publication, 'stage'>>): Record<PublicationStage, StageState> {
+  const idx = (s: PublicationStage) => STAGES_ORDERED.indexOf(s)
+  const indices = pubs.map(p => idx(p.stage)).filter(i => i >= 0)
+  const occupied = new Set(indices)
+  const minIdx = indices.length === 0 ? 0 : Math.min(...indices)
+  const out = {} as Record<PublicationStage, StageState>
+  for (let i = 0; i < STAGES_ORDERED.length; i++) {
+    const stage = STAGES_ORDERED[i]!
+    if (indices.length === 0)      out[stage] = i === 0 ? 'in-progress' : 'pending'
+    else if (occupied.has(i))      out[stage] = 'in-progress'
+    else if (i < minIdx)           out[stage] = 'complete'
+    else                           out[stage] = 'pending'
+  }
+  return out
+}
 
 // Stable empty-array fallback for useQuery — prevents React #185
 // (setter-in-useEffect loops on the transient `[]` default reference).
@@ -58,146 +92,25 @@ const STAGE_LABEL: Record<PublicationStage, string> = {
 
 // --- Subcomponents ---
 
-interface StatTileProps {
-  value: number
-  label: string
-}
-function StatTile({ value, label }: StatTileProps) {
-  return (
-    <div
-      className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-white"
-      style={{ padding: '16px 20px' }}
-      data-stat-tile={label}
-    >
-      <p className="text-[28px] font-bold leading-none" style={{ color: '#0D9488' }}>{value}</p>
-      <p className="font-mono text-[11px] font-medium uppercase tracking-widest text-slate-500">{label}</p>
-    </div>
-  )
-}
-
-interface FilterTabProps {
-  tab: (typeof TABS)[number]
-  active: boolean
-  count: number
-  onClick: () => void
-}
-function FilterTab({ tab, active, count, onClick }: FilterTabProps) {
+// Stage tab button — matches the CW home's TabButton shape (underline on
+// active) but uses the SW teal accent.
+function TabButton({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      data-tab={tab.id}
       data-active={active || undefined}
-      className="flex items-center gap-1.5 text-[13px] transition-colors"
+      className="relative whitespace-nowrap py-3 text-sm transition-colors"
       style={{
-        padding:            '10px 12px',
-        borderBottom:       `2px solid ${active ? '#0D9488' : 'transparent'}`,
-        color:              active ? '#0F766E' : '#64748B',
-        fontWeight:         active ? 600 : 500,
+        borderBottom: `2px solid ${active ? SW_PRIMARY : 'transparent'}`,
+        color:        active ? SW_PRIMARY_HOVER : '#64748B',
+        fontWeight:   active ? 600 : 500,
+        marginBottom: -1,
       }}
     >
-      {tab.label}
-      <span className="font-mono text-[11px] font-medium" style={{ color: '#94A3B8' }}>{count}</span>
+      {label}
     </button>
   )
-}
-
-interface PublicationCardProps {
-  pub: Publication
-  onOpen: () => void
-}
-function PublicationCard({ pub, onOpen }: PublicationCardProps) {
-  const typeMeta   = TYPE_META[pub.type]   ?? { label: pub.type.toUpperCase(), bg: '#F0FDFA', fg: '#0F766E' }
-  const statusMeta = STATUS_META[pub.status] ?? { label: pub.status, bg: '#F1F5F9', fg: '#64748B' }
-  const stageLabel = STAGE_LABEL[pub.stage] ?? pub.stage
-
-  const meta = pub.journal
-    ? `Target: ${pub.journal}${pub.targetSubmissionDate ? ` · Submission ${formatDate(pub.targetSubmissionDate)}` : ''}`
-    : pub.targetSubmissionDate
-      ? `Submission ${formatDate(pub.targetSubmissionDate)}`
-      : pub.doi
-        ? `DOI ${pub.doi}`
-        : `Updated ${formatDate(pub.updatedAt)}`
-
-  return (
-    <div
-      onClick={onOpen}
-      data-pub-card={pub.id}
-      className="flex cursor-pointer items-start gap-6 rounded-lg border border-slate-200 bg-white transition-shadow hover:border-slate-300"
-      style={{
-        padding:    '20px 24px',
-        transition: 'box-shadow 120ms ease, border-color 120ms ease',
-      }}
-      onMouseEnter={(e) => { e.currentTarget.style.boxShadow = '0 4px 14px rgba(15,23,42,0.07)' }}
-      onMouseLeave={(e) => { e.currentTarget.style.boxShadow = 'none' }}
-    >
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span
-            className="font-mono font-medium"
-            style={{
-              fontSize:       9,
-              letterSpacing:  '0.1em',
-              borderRadius:   4,
-              padding:        '4px 7px',
-              backgroundColor: typeMeta.bg,
-              color:           typeMeta.fg,
-            }}
-            data-type-badge={pub.type}
-          >
-            {typeMeta.label}
-          </span>
-          <span className="font-mono text-[11px] font-medium" style={{ color: '#94A3B8' }}>
-            {stageLabel}
-          </span>
-        </div>
-        <p className="text-[15px] font-bold" style={{ lineHeight: 1.45, color: '#1E293B' }}>{pub.title}</p>
-        <p className="text-[13px]" style={{ color: '#64748B' }}>{subtitleFor(pub)}</p>
-        <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-          <span className="font-mono text-[11px] font-medium" style={{ color: '#64748B' }}>{meta}</span>
-        </div>
-        {pub.sourceDocumentLabel && (
-          <SourceChip label={pub.sourceDocumentLabel} dotColor="#2563EB" size="sm" />
-        )}
-      </div>
-
-      <div className="flex flex-none items-center gap-3">
-        <span
-          className="inline-flex items-center whitespace-nowrap rounded-full text-xs font-semibold"
-          style={{ padding: '4px 10px', backgroundColor: statusMeta.bg, color: statusMeta.fg }}
-          data-status-pill={pub.status}
-        >
-          {statusMeta.label}
-        </span>
-        <span
-          className="font-mono text-[11px] font-medium"
-          style={{
-            color:           '#475569',
-            backgroundColor: '#F1F5F9',
-            borderRadius:    4,
-            padding:         '4px 7px',
-          }}
-          data-version-chip
-        >
-          {pub.version}
-        </span>
-        <div
-          className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold"
-          style={{ backgroundColor: '#F1F5F9', color: '#475569' }}
-          data-owner-avatar
-        >
-          {pub.ownerInitials}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function subtitleFor(pub: Publication): string {
-  if (pub.journal)  return `${pub.journal} · ${pub.guideline}`
-  if (pub.type === 'abstract' || pub.type === 'poster') return `Congress presentation · ${pub.guideline}`
-  if (pub.type === 'pls' || pub.type === 'plain-language-summary') return `EU CTR requirement · Lay audience`
-  return `${pub.guideline}`
 }
 
 function formatDate(iso: string | null | undefined): string {
@@ -233,8 +146,7 @@ export function ScientificWritingHome() {
   const setSearchQuery        = usePublicationStore(s => s.setSearchQuery)
   const setPublications       = usePublicationStore(s => s.setPublications)
 
-  // Design prop toggles (kept as local state for prototype flexibility)
-  const [showStats]           = useState(true)
+  // Design prop toggle — forces the empty-state render for prototyping.
   const [showEmptyState]      = useState(false)
 
   const { data: publications = EMPTY_PUBS } = useQuery({
@@ -242,6 +154,15 @@ export function ScientificWritingHome() {
     queryFn:  () => publicationsApi.list(projectId!),
     enabled:  !!projectId,
   })
+  const { data: project } = useQuery({
+    queryKey: ['project', projectId],
+    queryFn:  () => projectsApi.get(projectId!),
+    enabled:  !!projectId,
+  })
+
+  // Type + Status dropdown filters (match CW home's filter row).
+  const [typeFilter,   setTypeFilter]   = useState<PublicationType | 'all'>('all')
+  const [statusFilter, setStatusFilter] = useState<PublicationStatus | 'all'>('all')
 
   useEffect(() => {
     setPublications(publications)
@@ -249,16 +170,18 @@ export function ScientificWritingHome() {
 
   const all: Publication[] = showEmptyState ? [] : publications
 
-  // Filter — stage + search
+  // Filter — stage + search + type + status
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return all.filter(p => {
       if (stageFilter !== 'all' && p.stage !== stageFilter) return false
+      if (typeFilter   !== 'all' && p.type   !== typeFilter)   return false
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false
       if (!q) return true
       const hay = `${p.title} ${p.type} ${p.journal ?? ''} ${p.keyMessage ?? ''}`.toLowerCase()
       return hay.includes(q)
     })
-  }, [all, stageFilter, searchQuery])
+  }, [all, stageFilter, typeFilter, statusFilter, searchQuery])
 
   const counts = useMemo(() => {
     const map: Record<Tab, number> = {
@@ -270,18 +193,32 @@ export function ScientificWritingHome() {
     return map
   }, [all])
 
-  const stats = useMemo(() => ({
-    total:     all.length,
-    authoring: all.filter(p => p.stage === 'authoring').length,
-    review:    all.filter(p => p.stage === 'review').length,
-    submitted: all.filter(p => p.stage === 'submission' || p.stage === 'published').length,
-  }), [all])
+  // Per-stage counts for the header stepper + stage progress states.
+  const stageCounts = useMemo(() => {
+    const m = new Map<PublicationStage, number>()
+    for (const s of STAGES_ORDERED) m.set(s, 0)
+    for (const p of all) m.set(p.stage, (m.get(p.stage) ?? 0) + 1)
+    return m
+  }, [all])
+  const stageProgress = useMemo(() => computeStageProgress(all), [all])
 
-  const dirty = stageFilter !== 'all' || searchQuery.trim().length > 0
+  // Options for the type + status dropdowns — derived from what the
+  // current publications actually use so authors never see a filter
+  // option that would match zero rows.
+  const activeTypes = useMemo(() =>
+    Array.from(new Set(all.map(p => p.type))).sort(),
+  [all])
+  const activeStatuses = useMemo(() =>
+    Array.from(new Set(all.map(p => p.status))).sort(),
+  [all])
+
+  const dirty = stageFilter !== 'all' || searchQuery.trim().length > 0 || typeFilter !== 'all' || statusFilter !== 'all'
 
   const handleReset = () => {
     setStageFilter('all')
     setSearchQuery('')
+    setTypeFilter('all')
+    setStatusFilter('all')
   }
 
   const handleNewPublication = () => {
@@ -292,207 +229,246 @@ export function ScientificWritingHome() {
     navigate(`/projects/${projectId}/scientific-writing/publications/${pub.id}`)
   }
 
-  const hasRows       = filtered.length > 0
-  const filteredEmpty = filtered.length === 0 && !showEmptyState
-  const trueEmpty     = showEmptyState
+  const subtitle = [
+    project?.shortTitle ?? '—',
+    project?.therapeuticArea ?? '—',
+    project?.phase ? `Phase ${project.phase}` : null,
+    `${publications.length} ${publications.length === 1 ? 'publication' : 'publications'}`,
+    'GPP 2022 compliant',
+  ].filter(Boolean).join(' · ')
 
   return (
-    <div className="bg-slate-50" data-screen="scientific-writing-home">
-      <div
-        className="flex flex-col gap-5"
-        style={{ maxWidth: 1180, padding: '20px 32px 48px' }}
-      >
+    <div className="flex h-full flex-col" data-screen="scientific-writing-home">
 
-        {/* Breadcrumbs */}
-        <nav className="flex items-center gap-2 text-xs text-slate-500">
-          <button onClick={() => navigate('/projects')} className="hover:text-slate-900 transition-colors">
-            All projects
-          </button>
-          <span style={{ color: '#CBD5E1' }}>&gt;</span>
-          <button onClick={() => navigate(`/projects/${projectId}`)} className="hover:text-slate-900 transition-colors">
-            VELORA-301
-          </button>
-          <span style={{ color: '#CBD5E1' }}>&gt;</span>
-          <span className="font-semibold text-slate-900">Scientific Writing</span>
-        </nav>
-
-        {/* Header row */}
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <h1 className="text-[22px] font-bold tracking-tight text-slate-900" style={{ margin: 0 }}>
-              Scientific Writing
-            </h1>
-            <p className="font-mono text-xs font-medium text-slate-500">
-              VELORA-301 · Oncology · GPP 2022 compliant
-            </p>
-          </div>
-          <div className="flex flex-none gap-2">
-            <button
-              type="button"
-              onClick={handleNewPublication}
-              data-new-publication
-              className="flex h-9 items-center gap-1.5 rounded-md px-3.5 text-[13px] font-semibold text-white transition-colors"
-              style={{ backgroundColor: '#0D9488' }}
-              onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#0F766E' }}
-              onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#0D9488' }}
-            >
-              <span style={{ fontSize: 15, lineHeight: 1 }}>+</span>
-              New publication
-            </button>
-            <button
-              type="button"
-              className="flex h-9 items-center rounded-md bg-white px-3.5 text-[13px] font-semibold transition-colors"
-              style={{ border: '1px solid #0D9488', color: '#0F766E' }}
-              onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#F0FDFA' }}
-              onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#FFFFFF' }}
-            >
-              Upload existing
-            </button>
-          </div>
-        </div>
-
-        {/* Stats bar */}
-        {showStats && (
-          <div
-            className="grid gap-4"
-            style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}
-            data-stats-bar
-          >
-            <StatTile value={stats.total}     label="publications" />
-            <StatTile value={stats.authoring} label="drafting" />
-            <StatTile value={stats.review}    label="in review" />
-            <StatTile value={stats.submitted} label="submitted" />
-          </div>
-        )}
-
-        {/* Filter tabs + search */}
-        <div className="flex flex-wrap items-end justify-between gap-5" style={{ borderBottom: '1px solid #E2E8F0' }}>
-          <div className="flex flex-wrap gap-1">
-            {TABS.map(tab => (
-              <FilterTab
-                key={tab.id}
-                tab={tab}
-                active={stageFilter === tab.id}
-                count={counts[tab.id]}
-                onClick={() => setStageFilter(tab.id)}
-              />
-            ))}
-          </div>
-          <div className="flex items-center gap-2 pb-2.5">
-            <div
-              className="flex items-center gap-2 rounded-md bg-white"
-              style={{ width: 240, border: '1px solid #E2E8F0', padding: '8px 10px' }}
-            >
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="flex-none">
-                <circle cx="6" cy="6" r="4.2" fill="none" stroke="#94A3B8" strokeWidth="1.4" />
-                <rect x="8.9" y="9.6" width="4.4" height="1.4" rx="0.7" transform="rotate(45 8.9 9.6)" fill="#94A3B8" />
-              </svg>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search publications…"
-                data-search-input
-                className="min-w-0 flex-1 border-none bg-transparent text-[13px] text-slate-900 outline-none"
-              />
+      {/* ============ Page Header ============ */}
+      <div className="flex flex-col gap-4 border-b border-slate-200 bg-white px-8 pt-5 pb-[22px]">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+          {/* Left: title + meta + buttons */}
+          <div className="flex flex-none flex-col gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="h-2 w-2 flex-none rounded-full" style={{ backgroundColor: SW_PRIMARY }} />
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">Scientific Writing</h1>
             </div>
-            {dirty && (
+            <p className="text-sm text-slate-500">{subtitle}</p>
+            <div className="flex gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={handleReset}
-                data-reset-filters
-                className="whitespace-nowrap text-xs font-semibold"
-                style={{ color: '#0F766E' }}
+                onClick={handleNewPublication}
+                data-new-publication
+                className="rounded-md px-3.5 py-2.5 text-[13px] font-semibold text-white transition-colors"
+                style={{ backgroundColor: SW_PRIMARY }}
+                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = SW_PRIMARY_HOVER }}
+                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = SW_PRIMARY }}
               >
-                Reset filters
+                + New publication
               </button>
-            )}
+              <button
+                type="button"
+                className="rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-[13px] font-semibold text-slate-900 transition-colors hover:bg-slate-50"
+                data-action="upload-existing"
+              >
+                Upload existing
+              </button>
+            </div>
+          </div>
+
+          {/* Right: stage progress stepper — same shape as CW. */}
+          <div className="flex min-w-[520px] flex-1 flex-col gap-2" style={{ maxWidth: '660px' }}>
+            <p className="text-xs font-semibold text-slate-500">Stage progress</p>
+            <div className="flex items-start">
+              {STAGES_ORDERED.map((stage, i) => {
+                const state   = stageProgress[stage]
+                const count   = stageCounts.get(stage) ?? 0
+                const isLast  = i === STAGES_ORDERED.length - 1
+                const nextComplete = !isLast && stageProgress[STAGES_ORDERED[i+1]!] === 'complete'
+                return (
+                  <Fragment key={stage}>
+                    <button
+                      type="button"
+                      onClick={() => setStageFilter(stage)}
+                      className="flex flex-none flex-1 flex-col items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50"
+                      aria-label={`${STAGE_PROGRESS_LABEL[stage]} — ${count} ${count === 1 ? 'pub' : 'pubs'}`}
+                      data-stage-step={stage}
+                      data-stage-state={state}
+                    >
+                      {state === 'complete' && (
+                        <div className="flex h-[22px] w-[22px] items-center justify-center rounded-full text-[11px] font-extrabold text-white" style={{ backgroundColor: SW_PRIMARY }}>✓</div>
+                      )}
+                      {state === 'in-progress' && (
+                        <div className="h-[22px] w-[22px] rounded-full" style={{ backgroundColor: '#FFFFFF', border: `2px solid ${SW_PRIMARY}` }} />
+                      )}
+                      {state === 'pending' && (
+                        <div className="h-[22px] w-[22px] rounded-full" style={{ backgroundColor: '#FFFFFF', border: '2px solid #E2E8F0' }} />
+                      )}
+                      <div
+                        className="text-center text-[11px] leading-tight"
+                        style={{ color: state === 'pending' ? '#64748B' : '#1E293B', fontWeight: state === 'in-progress' ? 600 : 400 }}
+                      >
+                        {STAGE_PROGRESS_LABEL[stage]}
+                      </div>
+                      <p className="font-mono text-[10px] font-medium tracking-wider" style={{ color: count > 0 ? SW_PRIMARY : '#94A3B8' }}>
+                        {count} {count === 1 ? 'pub' : 'pubs'}
+                      </p>
+                    </button>
+                    {!isLast && (
+                      <div
+                        className="mt-[10px] h-[2px] flex-1"
+                        style={{ backgroundColor: state === 'complete' || nextComplete ? SW_PRIMARY : '#E2E8F0' }}
+                      />
+                    )}
+                  </Fragment>
+                )
+              })}
+            </div>
           </div>
         </div>
+      </div>
 
-        {/* Publication cards */}
-        {hasRows && (
-          <div className="flex flex-col gap-2.5" data-publication-list>
-            {filtered.map(pub => (
-              <PublicationCard key={pub.id} pub={pub} onOpen={() => handleOpenPub(pub)} />
-            ))}
-          </div>
-        )}
+      {/* ============ Stage Tabs ============ */}
+      <div className="flex flex-none gap-6 overflow-x-auto whitespace-nowrap border-b border-slate-200 bg-white px-8">
+        {TABS.map(tab => (
+          <TabButton
+            key={tab.id}
+            label={`${tab.label} (${counts[tab.id]})`}
+            active={stageFilter === tab.id}
+            onClick={() => setStageFilter(tab.id)}
+          />
+        ))}
+      </div>
 
-        {/* Filtered empty */}
-        {filteredEmpty && !trueEmpty && (
-          <div
-            className="flex flex-col items-center gap-2.5 rounded-lg border border-slate-200 bg-white"
-            style={{ padding: '56px 24px' }}
-            data-filtered-empty
-          >
-            <p className="text-[15px] font-bold">No publications match these filters</p>
-            <p className="text-[13px]" style={{ color: '#94A3B8' }}>
-              {searchQuery.trim()
-                ? `No publication in ${stageFilter === 'all' ? 'this project' : STAGE_LABEL[stageFilter as PublicationStage] ?? stageFilter} matches "${searchQuery.trim()}".`
-                : `This project has no publication at the ${stageFilter === 'all' ? 'All' : STAGE_LABEL[stageFilter as PublicationStage] ?? stageFilter} stage.`}
-            </p>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="mt-1 text-[13px] font-semibold"
-              style={{ color: '#0F766E' }}
-            >
-              Reset filters
-            </button>
-          </div>
-        )}
+      {/* ============ Content ============ */}
+      <div className="flex flex-1 items-start gap-6 overflow-auto bg-slate-50 px-8 py-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
 
-        {/* True empty */}
-        {trueEmpty && (
-          <div
-            className="flex flex-col items-center gap-3 rounded-lg border border-slate-200 bg-white"
-            style={{ padding: '64px 24px' }}
-            data-true-empty
-          >
-            <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
-              <rect x="7" y="12" width="22" height="24" rx="2" fill="none" stroke="#99F6E4" strokeWidth="2" />
-              <rect x="11" y="8" width="22" height="24" rx="2" fill="#F0FDFA" stroke="#0D9488" strokeWidth="2" />
-              <rect x="16" y="15" width="12" height="2" rx="1" fill="#0D9488" />
-              <rect x="16" y="20" width="12" height="2" rx="1" fill="#0D9488" />
-              <rect x="16" y="25" width="7"  height="2" rx="1" fill="#99F6E4" />
-            </svg>
-            <p className="mt-1 text-[15px] font-bold">No publications yet</p>
-            <p className="text-center text-[13px] leading-relaxed" style={{ color: '#94A3B8', maxWidth: 360 }}>
-              Create your first publication from this project's CSR data
-            </p>
-            <button
-              type="button"
-              onClick={handleNewPublication}
-              className="mt-1.5 flex h-9 items-center gap-1.5 rounded-md px-3.5 text-[13px] font-semibold text-white"
-              style={{ backgroundColor: '#0D9488' }}
-            >
-              <span style={{ fontSize: 15, lineHeight: 1 }}>+</span>
-              New publication
-            </button>
-          </div>
-        )}
+            {/* Filter bar — search + type + status + reset (mirrors CW) */}
+            <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-4">
+              <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="flex-none">
+                  <circle cx="6" cy="6" r="4.2" fill="none" stroke="#94A3B8" strokeWidth="1.4" />
+                  <rect x="8.9" y="9.6" width="4.4" height="1.4" rx="0.7" transform="rotate(45 8.9 9.6)" fill="#94A3B8" />
+                </svg>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search publications…"
+                  data-search-input
+                  className="min-w-0 flex-1 border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                />
+              </div>
+              <select
+                value={typeFilter}
+                onChange={e => setTypeFilter(e.target.value as PublicationType | 'all')}
+                aria-label="Filter by type"
+                className="h-[38px] rounded-md border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900"
+              >
+                <option value="all">All publication types</option>
+                {activeTypes.map(ty => <option key={ty} value={ty}>{TYPE_META[ty]?.label ?? ty}</option>)}
+              </select>
+              <select
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value as PublicationStatus | 'all')}
+                aria-label="Filter by status"
+                className="h-[38px] rounded-md border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900"
+              >
+                <option value="all">All statuses</option>
+                {activeStatuses.map(st => <option key={st} value={st}>{STATUS_META[st]?.label ?? st}</option>)}
+              </select>
+              {dirty && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  data-reset-filters
+                  className="p-1 text-xs font-semibold"
+                  style={{ color: SW_PRIMARY_HOVER }}
+                >
+                  Reset filters
+                </button>
+              )}
+            </div>
 
-        {/* Amber governance banner */}
-        <div
-          className="flex items-start gap-3 rounded-lg"
-          style={{
-            backgroundColor: '#FFFBEB',
-            border:          '1px solid #FDE68A',
-            padding:         '14px 16px',
-            marginTop:       4,
-          }}
-          data-governance-banner
-        >
-          <div
-            className="flex flex-none items-center justify-center rounded text-xs font-extrabold text-white"
-            style={{ width: 18, height: 18, backgroundColor: '#D97706', borderRadius: 5, marginTop: 1 }}
-          >
-            !
+            {/* Column headers */}
+            <div className="grid grid-cols-[2.1fr_1.2fr_1fr_1fr_1fr_1.2fr] border-b border-slate-200 bg-slate-50 px-5 py-3 text-xs font-semibold text-slate-500">
+              <div>Publication</div>
+              <div>Type</div>
+              <div>Stage</div>
+              <div>Status</div>
+              <div>Updated</div>
+              <div>Owner</div>
+            </div>
+
+            {/* Rows */}
+            {filtered.length === 0 && (
+              <div className="flex flex-col items-center gap-2 px-5 py-12">
+                <p className="text-sm font-semibold text-slate-900">
+                  {dirty ? 'No publications match these filters' : 'No publications yet'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {dirty
+                    ? 'Try clearing a filter.'
+                    : 'Create your first publication from this project’s source material.'}
+                </p>
+                {dirty
+                  ? <button onClick={handleReset} className="text-xs font-semibold" style={{ color: SW_PRIMARY_HOVER }}>Reset filters</button>
+                  : <button onClick={handleNewPublication} className="mt-1 rounded-md px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: SW_PRIMARY }}>+ New publication</button>}
+              </div>
+            )}
+
+            {filtered.map((pub, i) => {
+              const typeMeta   = TYPE_META[pub.type]   ?? { label: pub.type.toUpperCase(), bg: SW_PRIMARY_TINT, fg: SW_PRIMARY_HOVER }
+              const statusMeta = STATUS_META[pub.status] ?? { label: pub.status, bg: '#F1F5F9', fg: '#64748B' }
+              return (
+                <div
+                  key={pub.id}
+                  onClick={() => handleOpenPub(pub)}
+                  data-pub-row={pub.id}
+                  className="grid cursor-pointer grid-cols-[2.1fr_1.2fr_1fr_1fr_1fr_1.2fr] items-center border-b border-slate-100 px-5 py-4 text-sm transition-colors hover:bg-slate-50"
+                  style={{ borderBottom: i === filtered.length - 1 ? 'none' : undefined }}
+                >
+                  <div className="pr-4 truncate">
+                    <div className="font-semibold text-slate-900 truncate">{pub.title || '(untitled)'}</div>
+                    {pub.journal && (
+                      <div className="mt-0.5 text-xs text-slate-500 truncate">{pub.journal}</div>
+                    )}
+                  </div>
+                  <div>
+                    <span
+                      className="inline-flex items-center rounded font-mono text-[10px] font-medium"
+                      style={{ padding: '3px 6px', backgroundColor: typeMeta.bg, color: typeMeta.fg }}
+                    >
+                      {typeMeta.label}
+                    </span>
+                  </div>
+                  <div className="text-slate-700">{STAGE_LABEL[pub.stage] ?? pub.stage}</div>
+                  <div>
+                    <span
+                      className="inline-flex items-center whitespace-nowrap rounded-full text-xs font-semibold"
+                      style={{ padding: '3px 10px', backgroundColor: statusMeta.bg, color: statusMeta.fg }}
+                      data-status-pill={pub.status}
+                    >
+                      {statusMeta.label}
+                    </span>
+                  </div>
+                  <div className="text-slate-500">{formatDate(pub.updatedAt)}</div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className="flex h-6 w-6 flex-none items-center justify-center rounded-full text-[10px] font-bold"
+                      style={{ backgroundColor: SW_PRIMARY_TINT, color: SW_PRIMARY_HOVER }}
+                    >
+                      {pub.ownerInitials}
+                    </div>
+                    <span className="truncate text-slate-700">{pub.ownerInitials}</span>
+                  </div>
+                </div>
+              )
+            })}
           </div>
-          <p className="text-[13px] leading-relaxed">
-            All publications require author approval and authorised sign-off before journal or congress submission.
-          </p>
+
+          {/* Count footer */}
+          <div className="flex justify-between px-1 text-xs text-slate-500">
+            <span>Showing {filtered.length} of {publications.length} publications</span>
+          </div>
         </div>
       </div>
 

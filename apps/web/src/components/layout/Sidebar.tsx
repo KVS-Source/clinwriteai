@@ -1,5 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { NavLink, useParams } from 'react-router-dom'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { NavLink, useNavigate, useParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { MonoLabel } from '../ui'
 import { GearIcon } from '../ui/GearIcon'
@@ -7,6 +8,8 @@ import { usePlatformStore } from '../../platform/store'
 import { MODULE_LABELS, MODULE_SLUG_TO_KEY, isModuleEnabled, type ModuleSlug } from '../../config/modules'
 import { isAdminRole, holdsRole } from '../../config/roles'
 import { useShowProjectCrm } from '../../hooks/useProjectCrmAccess'
+import { projectsApi } from '../../api/projects'
+import type { Project } from '@platform/types'
 
 // Module accent colours — design-system.md Decision 10 (Platform = navy per PM00 §7 rule 1)
 const MODULE_COLOURS: Record<string, string> = {
@@ -153,6 +156,116 @@ function RailLink({ to, end, label, icon, accent, data }: {
 }
 
 const RailDivider = () => <div className="my-2 h-px w-6 flex-none bg-slate-700" aria-hidden="true" />
+
+// Projects dropdown — collapsible list of the user's assigned projects.
+// Modeled on the GenRAC "Assessment Cycles" picker: header with
+// active/closed counts, a dropdown button that defaults to the project
+// the user is currently inside, expanding to the full assigned list.
+// Does NOT replace the "All Projects" link above it — the dropdown is
+// a one-click switcher for day-to-day work.
+function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null }) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const { data: projects = [], isLoading } = useQuery({
+    queryKey: ['sidebar-projects'],
+    queryFn:  () => projectsApi.list(),
+    staleTime: 60_000,
+  })
+
+  const { active, closed } = useMemo(() => {
+    let a = 0, c = 0
+    for (const p of projects) { if (p.status === 'closed') c += 1; else a += 1 }
+    return { active: a, closed: c }
+  }, [projects])
+
+  // Active project (if any) comes first; the rest sort by shortTitle.
+  const sorted = useMemo(() => {
+    const byTitle = (x: Project, y: Project) => (x.shortTitle ?? '').localeCompare(y.shortTitle ?? '')
+    const activeOne = activeProjectId ? projects.find(p => p.id === activeProjectId) : null
+    const rest = projects.filter(p => p.id !== activeProjectId).sort(byTitle)
+    return activeOne ? [activeOne, ...rest] : projects.slice().sort(byTitle)
+  }, [projects, activeProjectId])
+
+  const currentProject = activeProjectId ? projects.find(p => p.id === activeProjectId) : null
+  const buttonLabel = currentProject ? currentProject.shortTitle : 'Select a project'
+
+  return (
+    <div className="mt-3" data-sidebar-section="projects-dropdown">
+      <div className="mb-1.5 px-2.5">
+        <MonoLabel className="text-slate-500">Projects</MonoLabel>
+      </div>
+      {!isLoading && (projects.length > 0) && (
+        <div className="mb-1.5 px-2.5 font-mono text-[10px] text-slate-500">
+          Active — {active} · Closed — {closed}
+        </div>
+      )}
+
+      {isLoading && (
+        <div className="px-2.5 text-[11px] text-slate-500">Loading…</div>
+      )}
+
+      {!isLoading && projects.length === 0 && (
+        <div className="px-2.5 text-[11px] text-slate-500">No projects assigned</div>
+      )}
+
+      {projects.length > 0 && (
+        <>
+          <button
+            type="button"
+            onClick={() => setOpen(v => !v)}
+            data-projects-dropdown-toggle
+            aria-expanded={open}
+            className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-2 text-left text-[12px] text-slate-200 hover:bg-slate-700"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-semibold">{buttonLabel}</div>
+              {currentProject && (
+                <div className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-widest text-slate-400">
+                  {currentProject.status} · {currentProject.therapeuticArea}
+                </div>
+              )}
+            </div>
+            <svg
+              width="12" height="12" viewBox="0 0 12 12"
+              className={`flex-none text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            >
+              <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+
+          {open && (
+            <div
+              className="mt-1 max-h-[280px] overflow-y-auto rounded-md border border-slate-700 bg-slate-900"
+              data-projects-dropdown-list
+            >
+              {sorted.map(p => {
+                const isCurrent = p.id === activeProjectId
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => { setOpen(false); navigate(`/projects/${p.id}`) }}
+                    data-project-id={p.id}
+                    data-current={isCurrent || undefined}
+                    className={`block w-full border-b border-slate-800 px-2.5 py-2 text-left text-[12px] last:border-b-0 ${
+                      isCurrent ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <div className="truncate font-semibold">{p.shortTitle}</div>
+                    <div className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-widest text-slate-500">
+                      {p.status} · {p.therapeuticArea}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
 
 interface NavItem {
   label: string
@@ -388,6 +501,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
         <div className="px-3 pt-1">
           <NavLink
             to="/projects"
+            end
             className={({ isActive }) =>
               `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
                 isActive
@@ -399,6 +513,8 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
             <GridIcon />
             <span>{t('component.sidebar.nav_all_projects')}</span>
           </NavLink>
+
+          <ProjectsDropdown activeProjectId={projectId ?? null} />
         </div>
       )}
 

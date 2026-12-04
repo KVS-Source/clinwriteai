@@ -229,7 +229,7 @@ export function SectionNavigator({
       {tab === 'tbds' && documentId ? (
         <TbdsPanel documentId={documentId} sections={sections} canEdit={canEditTbds} lockNote={tbdLockNote} />
       ) : tab === 'search' && documentId ? (
-        <SearchPanel documentId={documentId} sections={sections} />
+        <SearchPanel documentId={documentId} sections={sections} canEdit={canEditTbds} lockNote={tbdLockNote} />
       ) : (
       <>
       {/* Filter-count shown on tabbed header when a query is active. */}

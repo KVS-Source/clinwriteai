@@ -99,7 +99,9 @@
       "undoing": "元に戻しています…",
       "undone": "置換を元に戻しました。",
       "undo_failed": "元に戻せませんでした",
-      "dismiss_undo": "「元に戻す」を非表示"
+      "dismiss_undo": "「元に戻す」を非表示",
+      "replace_unavailable": "置換は利用できません。",
+      "replace_authors_only": "置換は文書の作成者のみが利用できます。"
     },
     "sign_in": {
       "title": "アカウントにサインイン",

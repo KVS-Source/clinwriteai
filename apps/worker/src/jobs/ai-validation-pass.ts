@@ -33,6 +33,7 @@
 //   - Each enqueued pass carries a deterministic jobId so BullMQ dedupes
 //     accidental double-fires.
 
+import { providerAccountProblem } from './provider-account-problem.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { buildSourceBlocks, inputUsage } from './source-blocks.js'
 import { asBuildPlan, headingNumbers } from './build-plan.js'
@@ -40,9 +41,11 @@ import { asFactSheet, factSheetBlock, type FactSheet } from './fact-sheet.js'
 import { finishSafely } from './finishing-run.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind } from './source-files.js'
-import { resolveDraftModel } from '../ai-engine-settings.js'
+import { projectTenantId } from '../ai-engine-settings.js'
+import { messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
+import { recordAiCall } from './ai-call-record.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
@@ -145,6 +148,17 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
       details: { iteration, cap: MAX_ITERATIONS },
     })
 
+  // Stopped or paused after this pass was queued: don't run it, and don't move the state on (a pass that ran after
+  // Stop set 'validating' again and queued re-drafts, so the draft looked as if Stop did nothing).
+  const heldBefore = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+  // (A pause already recorded where Resume picks up; a new step here would replace that point.)
+  if (heldBefore === 'cancelled' || heldBefore === 'paused') {
+    if (heldBefore === 'cancelled') {
+      await steps.emit('job_cancelled', `Validation pass ${iteration} not run — the draft was stopped.`, { details: { iteration } })
+    }
+    return { documentId, iteration, skipped: heldBefore }
+  }
+
   if (iteration > MAX_ITERATIONS) {
     log.warn({ documentId, iteration }, 'ai_validation_pass: iteration cap reached — stopping chain')
     await steps.emit('warning',
@@ -192,7 +206,13 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   // Combined into one Claude call per pass. Only runs when a key is set
   // AND there's enough drafted content to be worth critiquing.
   let modelUsed: string | null = null
-  const apiKey = await resolveAnthropicKey(prisma)
+  // The engine the document was drafted with — the company's default model (Admin Panel -> AI engine) — and its key.
+  const tenantId = await projectTenantId(prisma, job.data.projectId)
+  const draftEngine = await resolveDraftEngine(prisma, tenantId)
+  // Truthy when the engine can be called; a self-hosted engine may need no key.
+  const apiKey = draftEngine.kind === 'anthropic'
+    ? await resolveAnthropicKey(prisma, tenantId)
+    : draftEngine.configured ? (draftEngine.key || 'keyless-engine') : ''
   const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   // The AI cost limit: pause before this pass's AI call would pass it (cost-guard.ts). Resume starts again here.
   const costGuard = apiKey && hasDraftedContent ? await loadCostGuard(prisma, documentId) : null
@@ -204,13 +224,12 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
     })
     return { documentId, iteration, paused: 'cost_limit' }
   }
+  // The critique call is also written to ai_call_records (AI Usage Report, plan usage) — ai-call-record.ts.
+  let critiqueStartMs = 0
+  let critiqueRecorded = false
   if (apiKey && hasDraftedContent) {
     try {
-      const project = await prisma.project.findUnique({
-        where: { id: job.data.projectId },
-        select: { tenantId: true },
-      })
-      modelUsed = await resolveDraftModel(prisma, project?.tenantId ?? null)
+      modelUsed = draftEngine.model
       const sourcePdfs = await loadSourcePdfsForJob(prisma, documentId, job.data.sourceUploadIds, log)
       // Thread the author's instructions through so the critique scores
       // sections against the SAME directives the drafter was asked to
@@ -221,17 +240,18 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         select: { aiInstructions: true, factSheet: true },
       })
       const aiInstructions = docRow?.aiInstructions?.trim() || null
-      // Cost tracker (migration 117) — records the critique call into ai_call_records.
-      // Reuses the `project` already fetched at the top of the try block (same tenantId lookup).
+      // Cost tracker (migration 117) — records the successful critique call into ai_call_records.
+      // A failed call is recorded below with recordAiCall (the tracker only records answers).
       const tracker = createClaudeTracker({
         prisma, log,
         actorId:   job.data.actorId,
         module:    'A',
         intent:    'validation_pass',
-        tenantId:  project?.tenantId ?? null,
+        tenantId,
         projectId: job.data.projectId,
         documentId,
       })
+      critiqueStartMs = Date.now()
       const { flags: aiFlagged, inputTokens: inTok, outputTokens: outTok } = await runLlmChecks({
         apiKey,
         model:     modelUsed,
@@ -241,9 +261,12 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         aiInstructions,
         factSheet: asFactSheet(docRow?.factSheet),
         tracker, documentId,
-        useBatchApi: job.data.useBatchApi === true,
+        engine: draftEngine,
+        // Anthropic's Batch API exists for Claude only.
+        useBatchApi: job.data.useBatchApi === true && draftEngine.kind === 'anthropic',
         log,
       })
+      critiqueRecorded = true   // the tracker wrote the row
       for (const flag of aiFlagged) {
         const bucket = flagsBySection.get(flag.sectionId)
         if (!bucket) continue
@@ -265,7 +288,24 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
           },
         })
     } catch (err) {
+      if (critiqueStartMs && !critiqueRecorded && modelUsed) {
+        await recordAiCall(prisma, log, {
+          documentId, projectId: job.data.projectId, actorId: job.data.actorId, documentVersionId: versionId ?? null,
+          intent: 'validation_pass', model: modelUsed, latencyMs: Date.now() - critiqueStartMs, errorCode: 'provider_err',
+        })
+      }
       const message = err instanceof Error ? err.message : String(err)
+      // Out of credit, or the key is refused: the re-drafts this pass would queue are refused too. End as failed.
+      const accountIssue = providerAccountProblem(err)
+      if (accountIssue) {
+        log.warn({ documentId, iteration, err: message }, 'ai_validation_pass: provider refused the account — draft failed')
+        await steps.emit('warning', `Validation pass ${iteration} stopped. ${accountIssue}`, { details: { iteration, err: message, providerAccountProblem: true } })
+        const held = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+        if (held !== 'cancelled' && held !== 'paused') {
+          await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'failed' } }).catch(() => undefined)
+        }
+        return { documentId, iteration, failed: 'provider_account' }
+      }
       log.warn({ documentId, iteration, err: message }, 'ai_validation_pass: Claude critique failed — continuing with completeness only')
       await steps.emit('warning',
         `Pass ${iteration} critique call failed — continuing with completeness-only check. ${message.slice(0, 200)}`, {
@@ -333,8 +373,9 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   // --- Persist document roll-up + log this pass -------------------------
   // Paused or stopped while this pass ran: keep that state, and don't queue the re-draft. Resume re-drafts the
   // flagged sections and carries on with the next pass.
-  const heldState = stop ? null : (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
-  const held = heldState === 'paused' || heldState === 'cancelled'
+  // Stopped during the last pass too: keep 'cancelled' rather than marking the draft complete over it.
+  const heldState = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+  const held = stop ? heldState === 'cancelled' : (heldState === 'paused' || heldState === 'cancelled')
   const nextState: 'validating' | 'complete' = stop ? 'complete' : 'validating'
   const passFinishedAt = new Date()
   await prisma.$transaction([
@@ -522,6 +563,8 @@ interface AiCheckFlag {
  */
 async function runLlmChecks(args: {
   apiKey:     string
+  /** The engine to check with (Admin Panel -> AI engine); omitted = Claude with apiKey. */
+  engine?:    DraftEngine
   model:      string
   docType:    string
   sections:   Array<{ id: string; html: string }>
@@ -537,10 +580,8 @@ async function runLlmChecks(args: {
   useBatchApi?: boolean
   log?: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void }
 }): Promise<{ flags: AiCheckFlag[]; inputTokens: number; outputTokens: number }> {
-  const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
-    throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
-  })
-  const client = new Anthropic({ apiKey: args.apiKey })
+  // Claude through its SDK; GPT, Gemini or an added engine through the adapter, which speaks Claude's format.
+  const client = await messagesClientFor(args.engine, args.apiKey)
 
   // Author's instructions anchor the "Template compliance" judgement
   // when they override defaults (e.g. "draft in Japanese" — the critic
@@ -580,7 +621,10 @@ async function runLlmChecks(args: {
   // validator cache-reads the exact prefix the drafter wrote. Validator
   // pays only cache_read on the attached sources — the biggest line
   // item on the bill before this.
-  const { blocks } = await buildSourceBlocks(args.sourcePdfs, args.model, { cacheTtl: '1h' })
+  const { blocks } = await buildSourceBlocks(args.sourcePdfs, args.model, {
+    cacheTtl: '1h',
+    ...(args.engine && { pdfInput: args.engine.readsPdf, contextTokens: args.engine.contextTokens }),
+  })
 
   const userPrompt = [
     `Attached sources (reference for the source-consistency check):`,

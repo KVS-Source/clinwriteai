@@ -8,7 +8,9 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../../../../worker/src/jobs/resolve-anthropic-key.js', () => ({ resolveAnthropicKey: async () => null }))
 const { handleAiValidationPass } = await import('../../../../../worker/src/jobs/ai-validation-pass.js')
 
-function harness(state: string) {
+// `states`: what each read of the document's state returns, in turn (the last one repeats).
+function harness(...states: string[]) {
+  let reads = 0
   const enqueued: Array<{ name: string; data: Record<string, unknown>; opts: unknown }> = []
   const docUpdates: Array<Record<string, unknown>> = []
   const stepRows: Array<{ kind: string; details: Record<string, unknown> }> = []
@@ -19,7 +21,7 @@ function harness(state: string) {
       { id: 'r2', sectionId: 's2', sectionNumber: '1.2', contentHtml: `<p>${'Long enough text. '.repeat(40)}</p>` },
     ]) },
     document: {
-      findUnique: vi.fn(async () => ({ aiDraftState: state, policyVersionAtCreate: null })),
+      findUnique: vi.fn(async () => ({ aiDraftState: states[Math.min(reads++, states.length - 1)], policyVersionAtCreate: null })),
       update:     vi.fn(async (a: { data: Record<string, unknown> }) => { docUpdates.push(a.data); return {} }),
     },
     aiDraftingPass: { upsert: vi.fn(async () => ({})) },
@@ -46,10 +48,26 @@ describe('validation pass and Pause', () => {
   })
 
   it('paused during the pass: stays paused, queues nothing, and records the re-draft to resume with', async () => {
-    const h = harness('paused')
+    const h = harness('validating', 'paused')
     await h.run()
     expect(h.enqueued).toEqual([])
     expect(h.docUpdates.some(d => 'aiDraftState' in d)).toBe(false)
     expect(h.stepRows.find(s => s.kind === 'job_paused')?.details).toMatchObject({ resume: { targetSectionIds: ['s1'], nextIteration: 2 } })
+  })
+
+  it('stopped before the pass started: does not run it, keeps "cancelled", queues nothing', async () => {
+    const h = harness('cancelled')
+    await h.run()
+    expect(h.enqueued).toEqual([])
+    expect(h.docUpdates).toEqual([])
+    expect(h.stepRows.map(s => s.kind)).toEqual(['validation_pass_start', 'job_cancelled'])
+  })
+
+  it('paused before the pass started: does not run it, and leaves the recorded resume point alone', async () => {
+    const h = harness('paused')
+    await h.run()
+    expect(h.enqueued).toEqual([])
+    expect(h.docUpdates).toEqual([])
+    expect(h.stepRows.map(s => s.kind)).toEqual(['validation_pass_start'])
   })
 })

@@ -23,7 +23,7 @@ import { actorIsDocumentAuthor } from '../../platform/document-raci/access.js'
 import { canSeeDocument } from '../../projects/visibility.js'
 import { authoringLockReason, crmReviewLockReason } from '../document-status.js'
 import { requireLockHeldBy, SECTION_LOCK_STALE_SECONDS } from '../section-locks/service.js'
-import { chooseModel } from '../../platform/config/ai-engine-settings.js'
+import { chooseModelFor } from '../../platform/config/ai-engine-settings.js'
 import { classifyAiError } from '../../platform/ai-gateway/ai-error.js'
 import { asCostLimit, documentSpend, limitReached } from './ai-cost.js'
 import { containsAiPlaceholder, AI_PLACEHOLDER_REFUSAL } from './ai-placeholder.js'
@@ -308,7 +308,7 @@ export const documentsHeadingIntroRoutes: FastifyPluginAsync = async (app) => {
     if (limit && limitReached(await documentSpend(app.prisma, documentId), limit)) {
       return reply.code(409).send({ error: 'cost_limit_reached', message: 'This document has reached its AI cost limit. A project manager can raise it in AI Debug.' })
     }
-    const model = await chooseModel(app.prisma)
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId)
     if (!app.aiGateway.isConfigured(model)) {
       return reply.code(503).send({ error: 'ai_not_configured', message: 'No AI engine is configured — paste a key in Admin → AI engine first.' })
     }

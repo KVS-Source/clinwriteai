@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { STATUS_META, type Document, type ProjectStatus } from '@platform/types'
 import { documentsApi, projectsApi, reportsApi } from '../../api'
 import { ProjectStatusPill } from '../../components/ui'
+import { GearIcon } from '../../components/ui/GearIcon'
 import { useProjectStore } from '../../store'
 import { usePlatformStore } from '../../platform/store'
 import { MODULE_KEY_TO_SLUG, type ModuleKey, type ModuleSlug } from '../../config/modules'
@@ -277,10 +278,11 @@ export function ProjectDashboard() {
                 type="button"
                 onClick={() => setSettingsOpen(true)}
                 title={t('page.project_dashboard.project_settings_tooltip')}
-                className="rounded-md border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-50 transition-colors"
+                className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-50 transition-colors"
                 data-action="project-settings"
                 data-panel-trigger
               >
+                <GearIcon size={15} className="flex-none text-slate-500" />
                 {t('page.project_dashboard.project_settings')}
               </button>
             )}

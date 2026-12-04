@@ -15,6 +15,7 @@ export function projectManagerError(err: unknown): string {
     if (body?.error === 'pm_email_not_pm') return i18n.t('page.project_managers.err_email_not_pm')
     if (body?.error === 'pm_user_not_eligible') return i18n.t('page.project_managers.err_not_eligible')
     if (body?.error === 'last_project_manager') return i18n.t('page.project_managers.err_last_pm')
+    if (body?.error === 'project_manager_self_removal') return i18n.t('page.project_managers.err_self_removal')
     if (body?.error === 'project_manager_forbidden') return i18n.t('page.project_managers.err_forbidden')
     if (body?.message) return body.message
   }
@@ -92,16 +93,22 @@ export function ProjectManagersSection({ projectId, currentUserId }: { projectId
                   data-pm-resend={pm.id}
                 >{t('page.project_managers.resend')}</button>
               )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => { if (window.confirm(t('page.project_managers.confirm_remove', { name: pm.name }))) remove.mutate(pm.id) }}
-                className="flex-none text-[12px] font-semibold text-slate-500 hover:text-red-700 disabled:opacity-50"
-                data-pm-remove={pm.id}
-              >{t('page.project_managers.remove')}</button>
+              {/* A PM can't take themselves off: another PM on the project does (the API refuses it too). */}
+              {pm.id !== currentUserId && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => { if (window.confirm(t('page.project_managers.confirm_remove', { name: pm.name }))) remove.mutate(pm.id) }}
+                  className="flex-none text-[12px] font-semibold text-slate-500 hover:text-red-700 disabled:opacity-50"
+                  data-pm-remove={pm.id}
+                >{t('page.project_managers.remove')}</button>
+              )}
             </li>
           ))}
         </ul>}
+        {rows.some(pm => pm.id === currentUserId) && (
+          <p className="text-[11px] text-slate-500" data-pm-self-hint>{t('page.project_managers.self_removal_hint')}</p>
+        )}
 
         {notice && <p className="rounded-md bg-green-50 px-3 py-2 text-[12px] text-green-800" role="status" data-pm-notice>{notice}</p>}
         {failed && <p className="rounded-md bg-red-50 px-3 py-2 text-[12px] text-red-800" role="alert" data-pm-error>{projectManagerError(failed.error)}</p>}

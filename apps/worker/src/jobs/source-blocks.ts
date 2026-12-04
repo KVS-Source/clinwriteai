@@ -6,6 +6,10 @@
 // Word and plain-text sources arrive as text already and are always sent as text.
 //
 // An example source (source-files.ts) is titled as one, so the model sees what it may be used for on the file itself.
+//
+// An engine that can't read PDFs (an added engine: Mistral, DeepSeek, a self-hosted model …; pdfInput: false) gets
+// every PDF as its text, page by page. A page without text (a scan, a figure) is named as such, since that engine
+// can't see it.
 
 export const PDF_PAGES_AS_IS = 100
 const MAX_PDF_PAGES = 600
@@ -82,7 +86,14 @@ export interface BuildSourceBlocksOptions {
    *  Default '5m'. Set '1h' for callers that know the same prefix will be
    *  hit many times in an hour (drafter → validator chain, batched passes). */
   cacheTtl?: CacheTtl
+  /** false: the engine reads text only — every PDF goes as its text. Default true. */
+  pdfInput?: boolean
+  /** The engine's context window, when the model name alone doesn't say (GPT, Gemini, added engines). */
+  contextTokens?: number
 }
+
+const UNREADABLE_PAGE = '(no text on this page: a scan or a figure, which the AI engine in use cannot read)'
+const UNREADABLE_FILE = '(This PDF has no readable text, for example a scanned document. The AI engine in use reads text only, so it could not use this file.)'
 
 export async function buildSourceBlocks(sources: SourcePdf[], model: string, opts: BuildSourceBlocksOptions = {}): Promise<SourceBlocks> {
   // A file whose pages can't be read here is sent as it is; Claude may still read it.
@@ -91,10 +102,12 @@ export async function buildSourceBlocks(sources: SourcePdf[], model: string, opt
   const titleOf = (s: SourcePdf) => (s.example ? exampleTitle(s.title) : s.title)
 
   const total = texts.reduce((n, t) => n + (t?.length ?? 0), 0)
+  const pdfOk = opts.pdfInput !== false
+  const context = opts.contextTokens ?? contextTokens(model)
   const convert = new Set<number>()
   let left = total
   for (const [i, t] of [...texts.entries()].sort((a, b) => (b[1]?.length ?? 0) - (a[1]?.length ?? 0))) {
-    if (left <= PDF_PAGES_AS_IS) break
+    if (pdfOk && left <= PDF_PAGES_AS_IS) break
     if (!t || t.every(p => p.length < MIN_PAGE_CHARS)) continue
     convert.add(i)
     left -= t.length
@@ -114,14 +127,21 @@ export async function buildSourceBlocks(sources: SourcePdf[], model: string, opt
       continue
     }
     if (!t || !convert.has(i)) {
+      if (!pdfOk) {
+        // Nothing this engine can read: say so on the file, rather than drop it silently.
+        blocks.push({ type: 'document', title: titleOf(s), source: { type: 'text', media_type: 'text/plain', data: UNREADABLE_FILE } })
+        asText.push({ title: s.title, pages: t?.length ?? 0, pdfPages: 0 })
+        continue
+      }
       blocks.push(pdfBlock(titleOf(s), s.bytes))
       pdfPages += t?.length ?? 0
       continue
     }
     const noText = t.flatMap((p, n) => (p.length < MIN_PAGE_CHARS ? [n] : []))
     // A protected file can't be split; its text is still sent, with the missing pages named.
-    const rest = noText.length ? await onlyPages(s.bytes, noText).catch(() => null) : null
-    const data = t.map((p, n) => `[Page ${n + 1}]\n${p.length < MIN_PAGE_CHARS ? (rest ? '(attached separately as a PDF page)' : '(no text on this page)') : p}`).join('\n\n')
+    const rest = pdfOk && noText.length ? await onlyPages(s.bytes, noText).catch(() => null) : null
+    const missing = rest ? '(attached separately as a PDF page)' : pdfOk ? '(no text on this page)' : UNREADABLE_PAGE
+    const data = t.map((p, n) => `[Page ${n + 1}]\n${p.length < MIN_PAGE_CHARS ? missing : p}`).join('\n\n')
     blocks.push({ type: 'document', title: titleOf(s), source: { type: 'text', media_type: 'text/plain', data } })
     chars += data.length
     if (rest) {
@@ -131,12 +151,12 @@ export async function buildSourceBlocks(sources: SourcePdf[], model: string, opt
     asText.push({ title: s.title, pages: t.length, pdfPages: rest ? noText.length : 0 })
   }
 
-  if (pdfPages > maxPdfPages(model)) {
+  if (pdfOk && pdfPages > maxPdfPages(model)) {
     throw new SourcesTooLongError(`${pdfPages} scanned pages have no readable text, and the AI accepts at most ${maxPdfPages(model)} of those at once. Attach searchable (text) PDFs instead.`)
   }
   const tokens = Math.round(chars / CHARS_PER_TOKEN + pdfPages * TOKENS_PER_PDF_PAGE)
-  if ((asText.length > 0 || textSources > 0) && tokens > contextTokens(model) - RESERVED_TOKENS) {
-    throw new SourcesTooLongError(`The sources are about ${tokens.toLocaleString('en-US')} tokens (${total} pages), more than ${model} can read at once (${contextTokens(model).toLocaleString('en-US')}).`)
+  if ((asText.length > 0 || textSources > 0) && tokens > context - RESERVED_TOKENS) {
+    throw new SourcesTooLongError(`The sources are about ${tokens.toLocaleString('en-US')} tokens (${total} pages), more than ${model} can read at once (${context.toLocaleString('en-US')}).`)
   }
 
   // Worth caching once there is a lot to resend for every section.

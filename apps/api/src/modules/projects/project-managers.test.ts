@@ -230,18 +230,50 @@ describe('removing a PM', () => {
     expect(active(t)).toContain('u-boss')
   })
 
-  it('refuses to remove the last PM', async () => {
+  it('a PM cannot remove themselves, and the refused attempt is recorded', async () => {
     const t = await build()
+    await post(t.app, `/projects/${P}/managers`, { userId: 'u-boss' })
     const res = await remove(t, 'u-me')
     expect(res.statusCode).toBe(409)
-    expect(res.json().error).toBe('last_project_manager')
+    expect(res.json().error).toBe('project_manager_self_removal')
+    expect(active(t)).toEqual(['u-me', 'u-boss'])
+    const refused = t.append.mock.calls.map(c => c[0]).find(e => e.action === 'project.manager_self_removal_refused')
+    expect(refused).toMatchObject({ actorId: 'u-me', entityType: 'project', entityId: P, details: { projectId: P, userId: 'u-me', via: 'managers' } })
+    expect(t.append.mock.calls.map(c => c[0].action)).not.toContain('project.manager_removed')
   })
 
-  it('someone only invited does not count as the PM left behind', async () => {
+  it('nor through the members list', async () => {
     const t = await build()
-    await post(t.app, `/projects/${P}/managers`, { userId: 'u-invited' })
-    expect((await remove(t, 'u-me')).statusCode).toBe(409)
-    expect((await remove(t, 'u-invited')).statusCode).toBe(200)
+    await post(t.app, `/projects/${P}/managers`, { userId: 'u-boss' })
+    const res = await t.app.inject({ method: 'DELETE', url: `/projects/${P}/members/m-me` })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toBe('project_manager_self_removal')
+    expect(active(t)).toContain('u-me')
+    expect(t.append.mock.calls.map(c => c[0])).toContainEqual(expect.objectContaining({ action: 'project.manager_self_removal_refused', details: expect.objectContaining({ via: 'members' }) }))
+  })
+
+  it('hand-over: the new PM removes the old one, and the audit says who removed whom', async () => {
+    const t = await build({ id: 'u-boss', email: 'u-boss@x.test' })
+    t.members.push({ id: 'm-boss', projectId: P, userId: 'u-boss', projectRole: 'Project Manager', addedBy: 'u-me', addedAt: new Date('2026-02-01'), removedAt: null })
+    const res = await remove(t, 'u-me')
+    expect(res.statusCode).toBe(200)
+    expect(active(t)).toEqual(['u-boss'])
+    const removed = t.append.mock.calls.map(c => c[0]).find(e => e.action === 'project.manager_removed')
+    expect(removed).toMatchObject({
+      actorId: 'u-boss', entityType: 'project', entityId: P,
+      details: { projectId: P, userId: 'u-me', name: 'u-me', email: 'u-me@x.test', removedBy: 'u-boss', remainingManagerIds: ['u-boss'] },
+    })
+  })
+
+  it('refuses to remove the last active PM, even for an admin; someone only invited does not count', async () => {
+    const t = await build({ id: 'u-admin', email: 'u-admin@x.test', role: 'tenant-admin' } as Partial<AuthenticatedUser>)
+    t.users.find(u => u.id === 'u-me')!.role = 'pm' // the harness gives u-me the actor's role
+    t.members.push({ id: 'm-inv', projectId: P, userId: 'u-invited', projectRole: 'Project Manager', addedBy: 'u-me', addedAt: new Date('2026-02-01'), removedAt: null })
+    const res = await t.app.inject({ method: 'DELETE', url: `/projects/${P}/members/m-me` })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toBe('last_project_manager')
+    expect((await t.app.inject({ method: 'DELETE', url: `/projects/${P}/members/m-inv` })).statusCode).toBe(204)
+    expect(t.append.mock.calls.map(c => c[0])).toContainEqual(expect.objectContaining({ action: 'project.manager_removed', actorId: 'u-admin', details: expect.objectContaining({ userId: 'u-invited', remainingManagerIds: ['u-me'] }) }))
   })
 })
 

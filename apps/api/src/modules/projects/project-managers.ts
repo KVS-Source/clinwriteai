@@ -36,6 +36,11 @@ export const LAST_PM = {
   message: 'A project needs at least one active project manager. Add another before removing this one.',
 } as const
 
+export const PM_SELF_REMOVAL = {
+  error: 'project_manager_self_removal',
+  message: "You can't remove yourself as a project manager. Another project manager on this project has to remove you. If there isn't one, add one first.",
+} as const
+
 /** A PM who works on this project (the same rule that lets them see it). */
 export async function actorManagesProject(prisma: PrismaClient, actor: AuthenticatedUser, projectId: string): Promise<boolean> {
   if (!hasAnyRole(actor, 'pm')) return false

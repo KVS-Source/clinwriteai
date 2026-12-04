@@ -7,6 +7,7 @@ import { CutoverBadge } from './components/CutoverBadge'
 import { RateLimitNotice } from './components/RateLimitNotice'
 import { I18nProvider } from './i18n/I18nProvider'
 import { anyMocksEnabled, activeMockGroups } from './mocks/toggles'
+import { watchSessionChanges } from './platform/store'
 import './index.css'
 
 const queryClient = new QueryClient({
@@ -42,6 +43,9 @@ async function prepare() {
   })
   console.info('[cutover] MSW active groups:', activeMockGroups().join(', '))
 }
+
+// Signing in or out in another tab: reload here as the new account.
+watchSessionChanges()
 
 prepare().then(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(

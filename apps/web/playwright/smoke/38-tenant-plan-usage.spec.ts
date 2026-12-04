@@ -48,9 +48,12 @@ async function open(page: Page, path: string, sub: unknown, tenantId: string | n
       if (/\/reports\/available(\?.*)?$/.test(url)) return json([
         { id: 'rpt-001', type: 'project-summary', label: 'Project Summary Report', description: 'Activity summary per project', availableFormats: ['pdf', 'csv'], lastGenerated: null, generatedBy: null },
         { id: 'rpt-002', type: 'module-activity', label: 'Module Activity Report', description: 'Clinical Writing documents created or updated in the date range', availableFormats: ['pdf', 'csv'], lastGenerated: null, generatedBy: null },
-        { id: 'rpt-003', type: 'ai-usage', label: 'AI Usage Report', description: 'Clinical Writing AI calls in the date range', availableFormats: ['pdf', 'csv'], lastGenerated: null, generatedBy: null },
+        { id: 'rpt-003', type: 'ai-usage', label: 'AI Usage Report', description: 'Clinical Writing AI use per project in the date range', availableFormats: ['pdf', 'csv'], lastGenerated: null, generatedBy: null },
+        { id: 'rpt-004', type: 'ai-usage-calls', label: 'AI Usage by Call', description: 'Every Clinical Writing AI call in the date range', availableFormats: ['pdf', 'csv'], lastGenerated: null, generatedBy: null },
       ])
-      if (/\/reports\/ai-usage\/preview/.test(url)) return json({ reportType: 'ai-usage', header: ['When', 'Model', 'Purpose', 'User', 'Input tokens', 'Output tokens', 'Cost (USD)'], rows: [['2026-11-02T10:00:00.000Z', 'claude-x', 'draft_section', 'Wanda Writer', 1200, 300, '0.0100']], totalRows: 1, summary: [{ label: 'AI calls', value: 1 }, { label: 'Tokens', value: '1,500' }] })
+      // AI Usage Report: one row per project (AI cost belongs to the project).
+      if (/\/reports\/ai-usage\/preview/.test(url)) return json({ reportType: 'ai-usage', header: ['Project', 'AI calls', 'Failed calls', 'Input tokens', 'Output tokens', 'Cost (USD)', 'Share of cost', 'Last AI call'], rows: [['Moon Study', 3, 0, 1200, 300, '0.0100', '100.0%', '2026-11-02T10:00:00.000Z'], ['Sun Study', 0, 0, 0, 0, '0.0000', '0.0%', null]], totalRows: 2, summary: [{ label: 'Projects using AI', value: '1 of 2' }, { label: 'AI calls', value: 3 }, { label: 'Tokens', value: '1,500' }, { label: 'Cost', value: '$0.01' }] })
+      if (/\/reports\/ai-usage-calls\/preview/.test(url)) return json({ reportType: 'ai-usage-calls', header: ['When', 'Project', 'Model', 'Purpose', 'Status', 'User', 'Input tokens', 'Output tokens', 'Cost (USD)'], rows: [['2026-11-02T10:00:00.000Z', 'Moon Study', 'claude-x', 'section draft', 'ok', 'Wanda Writer', 1200, 300, '0.0100']], totalRows: 1, summary: [{ label: 'AI calls', value: 1 }, { label: 'Tokens', value: '1,500' }] })
       if (/\/reports\/module-activity\/preview/.test(url)) return json({ reportType: 'module-activity', header: ['Document', 'Type', 'Status'], rows: [], totalRows: 0, summary: [{ label: 'Documents worked on', value: 0 }] })
       if (/\/reports\/cost-summary(\?.*)?$/.test(url)) return json({ periodStart: '2026-11-01', projects: 2, tokensConsumed: 2514, estimatedSpend: 0.03, tenantName: 'Acme Oncology' })
       if (/\/super-admin\/clients(\?.*)?$/.test(url)) return json([{ id: 'T-A', name: 'Acme Oncology', plan: null, status: 'active', adminContactName: null, createdAt: '2026-01-01T00:00:00Z', revenueToDateGBP: null }])
@@ -164,8 +167,16 @@ test('Reports: picking a report on the left names it and selects it for Generate
   await expect(page.locator('[data-report-description]')).toBeVisible()
   await expect(page.locator('[data-report-type]')).toHaveValue('ai-usage')
   // Its own content: the report's figures and rows, not the dashboard.
-  await expect(page.locator('[data-report-view="ai-usage"] [data-report-row]')).toHaveCount(1)
-  await expect(page.locator('[data-report-summary]')).toContainText('AI calls')
+  // Consolidated per project: every project the PM manages, with how many use AI.
+  await expect(page.locator('[data-report-view="ai-usage"] [data-report-row]')).toHaveCount(2)
+  await expect(page.locator('[data-report-summary]')).toContainText('Projects using AI')
+  await expect(page.locator('[data-report-summary]')).toContainText('1 of 2')
+  await expect(page.locator('[data-report-row]').first()).toContainText('Moon Study')
+
+  // The call-by-call detail names each call's project.
+  await page.locator('[data-nav-item="ai-usage-calls"]').click()
+  await expect(page.locator('[data-report-heading]')).toHaveText('AI Usage by Call')
+  await expect(page.locator('[data-report-view="ai-usage-calls"] [data-report-row]').first()).toContainText('Moon Study')
   await expect(page.locator('[data-report-row]').first()).toContainText('Wanda Writer')
   await expect(page.locator('[data-health-scores]')).toHaveCount(0)
   await expect(page.locator('[data-cost-panel]')).toHaveCount(0)

@@ -22,7 +22,8 @@ export interface QueueMetricsOptions {
 }
 
 export class QueueMetricsScheduler {
-  private timer: NodeJS.Timeout | null = null
+  // ReturnType, not NodeJS.Timeout: a dependency's types pull in the DOM lib, whose setInterval returns a number.
+  private timer: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly opts: QueueMetricsOptions) {}
 
@@ -30,7 +31,7 @@ export class QueueMetricsScheduler {
     if (this.timer) return
     void this.tick()
     this.timer = setInterval(() => void this.tick(), this.opts.tickMs)
-    this.timer.unref()
+    ;(this.timer as { unref?: () => void }).unref?.()   // don't block process exit on this
   }
 
   stop(): void {

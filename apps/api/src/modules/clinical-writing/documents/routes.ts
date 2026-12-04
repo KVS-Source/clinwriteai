@@ -59,7 +59,7 @@ import { buildComplianceSummary } from '../checklist/compliance-summary.js'
 import { pdfFileName } from '../../platform/library/pdf-renderer.js'
 import { contentDisposition } from './source-routes.js'
 import { renderFinalDocumentPdf } from './final-pdf-renderer.js'
-import { chooseModel } from '../../platform/config/ai-engine-settings.js'
+import { chooseModelFor } from '../../platform/config/ai-engine-settings.js'
 import {
   authoringLockReason,
   crmReviewLockReason,
@@ -99,7 +99,8 @@ import { buildCarryPrompt } from '../carry-prompt/build.js'
 import { carryPromptEnabledFor } from '../carry-prompt/decide.js'
 import { intentToAsk, type CarrySuggestIntent } from '../carry-prompt/intent-to-ask.js'
 import { parseFlagTokens, summariseFlagTokens } from '../carry-prompt/parse.js'
-import { draftProgressWithCode } from './ai-draft-progress.js'
+import { providerAccountProblem } from './provider-account-problem.js'
+import { draftActivity, draftProgressWithCode } from './ai-draft-progress.js'
 import { draftRollup } from './ai-draft-rollup.js'
 import { findResumePoint } from './ai-draft-resume-point.js'
 
@@ -462,7 +463,7 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
     const numbers = (Array.isArray(template?.sections) ? template!.sections as Array<{ number?: string }> : []).map(s => String(s.number ?? '')).filter(Boolean)
     const sections = numbers.length - numbersNotDraftedByAi(policy?.buildPlan, numbers).size
     const plan = (policy?.buildPlan ?? {}) as { factSheet?: unknown; sourcePages?: { budgetChars?: number } }
-    const model = await chooseModel(app.prisma)
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId)
     const card = await getActiveRateCard(app.prisma)
     const rate = card.rates.find(r => r.model === model) ?? card.rates.find(r => r.model === 'unknown')
     if (!rate || sections <= 0) return { enabled: true, available: false }
@@ -505,7 +506,7 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
     // wizard can show a direct "Set up AI" link. Blank-document creation
     // (aiDraft=false) stays allowed — hand-authoring doesn't need AI.
     if (parsed.data.aiDraft) {
-      const modelForCheck = await chooseModel(app.prisma)
+      const modelForCheck = await chooseModelFor(app.prisma, request.user?.tenantId)
       if (!app.aiGateway.isConfigured(modelForCheck)) {
         return reply.code(422).send({
           error:     'ai_not_configured',
@@ -1371,7 +1372,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // Pull source text (cap per file so even 10 PDFs fit the context).
     const sourceSnapshots = await loadSourceSnapshots(app.prisma, app.blob, documentId)
 
-    const model = await chooseModel(app.prisma)
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId)
     if (!app.aiGateway.isConfigured(model)) {
       return reply.code(503).send({ error: 'ai_not_configured', message: 'No AI engine is configured — paste a key in Admin → AI engine first.' })
     }
@@ -1648,19 +1649,41 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       },
     })
 
+    // What the worker is doing now (the steps of its latest run), and the latest section it wrote: the editor reloads
+    // the document when that changes, so re-drafted sections show up while validation runs.
+    const inFlight = doc.aiDraftState === 'pending' || doc.aiDraftState === 'drafting' || doc.aiDraftState === 'validating'
+    const runStart = inFlight
+      ? await app.prisma.aiDraftStep.findFirst({
+          where: { documentId, kind: { in: ['job_started', 'validation_pass_start'] } }, orderBy: { id: 'desc' }, select: { id: true },
+        }).catch(() => null)
+      : null
+    const runSteps = runStart
+      ? await app.prisma.aiDraftStep.findMany({
+          where: { documentId, id: { gte: runStart.id }, kind: { in: ['job_started', 'validation_pass_start', 'section_start', 'section_committed'] } },
+          orderBy: { id: 'asc' }, select: { kind: true, sectionId: true, message: true, details: true },
+        }).catch(() => [])
+      : []
+    const lastCommit = await app.prisma.aiDraftStep.findFirst({
+      where: { documentId, kind: 'section_committed' }, orderBy: { id: 'desc' }, select: { id: true },
+    }).catch(() => null)
+
     const anthropicKey = await resolveAnthropicKey(app.prisma)
     return {
+      activity:           draftActivity(runSteps, doc.aiLastPassNumber != null ? doc.aiLastPassNumber + 1 : null),
+      lastSectionWrittenId: lastCommit?.id != null ? String(lastCommit.id) : null,
       // True when no AI provider key is set and the dev/CI placeholder drafter is switched on: AI text
       // in this deployment is placeholder text, and the editor says so (CW-095).
       aiStubMode:         stubAllowed() && !anthropicKey,
       state:              doc.aiDraftState,
       // Why a draft that failed or was stopped ended, for the "Resume drafting" card.
+      // A provider account problem (out of credit, key refused) is said plainly, with what to do, also for
+      // drafts whose steps hold the provider's raw error ('400 {"type":"error",…credit balance is too low…}').
       stopReason:         doc.aiDraftState === 'failed' || doc.aiDraftState === 'cancelled'
-        ? (await app.prisma.aiDraftStep.findFirst({
+        ? (msg => (msg ? providerAccountProblem(msg) ?? msg : null))((await app.prisma.aiDraftStep.findFirst({
             where:   { documentId, kind: { in: ['section_errored', 'warning', 'job_cancelled'] } },
             orderBy: { id: 'desc' },
             select:  { message: true },
-          }).catch(() => null))?.message ?? null
+          }).catch(() => null))?.message ?? null)
         : null,
       confidenceOverall:  doc.aiConfidenceOverall,
       lastPassNumber:     doc.aiLastPassNumber,
@@ -3772,7 +3795,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       }
     }
 
-    const model = await chooseModel(app.prisma, parsed.data.model)
+    const model = await chooseModelFor(app.prisma, request.user?.tenantId, parsed.data.model)
     const promptTextForHistory = (parsed.data.intent === 'custom' || parsed.data.intent === 'edit')
       ? (parsed.data.customPrompt ?? '')
       : parsed.data.intent

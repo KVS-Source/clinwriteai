@@ -910,8 +910,11 @@ function AiDebugDraftingFooter({
   const total   = summary.totalSections
   const drafted = summary.draftedSections
   const percent = summary.draftedPercent
+  const redraft = state === 'validating' && summary.activity?.kind === 'redraft' ? summary.activity : null
   const subLine = paused
     ? (total > 0 ? `Paused after ${drafted} of ${total} sections` : 'Paused — ready to resume')
+    : redraft
+      ? `Re-drafting the sections pass ${Math.max(1, (redraft.nextPass ?? 2) - 1)} flagged: ${redraft.done} of ${redraft.total} done${redraft.current ? ` · now ${redraft.current}` : ''}`
     : state === 'validating'
       ? (summary.currentPass > 0
           ? `Validation pass ${summary.currentPass}${summary.hasConfidence ? ` · ${summary.confidence}% overall` : ''}`
@@ -921,8 +924,9 @@ function AiDebugDraftingFooter({
   // Progress bar — drafting shows draftedPercent; validating shows the
   // overall confidence once a pass has completed. Paused freezes at
   // whatever drafted% reached before the pause.
-  const barPercent = state === 'validating' && summary.hasConfidence ? summary.confidence : percent
-  const barColor   = paused ? '#D97706' : state === 'validating' ? '#15803D' : '#2563EB'
+  const barPercent = redraft ? (redraft.total > 0 ? Math.round((redraft.done / redraft.total) * 100) : 0)
+    : state === 'validating' && summary.hasConfidence ? summary.confidence : percent
+  const barColor   = paused ? '#D97706' : redraft ? '#2563EB' : state === 'validating' ? '#15803D' : '#2563EB'
 
   return (
     <div
@@ -939,7 +943,7 @@ function AiDebugDraftingFooter({
             : <span className="inline-block h-2 w-2 flex-none animate-pulse rounded-full bg-sky-500" />
           }
           <span className={`font-semibold ${paused ? 'text-amber-900' : 'text-sky-900'}`}>
-            {paused ? 'Draft paused' : state === 'validating' ? 'Validating' : 'Drafting document'}
+            {paused ? 'Draft paused' : redraft ? 'Re-drafting flagged sections' : state === 'validating' ? 'Validating' : 'Drafting document'}
           </span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -994,6 +998,12 @@ function AiDebugDraftingFooter({
       <p className={`ml-4 text-[11px] ${paused ? 'text-amber-800' : 'text-sky-800'}`}>
         {subLine}
       </p>
+      {/* A refused Resume says why (e.g. the AI cost limit is still reached): it used to fail silently here. */}
+      {paused && resumeMut.error && (
+        <p className="ml-4 text-[11px] leading-snug text-rose-700" role="alert" data-resume-error>
+          {errMessage(resumeMut.error, 'Resume failed')}
+        </p>
+      )}
 
       {/* Row 3 — progress bar. Matches the toast's bar: fills as the
           worker commits sections (drafting) or jumps to overall
@@ -1034,13 +1044,20 @@ interface DebugCost {
 /** Spent so far against the limit. A PM sets, raises or removes the limit; the draft pauses before passing it. */
 function CostLimitBox({ documentId, cost, paused }: { documentId: string; cost: DebugCost; paused: boolean }) {
   const qc = useQueryClient()
-  const [draft, setDraft] = useState('')
+  // Pre-filled with a suggested new limit (half as much again), not just shown as a placeholder: a greyed-out
+  // suggestion read as a filled-in amount, the Raise button stayed disabled, and Continue was refused at the old limit.
+  const suggested = cost.limit ? String(Math.ceil(cost.limit.amount * 1.5)) : ''
+  const [draft, setDraft] = useState(suggested)
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['ai-debug', documentId] })
     qc.invalidateQueries({ queryKey: ['ai-draft-status', documentId] })
   }
-  const raise = useMutation({ mutationFn: (amount: number) => documentsApi.setAiCostLimit(documentId, amount), onSuccess: () => { setDraft(''); refresh() } })
   const resume = useMutation({ mutationFn: () => aiDrafterApi.resumeDraft(documentId), onSuccess: refresh })
+  // One step: raising the limit while the draft is paused for it also continues the draft.
+  const raise = useMutation({
+    mutationFn: (amount: number) => documentsApi.setAiCostLimit(documentId, amount),
+    onSuccess: () => { setDraft(''); refresh(); if (paused) resume.mutate() },
+  })
   const money = (n: number) => `${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cost.currency}`
   const amount = Number(draft)
   const valid = draft.trim() !== '' && Number.isFinite(amount) && amount > (cost.limit?.amount ?? 0)
@@ -1058,7 +1075,7 @@ function CostLimitBox({ documentId, cost, paused }: { documentId: string; cost: 
           <p className="font-semibold text-amber-900">Drafting is paused: the cost limit is reached.</p>
           {cost.canSetLimit ? (
             <>
-              <p className="mt-0.5 text-amber-900">Raise the limit, then press Continue. Sections already drafted are kept.</p>
+              <p className="mt-0.5 text-amber-900">Enter a higher limit and press Raise limit and continue. Sections already drafted are kept.</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <input
                   type="number"
@@ -1071,13 +1088,9 @@ function CostLimitBox({ documentId, cost, paused }: { documentId: string; cost: 
                   className="w-32 rounded-md border border-slate-300 px-2 py-1 text-[12px]"
                   data-field="new-cost-limit"
                 />
-                <button type="button" disabled={!valid || raise.isPending} onClick={() => raise.mutate(amount)}
+                <button type="button" disabled={!valid || raise.isPending || resume.isPending} onClick={() => raise.mutate(amount)}
                   className="rounded-md bg-blue-600 px-2.5 py-1 text-[12px] font-semibold text-white disabled:opacity-50" data-action="raise-cost-limit">
-                  Raise limit
-                </button>
-                <button type="button" disabled={resume.isPending} onClick={() => resume.mutate()}
-                  className="rounded-md border border-blue-600 bg-white px-2.5 py-1 text-[12px] font-semibold text-blue-700 disabled:opacity-50" data-action="continue-after-limit">
-                  {resume.isPending ? 'Continuing…' : 'Continue'}
+                  {raise.isPending ? 'Raising…' : resume.isPending ? 'Continuing…' : 'Raise limit and continue'}
                 </button>
               </div>
               {draft.trim() !== '' && !valid && <p className="mt-1 text-rose-700">Enter an amount higher than the current limit.</p>}

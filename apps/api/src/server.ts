@@ -247,6 +247,8 @@ async function buildServer() {
   // ---------- Admin Panel config (sPM04) ----------
   const { adminConfigRoutes } = await import('./modules/platform/config/routes.js')
   await app.register(adminConfigRoutes)
+  const { aiEnginesRoutes } = await import('./modules/platform/config/ai-engines-routes.js')
+  await app.register(aiEnginesRoutes)
 
   // ---------- Module A — Clinical Writing ----------
   const { documentsProjectScopedRoutes, documentsRoutes } =

@@ -250,7 +250,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // signatures and audit entries under this same identity. mustChangePassword
   // lets the SPA keep a temp-password session on the set-password screen across
   // a reload, not just straight after /auth/password-login.
-  app.get('/auth/me', { preHandler: requireAuth() }, async (request) => {
+  app.get('/auth/me', { preHandler: requireAuth() }, async (request, reply) => {
+    // Who is signed in changes with sign-in, sign-out and the account switcher: never answer from a cache.
+    reply.header('Cache-Control', 'private, no-store')
     const user = request.user!
     const profile = await app.prisma.user
       .findUnique({

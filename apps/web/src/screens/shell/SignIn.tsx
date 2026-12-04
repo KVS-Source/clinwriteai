@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Trans, useTranslation } from 'react-i18next'
 import { authApi } from '../../api'
 import { safeReturnTo } from '../../config/auth'
+import { startClientSession } from '../../platform/store'
 import { AuthCard, AuthError, AuthField, AuthNotice, AuthSubmit, authErrorMessage } from './AuthCard'
 
 // Password sign-in (POST /auth/password-login). On success the API has set
@@ -27,6 +28,8 @@ export function SignIn() {
     setError(null)
     try {
       const res = await authApi.passwordLogin({ email: email.trim(), password })
+      // The new account, not one picked in the account switcher before.
+      startClientSession()
       window.location.assign(res.mustChangePassword ? '/set-password' : (returnTo ?? '/home'))
     } catch (err) {
       setError(authErrorMessage(err, t('page.sign_in.generic_error')))

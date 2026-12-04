@@ -47,7 +47,7 @@ export async function runConnectionTest(opts: ConnectionTestOptions): Promise<Co
   }
 
   const started = Date.now()
-  let timer: NodeJS.Timeout | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(`No response within ${Math.round(timeoutMs / 1000)} seconds.`)), timeoutMs)

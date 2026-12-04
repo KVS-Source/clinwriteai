@@ -7,6 +7,7 @@ import type { TFunction } from 'i18next'
 import type { Project, ProjectStatus } from '@platform/types'
 import { projectsApi } from '../../api'
 import { ProjectStatusPill, SlidePanel } from '../../components/ui'
+import { GearIcon } from '../../components/ui/GearIcon'
 import { useProjectStore } from '../../store'
 import { usePlatformStore } from '../../platform/store'
 import { useTaLabels } from '../../hooks'
@@ -29,15 +30,6 @@ function ChevronRightIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" className="flex-none text-slate-300">
       <path d="M5 3L9 7L5 11" strokeLinecap="round" strokeLinejoin="round"/>
-    </svg>
-  )
-}
-
-function GearIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="flex-none">
-      <circle cx="7" cy="7" r="2.3" />
-      <path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.75 2.75l1.06 1.06M10.19 10.19l1.06 1.06M2.75 11.25l1.06-1.06M10.19 3.81l1.06-1.06" />
     </svg>
   )
 }
@@ -427,7 +419,7 @@ export function AllProjects() {
                             data-panel-trigger
                             className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                           >
-                            <GearIcon />
+                            <GearIcon size={15} />
                           </button>
                         ) : (
                           <div />

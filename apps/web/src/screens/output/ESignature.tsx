@@ -634,7 +634,15 @@ export function ESignature() {
     : selectedState === 'you' ? t('page.e_signature.panel_you')
     : selectedState ? t('page.e_signature.panel_pending') : ''
   const title = document?.title ?? t('page.e_signature.title_fallback')
-  const statusLabel = chain.status === 'complete' ? t('page.e_signature.status_signed') : t('page.e_signature.status_pending')
+  // Signed as work finishes, the chain opens at the first Author's submit, so "Pending signature" would show while
+  // the document is still being written or reviewed: say which stage it is in. Older chains only run while the
+  // document awaits signature, so they keep "Pending signature".
+  const statusLabel =
+    chain.status === 'complete' || document?.status === 'signed' ? t('page.e_signature.status_signed')
+    : !workflow ? t('page.e_signature.status_pending')
+    : document?.status === 'in-authoring' || document?.status === 'not-started' ? t('page.e_signature.status_collecting_authoring')
+    : document?.status === 'in-review' || document?.status === 'crm-in-progress' ? t('page.e_signature.status_collecting_review')
+    : t('page.e_signature.status_awaiting_approvers')
 
   return (
     <div className="flex h-full flex-col" data-screen="e-signature">
@@ -737,10 +745,9 @@ export function ESignature() {
               </div>
             )}
 
-            {/* Missing-signatures callout — makes it obvious why Final
-                Document is still locked. Lists every unsigned record by
-                name + role. The current user's own pending step is
-                flagged so they can see at a glance it's their turn. */}
+            {/* Missing-signatures callout: who still has to sign before the document is signed (the Final Document
+                page is a draft preview until then, never locked). Lists every unsigned record by name + role. The
+                current user's own pending step is flagged so they can see at a glance it's their turn. */}
             {chain.status !== 'complete' && missingRecords.length > 0 && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3" data-missing-signatures>
                 <p className="text-[13px] font-semibold text-amber-900">
@@ -748,10 +755,16 @@ export function ESignature() {
                 </p>
                 <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-amber-800">
                   {missingRecords.map(r => (
-                    <li key={r.id} className="flex items-center gap-1.5" data-missing-signer={r.id}>
+                    <li key={r.id} className="flex items-center gap-1.5" data-missing-signer={r.id} data-missing-state={r.status}>
                       <span className="font-semibold">{r.signerName}</span>
-                      <span className="font-mono text-[10px] text-amber-700">
-                        {t('page.e_signature.missing_meta', { role: signerRoleLabel(r.signerRole), step: r.step, state: r.status === 'queued' ? t('page.e_signature.missing_queued') : t('page.e_signature.missing_awaiting') })}
+                      {/* An Approver who returned the document reads "returned", as on their row below, not "awaiting". */}
+                      <span className={`font-mono text-[10px] ${r.status === 'returned' ? 'font-semibold text-red-700' : 'text-amber-700'}`}>
+                        {t('page.e_signature.missing_meta', {
+                          role: signerRoleLabel(r.signerRole), step: r.step,
+                          state: r.status === 'returned' ? t('page.e_signature.missing_returned')
+                            : r.status === 'queued' ? t('page.e_signature.missing_queued')
+                            : t('page.e_signature.missing_awaiting'),
+                        })}
                       </span>
                       {me?.id === r.signerId && r.status === 'awaiting' && (
                         <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">

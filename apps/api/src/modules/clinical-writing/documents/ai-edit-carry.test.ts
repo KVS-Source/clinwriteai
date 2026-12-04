@@ -11,7 +11,7 @@ vi.mock('../../platform/document-raci/access.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../platform/document-raci/access.js')>()),
   actorCanEditDocumentContent: vi.fn(async () => true),
 }))
-vi.mock('../../platform/config/ai-engine-settings.js', () => ({ chooseModel: vi.fn(async () => 'claude-test') }))
+vi.mock('../../platform/config/ai-engine-settings.js', () => { const choose = vi.fn(async () => 'claude-test'); return { chooseModel: choose, chooseModelFor: choose } })
 
 const { documentsRoutes } = await import('./routes.js')
 

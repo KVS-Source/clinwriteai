@@ -112,6 +112,54 @@ describe('which placeholders count as the same', () => {
   })
 })
 
+describe('Search tab text replace (match: text)', () => {
+  const withTable = () => {
+    const f = fake()
+    f.sections[0]!.contentHtml = '<table><tr><td><strong>Protocol</strong> protocol</td></tr></table>'
+    f.sections[1]!.contentHtml = '<p>The protocol &amp; the td.</p>'
+    return f
+  }
+  const search = { documentId: 'D', editorUserId: 'u1', match: 'text' as const }
+
+  it('changes only visible text, never the table or formatting tags', async () => {
+    const f = withTable()
+    const r = await f.svc.replaceAcrossSections({ ...search, find: 'td', replace: 'TD', expected: 1 })
+    expect(f.html()).toEqual(['<table><tr><td><strong>Protocol</strong> protocol</td></tr></table>', '<p>The protocol &amp; the TD.</p>'])
+    expect(r.updated).toEqual([{ sectionId: 's2', occurrences: 1, historyId: 'h1' }])
+    expect(f.hash()).toBe(hashSections(f.sections))
+  })
+
+  it('follows the Case setting', async () => {
+    const f = withTable()
+    await f.svc.replaceAcrossSections({ ...search, find: 'protocol', replace: 'study', caseSensitive: true, expected: 2 })
+    expect(f.html()[0]).toBe('<table><tr><td><strong>Protocol</strong> study</td></tr></table>')
+    const g = withTable()
+    const r = await g.svc.replaceAcrossSections({ ...search, find: 'protocol', replace: 'study', expected: 3 })
+    expect(r.updated.map(u => u.occurrences)).toEqual([2, 1])
+    expect(g.html()[0]).toBe('<table><tr><td><strong>study</strong> study</td></tr></table>')
+  })
+
+  it('limits to one section when asked', async () => {
+    const f = withTable()
+    await f.svc.replaceAcrossSections({ ...search, find: 'protocol', replace: 'study', sectionId: 's2', expected: 1 })
+    expect(f.html()).toEqual(['<table><tr><td><strong>Protocol</strong> protocol</td></tr></table>', '<p>The study &amp; the td.</p>'])
+  })
+
+  it('refuses when the total is not what the writer saw', async () => {
+    const f = withTable()
+    await expect(f.svc.replaceAcrossSections({ ...search, find: 'protocol', replace: 'study', expected: 5 })).rejects.toThrow('content_changed')
+    expect(f.history).toHaveLength(0)
+  })
+
+  it('can be undone like any other replace', async () => {
+    const f = withTable()
+    const before = f.html()
+    const r = await f.svc.replaceAcrossSections({ ...search, find: 'protocol', replace: 'study' })
+    await f.svc.undoReplace({ documentId: 'D', historyIds: r.updated.map(u => u.historyId!), editorUserId: 'u1' })
+    expect(f.html()).toEqual(before)
+  })
+})
+
 describe('someone else editing', () => {
   const lock = (userId: string, ageSeconds = 0) => ({ sectionId: 's2', userId, lastHeartbeatAt: new Date(Date.now() - ageSeconds * 1000) })
 

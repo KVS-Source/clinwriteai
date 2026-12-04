@@ -81,45 +81,25 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
   const allEnabled = () => Object.fromEntries(view.engines.map(e => [e.id, enabledFor(e)])) as Record<string, string[]>
 
   // Models enabled, removed or reordered. The first is the engine's default; on the default engine the company default
-  // follows. A fallback that is no longer enabled (or is now the default) moves to the next enabled model.
+  // follows. There is no separate fallback model: it is saved as the default (older readers still read the field).
   const setEnabled = (e: AiEngineView, list: string[]) => {
     if (list.length === 0) return
     const enabled = { ...allEnabled(), [e.id]: list }
     const engineDefault = list[0]!
     const companyDefault = defaultEngine === e.id ? engineDefault : draft.default
-    let fallback = draft.fallback
-    const fallbackGone = engineOf(fallback) === e.id && !list.includes(fallback)
-    if (fallbackGone || fallback === companyDefault) {
-      fallback = fallbackChoices(enabled, companyDefault)[0]?.id ?? (fallback === companyDefault ? draft.default : fallback)
-    }
-    onDraft({ ...draft, default: companyDefault, fallback, engineModels: { ...engineModels, [e.id]: engineDefault }, enabledModels: enabled })
+    onDraft({ ...draft, default: companyDefault, fallback: companyDefault, engineModels: { ...engineModels, [e.id]: engineDefault }, enabledModels: enabled })
   }
   const makeDefault = (e: AiEngineView) => {
     const model = chosenFor(e)
     if (model === draft.default) return
-    onDraft({ ...draft, engineModels: { ...engineModels, [e.id]: model }, enabledModels: allEnabled(), default: model, fallback: draft.fallback === model ? draft.default : draft.fallback })
-  }
-
-  // Fallback: an enabled model of an engine that has a key (or the default's engine), except the default itself.
-  function fallbackChoices(enabled: Record<string, string[]>, companyDefault = draft.default) {
-    const out: Array<{ id: string; label: string; engine: string }> = []
-    for (const e of view.engines) {
-      if (!e.configured && e.id !== engineOf(companyDefault)) continue
-      for (const id of enabled[e.id] ?? []) {
-        if (id !== companyDefault && !out.some(o => o.id === id)) out.push({ id, label: modelName(id, knownModels(e)), engine: e.label })
-      }
-    }
-    return out
+    onDraft({ ...draft, engineModels: { ...engineModels, [e.id]: model }, enabledModels: allEnabled(), default: model, fallback: model })
   }
 
   // Documents are drafted with the default model, on whichever engine it is.
   const draftingEngine = view.engines.find(e => e.id === defaultEngine)
   const draftingLabel = draftingEngine ? `${modelName(draft.default, knownModels(draftingEngine))} — ${draftingEngine.label}` : draft.default
-
-  const fallbackOptions = fallbackChoices(allEnabled())
-  if (draft.fallback && draft.fallback !== draft.default && !fallbackOptions.some(o => o.id === draft.fallback)) {
-    fallbackOptions.push({ id: draft.fallback, label: draft.fallback, engine: '' })
-  }
+  // When it fails (or has no key), the next engine with a key takes over, in the order of this page; the default stays.
+  const takeOverEngines = view.engines.filter(e => e.configured && e.id !== defaultEngine).map(e => e.label)
 
   return (
     <section className="flex flex-col gap-3" data-ai-engines data-scope={view.scope}>
@@ -169,22 +149,18 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
           <span className="mt-1 block text-slate-600" data-drafting-text-only>{t('page.admin_panel.engines.drafting_text_only', { engine: draftingEngine.label })}</span>
         )}
         {draftingEngine && !draftingEngine.configured && (
-          <span className="mt-1 block font-semibold text-amber-800" data-drafting-needs-key>{t('page.admin_panel.engines.drafting_needs_key', { engine: draftingEngine.label })}</span>
+          <span className="mt-1 block font-semibold text-amber-800" data-drafting-needs-key>
+            {takeOverEngines.length > 0
+              ? t('page.admin_panel.engines.drafting_no_key_next', { engine: draftingEngine.label, next: takeOverEngines[0] })
+              : t('page.admin_panel.engines.drafting_needs_key', { engine: draftingEngine.label })}
+          </span>
         )}
+        <span className="mt-1 block text-slate-600" data-drafting-failover>
+          {takeOverEngines.length > 0
+            ? t('page.admin_panel.engines.drafting_failover', { engine: draftingEngine?.label ?? draft.default, engines: takeOverEngines.join(' → ') })
+            : t('page.admin_panel.engines.drafting_failover_none', { engine: draftingEngine?.label ?? draft.default })}
+        </span>
       </div>
-
-      <label className="block rounded-lg border border-slate-200 bg-white p-4" data-fallback-row>
-        <span className="block font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">{t('page.admin_panel.fallback_engine')}</span>
-        <select
-          value={draft.fallback}
-          onChange={ev => onDraft({ ...draft, engineModels, enabledModels: allEnabled(), fallback: ev.target.value })}
-          data-fallback-select
-          className="mt-1 h-9 w-full max-w-md rounded-md border border-slate-300 bg-white px-2 text-[14px] font-semibold text-slate-900"
-        >
-          {fallbackOptions.map(o => <option key={o.id} value={o.id}>{o.engine ? `${o.label} — ${o.engine}` : o.label}</option>)}
-        </select>
-        <span className="mt-1 block text-[12px] text-slate-600">{t('page.admin_panel.fallback_hint')}</span>
-      </label>
     </section>
   )
 }
@@ -247,6 +223,8 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
   // Ready for AI calls: a key, or (a self-hosted engine) an address that needs none.
   const ready = engine.configured
   const added = engine.added
+  // The default can't be deleted: make another engine the default (and save) first.
+  const blockDelete = isDefault || engine.isDefault
   const testButton = (
     <button
       type="button"
@@ -269,7 +247,7 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[13px] font-bold leading-tight text-slate-900">{engine.label}</p>
-          <p className="mt-0.5 font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_where', { where: engine.keyUrl })}</p>
+          {engine.keyUrl && <p className="mt-0.5 font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_where', { where: engine.keyUrl })}</p>}
           {added && (
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500" data-engine-added={added.preset}>
               <code className="truncate rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700" data-engine-base-url>{added.baseUrl}</code>
@@ -282,6 +260,7 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
             <p className="mt-0.5 text-[10px] text-slate-500" data-engine-text-only>{t('page.admin_panel.engines.reads_text_only')}</p>
           )}
         </div>
+        <div className="flex flex-none items-center gap-1.5">
         {isDefault ? (
           <span className="inline-flex flex-none items-center rounded-full px-2 py-0.5 text-[10px] font-medium" style={{ backgroundColor: '#F0FDF4', color: '#166534', border: '1px solid #BBF7D0' }} data-engine-default-chip>
             ✓ {t('page.admin_panel.engines.default_chip')}{changed ? t('page.admin_panel.not_saved_yet_suffix') : ''}
@@ -296,7 +275,36 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
             data-make-default
           >{t('page.admin_panel.engines.make_default')}</button>
         )}
+        {engine.removable && (
+          <button
+            type="button"
+            onClick={() => {
+              if (blockDelete) { setKeyError(t('page.admin_panel.engines.remove_engine_default')); return }
+              const confirmKey = added ? 'confirm_remove_engine' : scope === 'platform' ? 'confirm_delete_builtin_platform' : 'confirm_delete_builtin'
+              if (window.confirm(t(`page.admin_panel.engines.${confirmKey}`, { engine: engine.label }))) removeEngine.mutate()
+            }}
+            disabled={removeEngine.isPending}
+            aria-disabled={blockDelete || undefined}
+            title={blockDelete ? t('page.admin_panel.engines.remove_engine_default') : t('page.admin_panel.engines.delete_engine_title', { engine: engine.label })}
+            aria-label={t('page.admin_panel.engines.delete_engine_title', { engine: engine.label })}
+            className={`inline-flex h-6 flex-none items-center gap-1 rounded-md border px-1.5 text-[10px] font-semibold ${blockDelete ? 'cursor-not-allowed border-slate-200 text-slate-400' : 'border-red-200 text-red-700 hover:bg-red-50'} bg-white disabled:opacity-50`}
+            data-engine-delete
+            data-blocked={blockDelete || undefined}
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5" />
+            </svg>
+            {t('page.admin_panel.engines.delete_engine')}
+          </button>
+        )}
+        </div>
       </div>
+
+      {engine.lastFailedAt && (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-900" role="status" data-engine-last-failed>
+          {t('page.admin_panel.engines.last_failed', { time: formatUTC(engine.lastFailedAt) })}
+        </p>
+      )}
 
       {/* API key + Test connection; the result shows right under the key. */}
       <div data-engine-key>
@@ -360,18 +368,6 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
                   className="h-7 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
                   data-engine-key-remove
                 >{t('page.admin_panel.engines.remove_key')}</button>
-              )}
-              {added?.removable && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isDefault) { setKeyError(t('page.admin_panel.engines.remove_engine_default')); return }
-                    if (window.confirm(t('page.admin_panel.engines.confirm_remove_engine', { engine: engine.label }))) removeEngine.mutate()
-                  }}
-                  disabled={removeEngine.isPending}
-                  className="h-7 rounded-md border border-red-200 bg-white px-2 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                  data-engine-remove
-                >{t('page.admin_panel.engines.remove_engine')}</button>
               )}
               {testButton}
             </div>
@@ -683,6 +679,9 @@ function AddEngine({ view, onClose, onAdded }: { view: AiEnginesView; onClose: (
   const [apiKey, setApiKey] = useState('')
   const [error, setError] = useState<string | null>(null)
   const preset: AiEnginePreset | null = view.presets.find(p => p.id === presetId) ?? null
+  // A deleted Claude, GPT or Gemini, picked to bring back.
+  const deletedEngines = view.deletedEngines ?? []
+  const restoring = deletedEngines.find(d => d.id === presetId) ?? null
 
   const choose = (p: AiEnginePreset) => {
     setPresetId(p.id)
@@ -694,7 +693,7 @@ function AddEngine({ view, onClose, onAdded }: { view: AiEnginesView; onClose: (
   const close = onClose
 
   const add = useMutation({
-    mutationFn: () => platformApi.addAiEngine({
+    mutationFn: () => platformApi.addAiEngine(restoring ? { preset: restoring.id } : {
       preset: preset!.id,
       ...(label.trim() && { label: label.trim() }),
       ...(preset!.editableUrl && baseUrl.trim() && { baseUrl: baseUrl.trim() }),
@@ -710,6 +709,7 @@ function AddEngine({ view, onClose, onAdded }: { view: AiEnginesView; onClose: (
     onError: err => setError(describeApiError(err).message),
   })
   const submit = () => {
+    if (restoring) { add.mutate(); return }
     if (!preset) return
     if (preset.id === 'custom' && !label.trim()) { setError(t('page.admin_panel.engines.add_err_name')); return }
     if (preset.editableUrl && !baseUrl.trim()) { setError(t('page.admin_panel.engines.add_err_url')); return }
@@ -730,6 +730,24 @@ function AddEngine({ view, onClose, onAdded }: { view: AiEnginesView; onClose: (
       </div>
 
       <div className="mt-3 grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }} role="radiogroup" aria-label={t('page.admin_panel.engines.add_engine')}>
+        {deletedEngines.map(d => {
+          const on = d.id === presetId
+          return (
+            <button
+              key={d.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => { setPresetId(d.id); setError(null) }}
+              className="rounded-md px-3 py-2 text-left hover:bg-slate-50"
+              style={{ border: `${on ? 2 : 1}px solid ${on ? PLATFORM_ACCENT.primary : '#E2E8F0'}`, backgroundColor: on ? PLATFORM_ACCENT.bgTint : undefined }}
+              data-add-engine-restore={d.id}
+            >
+              <span className="block text-[13px] font-semibold text-slate-900">{d.label}</span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">{t('page.admin_panel.engines.restore_note')}</span>
+            </button>
+          )
+        })}
         {view.presets.map(p => {
           const on = p.id === presetId
           return (
@@ -749,6 +767,23 @@ function AddEngine({ view, onClose, onAdded }: { view: AiEnginesView; onClose: (
           )
         })}
       </div>
+
+      {restoring && (
+        <div className="mt-4 grid gap-3" data-add-engine-form={restoring.id}>
+          <p className="text-[12px] text-slate-600">{t('page.admin_panel.engines.restore_intro', { engine: restoring.label })}</p>
+          {error && <p className="text-[12px] text-red-600" role="alert" data-add-engine-error>{error}</p>}
+          <div>
+            <button
+              type="button"
+              onClick={submit}
+              disabled={add.isPending}
+              className="h-9 rounded-md px-4 text-[13px] font-semibold text-white disabled:cursor-wait disabled:opacity-60"
+              style={{ backgroundColor: PLATFORM_ACCENT.primary }}
+              data-add-engine-submit
+            >{add.isPending ? t('page.admin_panel.engines.adding') : t('page.admin_panel.engines.restore_submit')}</button>
+          </div>
+        </div>
+      )}
 
       {preset && (
         <div className="mt-4 grid gap-3" data-add-engine-form={preset.id}>
@@ -797,9 +832,8 @@ function AddEngine({ view, onClose, onAdded }: { view: AiEnginesView; onClose: (
               className="mt-1 h-8 w-full max-w-md rounded-md border border-slate-300 bg-white px-2 font-mono text-[12px] outline-none focus:border-blue-500"
               data-add-engine-key
             />
-            <span className="mt-1 block font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_where', { where: preset.keyUrl })}</span>
+            {preset.keyUrl && <span className="mt-1 block font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_where', { where: preset.keyUrl })}</span>}
           </label>
-          <p className="text-[11px] text-slate-600" data-add-engine-text-only>{t('page.admin_panel.engines.add_text_only')}</p>
           {error && <p className="text-[12px] text-red-600" role="alert" data-add-engine-error>{error}</p>}
           <div>
             <button

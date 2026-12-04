@@ -30,7 +30,7 @@
 import { providerAccountProblem } from './provider-account-problem.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { projectTenantId } from '../ai-engine-settings.js'
-import { messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
+import { failoverEngines, messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
 import { extractMissingItems } from './missing-items.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind, type SourceRole } from './source-files.js'
 import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type PlannedSection } from './build-plan.js'
@@ -551,9 +551,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // The engine of the company's default model (Admin Panel -> AI engine) and its key: the company's own, else the
   // platform's. Claude's key comes from resolveAnthropicKey, as before.
   const tenantId = await projectTenantId(prisma, job.data.projectId)
-  const draftEngine = await resolveDraftEngine(prisma, tenantId)
+  // `let`: when this engine fails mid-draft, the next engine with a key takes over (takeOver, below).
+  let draftEngine = await resolveDraftEngine(prisma, tenantId)
   // Truthy when the engine can be called. A self-hosted engine may need no key: KEYLESS stands in for it.
-  const apiKey = draftEngine.kind === 'anthropic'
+  let apiKey = draftEngine.kind === 'anthropic'
     ? await resolveAnthropicKey(prisma, tenantId)
     : draftEngine.configured ? (draftEngine.key || KEYLESS) : ''
 
@@ -619,7 +620,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   }
 
   // --- The drafting model: the company's default model, on its engine (Admin Panel -> AI engine) → env → hardcode ----
-  const resolvedModel = draftEngine.model
+  let resolvedModel = draftEngine.model
 
   // Cost tracker (migration 117). Records every Claude call from this draft
   // (section drafts + fact-sheet extraction) into ai_call_records so the DB
@@ -911,6 +912,42 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       })
   }
 
+  // --- When the drafting engine fails, the next one takes over -------------
+  // The engines of the AI engine page in its order (Claude, GPT, Gemini, then the added ones), each with its own
+  // default model; the saved default stays. The switch holds for the rest of this draft: the failed call is retried on
+  // the new engine, with the sources rebuilt for it (an added engine reads their text). False when no engine is left.
+  const triedEngines = new Set<string>([draftEngine.id])
+  const takeOver = async (err: unknown): Promise<boolean> => {
+    if (abortController.signal.aborted || !apiKey) return false
+    const reason = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 200)
+    for (const next of await failoverEngines(prisma, tenantId, triedEngines)) {
+      triedEngines.add(next.id)
+      let blocks: SourceBlocks
+      try {
+        blocks = await buildSourceBlocks(
+          sourcePdfs.map(p => ({ ...p, example: isExample(p.role) })),
+          next.model,
+          { cacheTtl: '1h', pdfInput: next.readsPdf, contextTokens: next.contextTokens },
+        )
+      } catch (e) {
+        if (!(e instanceof SourcesTooLongError)) throw e
+        await steps.emit('warning', `${next.label} can't take over: ${e.message}`, { details: { failover: { skipped: next.id } } })
+        continue
+      }
+      const from = draftEngine
+      draftEngine = next
+      resolvedModel = next.model
+      apiKey = next.key || KEYLESS
+      sourceBlocks = blocks
+      log.warn({ documentId, from: from.id, to: next.id, model: next.model, err: reason }, 'ai_initial_draft: engine failed — the next engine takes over')
+      await steps.emit('warning', `${from.label} failed (${reason}). ${next.label} takes over for the rest of this draft (${next.model}).`, {
+        details: { failover: { from: from.id, to: next.id, model: next.model, error: reason } },
+      })
+      return true
+    }
+    return false
+  }
+
   // --- AI cost limit (set by the PM at New Document) --------------------------
   // Before each AI call: would what has been spent plus a call like the last one pass the limit? Then pause.
   const costGuard = await loadCostGuard(prisma, documentId)
@@ -954,6 +991,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         await pauseForCost(0)
         return { documentId, sectionsTotal: sections.length, drafted: 0, skipped: 0, errored: [] }
       }
+      for (;;) {
       const factCallStartMs = Date.now()
       let factCallRecorded = false
       try {
@@ -972,6 +1010,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
             failed: factSheet.facts.filter(f => f.status === 'failed_check').map(f => ({ fact: f.label, reason: f.reason })),
           },
         })
+        break
       } catch (err) {
         if (!factCallRecorded && !alreadyRecorded(err)) {
           await recordAiCall(prisma, log, {
@@ -983,9 +1022,13 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           await steps.emit('job_cancelled', 'Writer stopped the draft while the study fact sheet was being made.', {})
           return { documentId, sectionsTotal: sections.length, drafted: 0, skipped: 0, errored: [] }
         }
+        // The engine failed (it did not just answer badly): the next one takes over and makes the fact sheet.
+        if (!factCallRecorded && !alreadyRecorded(err) && await takeOver(err)) continue
         const message = err instanceof Error ? err.message : String(err)
         log.warn({ documentId, err: message }, 'ai_initial_draft: fact sheet failed — drafting without it')
         await steps.emit('warning', `The study fact sheet could not be made (${message.slice(0, 200)}). Sections are drafted from the sources without it.`, { details: { err: message } })
+        break
+      }
       }
     }
   }
@@ -1050,7 +1093,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // Each section's current text, so a section can be given the earlier sections it depends on.
   const contentById = new Map(existing.map(e => [e.sectionId, e.contentHtml]))
   let lastStage: string | null = null
-  for (const [planIndex, item] of planned.entries()) {
+  sectionLoop: for (const [planIndex, item] of planned.entries()) {
     const sec = item.section
     if (targetSet && !targetSet.has(sec.id)) continue
     // The table of contents is always built by code from the headings once drafting ends (buildTableOfContents),
@@ -1146,6 +1189,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       await pauseForCost(report.drafted)
       return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
     }
+    // Retried on the next engine when this one fails (takeOver).
+    for (;;) {
     const sectionCallStartMs = Date.now()
     let sectionCallStarted = false
     let sectionCallRecorded = false
@@ -1279,6 +1324,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           sectionId: sec.id,
           details:   { ichStatus: nextStatus, outputChars: contentHtml.length, tbdCount: placeholderCount, model: engine === 'stub' ? 'stub' : resolvedModel },
         })
+      break
     } catch (err) {
       // The AI call itself failed or was stopped (not a later write): record it, with no tokens, like the gateway.
       if (sectionCallStarted && !sectionCallRecorded && apiKey && !alreadyRecorded(err)) {
@@ -1295,8 +1341,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         log.info({ documentId, sectionId: sec.id }, 'ai_initial_draft: section aborted mid-call by writer Stop')
         await steps.emit('job_cancelled',
           `§${sec.number} AI call was aborted mid-flight by writer Stop.`, { sectionId: sec.id })
-        break
+        break sectionLoop
       }
+      // The engine failed (not a later write, not an answer it gave): the next engine takes over and redrafts it.
+      if (sectionCallStarted && !sectionCallRecorded && !alreadyRecorded(err) && await takeOver(err)) continue
       const message = err instanceof Error ? err.message : String(err)
       log.error({ documentId, sectionId: sec.id, err: message }, 'ai_initial_draft: section failed')
       // Out of credit, or the key is refused: every later section would fail the same way. Stop here and say so.
@@ -1307,7 +1355,9 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           details:   { err: message, ...(accountIssue && { providerAccountProblem: true }) },
         })
       report.errored.push({ sectionId: sec.id, error: message })
-      if (accountIssue) { accountProblem = accountIssue; break }
+      if (accountIssue) { accountProblem = accountIssue; break sectionLoop }
+      break
+    }
     }
   }
 

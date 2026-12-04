@@ -46,8 +46,16 @@ async function build(opts: { role?: Role; tenantId?: string | null; creds?: Row[
   const app = Fastify()
   app.decorate('prisma', {
     // ai_engine_config_saved: (sql, action, tenantId); ai_connection_tested: (sql, action, provider, tenantId).
-    $queryRaw: vi.fn(async (_sql: unknown, action: string, a: string | null) => {
+    $queryRaw: vi.fn(async (_sql: unknown, action: string, a: string | null, b?: string | null) => {
       if (action === 'ai_engine_config_saved') return opts.saved && a === null ? [{ details: opts.saved }] : []
+      // Deleted built-in engines: (sql, 'ai_engine_added', 'ai_engine_removed', tenantId) — the latest audited of each.
+      if (action === 'ai_engine_added') {
+        const latest = new Map<string, string>()
+        for (const [e] of append.mock.calls as unknown as Array<[{ action: string; details: Record<string, unknown> }]>) {
+          if (e.details.builtIn === true && (e.details.tenantId ?? null) === (b ?? null)) latest.set(String(e.details.engine), e.action)
+        }
+        return [...latest].map(([engine, act]) => ({ engine, action: act }))
+      }
       const t = (opts.tests ?? []).find(x => x.provider === a)
       return t ? [{ timestamp: new Date('2026-12-02T05:00:00Z'), details: t.details }] : []
     }),
@@ -331,16 +339,66 @@ describe('DELETE /admin/ai-engines/:engine — remove an added engine', () => {
     expect(append).toHaveBeenCalledWith(expect.objectContaining({ action: 'ai_engine_removed', entityId: 'ai-mistral-ai', details: expect.objectContaining({ tenantId: 't-acme' }) }))
   })
 
-  it('not while it holds the default or the fallback model; never a built-in engine, nor the platform’s from a company', async () => {
+  it('not while it holds the default model; not the platform’s from a company — the old fallback no longer blocks it', async () => {
     const { app } = await setup({
       tenantId: 't-acme', creds: [ACME_MISTRAL, PLATFORM_OLLAMA],
       saved: { default: 'claude-sonnet-4-6', fallback: 'ai-mistral-ai::mistral-small-latest', perModuleOverrideEnabled: true },
     })
-    const inUse = await app.inject({ method: 'DELETE', url: '/admin/ai-engines/ai-mistral-ai' })
-    expect(inUse.statusCode).toBe(409)
-    expect(inUse.json().message).toMatch(/default or the fallback/)
-    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/anthropic' })).statusCode).toBe(400)
+    // A fallback saved before there was failover does not hold an engine.
+    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/ai-mistral-ai' })).statusCode).toBe(204)
+    // Claude holds the default: make another engine the default first.
+    const def = await app.inject({ method: 'DELETE', url: '/admin/ai-engines/anthropic' })
+    expect(def.statusCode).toBe(409)
+    expect(def.json().message).toMatch(/default model\. Make another engine the default/)
     expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/ai-our-llama' })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/mistral' })).statusCode).toBe(404)
+  })
+})
+
+describe('Delete Claude, GPT or Gemini — and bring it back with Add engine', () => {
+  const ACME_GPT: Row & { id: string } = { ...ACME_OPENAI, id: 'cred-acme-gpt' }
+  const PLATFORM_GPT: Row & { id: string } = { apiId: 'openai', tenantId: null, apiKey: 'sk-PLATFORM-GPT-1111', updatedAt: new Date('2026-11-01T00:00:00Z'), id: 'cred-platform-gpt' }
+
+  it('a company deletes GPT: off its list, its own key erased (never the platform’s), audited; Add engine brings it back', async () => {
+    const { app, append, creds } = await setup({ tenantId: 't-acme', creds: [PLATFORM_GPT, ACME_GPT] })
+    const before = (await app.inject({ method: 'GET', url: '/admin/ai-engines' })).json()
+    expect(before.engines.find((e: { id: string }) => e.id === 'openai')).toMatchObject({ removable: true })
+    expect(before.deletedEngines).toEqual([])
+
+    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/openai' })).statusCode).toBe(204)
+    expect(creds.map(c => (c as { id?: string }).id)).toEqual(['cred-platform-gpt'])
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'ai_engine_removed', entityId: 'openai',
+      details: { engine: 'openai', label: 'OpenAI (GPT)', builtIn: true, keyErased: true, tenantId: 't-acme' },
+    }))
+    const after = (await app.inject({ method: 'GET', url: '/admin/ai-engines' })).json()
+    expect(after.engines.map((e: { id: string }) => e.id)).toEqual(['anthropic', 'gemini'])
+    expect(after.deletedEngines).toEqual([{ id: 'openai', label: 'OpenAI (GPT)' }])
+    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/openai' })).statusCode).toBe(404)
+
+    const back = await app.inject({ method: 'POST', url: '/admin/ai-engines', payload: { preset: 'openai' } })
+    expect(back.statusCode).toBe(201)
+    expect(back.json()).toEqual({ id: 'openai', label: 'OpenAI (GPT)' })
+    expect(append).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'ai_engine_added', details: expect.objectContaining({ engine: 'openai', builtIn: true, tenantId: 't-acme' }) }))
+    const restored = (await app.inject({ method: 'GET', url: '/admin/ai-engines' })).json()
+    expect(restored.engines.map((e: { id: string }) => e.id)).toEqual(['anthropic', 'openai', 'gemini'])
+    expect(restored.deletedEngines).toEqual([])
+    // Back without a key of its own: the platform key is used again.
+    expect(restored.engines[1].key).toMatchObject({ hasKey: true, source: 'platform' })
+    // Already on the list: nothing to bring back.
+    expect((await app.inject({ method: 'POST', url: '/admin/ai-engines', payload: { preset: 'openai' } })).statusCode).toBe(409)
+  })
+
+  it('another company’s deletion and the platform’s do not touch this company’s list', async () => {
+    const { app } = await setup({ tenantId: null, creds: [PLATFORM_GPT] })
+    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/gemini' })).statusCode).toBe(204)
+    expect((await app.inject({ method: 'GET', url: '/admin/ai-engines' })).json().deletedEngines).toEqual([{ id: 'gemini', label: 'Google (Gemini)' }])
+    // The fake's audit log is per app, so check the query is scoped: a company sees only its own deletions.
+    const { deletedBuiltInEngines } = await import('./ai-engines-routes.js')
+    const prisma = { $queryRaw: vi.fn(async () => [{ engine: 'gemini', action: 'ai_engine_removed' }, { engine: 'openai', action: 'ai_engine_added' }, { engine: 'nope', action: 'ai_engine_removed' }]) }
+    expect([...await deletedBuiltInEngines(prisma as never, 't-acme')]).toEqual(['gemini'])
+    expect(prisma.$queryRaw.mock.calls[0]).toContain('t-acme')
+    expect([...await deletedBuiltInEngines({ $queryRaw: async () => { throw new Error('boom') } } as never, null)]).toEqual([])
   })
 })
 

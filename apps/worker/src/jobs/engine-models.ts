@@ -21,3 +21,22 @@ export function engineOfModel(model: string): string | null {
 
 /** The model name the engine itself knows (without an added engine's prefix). */
 export const apiModelName = (model: string): string => (model.includes(MODEL_SEP) ? model.slice(model.indexOf(MODEL_SEP) + MODEL_SEP.length) : model)
+
+/** The built-in engines, in the order of the AI engine page, and the model each uses when none was picked. */
+export const BUILT_IN_DEFAULT_MODELS: ReadonlyArray<readonly [string, string]> = [
+  ['anthropic', 'claude-sonnet-4-6'],
+  ['openai', 'gpt-4.1'],
+  ['gemini', 'gemini-2.5-flash'],
+]
+
+/** An added engine's model when none was picked: its preset's default (none for a custom engine). Mirrors AI_ENGINE_PRESETS. */
+export const PRESET_DEFAULT_MODELS: Readonly<Record<string, string>> = {
+  mistral: 'mistral-large-latest',
+  deepseek: 'deepseek-chat',
+  xai: 'grok-4',
+  groq: 'llama-3.3-70b-versatile',
+  together: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+  fireworks: 'accounts/fireworks/models/llama-v3p3-70b-instruct',
+  openrouter: 'openai/gpt-4.1',
+  'self-hosted': 'llama3.3',
+}

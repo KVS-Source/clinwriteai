@@ -13,7 +13,7 @@
 
 import type { PrismaClient } from '@prisma/client'
 import { resolveDraftModel } from '../ai-engine-settings.js'
-import { apiModelName, engineOfModel } from './engine-models.js'
+import { apiModelName, BUILT_IN_DEFAULT_MODELS, engineOfModel, PRESET_DEFAULT_MODELS } from './engine-models.js'
 import { checkEngineUrl } from './engine-url.js'
 import { pageTexts } from './source-blocks.js'
 
@@ -55,7 +55,8 @@ function contextTokensOf(kind: EngineKind, model: string): number {
 
 interface CredRow { apiKey: string | null; baseUrl?: string | null; username?: string | null; notes?: string | null; tenantId?: string | null }
 interface CredLookup {
-  externalApiCredential: { findFirst(args: unknown): Promise<unknown> }
+  externalApiCredential: { findFirst(args: unknown): Promise<unknown>; findMany?(args: unknown): Promise<unknown> }
+  $queryRaw?: unknown
 }
 
 /** The company's row for an engine, else the platform's. */
@@ -99,17 +100,95 @@ export async function engineForModel(prisma: CredLookup, model: string, tenantId
   }
 }
 
+// --- When an engine fails, the next one takes over --------------------------------------------------------------
+// Mirrors apps/api/src/modules/platform/config/engine-failover.ts: the engines of the AI engine page in its order
+// (Claude, GPT, Gemini, then the added engines in the order added), deleted built-in engines left out, each with its
+// own default model. The saved default stays as it is.
+
+type Raw = <T>(strings: TemplateStringsArray, ...values: unknown[]) => Promise<T>
+
+async function savedEngineModels(prisma: { $queryRaw?: unknown }, tenantId: string | null): Promise<Record<string, string>> {
+  const raw = prisma.$queryRaw as Raw | undefined
+  if (!raw) return {}
+  const read = async (t: string | null) => (await raw<Array<{ details: Record<string, unknown> | null }>>`
+    SELECT details FROM audit_events
+    WHERE action = 'ai_engine_config_saved' AND (details->>'tenantId') IS NOT DISTINCT FROM ${t}::text
+    ORDER BY id DESC LIMIT 1
+  `)?.[0]?.details ?? null
+  try {
+    const d = (tenantId ? await read(tenantId) : null) ?? await read(null)
+    const m = d?.engineModels
+    if (!m || typeof m !== 'object') return {}
+    return Object.fromEntries(Object.entries(m as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string' && engineOfModel(e[1]) === e[0]))
+  } catch { return {} }
+}
+
+async function deletedBuiltIns(prisma: { $queryRaw?: unknown }, tenantId: string | null): Promise<Set<string>> {
+  const raw = prisma.$queryRaw as Raw | undefined
+  if (!raw) return new Set()
+  try {
+    const rows = await raw<Array<{ engine: string; action: string }>>`
+      SELECT DISTINCT ON (details->>'engine') details->>'engine' AS engine, action FROM audit_events
+      WHERE action IN ('ai_engine_added', 'ai_engine_removed') AND details->>'builtIn' = 'true'
+        AND (details->>'tenantId') IS NOT DISTINCT FROM ${tenantId}::text
+      ORDER BY details->>'engine', id DESC
+    `
+    return new Set((rows ?? []).filter(r => r.action === 'ai_engine_removed').map(r => r.engine))
+  } catch { return new Set() }
+}
+
+async function addedEngineRows(prisma: CredLookup, tenantId: string | null): Promise<Array<{ apiId: string; notes: string | null }>> {
+  if (!prisma.externalApiCredential.findMany) return []
+  try {
+    const rows = await prisma.externalApiCredential.findMany({
+      where: { apiId: { startsWith: 'ai-' }, OR: tenantId ? [{ tenantId }, { tenantId: null }] : [{ tenantId: null }] },
+      select: { apiId: true, notes: true, tenantId: true },
+      orderBy: { createdAt: 'asc' },
+    }) as Array<{ apiId: string; notes: string | null; tenantId: string | null }>
+    // In the order added; the company's row of an id hides the platform's.
+    const byId = new Map<string, { apiId: string; notes: string | null; tenantId: string | null }>()
+    for (const r of rows ?? []) { const cur = byId.get(r.apiId); if (!cur || (!cur.tenantId && r.tenantId)) byId.set(r.apiId, r) }
+    return [...byId.values()]
+  } catch { return [] }
+}
+
+/**
+ * The engines that take over when the drafting engine fails, in order: every engine on the company's list not in
+ * `skip` that can be called now, with its default model. Never throws.
+ */
+export async function failoverEngines(prisma: CredLookup, tenantId: string | null, skip: ReadonlySet<string>): Promise<DraftEngine[]> {
+  try {
+    const [models, deleted, added] = await Promise.all([savedEngineModels(prisma, tenantId), deletedBuiltIns(prisma, tenantId), addedEngineRows(prisma, tenantId)])
+    const candidates: string[] = [
+      ...BUILT_IN_DEFAULT_MODELS.filter(([id]) => !deleted.has(id)).map(([id, m]) => models[id] ?? m),
+      ...added.map(r => {
+        const preset = r.notes?.match(/^preset:([a-z0-9-]+)/)?.[1] ?? 'custom'
+        return models[r.apiId] ?? (PRESET_DEFAULT_MODELS[preset] ? `${r.apiId}::${PRESET_DEFAULT_MODELS[preset]}` : '')
+      }),
+    ]
+    const out: DraftEngine[] = []
+    for (const model of candidates) {
+      const id = model ? engineOfModel(model) : null
+      if (!id || skip.has(id)) continue
+      const e = await engineForModel(prisma, model, tenantId)
+      if (!e?.configured || await engineCallProblem(e)) continue
+      out.push(e)
+    }
+    return out
+  } catch { return [] }
+}
+
 /**
  * The engine this company's documents are drafted with: its default model's engine; when that engine has no key, the
- * fallback model's. Unconfigured (configured: false) when neither has one — the drafter then says "AI not configured".
+ * first engine that takes over (failoverEngines). Unconfigured (configured: false) when none can be called — the
+ * drafter then says "AI not configured".
  */
 export async function resolveDraftEngine(prisma: PrismaClient, tenantId: string | null): Promise<DraftEngine> {
-  const r = await resolveDraftModel(prisma, tenantId, { withFallback: true }) as string | { model: string; fallback: string | null }
-  const { model, fallback } = typeof r === 'string' ? { model: r, fallback: null } : r
+  const model = await resolveDraftModel(prisma, tenantId)
   const primary = await engineForModel(prisma, model, tenantId)
   if (primary?.configured) return primary
-  const second = fallback && fallback !== model ? await engineForModel(prisma, fallback, tenantId) : null
-  if (second?.configured) return second
+  const next = (await failoverEngines(prisma, tenantId, new Set(primary ? [primary.id] : [])))[0]
+  if (next) return next
   return primary ?? {
     id: 'anthropic', kind: 'anthropic', label: 'Anthropic (Claude)', key: '', baseUrl: null, addedBy: null, model,
     configured: false, readsPdf: true, contextTokens: contextTokensOf('anthropic', model),

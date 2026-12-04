@@ -212,16 +212,15 @@ export function draftingModel(settings: AiEngineSettings, env: NodeJS.ProcessEnv
 }
 
 /**
- * Validation for a Save: the default and fallback must be models of a known engine and differ, and each engine's
- * default model must belong to that engine.
+ * Validation for a Save: the default must be a model of a known engine, and each engine's default model must belong to
+ * that engine. There is no separate fallback model any more (engine-failover.ts): a fallback sent by an older client is
+ * ignored.
  */
 export function validateAiEngineSettings(
-  input: Omit<AiEngineSettings, 'engineModels' | 'enabledModels'> & { engineModels?: EngineModels; enabledModels?: EnabledModels },
+  input: Omit<AiEngineSettings, 'engineModels' | 'enabledModels' | 'fallback'> & { fallback?: string; engineModels?: EngineModels; enabledModels?: EnabledModels },
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   if (!isKnownModel(input.default, env))  return `"${input.default}" is not a model of a known AI engine.`
-  if (!isKnownModel(input.fallback, env)) return `"${input.fallback}" is not a model of a known AI engine.`
-  if (input.default === input.fallback) return 'The fallback engine must be different from the default engine.'
   for (const [engine, model] of Object.entries(input.engineModels ?? {})) {
     if (!isEngineId(engine)) return `"${engine}" is not a known AI engine.`
     if (!isKnownModel(model, env) || engineOfModel(model, env) !== engine) return `"${model}" is not a model of ${engineName(engine)}.`

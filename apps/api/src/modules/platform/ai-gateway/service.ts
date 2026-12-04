@@ -21,6 +21,7 @@ import { scrubPii } from './pii-scrub.js'
 import { createOpenAIClientFromEnv } from './openai-client.js'
 import { createGeminiClientFromEnv } from './gemini-client.js'
 import { engineCallProblem, isProviderId, llmClientForEngine, providerOf, resolveEngine, type EngineId } from '../config/ai-providers.js'
+import { failoverEngines } from '../config/engine-failover.js'
 
 /**
  * Image attachment for multimodal (vision) calls. Base64 encoded; the
@@ -152,7 +153,17 @@ export interface LlmClient {
     cacheable?: boolean
     /** TTL when caching is enabled. Omit for the provider's 5m default. */
     cacheTtl?: CacheTtl
-  }): Promise<{ responseText: string; inputTokens: number; outputTokens: number }>
+  }): Promise<LlmSendResult>
+}
+
+export interface LlmSendResult {
+  responseText: string
+  inputTokens:  number
+  outputTokens: number
+  /** The model that answered, when another engine took over from the one asked for (engine-failover.ts). */
+  model?:       string
+  /** The engines that failed before it answered, in order. */
+  failures?:    Array<{ model: string; message: string }>
 }
 
 // --- Stub client — deterministic, no network. Swap for the real Anthropic
@@ -211,7 +222,9 @@ class MultiProviderLlmClient implements LlmClient {
     const provider = providerOf(model)
     if (!provider) return stubAllowed()
     const engine = await resolveEngine(this.prisma, provider, tenantId)
-    return !!engine?.configured || !!this.envClient(provider) || stubAllowed()
+    if (engine?.configured || this.envClient(provider) || stubAllowed()) return true
+    // This engine has no key, but another can take over.
+    return (await failoverEngines(this.prisma, tenantId ?? null, new Set([provider]))).length > 0
   }
 
   // Sync check kept for legacy callers: optimistic for every known engine (the real answer comes at send time,
@@ -220,24 +233,41 @@ class MultiProviderLlmClient implements LlmClient {
     return !!providerOf(model) || stubAllowed()
   }
 
-  async send(args: Parameters<LlmClient['send']>[0]) {
+  async send(args: Parameters<LlmClient['send']>[0]): Promise<LlmSendResult> {
     const provider = providerOf(args.model)
+    let failed: unknown = null
     if (provider) {
       const engine = await resolveEngine(this.prisma, provider, args.tenantId)
-      if (engine?.configured) {
-        // An added engine's address is checked before every call (engine-url.ts).
-        const problem = await engineCallProblem(engine)
-        if (problem) throw new Error(problem)
-        return llmClientForEngine(engine, args.model).send(args)
+      const env = !engine?.configured && isProviderId(provider) ? this.envClient(provider) : null
+      if (engine?.configured || env) {
+        try {
+          if (engine?.configured) {
+            // An added engine's address is checked before every call (engine-url.ts).
+            const problem = await engineCallProblem(engine)
+            if (problem) throw new Error(problem)
+            return await llmClientForEngine(engine, args.model).send(args)
+          }
+          return await env!.send(args)
+        } catch (err) { failed = err }
       }
-      const env = isProviderId(provider) ? this.envClient(provider) : null
-      if (env) return env.send(args)
+      // It failed, or has no key: the next engine that can answer takes over, in the order of the AI engine page.
+      // The saved default stays as it is — the next call tries it first again.
+      const failures = failed ? [{ model: args.model, message: errorText(failed) }] : []
+      for (const step of await failoverEngines(this.prisma, args.tenantId ?? null, new Set([provider]))) {
+        try {
+          const r = await llmClientForEngine(step.engine, step.model).send({ ...args, model: step.model })
+          return { ...r, model: step.model, failures }
+        } catch (err) { failures.push({ model: step.model, message: errorText(err) }) }
+      }
+      if (failed) throw failed
     }
     // No engine key for this model. Only the explicit dev/CI flag may fall back to the stub.
     if (!stubAllowed()) throw new AiNotConfiguredError(args.model)
     return this.stub.send(args)
   }
 }
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 300)
 
 /**
  * Factory that returns a MultiProviderLlmClient capable of routing to
@@ -353,6 +383,9 @@ export class AiGatewayService {
     let inputTokens = 0
     let outputTokens = 0
     let errorCode: string | null = null
+    // The model that answered: another engine's when the asked-for one failed and the next took over.
+    let usedModel = args.model
+    let failures: NonNullable<LlmSendResult['failures']> = []
     try {
       const r = await this.llm.send({
         model: args.model,
@@ -365,6 +398,8 @@ export class AiGatewayService {
       responseText = r.responseText
       inputTokens = r.inputTokens
       outputTokens = r.outputTokens
+      if (r.model) usedModel = r.model
+      failures = r.failures ?? []
     } catch (err) {
       errorCode = 'provider_err'
       responseText = ''
@@ -377,7 +412,20 @@ export class AiGatewayService {
       // Always write the record — success or failure. Priced from the
       // active rate card (DB-backed); tagged with its version id so the
       // audit trail shows which rates applied to this row.
-      const cost = computeCostUsdWithCard(rateCard.rates, { model: args.model, inputTokens, outputTokens })
+      // Each engine that failed before another answered: its own failed record (no tokens), like any failed call.
+      for (const f of failures) {
+        await this.prisma.aiCallRecord.create({
+          data: {
+            tenantId: args.tenantId, projectId: args.projectId ?? null, actorId: args.actorId, module: args.module, intent: args.intent,
+            model: f.model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, contextTier: 'le200k',
+            entityType: null, entityId: null, costUsd: 0, latencyMs: 0, limitDecision, piiScrubbed: piiFound, errorCode: 'provider_err',
+            rateCardVersionId: rateCard.versionId, promptText: args.promptText ?? args.prompt, preCallSectionHtml: args.preCallSectionHtml ?? null,
+            documentId: args.documentId ?? null, sectionId: args.sectionId ?? null, documentVersionId: args.documentVersionId ?? null,
+            promptMeta: { ...((args.promptMeta ?? {}) as object), failover: { error: f.message, answeredBy: usedModel } } as object,
+          },
+        }).catch(() => undefined)        // a failed bookkeeping write never fails the answered call
+      }
+      const cost = computeCostUsdWithCard(rateCard.rates, { model: usedModel, inputTokens, outputTokens })
       // Migration 117: context tier (le200k vs gt200k) derived inline. The gateway
       // path currently doesn't use caching (AnthropicLlmClient has no cache_control),
       // so cacheWriteTokens / cacheReadTokens default to 0. entityType defaults to
@@ -392,7 +440,7 @@ export class AiGatewayService {
           actorId: args.actorId,
           module: args.module,
           intent: args.intent,
-          model: args.model,
+          model: usedModel,
           inputTokens,
           outputTokens,
           cachedTokens: 0,
@@ -422,10 +470,10 @@ export class AiGatewayService {
     const recordId = (this as unknown as { _lastRecordId: string })._lastRecordId
     return {
       responseText,
-      model: args.model,
+      model: usedModel,
       inputTokens,
       outputTokens,
-      costUsd: computeCostUsdWithCard(rateCard.rates, { model: args.model, inputTokens, outputTokens }),
+      costUsd: computeCostUsdWithCard(rateCard.rates, { model: usedModel, inputTokens, outputTokens }),
       limitDecision,
       piiScrubbed: piiFound,
       piiCategories: categories,

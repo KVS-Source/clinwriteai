@@ -28,28 +28,17 @@ async function savedSettings(prisma: PrismaClient, tenantId: string | null): Pro
 }
 
 /**
- * The model the company's documents are drafted with (its default model, any engine). With withFallback, also its
- * fallback model, for when the default engine has no key. Never throws: any lookup problem falls through to the
- * defaults.
+ * The model the company's documents are drafted with (its default model, any engine). When its engine fails, the next
+ * engine with a key takes over (engine-client.ts, failoverEngines) — there is no separate fallback model. Never
+ * throws: any lookup problem falls through to the defaults.
  */
-export async function resolveDraftModel(prisma: PrismaClient, tenantId: string | null | undefined): Promise<string>
-export async function resolveDraftModel(prisma: PrismaClient, tenantId: string | null | undefined, opts: { withFallback: true }): Promise<{ model: string; fallback: string | null }>
-export async function resolveDraftModel(
-  prisma: PrismaClient,
-  tenantId: string | null | undefined,
-  opts?: { withFallback: true },
-): Promise<string | { model: string; fallback: string | null }> {
+export async function resolveDraftModel(prisma: PrismaClient, tenantId: string | null | undefined): Promise<string> {
   let model: string | null = null
-  let fallback: string | null = null
   try {
     const d = (tenantId ? await savedSettings(prisma, tenantId) : null) ?? await savedSettings(prisma, null)
-    if (d) {
-      if (isEngineModel(d.default)) model = d.default.trim()
-      if (isEngineModel(d.fallback)) fallback = d.fallback.trim()
-    }
+    if (d && isEngineModel(d.default)) model = d.default.trim()
   } catch { /* fall through */ }
-  const chosen = model ?? (process.env.ANTHROPIC_DRAFT_MODEL?.trim() || DEFAULT_MODEL)
-  return opts?.withFallback ? { model: chosen, fallback } : chosen
+  return model ?? (process.env.ANTHROPIC_DRAFT_MODEL?.trim() || DEFAULT_MODEL)
 }
 
 /** The company (tenant) a project belongs to; null for a platform project or when it can't be read. */

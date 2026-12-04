@@ -5,8 +5,10 @@
 //                                             test; and the presets Add engine offers
 //   POST   /admin/ai-engines                — add an engine (a preset or a custom OpenAI-compatible one), audited
 //                                             (ai_engine_added)
-//   DELETE /admin/ai-engines/:engine         — remove an added engine (not while it holds the default or fallback),
-//                                             audited (ai_engine_removed)
+//   DELETE /admin/ai-engines/:engine         — delete an engine (not while it holds the default model), audited
+//                                             (ai_engine_removed). An added engine's row goes; Claude, GPT or Gemini
+//                                             is taken off the list for this company (or the platform) and its own
+//                                             key there is erased — Add engine brings it back (POST, preset = its id)
 //   POST   /admin/ai-engines/:engine/test    — send a tiny test prompt with the saved key, or with a key the IT
 //                                             admin has typed but not saved yet; audited (ai_connection_tested)
 //   GET    /admin/ai-engines/:engine/models  — the models this key can use, live from the engine; the built-in
@@ -27,15 +29,15 @@ import { requireAuth } from '../../../auth/rbac.js'
 import { runConnectionTest, type ConnectionResult } from './test-connection.js'
 import { draftingModel, engineOfModel, resolveAiEngineSettings } from './ai-engine-settings.js'
 import { checkEngineUrl } from './engine-url.js'
+import { AI_ENGINE_ADDED, AI_ENGINE_REMOVED, deletedBuiltInEngines, engineDefaultModel } from './engine-failover.js'
 import {
-  AI_ENGINE_PRESETS, AI_PROVIDERS, CUSTOM_PRESET, engineCallProblem, isAddedEngineId, isEngineId, listAddedEngines, listEngineModels,
+  AI_ENGINE_PRESETS, AI_PROVIDERS, isProviderId, CUSTOM_PRESET, engineCallProblem, isEngineId, listAddedEngines, listEngineModels,
   llmClientForEngine, MAX_MODEL_ID, presetInfo, providerInfo, qualifyModel, resolveEngine,
   type AddedEngineId, type AiModelOption, type EngineId, type ResolvedEngine,
 } from './ai-providers.js'
 
 export const AI_TEST_ACTION = 'ai_connection_tested'
-export const AI_ENGINE_ADDED = 'ai_engine_added'
-export const AI_ENGINE_REMOVED = 'ai_engine_removed'
+export { AI_ENGINE_ADDED, AI_ENGINE_REMOVED, deletedBuiltInEngines }
 /** Added engines per company (and on the platform). */
 export const MAX_ADDED_ENGINES = 20
 
@@ -58,12 +60,6 @@ const scrub = (msg: string, key: string) => (key ? msg.split(key).join('***') : 
 const addedCatalog = (e: ResolvedEngine): AiModelOption[] =>
   (presetInfo(e.preset)?.models ?? []).map(m => ({ id: qualifyModel(e.id as AddedEngineId, m.id), label: m.label }))
 const catalogOf = (e: ResolvedEngine): AiModelOption[] => (e.kind === 'openai_compatible' ? addedCatalog(e) : providerInfo(e.kind).models)
-/** The model an engine uses when none was picked: the preset's default; '' for a custom engine (the admin types one). */
-function engineDefaultModel(e: ResolvedEngine): string {
-  if (e.kind !== 'openai_compatible') return providerInfo(e.kind).defaultModel
-  const m = presetInfo(e.preset)?.defaultModel
-  return m ? qualifyModel(e.id as AddedEngineId, m) : ''
-}
 
 /** 'ai-' + a short name from the label, unique among the ids given. */
 export function newEngineId(label: string, taken: ReadonlySet<string>): AddedEngineId {
@@ -139,11 +135,32 @@ export const aiEnginesRoutes: FastifyPluginAsync = async (app) => {
     } catch { return null }               // an unreadable audit row must not break the Admin Panel
   }
 
+  // Each engine's last AI call, when it failed (and so the next engine took over): from ai_call_records.
+  async function lastFailures(tenantId: string | null): Promise<Map<string, string>> {
+    const out = new Map<string, string>()
+    try {
+      const rows = await app.prisma.aiCallRecord.findMany({
+        where: { tenantId, errorCode: { not: 'cancelled' } }, orderBy: { createdAt: 'desc' }, take: 500,
+        select: { model: true, errorCode: true, createdAt: true },
+      })
+      const seen = new Set<string>()
+      for (const r of rows ?? []) {
+        const engine = engineOfModel(r.model)
+        if (!engine || seen.has(engine)) continue
+        seen.add(engine)
+        if (r.errorCode === 'provider_err') out.set(engine, r.createdAt.toISOString())
+      }
+    } catch { /* no records table (tests) or a DB error: no notice */ }
+    return out
+  }
+
   app.get('/admin/ai-engines', { preHandler: adminOnly }, async (request) => {
     const tenantId = request.user!.tenantId ?? null
+    const failedAt = await lastFailures(tenantId)
     const settings = await resolveAiEngineSettings(app.prisma, process.env, tenantId)
     const defaultEngine = engineOfModel(settings.default)
-    const builtIn = await Promise.all(AI_PROVIDERS.map(p => resolveEngine(app.prisma, p.id, tenantId)))
+    const deleted = await deletedBuiltInEngines(app.prisma, tenantId)
+    const builtIn = await Promise.all(AI_PROVIDERS.filter(p => !deleted.has(p.id)).map(p => resolveEngine(app.prisma, p.id, tenantId)))
     const all = [...builtIn.filter((e): e is ResolvedEngine => !!e), ...await listAddedEngines(app.prisma, tenantId)]
     const engines = await Promise.all(all.map(async e => {
       const preset = e.kind === 'openai_compatible' ? presetInfo(e.preset) : null
@@ -171,7 +188,11 @@ export const aiEnginesRoutes: FastifyPluginAsync = async (app) => {
         enabledModels: settings.enabledModels[e.id] ?? (defaultModel ? [defaultModel] : []),
         models:       catalogOf(e),
         isDefault:    defaultEngine === e.id,
+        // Claude, GPT and Gemini can be deleted (and brought back); an added engine only by whoever added it.
+        removable:    e.kind !== 'openai_compatible' || e.addedBy === (tenantId ? 'company' : 'platform'),
         lastTest:     await lastTest(e.id, tenantId),
+        // Its last AI call failed (the next engine with a key took over): when. Null when it last answered.
+        lastFailedAt: failedAt.get(e.id) ?? null,
         added: e.kind === 'openai_compatible'
           ? {
               preset:      e.preset ?? CUSTOM_PRESET,
@@ -190,6 +211,8 @@ export const aiEnginesRoutes: FastifyPluginAsync = async (app) => {
       // Documents are drafted with the default model, on any engine.
       draftingModel: draftingModel(settings),
       engines,
+      // Built-in engines deleted here; Add engine offers to bring them back.
+      deletedEngines: AI_PROVIDERS.filter(p => deleted.has(p.id)).map(p => ({ id: p.id, label: p.label })),
       presets: AI_ENGINE_PRESETS.map(p => ({
         id: p.id, label: p.label, baseUrl: p.baseUrl, keyUrl: p.keyUrl, keyPlaceholder: p.keyPlaceholder,
         keyOptional: !!p.keyOptional, editableUrl: !!p.editableUrl, defaultModel: p.defaultModel, models: p.models, note: p.note ?? null,
@@ -200,6 +223,20 @@ export const aiEnginesRoutes: FastifyPluginAsync = async (app) => {
   app.post('/admin/ai-engines', { preHandler: adminOnly }, async (request, reply) => {
     const body = addSchema.safeParse(request.body ?? {})
     if (!body.success) return reply.code(400).send({ error: 'validation', issues: body.error.issues })
+    // Bringing back a deleted Claude, GPT or Gemini: back on the list; its key is set on its card.
+    if (isProviderId(body.data.preset)) {
+      const tenantId = request.user!.tenantId ?? null
+      const id = body.data.preset
+      if (!(await deletedBuiltInEngines(app.prisma, tenantId)).has(id)) {
+        return reply.code(409).send({ error: 'engine_exists', message: `${providerInfo(id).label} is already on the list.` })
+      }
+      await app.audit.append({
+        timestamp: new Date().toISOString(), actorId: request.user!.id, action: AI_ENGINE_ADDED, entityType: 'ai_engine', entityId: id,
+        details: { engine: id, label: providerInfo(id).label, builtIn: true, ...(tenantId && { tenantId }) },
+        ipAddress: request.ip ?? null,
+      })
+      return reply.code(201).send({ id, label: providerInfo(id).label })
+    }
     const preset = presetInfo(body.data.preset)
     if (!preset) return reply.code(400).send({ error: 'validation', message: `"${body.data.preset}" is not an engine ClinWriteAI offers.` })
     const tenantId = request.user!.tenantId ?? null
@@ -240,23 +277,26 @@ export const aiEnginesRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete('/admin/ai-engines/:engine', { preHandler: adminOnly }, async (request, reply) => {
     const { engine } = request.params as { engine: string }
-    if (!isAddedEngineId(engine)) return reply.code(400).send({ error: 'validation', message: 'Only an added engine can be removed.' })
+    if (!isEngineId(engine)) return reply.code(404).send({ error: 'unknown_engine' })
     const tenantId = request.user!.tenantId ?? null
+    const builtIn = isProviderId(engine)
+    if (builtIn && (await deletedBuiltInEngines(app.prisma, tenantId)).has(engine)) return reply.code(404).send({ error: 'unknown_engine' })
+    // An added engine: its row here (a company can't delete the platform's). Claude, GPT, Gemini: the key set here, if any.
     const row = await app.prisma.externalApiCredential.findFirst({ where: { apiId: engine, tenantId }, select: { id: true, username: true } })
-    if (!row) return reply.code(404).send({ error: 'unknown_engine' })
+    if (!builtIn && !row) return reply.code(404).send({ error: 'unknown_engine' })
+    const label = builtIn ? providerInfo(engine).label : (row!.username || engine)
     const settings = await resolveAiEngineSettings(app.prisma, process.env, tenantId)
-    const label = row.username || engine
-    if (engineOfModel(settings.default) === engine || engineOfModel(settings.fallback) === engine) {
-      return reply.code(409).send({ error: 'engine_in_use', message: `${label} holds the default or the fallback model. Choose another engine for them and save first.` })
+    if (engineOfModel(settings.default) === engine) {
+      return reply.code(409).send({ error: 'engine_in_use', message: `${label} holds the default model. Make another engine the default and save first.` })
     }
-    await app.prisma.externalApiCredential.delete({ where: { id: row.id } })
+    if (row) await app.prisma.externalApiCredential.delete({ where: { id: row.id } })
     await app.audit.append({
       timestamp:  new Date().toISOString(),
       actorId:    request.user!.id,
       action:     AI_ENGINE_REMOVED,
       entityType: 'ai_engine',
       entityId:   engine,
-      details:    { engine, label, ...(tenantId && { tenantId }) },
+      details:    { engine, label, ...(builtIn && { builtIn: true, keyErased: !!row }), ...(tenantId && { tenantId }) },
       ipAddress:  request.ip ?? null,
     })
     return reply.code(204).send()

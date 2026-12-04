@@ -50,6 +50,9 @@ export interface SignatureChain {
     userId: string; name: string; meaning: 'authored' | 'reviewed' | 'approved'
     returnedAt?: string | null; returnNote?: string | null
   }>
+  /** as_work_finishes, while running: people added after their own step had passed this round (an Author once the
+   *  document is in review, a Reviewer once it awaits signature). They sign from the next round, not this one. */
+  nextRoundSigners?: Array<{ userId: string; name: string; meaning: 'authored' | 'reviewed' }>
 }
 
 /** A running chain that signs as each person's work finishes, or undefined. */

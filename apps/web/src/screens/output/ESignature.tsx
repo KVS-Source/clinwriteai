@@ -180,8 +180,11 @@ function KVRow({ label, value, mono }: { label: string; value: string; mono?: bo
 
 // --- Signer row ---
 
-function SignerRow({ record, state, isSelected, onSelect, grouped, notYet, crmRef }: {
+function SignerRow({ record, state, isSelected, onSelect, grouped, notYet, crmRef, hideStep }: {
   record: ChainRecord; state: RowState; isSelected: boolean; onSelect: () => void; grouped?: boolean
+  /** Signed as work finishes there is no signing order, and unsigned rows are numbered after the signed ones (so a
+   *  number can change as people sign): no step number, the role groups say who signs. */
+  hideStep?: boolean
   /** Signed as work finishes: an Approver whose turn hasn't come (the document isn't awaiting signature yet). */
   notYet?: boolean
   /** An Approver held up by this open CRM meeting (the document awaits signature, the meeting isn't closed). */
@@ -214,9 +217,11 @@ function SignerRow({ record, state, isSelected, onSelect, grouped, notYet, crmRe
       className="flex items-center gap-3 rounded-lg p-3.5 text-left transition-colors"
       style={baseStyle}
     >
-      <div className="flex h-8 w-8 flex-none items-center justify-center rounded-md font-mono text-[13px] font-bold" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>
-        {record.step}
-      </div>
+      {!hideStep && (
+        <div className="flex h-8 w-8 flex-none items-center justify-center rounded-md font-mono text-[13px] font-bold" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>
+          {record.step}
+        </div>
+      )}
       <Avatar initials={initialsOf(record.signerName)} size={28} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">
@@ -822,7 +827,7 @@ export function ESignature() {
                       <span className="font-semibold">{r.signerName}</span>
                       {/* An Approver who returned the document reads "returned", as on their row below, not "awaiting". */}
                       <span className={`font-mono text-[10px] ${r.status === 'returned' ? 'font-semibold text-red-700' : 'text-amber-700'}`}>
-                        {t('page.e_signature.missing_meta', {
+                        {t(workflow ? 'page.e_signature.missing_meta_no_step' : 'page.e_signature.missing_meta', {
                           role: signerRoleLabel(r.signerRole), step: r.step,
                           state: r.status === 'returned' ? t('page.e_signature.missing_returned')
                             : r.status === 'queued' ? t('page.e_signature.missing_queued')
@@ -836,6 +841,23 @@ export function ESignature() {
                           {t('page.e_signature.your_turn')}
                         </span>
                       )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* People added after their own step had passed this round: they sign from the next round, so they have no
+                row above. Says so, instead of leaving them out without a word. */}
+            {workflow && chainActive && (chain.nextRoundSigners?.length ?? 0) > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-white px-4 py-3" data-next-round-signers>
+                <p className="text-[13px] font-semibold text-slate-900">{t('page.e_signature.next_round_title')}</p>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-slate-600">{t('page.e_signature.next_round_body')}</p>
+                <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-slate-700">
+                  {chain.nextRoundSigners!.map(p => (
+                    <li key={`${p.userId}:${p.meaning}`} className="flex items-center gap-1.5" data-next-round-signer={p.userId}>
+                      <span className="font-semibold">{p.name}</span>
+                      <span className="font-mono text-[10px] text-slate-500">· {signerRoleLabel(p.meaning === 'authored' ? 'Author' : 'Reviewer')}</span>
                     </li>
                   ))}
                 </ul>
@@ -862,6 +884,7 @@ export function ESignature() {
                     // An Approver signs only once every Author and Reviewer has: until then they aren't holding it up.
                     notYet={workflow && record.meaning === 'approved' && !approverMaySign}
                     crmRef={workflow && record.meaning === 'approved' && openCrm ? openCrm.meetingRef : undefined}
+                    hideStep={workflow}
                     isSelected={selectedIndex === i}
                     onSelect={() => { setSelectedIndex(i); signMut.reset() }}
                   />
@@ -917,7 +940,10 @@ export function ESignature() {
             <div className="flex h-12 flex-none items-center gap-2 border-b border-slate-200 px-4">
               <span style={{ color: '#2563EB' }}><LockIcon size={14} /></span>
               <h3 className="whitespace-nowrap text-sm font-bold">{panelTitle}</h3>
-              <span className="ml-1 whitespace-nowrap font-mono text-[10px] tracking-wider text-slate-500">{t('page.e_signature.step_of', { step: selected.step, total: totalCount })}</span>
+              {/* No signing order when signing as work finishes, so no "STEP x OF y" there. */}
+              {!workflow && (
+                <span className="ml-1 whitespace-nowrap font-mono text-[10px] tracking-wider text-slate-500">{t('page.e_signature.step_of', { step: selected.step, total: totalCount })}</span>
+              )}
               <div className="flex-1" />
               <button
                 type="button"

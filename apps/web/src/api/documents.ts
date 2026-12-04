@@ -299,7 +299,8 @@ export const documentsApi = {
   // Search-and-replace of a TBD placeholder: every section of the current version, one section
   // (`sectionId`), or one occurrence in it (`occurrence`, from 0). One tx, one audit entry.
   // `historyId`s undo it.
-  replaceTbd: (documentId: string, body: { find: string; replace: string; sectionId?: string; expected?: number }) =>
+  // `match: 'text'` is the Search tab's replace (visible text only, `caseSensitive` as chosen; `expected` = the total shown).
+  replaceTbd: (documentId: string, body: { find: string; replace: string; sectionId?: string; expected?: number; match?: 'placeholder' | 'text'; caseSensitive?: boolean }) =>
     api.post<{
       sectionsAffected: number
       totalOccurrences: number

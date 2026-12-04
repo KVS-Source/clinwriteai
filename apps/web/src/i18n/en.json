@@ -93,7 +93,9 @@
       "undoing": "Undoing…",
       "undone": "Replace undone.",
       "undo_failed": "Undo failed",
-      "dismiss_undo": "Hide undo"
+      "dismiss_undo": "Hide undo",
+      "replace_unavailable": "Replace isn’t available.",
+      "replace_authors_only": "Replace is available to the document’s authors only."
     },
     "sign_in": {
       "title": "Sign in to your account",

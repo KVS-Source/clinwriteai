@@ -122,7 +122,11 @@ TRUNCATE TABLE
   "reviewer_comments",
   "response_letter_versions",
   "congress_submissions",
-  "journal_profiles"
+  "journal_profiles",
+  -- Publisher profiles (migration 127, 2026-12-04). Cross-module but
+  -- authored primarily for Publications — wipe them with the rest of
+  -- the Module B content so QA + staging truly re-authors from scratch.
+  "publisher_profiles"
 RESTART IDENTITY CASCADE;
 
 -- Medical Writing (Module C) — content items + slides + MLR + claims
@@ -300,6 +304,7 @@ UNION ALL SELECT 'document_type_policies',   COUNT(*) FROM "document_type_polici
 UNION ALL SELECT 'publication_type_policies',COUNT(*) FROM "publication_type_policies"
 UNION ALL SELECT 'library_sections',         COUNT(*) FROM "library_sections"
 UNION ALL SELECT 'journal_profiles',         COUNT(*) FROM "journal_profiles"
+UNION ALL SELECT 'publisher_profiles',       COUNT(*) FROM "publisher_profiles"
 UNION ALL SELECT 'example_distillations',    COUNT(*) FROM "example_distillations"
 ORDER BY 1;
 

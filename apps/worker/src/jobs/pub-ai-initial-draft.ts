@@ -103,6 +103,40 @@ function stripCodeFence(text: string): string {
   return (m ? m[1]! : text).trim()
 }
 
+/** PublisherProfile → journalProfile-shape adapter (migration 127,
+ *  2026-12-04). The drafter's existing renderJournalBlock takes one NL
+ *  blob + a wordCountCaps map, so we flatten the PublisherProfile's
+ *  per-section formatRules into that blob. The `whole_doc` key wins when
+ *  present (document-wide rules); the per-section entries append under
+ *  "per-section:". Citation style surfaces as one concrete rule. */
+export function adaptPublisherProfileToJournalProfile(profile: {
+  name:          string
+  formatRules:   unknown
+  wordCountCaps: unknown
+  citationStyle: string | null
+}): { name: string; formatRules: string; wordCountCaps: unknown } {
+  const rules = (profile.formatRules && typeof profile.formatRules === 'object' && !Array.isArray(profile.formatRules))
+    ? profile.formatRules as Record<string, string>
+    : {}
+  const parts: string[] = []
+  const whole = rules.whole_doc ?? rules.wholeDoc
+  if (whole && typeof whole === 'string' && whole.trim()) parts.push(whole.trim())
+  const perSection = Object.entries(rules).filter(([k]) => k !== 'whole_doc' && k !== 'wholeDoc')
+  if (perSection.length > 0) {
+    const bullets = perSection
+      .filter(([, v]) => typeof v === 'string' && v.trim().length > 0)
+      .map(([k, v]) => `  - ${k}: ${(v as string).trim().replace(/\s+/g, ' ')}`)
+    if (bullets.length > 0) parts.push(`Per-section rules:\n${bullets.join('\n')}`)
+  }
+  if (profile.citationStyle) parts.push(`Citation style: ${profile.citationStyle}.`)
+  const formatRules = parts.join('\n')
+  return {
+    name:          profile.name,
+    formatRules,
+    wordCountCaps: profile.wordCountCaps,
+  }
+}
+
 /** Section-aware journal block — surfaces the word cap for the current
  *  section only + the house format rules. Matches section titles loosely
  *  (contains-ignore-case) so 'Abstract'/'Structured Abstract' both pick
@@ -472,15 +506,36 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
   // Journal house-style profile (migration 120, 2026-12-04). Resolved
   // by case-insensitive name match on Publication.journal. One lookup
   // per job; result is passed into every per-section draftSection call.
+  //
+  // Lookup order (migration 127 overlay, 2026-12-04):
+  //   1. PublisherProfile (moduleKey='B', status='approved', name ILIKE)
+  //      — the cross-module overlay with distilled per-section rules.
+  //   2. JournalProfile — legacy single-blob fallback. Kept so pre-127
+  //      seed rows keep working.
+  // Only one is used; PublisherProfile wins when it matches.
   let journalProfile: { name: string; formatRules: string; wordCountCaps: unknown } | null = null
   if (pub.journal && pub.journal.trim().length > 0) {
-    const row = await prisma.journalProfile.findFirst({
-      where:  { name: { equals: pub.journal.trim(), mode: 'insensitive' } },
-      select: { name: true, formatRules: true, wordCountCaps: true },
+    const pubProfile = await prisma.publisherProfile.findFirst({
+      where: {
+        moduleKey: 'B',
+        status:    'approved',
+        name:      { equals: pub.journal.trim(), mode: 'insensitive' },
+      },
+      orderBy: { version: 'desc' },
+      select: { name: true, formatRules: true, wordCountCaps: true, citationStyle: true },
     }).catch(() => null)
-    if (row) {
-      journalProfile = row as unknown as { name: string; formatRules: string; wordCountCaps: unknown }
-      log.info({ publicationId, journal: row.name }, 'pub_ai_initial_draft: journal profile matched')
+    if (pubProfile) {
+      journalProfile = adaptPublisherProfileToJournalProfile(pubProfile)
+      log.info({ publicationId, journal: pubProfile.name, source: 'PublisherProfile' }, 'pub_ai_initial_draft: publisher profile matched')
+    } else {
+      const row = await prisma.journalProfile.findFirst({
+        where:  { name: { equals: pub.journal.trim(), mode: 'insensitive' } },
+        select: { name: true, formatRules: true, wordCountCaps: true },
+      }).catch(() => null)
+      if (row) {
+        journalProfile = row as unknown as { name: string; formatRules: string; wordCountCaps: unknown }
+        log.info({ publicationId, journal: row.name, source: 'JournalProfile' }, 'pub_ai_initial_draft: journal profile matched')
+      }
     }
   }
 

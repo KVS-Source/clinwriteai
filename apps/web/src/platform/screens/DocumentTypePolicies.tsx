@@ -34,8 +34,6 @@ import {
   type AiPromptRecord,
   type BestPracticeRecord,
   type PolicyRequirements,
-  type UnifiedPolicy,
-  type ModuleKey,
   DEFAULT_POLICY_REQUIREMENTS,
 } from '../api/platformApi'
 import { documentsApi, type DocumentTemplate } from '../../api/documents'
@@ -125,8 +123,6 @@ export function DocumentTypePolicies() {
           asset happen in its own tab.
         </p>
       </MasterLibraryHeading>
-
-      <AllModulesPoliciesOverview />
 
       <AiReadinessBanner
         readiness={readiness}
@@ -1074,138 +1070,3 @@ function DigestPreview({ digest }: { digest: BestPracticeDigest }) {
 // BP removed from the admin UI — functions retained as read-only legacy for a potential future re-introduction.
 void ChipBp; void BpSection;
 
-// ---- All-modules policy overview (migration 126, 2026-12-04) ----------
-//
-// One cross-module table of every policy from the unified `/policies`
-// endpoint. The CW editor panel below stays the full-featured surface
-// for Module A rows; this overview is read-only and gives one-screen
-// visibility across all five modules. Full cross-module editing lands
-// in a follow-up session when the drafter rewiring (reads flipping
-// from legacy per-module tables to prisma.policy) completes.
-
-const MODULE_LABELS: Readonly<Record<ModuleKey, string>> = {
-  A: 'Clinical Writing',
-  B: 'Scientific Writing',
-  C: 'Medical Writing',
-  D: 'Regulatory Writing',
-  E: 'Ideation & Publishing',
-}
-
-function AllModulesPoliciesOverview() {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['policies-unified', 'all'],
-    queryFn:  () => platformApi.listUnifiedPolicies(),
-  })
-  const policies = data?.policies ?? []
-  const [moduleFilter, setModuleFilter] = useState<ModuleKey | 'all'>('all')
-
-  const filtered = useMemo(() => {
-    if (moduleFilter === 'all') return policies
-    return policies.filter(p => p.moduleKey === moduleFilter)
-  }, [policies, moduleFilter])
-
-  const counts = useMemo(() => {
-    const out: Record<ModuleKey | 'all', number> = { all: policies.length, A: 0, B: 0, C: 0, D: 0, E: 0 }
-    for (const p of policies) out[p.moduleKey] += 1
-    return out
-  }, [policies])
-
-  // Compact per-row summary of moduleSpecific — one line, module-shaped.
-  const moduleHint = (p: UnifiedPolicy): string => {
-    const m = p.moduleSpecific ?? {}
-    switch (p.moduleKey) {
-      case 'A': {
-        const frameworks = Array.isArray((m as { ichFrameworkNames?: unknown }).ichFrameworkNames)
-          ? ((m as { ichFrameworkNames: unknown[] }).ichFrameworkNames).join(', ')
-          : null
-        return frameworks ? `ICH: ${frameworks}` : '—'
-      }
-      case 'B': {
-        const keys = Array.isArray((m as { guidelineKeys?: unknown }).guidelineKeys)
-          ? ((m as { guidelineKeys: unknown[] }).guidelineKeys).join(', ')
-          : null
-        return keys ? `Guidelines: ${keys}` : '—'
-      }
-      case 'C': return (m as { complianceTrack?: string }).complianceTrack ? `Track: ${(m as { complianceTrack: string }).complianceTrack}` : '—'
-      case 'D': return (m as { regulatoryTrack?: string }).regulatoryTrack ? `Track: ${(m as { regulatoryTrack: string }).regulatoryTrack}` : '—'
-      case 'E': return (m as { channelHint?: string }).channelHint ? `Channel: ${(m as { channelHint: string }).channelHint}` : '—'
-    }
-  }
-
-  return (
-    <section className="rounded-lg border border-slate-200 bg-white" data-section="all-modules-policies-overview">
-      <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-[14px] font-semibold text-slate-900">All modules overview</h2>
-            <p className="mt-0.5 text-[12px] text-slate-500">
-              Every policy across the five modules via the unified <code className="font-mono text-[11px]">/policies</code> endpoint.
-              The Clinical editor panel below stays the full-featured screen for Module A; B/C/D/E rows are read-only here while
-              their editors are being consolidated.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1 text-[11px]" role="radiogroup" aria-label="Filter by module">
-            {(['all', 'A', 'B', 'C', 'D', 'E'] as const).map(key => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setModuleFilter(key)}
-                className={`rounded-md border px-2.5 py-1 font-semibold transition ${
-                  moduleFilter === key
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-                data-module-filter={key}
-                aria-pressed={moduleFilter === key}
-              >
-                {key === 'all' ? 'All' : MODULE_LABELS[key]} <span className="font-mono text-[10px] opacity-70">({counts[key]})</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      {error && (
-        <p className="m-3 rounded-md bg-red-50 p-3 text-[12px] text-red-800" role="alert">
-          {errMessage(error, 'Could not load unified policies')}
-        </p>
-      )}
-      <div className="overflow-hidden">
-        <table className="w-full border-collapse text-[13px]">
-          <thead className="border-b border-slate-200 bg-slate-50 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-            <tr>
-              <th className="px-4 py-2 text-left">Module</th>
-              <th className="px-4 py-2 text-left">Doc type</th>
-              <th className="px-4 py-2 text-left">Version</th>
-              <th className="px-4 py-2 text-left">Module-specific</th>
-              <th className="px-4 py-2 text-left">Updated</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading && (
-              <tr><td colSpan={5} className="px-4 py-6 text-center text-[12px] text-slate-500" data-state="loading">Loading…</td></tr>
-            )}
-            {!isLoading && !error && filtered.length === 0 && (
-              <tr><td colSpan={5} className="px-4 py-6 text-center text-[12px] text-slate-500" data-state="empty">
-                {moduleFilter === 'all' ? 'No policies yet.' : `No policies in ${MODULE_LABELS[moduleFilter]}.`}
-              </td></tr>
-            )}
-            {filtered.map(p => (
-              <tr key={p.id} className="border-t border-slate-100 hover:bg-slate-50" data-unified-policy={p.id} data-module-key={p.moduleKey}>
-                <td className="px-4 py-2 text-slate-800">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-5 w-5 rounded bg-slate-900 text-center font-mono text-[10px] font-semibold leading-5 text-white">{p.moduleKey}</span>
-                    <span>{MODULE_LABELS[p.moduleKey]}</span>
-                  </span>
-                </td>
-                <td className="px-4 py-2 font-mono text-[12px] text-slate-700">{p.docType}</td>
-                <td className="px-4 py-2 font-mono text-[11px] text-slate-600">v{p.version}</td>
-                <td className="px-4 py-2 text-[12px] text-slate-700">{moduleHint(p)}</td>
-                <td className="px-4 py-2 font-mono text-[11px] text-slate-500">{new Date(p.updatedAt).toLocaleDateString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )
-}

@@ -55,8 +55,11 @@ export const MASTER_LIBRARY_TABS: Tab[] = [
   // keep working.
   { slug: 'policies',              label: 'Policies' },
   // Publisher profiles (migration 127, 2026-12-04) — per-venue formatting
-  // overlay on top of each module's templates. PM-only writes; reads open.
-  { slug: 'publishers',            label: 'Publishers' },
+  // overlay on top of each module's templates. User-visible label is
+  // "Venues" to avoid confusion with the Publications module. Slug +
+  // internal names stay 'publishers' so backend routes don't move.
+  // PM-only writes; reads open.
+  { slug: 'publishers',            label: 'Venues' },
   // Source distillation (migration 114, X-9) — Author review queue for
   // example-source distillations. Tab is visible per the PM-only rule so
   // tenants that haven't enabled FEATURE_SOURCE_DISTILLATION just see a

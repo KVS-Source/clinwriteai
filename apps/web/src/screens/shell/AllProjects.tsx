@@ -220,11 +220,12 @@ export function AllProjects() {
   }, [filtered, sort])
 
   const handleProjectClick = (project: Project) => {
-    // Set the active project so downstream screens (sidebar, breadcrumb,
-    // nested routes) have the context when the writer drills in from the
-    // panel's "Open full dashboard →" link.
+    // Clicking a row navigates straight into the project. The overview
+    // panel still exists and can be triggered via ?open=<id> deep links
+    // (see useEffect above), but day-to-day row clicks skip the panel
+    // step the user wanted gone.
     setActiveProject(project)
-    setOverviewFor(project)
+    navigate(`/projects/${project.id}`)
   }
 
   // "4 ongoing · 8 initiated · 12 total" — every status that has projects, in lifecycle order.

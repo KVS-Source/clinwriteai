@@ -9,6 +9,7 @@ import { MODULE_LABELS, MODULE_SLUG_TO_KEY, isModuleEnabled, type ModuleSlug } f
 import { isAdminRole, holdsRole } from '../../config/roles'
 import { useShowProjectCrm } from '../../hooks/useProjectCrmAccess'
 import { projectsApi } from '../../api/projects'
+import { useProjectStore } from '../../store'
 import type { Project } from '@platform/types'
 
 // Module accent colours — design-system.md Decision 10 (Platform = navy per PM00 §7 rule 1)
@@ -165,6 +166,11 @@ const RailDivider = () => <div className="my-2 h-px w-6 flex-none bg-slate-700" 
 // a one-click switcher for day-to-day work.
 function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null }) {
   const navigate = useNavigate()
+  const setActiveProject = useProjectStore(s => s.setActiveProject)
+  // Last-selected project (persists across routes, even on /projects where
+  // there's no activeProjectId in the URL). Mirrors the GenRAC dropdown's
+  // always-shows-something behaviour.
+  const storedActive = useProjectStore(s => s.activeProject)
   const [open, setOpen] = useState(false)
   const { data: projects = [], isLoading } = useQuery({
     queryKey: ['sidebar-projects'],
@@ -178,16 +184,29 @@ function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null 
     return { active: a, closed: c }
   }, [projects])
 
-  // Active project (if any) comes first; the rest sort by shortTitle.
+  // Which project the dropdown "shows" — prefer the URL's active project,
+  // then the store's remembered one, then the first project in the list.
+  const displayProject: Project | null = useMemo(() => {
+    if (activeProjectId) {
+      const fromUrl = projects.find(p => p.id === activeProjectId)
+      if (fromUrl) return fromUrl
+    }
+    if (storedActive) {
+      const fromStore = projects.find(p => p.id === storedActive.id)
+      if (fromStore) return fromStore
+    }
+    return projects[0] ?? null
+  }, [projects, activeProjectId, storedActive])
+
+  // Display project first; the rest sort by shortTitle.
   const sorted = useMemo(() => {
     const byTitle = (x: Project, y: Project) => (x.shortTitle ?? '').localeCompare(y.shortTitle ?? '')
-    const activeOne = activeProjectId ? projects.find(p => p.id === activeProjectId) : null
-    const rest = projects.filter(p => p.id !== activeProjectId).sort(byTitle)
-    return activeOne ? [activeOne, ...rest] : projects.slice().sort(byTitle)
-  }, [projects, activeProjectId])
+    if (!displayProject) return projects.slice().sort(byTitle)
+    const rest = projects.filter(p => p.id !== displayProject.id).sort(byTitle)
+    return [displayProject, ...rest]
+  }, [projects, displayProject])
 
-  const currentProject = activeProjectId ? projects.find(p => p.id === activeProjectId) : null
-  const buttonLabel = currentProject ? currentProject.shortTitle : 'Select a project'
+  const buttonLabel = displayProject ? displayProject.shortTitle : 'Select a project'
 
   return (
     <div className="mt-3" data-sidebar-section="projects-dropdown">
@@ -219,9 +238,9 @@ function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null 
           >
             <div className="min-w-0 flex-1">
               <div className="truncate font-semibold">{buttonLabel}</div>
-              {currentProject && (
+              {displayProject && (
                 <div className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-widest text-slate-400">
-                  {currentProject.status} · {currentProject.therapeuticArea}
+                  {displayProject.status} · {displayProject.therapeuticArea}
                 </div>
               )}
             </div>
@@ -240,12 +259,12 @@ function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null 
               data-projects-dropdown-list
             >
               {sorted.map(p => {
-                const isCurrent = p.id === activeProjectId
+                const isCurrent = p.id === (displayProject?.id ?? activeProjectId)
                 return (
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => { setOpen(false); navigate(`/projects/${p.id}`) }}
+                    onClick={() => { setOpen(false); setActiveProject(p); navigate(`/projects/${p.id}`) }}
                     data-project-id={p.id}
                     data-current={isCurrent || undefined}
                     className={`block w-full border-b border-slate-800 px-2.5 py-2 text-left text-[12px] last:border-b-0 ${

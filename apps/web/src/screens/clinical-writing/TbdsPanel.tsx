@@ -12,7 +12,7 @@
 // "[TBD: ...]" syntax — the writer's goal is to fill the placeholder, not
 // re-type the brackets.
 
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient, useIsFetching } from '@tanstack/react-query'
 import type { Section } from '@platform/types'
@@ -43,10 +43,14 @@ function useRefreshAfterEdit(documentId: string) {
   }
 }
 
-export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
+// Memoised: the editor redraws often (section clicks, draft status, presence). The panel only needs to redraw
+// when its own props change; with hundreds of TBD groups every needless redraw was felt as a freeze.
+export const TbdsPanel = memo(function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
   const { t } = useTranslation()
   const groups = useMemo(() => scanDocumentForTbds(sections), [sections])
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
+  // One handler for every row, so a row's props stay the same and it is not redrawn when another row opens.
+  const toggleGroup = useCallback((key: string) => setExpandedKey(cur => (cur === key ? null : key)), [])
   const [autofillResult, setAutofillResult] = useState<Awaited<ReturnType<typeof documentsApi.tbdAutofill>> | null>(null)
   const [autofillError, setAutofillError]   = useState<string | null>(null)
   const qc = useQueryClient()
@@ -195,27 +199,23 @@ export function TbdsPanel({ documentId, sections, canEdit, lockNote }: Props) {
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto">
-          {groups.map(group => {
-            const key = group.placeholder
-            const isExpanded = expandedKey === key
-            return (
-              <TbdRow
-                key={key}
-                group={group}
-                sections={sections}
-                documentId={documentId}
-                onNotice={setNotice}
-                canEdit={canEdit}
-                isExpanded={isExpanded}
-                onToggle={() => setExpandedKey(isExpanded ? null : key)}
-              />
-            )
-          })}
+          {groups.map(group => (
+            <TbdRow
+              key={group.placeholder}
+              group={group}
+              sections={sections}
+              documentId={documentId}
+              onNotice={setNotice}
+              canEdit={canEdit}
+              isExpanded={expandedKey === group.placeholder}
+              onToggle={toggleGroup}
+            />
+          ))}
         </div>
       )}
     </div>
   )
-}
+})
 
 interface RowProps {
   group:       TbdGroup
@@ -224,15 +224,20 @@ interface RowProps {
   documentId:  string
   canEdit:     boolean
   isExpanded:  boolean
-  onToggle:    () => void
+  /** Called with the group's placeholder. */
+  onToggle:    (key: string) => void
 }
 
 type Scope = 'section' | 'all'
 
-/** How many times a replace would change the placeholder in this HTML. */
-const countIn = (html: string, placeholder: string) => html.match(placeholderPattern(placeholder))?.length ?? 0
+/** How many times a replace would change the placeholder in this HTML. `pattern` is a global
+ *  RegExp from placeholderPattern(); String.match restarts a global pattern from the start, so one can be reused. */
+const countIn = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 0
 
-function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, onNotice }: RowProps) {
+const NO_MATCHES: number[] = []
+
+// Memoised: only the row whose own props changed redraws (e.g. the one being opened or closed).
+const TbdRow = memo(function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, onNotice }: RowProps) {
   const { t } = useTranslation()
   const focusTbd         = useDocumentStore(s => s.focusTbd)
   const clearTbdFocus    = useDocumentStore(s => s.clearTbdFocus)
@@ -247,9 +252,17 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
   const [confirming,   setConfirming]   = useState(false)
 
   const picked = group.occurrences.find(o => o.sectionId === pickedId)
-  const pickedHtml = sections.find(s => s.id === picked?.sectionId)?.contentHtml ?? ''
-  const inSection = picked ? countIn(pickedHtml, group.placeholder) : 0
-  const matchesPerSection = sections.map(s => countIn(s.contentHtml || '', group.placeholder))
+  // The counts are only shown (and only used) while the row is open, so a closed row does no counting.
+  // Each is worked out once, then again only when the document text or the picked section changes.
+  const pattern = useMemo(() => placeholderPattern(group.placeholder), [group.placeholder])
+  const inSection = useMemo(() => {
+    if (!isExpanded || !picked) return 0
+    return countIn(sections.find(s => s.id === picked.sectionId)?.contentHtml ?? '', pattern)
+  }, [isExpanded, picked, sections, pattern])
+  const matchesPerSection = useMemo(
+    () => (isExpanded ? sections.map(s => countIn(s.contentHtml || '', pattern)) : NO_MATCHES),
+    [isExpanded, sections, pattern],
+  )
   const everywhere = matchesPerSection.reduce((a, b) => a + b, 0)
 
   // What the chosen scope would change.
@@ -322,7 +335,7 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
       {/* Summary row — click to expand */}
       <button
         type="button"
-        onClick={onToggle}
+        onClick={() => onToggle(group.placeholder)}
         data-tbd-group={group.placeholder}
         className="flex w-full items-start gap-2 px-3 py-2 text-left text-[12px] hover:bg-slate-100"
       >
@@ -409,11 +422,12 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
                         ? t('page.tbds_panel.confirm_section', { count: target.count, section: where, value: replacement.trim() })
                         : t('page.tbds_panel.confirm_all', { count: target.count, sections: target.sectionCount, value: replacement.trim() })}
                   </p>
-                  <div className="flex gap-1.5">
-                    <button type="button" onClick={handleConfirm} data-tbd-confirm-yes className="h-7 flex-1 rounded bg-blue-600 px-2 text-[11px] font-medium text-white hover:bg-blue-700">
+                  {/* Side by side when the panel is wide enough; otherwise stacked, each label on one line. */}
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={handleConfirm} data-tbd-confirm-yes className="h-7 min-w-[5.5rem] flex-1 whitespace-nowrap rounded bg-blue-600 px-3 text-[11px] font-medium text-white hover:bg-blue-700">
                       {t('page.tbds_panel.confirm')}
                     </button>
-                    <button type="button" onClick={() => setConfirming(false)} className="h-7 flex-1 rounded border border-slate-300 bg-white px-2 text-[11px] text-slate-700 hover:bg-slate-50">
+                    <button type="button" onClick={() => setConfirming(false)} className="h-7 min-w-[5.5rem] flex-1 whitespace-nowrap rounded border border-slate-300 bg-white px-3 text-[11px] text-slate-700 hover:bg-slate-50">
                       {t('button.cancel')}
                     </button>
                   </div>
@@ -438,7 +452,7 @@ function TbdRow({ group, sections, documentId, canEdit, isExpanded, onToggle, on
       )}
     </div>
   )
-}
+})
 
 // Result banner shown after /tbd-autofill runs. Three groups —
 // filled (applied), unresolvable (model knew why), missed (model

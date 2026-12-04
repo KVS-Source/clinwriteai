@@ -85,12 +85,25 @@ const sectionCountOf = (t: DocumentTemplateAdmin) => (t.sections as DocumentTemp
 
 export function TemplateLibrary() {
   const qc = useQueryClient()
-  const { data: templates = [], isLoading, error } = useQuery({
+  // Clinical Writing (Module A) uses the legacy per-module endpoint
+  // because it owns the full editor + framework column. B/C/D/E read
+  // from the unified /templates endpoint (migration 124) for a
+  // read-only parsed-section list until their editors land.
+  const { data: templates = [], isLoading: loadingA, error: errorA } = useQuery({
     queryKey: ['document-templates-admin'],
     queryFn:  () => platformApi.listDocumentTemplatesAdmin(),
   })
+  const { data: unified, isLoading: loadingUnified, error: errorUnified } = useQuery({
+    queryKey: ['templates-unified', 'all'],
+    queryFn:  () => platformApi.listUnifiedTemplates(),
+  })
+  const unifiedRows = unified?.templates ?? []
   const { data: readiness } = useAiReadiness()
   const aiReady = isAiReady(readiness)
+
+  // Active module sub-tab. Default Clinical Writing (A) — the only
+  // module with a full editor today.
+  const [moduleTab, setModuleTab] = useState<ModuleKey>('A')
 
   // Filters, sort and paging — the same controls as Master Documents (here they run in the browser: the list is small).
   const [search,     setSearch]     = useState('')
@@ -103,17 +116,36 @@ export function TemplateLibrary() {
   const [openId,   setOpenId]   = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const selected = templates.find(t => t.id === openId) ?? null
+  const selectedUnified = unifiedRows.find(t => t.id === openId) ?? null
   const closePanel = () => { setOpenId(null); setCreating(false) }
 
+  // Counts per module — Clinical from the legacy endpoint, B/C/D/E from
+  // the unified endpoint.
+  const counts = useMemo(() => {
+    const out: Record<ModuleKey, number> = { A: templates.length, B: 0, C: 0, D: 0, E: 0 }
+    for (const t of unifiedRows) if (t.moduleKey !== 'A') out[t.moduleKey] += 1
+    return out
+  }, [templates, unifiedRows])
+
+  const isClinicalTab = moduleTab === 'A'
+
   const frameworkOptions = useMemo(
-    () => Array.from(new Set(templates.map(t => t.framework).filter(Boolean))).sort((x, y) => x.localeCompare(y)),
-    [templates],
+    () => isClinicalTab
+      ? Array.from(new Set(templates.map(t => t.framework).filter(Boolean))).sort((x, y) => x.localeCompare(y))
+      : [],
+    [templates, isClinicalTab],
   )
 
   const filtersDirty = search.trim() !== '' || frameworks.length > 0
   const resetFilters = () => { setSearch(''); setFrameworks([]) }
 
-  const filtered = useMemo(() => {
+  // Reset filters + page when switching module tabs so stale values from
+  // the previous tab don't hide rows on the new one.
+  useEffect(() => { resetFilters(); setPage(1); setOpenId(null); setCreating(false) }, [moduleTab])
+
+  const sectionCountU = (t: UnifiedTemplate) => Array.isArray(t.sections) ? t.sections.length : 0
+
+  const filteredClinical = useMemo(() => {
     const q = search.trim().toLowerCase()
     const rows = templates.filter(t => {
       if (frameworks.length > 0 && !frameworks.includes(t.framework)) return false
@@ -131,11 +163,39 @@ export function TemplateLibrary() {
     return [...rows].sort(by[sort])
   }, [templates, search, frameworks, sort])
 
-  useEffect(() => { setPage(1) }, [search, frameworks, sort, pageSize])
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
-  const pageRows  = filtered.slice((Math.min(page, pageCount) - 1) * pageSize, Math.min(page, pageCount) * pageSize)
+  const filteredUnified = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const rows = unifiedRows.filter(t => {
+      if (t.moduleKey !== moduleTab) return false
+      if (q && ![t.label, t.docType, t.description].some(v => (v ?? '').toLowerCase().includes(q))) return false
+      return true
+    })
+    const by: Record<SortKey, (x: UnifiedTemplate, y: UnifiedTemplate) => number> = {
+      'name-asc':      (x, y) => x.label.localeCompare(y.label),
+      'name-desc':     (x, y) => y.label.localeCompare(x.label),
+      'sections-asc':  (x, y) => sectionCountU(x) - sectionCountU(y),
+      'sections-desc': (x, y) => sectionCountU(y) - sectionCountU(x),
+      'recent':        (x, y) => new Date(y.updatedAt).getTime() - new Date(x.updatedAt).getTime(),
+      'oldest':        (x, y) => new Date(x.updatedAt).getTime() - new Date(y.updatedAt).getTime(),
+    }
+    return [...rows].sort(by[sort])
+  }, [unifiedRows, moduleTab, search, sort])
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['document-templates-admin'] })
+  const filteredCount = isClinicalTab ? filteredClinical.length : filteredUnified.length
+  const isLoading = isClinicalTab ? loadingA : loadingUnified
+  const error     = isClinicalTab ? errorA  : errorUnified
+
+  useEffect(() => { setPage(1) }, [search, frameworks, sort, pageSize])
+  const pageCount = Math.max(1, Math.ceil(filteredCount / pageSize))
+  const startIdx  = (Math.min(page, pageCount) - 1) * pageSize
+  const endIdx    = Math.min(page, pageCount) * pageSize
+  const pageRowsClinical = filteredClinical.slice(startIdx, endIdx)
+  const pageRowsUnified  = filteredUnified.slice(startIdx, endIdx)
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['document-templates-admin'] })
+    qc.invalidateQueries({ queryKey: ['templates-unified', 'all'] })
+  }
 
   const sortFor = (asc: SortKey, desc: SortKey): 'asc' | 'desc' | null => sort === asc ? 'asc' : sort === desc ? 'desc' : null
   const SortHead = ({ label, asc, desc }: { label: string; asc: SortKey; desc: SortKey }) => (
@@ -160,26 +220,55 @@ export function TemplateLibrary() {
           </p>
         </MasterLibraryHeading>
 
-        <AllModulesOverview />
-
         <AiReadinessBanner
           readiness={readiness}
           context="Creating or parsing a template is blocked until an AI engine is configured — the drafter is what populates these sections."
         />
 
-        {/* Filters — search, Framework, reset and New template, in one row like Master Documents. */}
+        {/* Module sub-tabs — one per module. Each tab scopes the table +
+            filters below. Clinical Writing (A) has the full editor; the
+            other tabs show the parsed-section skeleton read-only until
+            their editors land. */}
+        <div role="tablist" aria-label="Module" className="flex flex-wrap items-center gap-1 border-b border-slate-200" data-module-tabs>
+          {(['A', 'B', 'C', 'D', 'E'] as const).map(key => {
+            const active = moduleTab === key
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-module-tab={key}
+                onClick={() => setModuleTab(key)}
+                className={[
+                  'relative whitespace-nowrap px-4 py-2.5 text-[13px] font-medium transition-colors',
+                  active
+                    ? 'text-blue-700 after:absolute after:inset-x-3 after:bottom-[-1px] after:h-0.5 after:rounded-full after:bg-blue-600'
+                    : 'text-slate-600 hover:text-slate-900',
+                ].join(' ')}
+              >
+                {MODULE_LABELS[key]}
+                <span className="ml-1.5 font-mono text-[11px] opacity-70">({counts[key]})</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Filters — search, Framework (Clinical only), reset and New template, in one row like Master Documents. */}
         <div className="[container-type:inline-size]" data-filter-panel>
           <div className="flex flex-wrap items-center gap-3 [@container_(min-width:700px)]:flex-nowrap">
             <input
               type="search" value={search} onChange={e => setSearch(e.currentTarget.value)}
-              placeholder="Search templates" aria-label="Search templates" data-filter-search
+              placeholder={`Search ${MODULE_LABELS[moduleTab].toLowerCase()} templates`} aria-label="Search templates" data-filter-search
               className={`${filterControl} basis-full min-w-0 [@container_(min-width:700px)]:min-w-[180px] [@container_(min-width:700px)]:flex-[2_1_0%] [@container_(min-width:700px)]:basis-auto`}
             />
-            <div data-filter-framework className="min-w-[160px] flex-[1_1_160px] [@container_(min-width:700px)]:flex-[1_1_0%]">
-              <MultiSelect label="Framework" allLabel="All frameworks"
-                options={frameworkOptions.map(fw => ({ value: fw, label: fw }))} value={frameworks} onChange={setFrameworks}
-                optionAttr="data-framework-option" className={filterControl} />
-            </div>
+            {isClinicalTab && (
+              <div data-filter-framework className="min-w-[160px] flex-[1_1_160px] [@container_(min-width:700px)]:flex-[1_1_0%]">
+                <MultiSelect label="Framework" allLabel="All frameworks"
+                  options={frameworkOptions.map(fw => ({ value: fw, label: fw }))} value={frameworks} onChange={setFrameworks}
+                  optionAttr="data-framework-option" className={filterControl} />
+              </div>
+            )}
             <button
               type="button" onClick={resetFilters} disabled={!filtersDirty}
               title={filtersDirty ? 'Reset filters' : 'Filters are at their defaults'} aria-label="Reset filters"
@@ -191,25 +280,34 @@ export function TemplateLibrary() {
                 <path d="M2.5 2.5v2.8h2.8" />
               </svg>
             </button>
-            <button
-              type="button" onClick={() => { setOpenId(null); setCreating(true) }}
-              className="h-10 flex-none rounded-md px-4 text-[13px] font-semibold text-white"
-              style={{ backgroundColor: PLATFORM_ACCENT.primary }}
-              data-action="new-template"
-              data-existing-types={templates.map(t => t.type).join(',')}
-            >+ New template</button>
+            {isClinicalTab ? (
+              <button
+                type="button" onClick={() => { setOpenId(null); setCreating(true) }}
+                className="h-10 flex-none rounded-md px-4 text-[13px] font-semibold text-white"
+                style={{ backgroundColor: PLATFORM_ACCENT.primary }}
+                data-action="new-template"
+                data-existing-types={templates.map(t => t.type).join(',')}
+              >+ New template</button>
+            ) : (
+              <div
+                className="h-10 flex-none rounded-md border border-dashed border-slate-300 bg-white px-3 text-[12px] leading-[38px] text-slate-500"
+                title="Templates for this module are created via its module's wizard — full editor lands here next."
+              >
+                Create via {MODULE_LABELS[moduleTab]} wizard
+              </div>
+            )}
           </div>
         </div>
 
         {error && <p className="rounded-md bg-red-50 p-3 text-[12px] text-red-800" role="alert" data-state="error">{errMessage(error, 'Could not load templates')}</p>}
 
-        <section className="overflow-hidden rounded-lg border border-slate-200 bg-white" data-results-list>
+        <section className="overflow-hidden rounded-lg border border-slate-200 bg-white" data-results-list data-active-module={moduleTab}>
           <table className="w-full border-collapse text-[13px]">
             <thead className="border-b border-slate-200 bg-slate-50 font-mono text-[10px] font-semibold text-slate-500">
               <tr>
                 <SortHead label="Template" asc="name-asc" desc="name-desc" />
                 <PlainHead label="Doc type" />
-                <PlainHead label="Framework" />
+                {isClinicalTab && <PlainHead label="Framework" />}
                 <SortHead label="Sections" asc="sections-asc" desc="sections-desc" />
                 <PlainHead label="Version" />
                 <SortHead label="Updated" asc="oldest" desc="recent" />
@@ -217,17 +315,21 @@ export function TemplateLibrary() {
             </thead>
             <tbody>
               {isLoading && (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-[12px] text-slate-500" data-state="loading">Loading templates…</td></tr>
+                <tr><td colSpan={isClinicalTab ? 6 : 5} className="px-4 py-8 text-center text-[12px] text-slate-500" data-state="loading">Loading templates…</td></tr>
               )}
-              {!isLoading && !error && pageRows.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-[12px] text-slate-500" data-state="empty">
-                  {filtersDirty ? 'No templates match these filters.' : 'No templates authored yet. Use + New template to add one.'}
+              {!isLoading && !error && filteredCount === 0 && (
+                <tr><td colSpan={isClinicalTab ? 6 : 5} className="px-4 py-8 text-center text-[12px] text-slate-500" data-state="empty">
+                  {filtersDirty
+                    ? 'No templates match these filters.'
+                    : isClinicalTab
+                      ? 'No templates authored yet. Use + New template to add one.'
+                      : `No ${MODULE_LABELS[moduleTab]} templates yet.`}
                   {filtersDirty && (
                     <div><button type="button" onClick={resetFilters} className="mt-2 font-semibold text-slate-700 underline">Reset filters</button></div>
                   )}
                 </td></tr>
               )}
-              {pageRows.map(tpl => {
+              {isClinicalTab && pageRowsClinical.map(tpl => {
                 const isActive = tpl.id === openId
                 return (
                   <tr key={tpl.id} onClick={() => { setCreating(false); setOpenId(tpl.id) }} tabIndex={0}
@@ -244,6 +346,22 @@ export function TemplateLibrary() {
                   </tr>
                 )
               })}
+              {!isClinicalTab && pageRowsUnified.map(tpl => {
+                const isActive = tpl.id === openId
+                return (
+                  <tr key={tpl.id} onClick={() => { setCreating(false); setOpenId(tpl.id) }} tabIndex={0}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCreating(false); setOpenId(tpl.id) } }}
+                    data-template-id={tpl.id} data-template-active={isActive || undefined} data-module-key={tpl.moduleKey} data-panel-trigger aria-current={isActive || undefined}
+                    className="cursor-pointer border-b border-slate-100 last:border-b-0 hover:bg-slate-50"
+                    style={{ backgroundColor: isActive ? PLATFORM_ACCENT.bgTint : undefined }}>
+                    <td className="px-4 py-3 font-semibold text-slate-900">{tpl.label}</td>
+                    <td className="px-4 py-3 font-mono text-[12px] text-slate-700">{tpl.docType}</td>
+                    <td className="px-4 py-3 text-slate-700">{sectionCountU(tpl)}</td>
+                    <td className="px-4 py-3 font-mono text-[12px] text-slate-700">v{tpl.version}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-slate-700">{formatDay(tpl.updatedAt)}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
 
@@ -253,7 +371,7 @@ export function TemplateLibrary() {
               {PAGE_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
             </select>
             <div className="flex items-center gap-3 font-mono text-[12px] text-slate-600">
-              <span>Page {Math.min(page, pageCount)} of {pageCount} · {filtered.length} {filtered.length === 1 ? 'template' : 'templates'}</span>
+              <span>Page {Math.min(page, pageCount)} of {pageCount} · {filteredCount} {filteredCount === 1 ? 'template' : 'templates'}</span>
               <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} data-action="prev-page"
                 className="h-9 rounded-md border border-slate-300 px-3 text-[13px] text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">‹ Previous</button>
               <button type="button" onClick={() => setPage(p => Math.min(pageCount, p + 1))} disabled={page >= pageCount} data-action="next-page"
@@ -264,25 +382,76 @@ export function TemplateLibrary() {
       </div>
 
       {/* Right-hand panel: the template's details and editor, or the New template form. A click
-          outside it closes it, like every Master Library panel. */}
-      <SlidePanel open={creating || !!selected} onClose={closePanel}
-        title={creating ? 'New template' : selected?.label ?? ''}
-        subtitle={selected && !creating && (
-          <span className="mt-1 block truncate font-mono text-[11px] text-slate-500" data-active-meta>
-            {selected.type} · v{selected.version} · {sectionCountOf(selected)} section{sectionCountOf(selected) === 1 ? '' : 's'} · Updated {formatDay(selected.updatedAt)}
-          </span>
-        )}
+          outside it closes it, like every Master Library panel. Non-Clinical-Writing
+          rows open a read-only preview until each module's editor lands. */}
+      <SlidePanel open={creating || !!selected || !!selectedUnified} onClose={closePanel}
+        title={creating ? 'New template' : (selected?.label ?? selectedUnified?.label ?? '')}
+        subtitle={
+          !creating && (selected || selectedUnified) && (
+            <span className="mt-1 block truncate font-mono text-[11px] text-slate-500" data-active-meta>
+              {selected
+                ? `${selected.type} · v${selected.version} · ${sectionCountOf(selected)} section${sectionCountOf(selected) === 1 ? '' : 's'} · Updated ${formatDay(selected.updatedAt)}`
+                : selectedUnified
+                  ? `${selectedUnified.docType} · v${selectedUnified.version} · ${sectionCountU(selectedUnified)} section${sectionCountU(selectedUnified) === 1 ? '' : 's'} · ${MODULE_LABELS[selectedUnified.moduleKey]}`
+                  : ''}
+            </span>
+          )
+        }
         storageKey="template-detail" defaultWidth={760} belowTopBar closeOnOutsideClick>
         <div className="px-5 py-5" data-detail-panel>
-          {creating
-            ? <NewTemplateForm
-                aiReady={aiReady}
-                existingTypes={templates.map(t => t.type)}
-                onCreated={(id) => { invalidate(); setCreating(false); setOpenId(id) }}
-              />
-            : selected && <TemplateEditor key={selected.id} template={selected} aiReady={aiReady} onChanged={invalidate} onRetired={closePanel} />}
+          {creating && (
+            <NewTemplateForm
+              aiReady={aiReady}
+              existingTypes={templates.map(t => t.type)}
+              onCreated={(id) => { invalidate(); setCreating(false); setOpenId(id) }}
+            />
+          )}
+          {!creating && selected && (
+            <TemplateEditor key={selected.id} template={selected} aiReady={aiReady} onChanged={invalidate} onRetired={closePanel} />
+          )}
+          {!creating && !selected && selectedUnified && (
+            <UnifiedTemplatePreview template={selectedUnified} />
+          )}
         </div>
       </SlidePanel>
+    </div>
+  )
+}
+
+// Read-only preview for B/C/D/E unified templates until their editors
+// land. Shows the structural section skeleton + a note.
+function UnifiedTemplatePreview({ template }: { template: UnifiedTemplate }) {
+  const sections = Array.isArray(template.sections) ? template.sections as Array<Record<string, unknown>> : []
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+        Read-only preview. Full editing for {MODULE_LABELS[template.moduleKey]} templates lands next — for now, use the module's wizard to make changes.
+      </div>
+      {template.description && (
+        <p className="text-[12px] text-slate-600">{template.description}</p>
+      )}
+      <div className="rounded-md border border-slate-200 bg-white">
+        <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-widest text-slate-500">
+          Sections ({sections.length})
+        </div>
+        {sections.length === 0 && (
+          <p className="px-3 py-3 text-[12px] text-slate-500">No sections parsed yet.</p>
+        )}
+        {sections.length > 0 && (
+          <ol className="divide-y divide-slate-100">
+            {sections.map((s, i) => {
+              const number = typeof s.number === 'string' ? s.number : ''
+              const title  = typeof s.title  === 'string' ? s.title  : ''
+              return (
+                <li key={(s.id as string) ?? i} className="flex items-baseline gap-3 px-3 py-2 text-[13px]">
+                  <span className="w-12 flex-none font-mono text-[11px] text-slate-500">{number}</span>
+                  <span className="text-slate-800">{title || '(untitled)'}</span>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </div>
     </div>
   )
 }
@@ -835,118 +1004,12 @@ function NewTemplateForm({
   )
 }
 
-// ---- All-modules overview (migration 124, 2026-12-03) ------------------
-//
-// One cross-module table at the top of the Template Library. Reads the
-// unified `/templates` endpoint so every module's catalogue (A/B/C/D/E)
-// appears in one place. Read-only here — the detail-level editor below
-// stays scoped to Module A for now; follow-up commits will expand the
-// panel to handle B/C/D/E edits via the same unified endpoint.
-
+// Module labels used by the module sub-tabs + the unified-template
+// read-only preview panel.
 const MODULE_LABELS: Readonly<Record<ModuleKey, string>> = {
   A: 'Clinical Writing',
   B: 'Scientific Writing',
   C: 'Medical Writing',
   D: 'Regulatory Writing',
   E: 'Ideation & Publishing',
-}
-
-function AllModulesOverview() {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['templates-unified', 'all'],
-    queryFn:  () => platformApi.listUnifiedTemplates(),
-  })
-  const templates = data?.templates ?? []
-  const [moduleFilter, setModuleFilter] = useState<ModuleKey | 'all'>('all')
-
-  const filtered = useMemo(() => {
-    if (moduleFilter === 'all') return templates
-    return templates.filter(t => t.moduleKey === moduleFilter)
-  }, [templates, moduleFilter])
-
-  const counts = useMemo(() => {
-    const out: Record<ModuleKey | 'all', number> = { all: templates.length, A: 0, B: 0, C: 0, D: 0, E: 0 }
-    for (const t of templates) out[t.moduleKey] += 1
-    return out
-  }, [templates])
-
-  const sectionCount = (t: UnifiedTemplate) => Array.isArray(t.sections) ? t.sections.length : 0
-
-  return (
-    <section className="rounded-lg border border-slate-200 bg-white" data-section="all-modules-overview">
-      <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-[14px] font-semibold text-slate-900">All modules overview</h2>
-            <p className="mt-0.5 text-[12px] text-slate-500">
-              Every template across the five modules — the Clinical editor panel below is still the full-featured
-              screen for Module A. B/C/D/E rows show the parsed section skeleton; full-featured editing lands next.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1 text-[11px]" role="radiogroup" aria-label="Filter by module">
-            {(['all', 'A', 'B', 'C', 'D', 'E'] as const).map(key => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setModuleFilter(key)}
-                className={`rounded-md border px-2.5 py-1 font-semibold transition ${
-                  moduleFilter === key
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-                data-module-filter={key}
-                aria-pressed={moduleFilter === key}
-              >
-                {key === 'all' ? 'All' : MODULE_LABELS[key]} <span className="font-mono text-[10px] opacity-70">({counts[key]})</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      {error && (
-        <p className="m-3 rounded-md bg-red-50 p-3 text-[12px] text-red-800" role="alert">
-          {errMessage(error, 'Could not load unified templates')}
-        </p>
-      )}
-      <div className="overflow-hidden">
-        <table className="w-full border-collapse text-[13px]">
-          <thead className="border-b border-slate-200 bg-slate-50 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-            <tr>
-              <th className="px-4 py-2 text-left">Module</th>
-              <th className="px-4 py-2 text-left">Doc type</th>
-              <th className="px-4 py-2 text-left">Label</th>
-              <th className="px-4 py-2 text-left">Sections</th>
-              <th className="px-4 py-2 text-left">Version</th>
-              <th className="px-4 py-2 text-left">Updated</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading && (
-              <tr><td colSpan={6} className="px-4 py-6 text-center text-[12px] text-slate-500" data-state="loading">Loading…</td></tr>
-            )}
-            {!isLoading && !error && filtered.length === 0 && (
-              <tr><td colSpan={6} className="px-4 py-6 text-center text-[12px] text-slate-500" data-state="empty">
-                {moduleFilter === 'all' ? 'No templates yet.' : `No templates in ${MODULE_LABELS[moduleFilter]}.`}
-              </td></tr>
-            )}
-            {filtered.map(t => (
-              <tr key={t.id} className="border-t border-slate-100 hover:bg-slate-50" data-unified-template={t.id} data-module-key={t.moduleKey}>
-                <td className="px-4 py-2 text-slate-800">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-5 w-5 rounded bg-slate-900 text-center font-mono text-[10px] font-semibold leading-5 text-white">{t.moduleKey}</span>
-                    <span>{MODULE_LABELS[t.moduleKey]}</span>
-                  </span>
-                </td>
-                <td className="px-4 py-2 font-mono text-[12px] text-slate-700">{t.docType}</td>
-                <td className="px-4 py-2 text-slate-900">{t.label}</td>
-                <td className="px-4 py-2 text-slate-700">{sectionCount(t)}</td>
-                <td className="px-4 py-2 font-mono text-[11px] text-slate-600">v{t.version}</td>
-                <td className="px-4 py-2 font-mono text-[11px] text-slate-500">{formatDay(t.updatedAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )
 }

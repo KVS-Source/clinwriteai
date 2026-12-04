@@ -20,7 +20,7 @@ import { computeCostUsdWithCard, getActiveRateCard } from './rate-card.js'
 import { scrubPii } from './pii-scrub.js'
 import { createOpenAIClientFromEnv } from './openai-client.js'
 import { createGeminiClientFromEnv } from './gemini-client.js'
-import { llmClientFor, providerOf, resolveProviderKey, type AiProviderId } from '../config/ai-providers.js'
+import { engineCallProblem, isProviderId, llmClientForEngine, providerOf, resolveEngine, type EngineId } from '../config/ai-providers.js'
 
 /**
  * Image attachment for multimodal (vision) calls. Base64 encoded; the
@@ -201,7 +201,7 @@ class MultiProviderLlmClient implements LlmClient {
 
   constructor(private readonly prisma: PrismaClient) {}
 
-  private envClient(provider: AiProviderId | null): LlmClient | null {
+  private envClient(provider: EngineId | null): LlmClient | null {
     if (provider === 'openai') return this.openaiEnv
     if (provider === 'gemini') return this.geminiEnv
     return null
@@ -210,8 +210,8 @@ class MultiProviderLlmClient implements LlmClient {
   async isConfiguredAsync(model: string, tenantId?: string | null): Promise<boolean> {
     const provider = providerOf(model)
     if (!provider) return stubAllowed()
-    const { key } = await resolveProviderKey(this.prisma, provider, tenantId)
-    return !!key || !!this.envClient(provider) || stubAllowed()
+    const engine = await resolveEngine(this.prisma, provider, tenantId)
+    return !!engine?.configured || !!this.envClient(provider) || stubAllowed()
   }
 
   // Sync check kept for legacy callers: optimistic for every known engine (the real answer comes at send time,
@@ -223,9 +223,14 @@ class MultiProviderLlmClient implements LlmClient {
   async send(args: Parameters<LlmClient['send']>[0]) {
     const provider = providerOf(args.model)
     if (provider) {
-      const { key } = await resolveProviderKey(this.prisma, provider, args.tenantId)
-      if (key) return llmClientFor(provider, key, args.model).send(args)
-      const env = this.envClient(provider)
+      const engine = await resolveEngine(this.prisma, provider, args.tenantId)
+      if (engine?.configured) {
+        // An added engine's address is checked before every call (engine-url.ts).
+        const problem = await engineCallProblem(engine)
+        if (problem) throw new Error(problem)
+        return llmClientForEngine(engine, args.model).send(args)
+      }
+      const env = isProviderId(provider) ? this.envClient(provider) : null
       if (env) return env.send(args)
     }
     // No engine key for this model. Only the explicit dev/CI flag may fall back to the stub.

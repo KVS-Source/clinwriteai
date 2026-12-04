@@ -1,4 +1,6 @@
-// Admin Panel -> AI engine: one card per engine (Anthropic / OpenAI / Gemini) for the IT admin's company.
+// Admin Panel -> AI engine: one card per engine for the IT admin's company — Anthropic, OpenAI and Gemini, then the
+// engines the IT admin added with Add engine (Mistral, DeepSeek, Grok, Groq, Together, Fireworks, OpenRouter, a
+// self-hosted model, or any other OpenAI-compatible engine at its own address).
 //
 // Each card: the engine's API key (masked; saved at once, scoped to the company — a company without its own key uses
 // the platform key), a Test connection button whose result shows right under the key, and — once the engine has a
@@ -8,21 +10,27 @@
 // AI calls may only use enabled models. "Use as default" makes the engine the company default. Model and default changes are part of the page's
 // "Save changes" (PUT /admin/config/ai-engine); keys are saved on their own (PUT /admin/external-apis/:engine/credentials).
 //
-// Section drafting runs on Claude only, so the card list says which Claude model drafting uses.
+// Documents are drafted with the default model, on any engine; the note under the cards says which. An added engine
+// reads the sources' text (not the PDFs themselves), and its model ids carry the engine: 'ai-mistral::mistral-large-latest'.
 
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import type { AiEngineLastTest, AiEngineSaveBody, AiEngineView, AiEnginesView, AiModelOption } from '@platform/types'
+import type { AiEngineLastTest, AiEngineModelList, AiEnginePreset, AiEngineSaveBody, AiEngineView, AiEnginesView, AiModelOption } from '@platform/types'
 import { PLATFORM_ACCENT } from '@platform/types'
 import { platformApi } from '../api/platformApi'
 import { describeApiError } from '../../api'
 
 type Draft = AiEngineSaveBody
 
+const MODEL_SEP = '::'
+
 /** Which engine a model id belongs to (mirrors providerOf in the API's config/ai-providers.ts). */
 export function engineOf(model: string | null | undefined): string | null {
-  const m = (model ?? '').trim().toLowerCase()
+  const raw = (model ?? '').trim()
+  const at = raw.indexOf(MODEL_SEP)
+  if (at > 0) return /^ai-[a-z0-9][a-z0-9-]{0,39}$/.test(raw.slice(0, at)) && raw.length > at + MODEL_SEP.length ? raw.slice(0, at) : null
+  const m = raw.toLowerCase()
   if (m.startsWith('claude-')) return 'anthropic'
   if (/^(gpt-|chatgpt-|o\d)/.test(m)) return 'openai'
   if (m.startsWith('gemini-')) return 'gemini'
@@ -36,7 +44,11 @@ function formatUTC(iso: string): string {
   return `${p(d.getUTCDate())} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`
 }
 
-const modelName = (id: string, options: AiModelOption[]) => options.find(o => o.id === id)?.label ?? id
+/** The model name without an added engine's prefix. */
+const bareModel = (id: string) => (id.includes(MODEL_SEP) ? id.slice(id.indexOf(MODEL_SEP) + MODEL_SEP.length) : id)
+const modelName = (id: string, options: AiModelOption[]) => options.find(o => o.id === id)?.label ?? bareModel(id)
+/** A model id typed for an engine: an added engine's gets its prefix ('mistral-large-2411' → 'ai-mistral::mistral-large-2411'). */
+const typedModelId = (typed: string, engineId: string) => (engineId.startsWith('ai-') && !typed.includes(MODEL_SEP) ? `${engineId}${MODEL_SEP}${typed}` : typed)
 
 export function AiEnginesSection({ draft, onDraft }: { draft: Draft; onDraft: (d: Draft) => void }) {
   const { t } = useTranslation()
@@ -51,6 +63,11 @@ export function AiEnginesSection({ draft, onDraft }: { draft: Draft; onDraft: (d
 
 function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draft; onDraft: (d: Draft) => void }) {
   const { t } = useTranslation()
+  const qc = useQueryClient()
+  const [adding, setAdding] = useState(false)
+  const [added, setAdded] = useState<string | null>(null)
+  // An engine's built-in models and, once loaded, the ones its key can use (for readable names).
+  const knownModels = (e: AiEngineView) => [...e.models, ...(qc.getQueryData<AiEngineModelList>(['ai-engine-models', e.id])?.models ?? [])]
   const engineModels: Record<string, string> = {}
   for (const [k, v] of Object.entries({ ...view.settings.engineModels, ...(draft.engineModels ?? {}) })) if (v) engineModels[k] = v
   const chosenFor = (e: AiEngineView) => engineModels[e.id] ?? e.defaultModel
@@ -59,7 +76,7 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
   const enabledFor = (e: AiEngineView): string[] => {
     const list = draft.enabledModels?.[e.id] ?? e.enabledModels
     const def = chosenFor(e)
-    return [def, ...list.filter(m => m !== def)]
+    return def ? [def, ...list.filter(m => m !== def)] : list.filter(Boolean)
   }
   const allEnabled = () => Object.fromEntries(view.engines.map(e => [e.id, enabledFor(e)])) as Record<string, string[]>
 
@@ -80,23 +97,24 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
   const makeDefault = (e: AiEngineView) => {
     const model = chosenFor(e)
     if (model === draft.default) return
-    onDraft({ ...draft, engineModels, enabledModels: allEnabled(), default: model, fallback: draft.fallback === model ? draft.default : draft.fallback })
+    onDraft({ ...draft, engineModels: { ...engineModels, [e.id]: model }, enabledModels: allEnabled(), default: model, fallback: draft.fallback === model ? draft.default : draft.fallback })
   }
 
   // Fallback: an enabled model of an engine that has a key (or the default's engine), except the default itself.
   function fallbackChoices(enabled: Record<string, string[]>, companyDefault = draft.default) {
     const out: Array<{ id: string; label: string; engine: string }> = []
     for (const e of view.engines) {
-      if (!e.key.hasKey && e.id !== engineOf(companyDefault)) continue
+      if (!e.configured && e.id !== engineOf(companyDefault)) continue
       for (const id of enabled[e.id] ?? []) {
-        if (id !== companyDefault && !out.some(o => o.id === id)) out.push({ id, label: modelName(id, e.models), engine: e.label })
+        if (id !== companyDefault && !out.some(o => o.id === id)) out.push({ id, label: modelName(id, knownModels(e)), engine: e.label })
       }
     }
     return out
   }
 
-  const claude = view.engines.find(e => e.id === 'anthropic')
-  const draftingModel = defaultEngine === 'anthropic' ? draft.default : (engineModels.anthropic ?? view.draftingModel)
+  // Documents are drafted with the default model, on whichever engine it is.
+  const draftingEngine = view.engines.find(e => e.id === defaultEngine)
+  const draftingLabel = draftingEngine ? `${modelName(draft.default, knownModels(draftingEngine))} — ${draftingEngine.label}` : draft.default
 
   const fallbackOptions = fallbackChoices(allEnabled())
   if (draft.fallback && draft.fallback !== draft.default && !fallbackOptions.some(o => o.id === draft.fallback)) {
@@ -105,15 +123,30 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
 
   return (
     <section className="flex flex-col gap-3" data-ai-engines data-scope={view.scope}>
-      <div>
-        <h3 className="text-[14px] font-semibold text-slate-900">{t('page.admin_panel.engines.title')}</h3>
-        <p className="mt-0.5 text-[12px] text-slate-600">{t('page.admin_panel.engines.subtitle')}</p>
-        <p className="mt-0.5 text-[12px] text-slate-500" data-engines-scope>
-          {t(view.scope === 'company' ? 'page.admin_panel.engines.scope_company' : 'page.admin_panel.engines.scope_platform')}
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-[14px] font-semibold text-slate-900">{t('page.admin_panel.engines.title')}</h3>
+          <p className="mt-0.5 text-[12px] text-slate-600">{t('page.admin_panel.engines.subtitle')}</p>
+          <p className="mt-0.5 text-[12px] text-slate-500" data-engines-scope>
+            {t(view.scope === 'company' ? 'page.admin_panel.engines.scope_company' : 'page.admin_panel.engines.scope_platform')}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1" data-add-engine>
+          <button
+            type="button"
+            onClick={() => { setAdding(true); setAdded(null) }}
+            disabled={adding}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-dashed px-3 text-[13px] font-semibold hover:bg-slate-50 disabled:opacity-50"
+            style={{ borderColor: PLATFORM_ACCENT.primary, color: PLATFORM_ACCENT.primary }}
+            data-add-engine-button
+          ><span aria-hidden="true" className="text-[16px] leading-none">+</span>{t('page.admin_panel.engines.add_engine')}</button>
+          {added && <span className="text-[12px] text-green-700" role="status" data-add-engine-done>{t('page.admin_panel.engines.add_done', { engine: added })}</span>}
+        </div>
       </div>
 
-      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }} data-engine-grid>
+      {adding && <AddEngine view={view} onClose={() => setAdding(false)} onAdded={label => { setAdding(false); setAdded(label) }} />}
+
+      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }} data-engine-grid>
         {view.engines.map(e => (
           <EngineCard
             key={e.id}
@@ -129,10 +162,14 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
         ))}
       </div>
 
-      <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-700" data-drafting-note>
-        {t('page.admin_panel.engines.drafting_note', { model: draftingModel })}
-        {claude && !claude.key.hasKey && (
-          <span className="mt-1 block font-semibold text-amber-800" data-drafting-needs-claude>{t('page.admin_panel.engines.drafting_needs_claude')}</span>
+
+      <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-700" data-drafting-note data-drafting-engine={defaultEngine ?? undefined}>
+        {t('page.admin_panel.engines.drafting_note', { model: draftingLabel })}
+        {draftingEngine && !draftingEngine.readsPdf && (
+          <span className="mt-1 block text-slate-600" data-drafting-text-only>{t('page.admin_panel.engines.drafting_text_only', { engine: draftingEngine.label })}</span>
+        )}
+        {draftingEngine && !draftingEngine.configured && (
+          <span className="mt-1 block font-semibold text-amber-800" data-drafting-needs-key>{t('page.admin_panel.engines.drafting_needs_key', { engine: draftingEngine.label })}</span>
         )}
       </div>
 
@@ -153,7 +190,6 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
 }
 
 type ShownTest = AiEngineLastTest & { typed?: boolean }
-
 function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnabled, onMakeDefault }: {
   engine: AiEngineView
   scope: AiEnginesView['scope']
@@ -190,9 +226,14 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
     onSuccess: async () => { setShown(null); await refresh() },
     onError: err => setKeyError(describeApiError(err).message),
   })
+  const removeEngine = useMutation({
+    mutationFn: () => platformApi.removeAiEngine(engine.id),
+    onSuccess: refresh,
+    onError: err => setKeyError(describeApiError(err).message),
+  })
   const typedKey = editing ? draftKey.trim() : ''
   const test = useMutation({
-    mutationFn: () => platformApi.testAiEngine(engine.id, { model: chosen, ...(typedKey && { apiKey: typedKey }) }),
+    mutationFn: () => platformApi.testAiEngine(engine.id, { ...(chosen && { model: chosen }), ...(typedKey && { apiKey: typedKey }) }),
     onSuccess: r => {
       setShown({ status: r.status, model: r.model, latency: r.latency, message: r.message, testedAt: r.testedAt, typed: r.keyTested === 'typed' })
       if (r.status === 'connected') void qc.invalidateQueries({ queryKey: ['ai-readiness'] })
@@ -203,30 +244,55 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
   const { hasKey, masked, source, updatedAt } = engine.key
   // A company can remove only its own key; the platform key belongs to the platform's IT admin.
   const canRemove = hasKey && (source === 'company' || scope === 'platform')
+  // Ready for AI calls: a key, or (a self-hosted engine) an address that needs none.
+  const ready = engine.configured
+  const added = engine.added
+  const testButton = (
+    <button
+      type="button"
+      onClick={() => test.mutate()}
+      disabled={test.isPending || !chosen}
+      title={chosen ? undefined : t('page.admin_panel.engines.needs_model')}
+      className="h-7 rounded-md px-2.5 text-[11px] font-semibold text-white disabled:cursor-wait disabled:opacity-60"
+      style={{ backgroundColor: PLATFORM_ACCENT.primary }}
+      data-engine-test-button
+    >{test.isPending ? t('page.admin_panel.testing') : t('page.admin_panel.test_connection')}</button>
+  )
 
   return (
     <div
-      className="flex flex-col gap-3 rounded-lg bg-white p-4"
+      className="flex flex-col gap-2 rounded-lg bg-white px-3 py-2.5"
       style={{ border: `${isDefault ? 2 : 1}px solid ${isDefault ? PLATFORM_ACCENT.primary : '#E2E8F0'}`, boxShadow: '0 1px 3px rgba(0,0,0,0.08)' }}
       data-engine-card={engine.id}
       data-engine-active={isDefault || undefined}
     >
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-[14px] font-bold text-slate-900">{engine.label}</p>
+        <div className="min-w-0">
+          <p className="text-[13px] font-bold leading-tight text-slate-900">{engine.label}</p>
           <p className="mt-0.5 font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_where', { where: engine.keyUrl })}</p>
+          {added && (
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500" data-engine-added={added.preset}>
+              <code className="truncate rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700" data-engine-base-url>{added.baseUrl}</code>
+              <span className="rounded bg-slate-50 px-1.5 py-0.5 font-semibold text-slate-600" data-engine-added-by={added.addedBy}>
+                {t(added.addedBy === 'company' ? 'page.admin_panel.engines.added_by_company' : 'page.admin_panel.engines.added_by_platform')}
+              </span>
+            </p>
+          )}
+          {!engine.readsPdf && (
+            <p className="mt-0.5 text-[10px] text-slate-500" data-engine-text-only>{t('page.admin_panel.engines.reads_text_only')}</p>
+          )}
         </div>
         {isDefault ? (
-          <span className="inline-flex flex-none items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium" style={{ backgroundColor: '#F0FDF4', color: '#166534', border: '1px solid #BBF7D0' }} data-engine-default-chip>
+          <span className="inline-flex flex-none items-center rounded-full px-2 py-0.5 text-[10px] font-medium" style={{ backgroundColor: '#F0FDF4', color: '#166534', border: '1px solid #BBF7D0' }} data-engine-default-chip>
             ✓ {t('page.admin_panel.engines.default_chip')}{changed ? t('page.admin_panel.not_saved_yet_suffix') : ''}
           </span>
         ) : (
           <button
             type="button"
             onClick={onMakeDefault}
-            disabled={!hasKey}
-            title={hasKey ? undefined : t('page.admin_panel.engines.default_needs_key')}
-            className="h-7 flex-none rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!ready || !chosen}
+            title={!ready ? t('page.admin_panel.engines.default_needs_key') : !chosen ? t('page.admin_panel.engines.needs_model') : undefined}
+            className="h-6 flex-none rounded-md border border-slate-300 bg-white px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             data-make-default
           >{t('page.admin_panel.engines.make_default')}</button>
         )}
@@ -234,9 +300,12 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
 
       {/* API key + Test connection; the result shows right under the key. */}
       <div data-engine-key>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">{t('page.admin_panel.engines.api_key')}</p>
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">{t('page.admin_panel.engines.api_key')}</p>
+          {hasKey && updatedAt && !editing && <span className="truncate font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_updated', { time: formatUTC(updatedAt) })}</span>}
+        </div>
         {editing ? (
-          <div className="mt-1 flex flex-wrap items-center gap-2">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <input
               type={reveal ? 'text' : 'password'}
               value={draftKey}
@@ -246,39 +315,41 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
               autoComplete="off"
               spellCheck={false}
               disabled={saveKey.isPending}
-              className="h-8 min-w-[160px] flex-1 rounded-md border border-slate-300 bg-white px-2 font-mono text-[12px] outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 disabled:opacity-50"
+              className="h-7 min-w-[140px] flex-1 rounded-md border border-slate-300 bg-white px-2 font-mono text-[11px] outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 disabled:opacity-50"
               data-engine-key-input
             />
-            <button type="button" onClick={() => setReveal(r => !r)} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 hover:bg-slate-50">
+            <button type="button" onClick={() => setReveal(r => !r)} className="h-7 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 hover:bg-slate-50">
               {reveal ? t('page.admin_panel.engines.hide') : t('page.admin_panel.engines.show')}
             </button>
             <button
               type="button"
               onClick={() => { if (!draftKey.trim()) { setKeyError(t('page.admin_panel.engines.err_key_required')); return } saveKey.mutate(draftKey.trim()) }}
               disabled={saveKey.isPending || !draftKey.trim()}
-              className="h-8 rounded-md px-3 text-[12px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-7 rounded-md px-2.5 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
               style={{ backgroundColor: PLATFORM_ACCENT.primary }}
               data-engine-key-save
             >{saveKey.isPending ? t('page.admin_panel.engines.saving') : t('page.admin_panel.engines.save_key')}</button>
-            <button type="button" onClick={closeEditor} disabled={saveKey.isPending} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-[12px] text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+            <button type="button" onClick={closeEditor} disabled={saveKey.isPending} className="h-7 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-50">
               {t('page.admin_panel.engines.cancel')}
             </button>
+            {testButton}
           </div>
         ) : (
-          <div className="mt-1 flex flex-wrap items-center gap-2">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {hasKey ? (
               <>
-                <code className="rounded bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-700" data-engine-key-masked>{masked ?? '••••'}</code>
+                <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700" data-engine-key-masked>{masked ?? '••••'}</code>
                 <span className="rounded bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600" data-engine-key-source={source ?? undefined}>
                   {t(source === 'company' ? 'page.admin_panel.engines.key_company' : 'page.admin_panel.engines.key_platform')}
                 </span>
-                {updatedAt && <span className="font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_updated', { time: formatUTC(updatedAt) })}</span>}
               </>
+            ) : added?.keyOptional && ready ? (
+              <span className="rounded bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-600" data-engine-key-not-needed>{t('page.admin_panel.engines.key_not_needed')}</span>
             ) : (
-              <span className="rounded bg-amber-50 px-2 py-1 font-mono text-[11px] text-amber-900" data-engine-key-missing>{t('page.admin_panel.engines.key_not_set')}</span>
+              <span className="rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] text-amber-900" data-engine-key-missing>{t('page.admin_panel.engines.key_not_set')}</span>
             )}
-            <div className="ml-auto flex items-center gap-2">
-              <button type="button" onClick={() => setEditing(true)} className="h-8 rounded-md border border-slate-300 bg-white px-3 text-[12px] font-semibold text-slate-700 hover:bg-slate-50" data-engine-key-edit>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+              <button type="button" onClick={() => setEditing(true)} className="h-7 rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50" data-engine-key-edit>
                 {hasKey ? t('page.admin_panel.engines.replace_key') : t('page.admin_panel.engines.set_key')}
               </button>
               {canRemove && (
@@ -286,10 +357,23 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
                   type="button"
                   onClick={() => { if (window.confirm(t('page.admin_panel.engines.confirm_remove', { engine: engine.label }))) removeKey.mutate() }}
                   disabled={removeKey.isPending}
-                  className="h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                  className="h-7 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
                   data-engine-key-remove
                 >{t('page.admin_panel.engines.remove_key')}</button>
               )}
+              {added?.removable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isDefault) { setKeyError(t('page.admin_panel.engines.remove_engine_default')); return }
+                    if (window.confirm(t('page.admin_panel.engines.confirm_remove_engine', { engine: engine.label }))) removeEngine.mutate()
+                  }}
+                  disabled={removeEngine.isPending}
+                  className="h-7 rounded-md border border-red-200 bg-white px-2 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  data-engine-remove
+                >{t('page.admin_panel.engines.remove_engine')}</button>
+              )}
+              {testButton}
             </div>
           </div>
         )}
@@ -298,26 +382,17 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
         )}
         {keyError && <p className="mt-1 text-[11px] text-red-600" role="alert">{keyError}</p>}
 
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => test.mutate()}
-            disabled={test.isPending}
-            className="h-8 rounded-md px-3 text-[12px] font-semibold text-white disabled:cursor-wait disabled:opacity-60"
-            style={{ backgroundColor: PLATFORM_ACCENT.primary }}
-            data-engine-test-button
-          >{test.isPending ? t('page.admin_panel.testing') : t('page.admin_panel.test_connection')}</button>
-          {typedKey && <span className="text-[11px] text-slate-500">{t('page.admin_panel.engines.test_typed_hint')}</span>}
-        </div>
+        {typedKey && <p className="mt-1 text-[10px] text-slate-500">{t('page.admin_panel.engines.test_typed_hint')}</p>}
         <TestResult shown={shown} pending={test.isPending} model={chosen} />
       </div>
 
-      {hasKey
+      {ready
         ? <EnabledModelsPicker engine={engine} enabled={enabled} onEnabled={onEnabled} />
         : <p className="text-[11px] text-slate-500" data-engine-models-need-key>{t('page.admin_panel.engines.models_need_key')}</p>}
     </div>
   )
 }
+
 
 function TestResult({ shown, pending, model }: { shown: ShownTest | null; pending: boolean; model: string }) {
   const { t } = useTranslation()
@@ -342,8 +417,8 @@ function TestResult({ shown, pending, model }: { shown: ShownTest | null; pendin
     ? [shown.status !== 'connected' ? shown.message : null, `${t('page.admin_panel.engines.tested_at', { time: formatUTC(shown.testedAt) })}${shown.typed ? t('page.admin_panel.engines.typed_key_suffix') : ''}`].filter(Boolean).join(' · ')
     : ''
   return (
-    <div className="mt-2 rounded-md px-3 py-2" style={{ backgroundColor: tone.bg, border: `1px solid ${tone.border}` }} role="status" aria-live="polite" data-engine-test-result data-connection-status={kind}>
-      <p className="text-[12px] font-semibold" style={{ color: tone.fg }}>{headline}</p>
+    <div className="mt-1.5 rounded-md px-2.5 py-1" style={{ backgroundColor: tone.bg, border: `1px solid ${tone.border}` }} role="status" aria-live="polite" data-engine-test-result data-connection-status={kind}>
+      <p className="text-[11px] font-semibold" style={{ color: tone.fg }}>{headline}</p>
       {detail && <p className="mt-0.5 break-words font-mono text-[10px] text-slate-600" data-connection-detail>{detail}</p>}
     </div>
   )
@@ -400,7 +475,7 @@ function EnabledModelsPicker({ engine, enabled, onEnabled }: {
     ...live.filter(matches).map(m => ({ ...m, group: 'available' as const })),
     ...enabled.filter(id => !known.some(m => m.id === id)).map(id => ({ id, label: id })).filter(matches).map(m => ({ ...m, group: 'custom' as const })),
   ]
-  const typedId = query.trim()
+  const typedId = query.trim() ? typedModelId(query.trim(), engine.id) : ''
   if (typedId && engineOf(typedId) === engine.id && !rows.some(r => r.id === typedId) && !known.some(m => m.id === typedId) && !enabled.includes(typedId)) {
     rows.push({ id: typedId, label: typedId, group: 'add' })
   }
@@ -452,7 +527,7 @@ function EnabledModelsPicker({ engine, enabled, onEnabled }: {
 
       {/* The field: one chip per enabled model, in order; the first is the default. */}
       <div
-        className="relative mt-1 flex min-h-[40px] flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white py-1.5 pl-1.5 pr-9"
+        className="relative mt-1 flex min-h-[32px] flex-wrap items-center gap-1 rounded-md border border-slate-300 bg-white py-1 pl-1 pr-8"
         onClick={ev => { if (ev.target === ev.currentTarget) setOpen(o => !o) }}
         data-engine-models-field
       >
@@ -505,7 +580,7 @@ function EnabledModelsPicker({ engine, enabled, onEnabled }: {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: open ? 'rotate(180deg)' : undefined }}><path d="m6 9 6 6 6-6" /></svg>
         </button>
       </div>
-      <p className="mt-1 text-[11px] text-slate-500">{t('page.admin_panel.engines.drag_hint')}</p>
+      <p className="mt-0.5 text-[10px] text-slate-500">{t('page.admin_panel.engines.drag_hint')}</p>
       {notice && <p className="mt-1 text-[11px] text-amber-800" role="status" data-engine-models-notice>{notice}</p>}
 
       {/* The list opens above the field. */}
@@ -555,11 +630,11 @@ function EnabledModelsPicker({ engine, enabled, onEnabled }: {
                   >
                     <span className="w-4 flex-none text-center text-[13px] font-bold" aria-hidden="true">{on ? '✓' : ''}</span>
                     {row.group === 'add' ? (
-                      <span className="text-[13px] font-semibold">{t('page.admin_panel.engines.add_typed', { model: row.id })}</span>
+                      <span className="text-[13px] font-semibold">{t('page.admin_panel.engines.add_typed', { model: bareModel(row.id) })}</span>
                     ) : (
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13px] font-medium">{row.label}</span>
-                        {row.label !== row.id && <span className="block truncate font-mono text-[10px]" style={{ color: isActive ? '#DBEAFE' : '#64748B' }}>{row.id}</span>}
+                        {row.label !== bareModel(row.id) && <span className="block truncate font-mono text-[10px]" style={{ color: isActive ? '#DBEAFE' : '#64748B' }}>{bareModel(row.id)}</span>}
                       </span>
                     )}
                     {on && enabled[0] === row.id && (
@@ -586,6 +661,155 @@ function EnabledModelsPicker({ engine, enabled, onEnabled }: {
             <button type="button" onClick={() => setOpen(false)} className="h-7 rounded-md px-3 text-[12px] font-semibold text-white" style={{ backgroundColor: PLATFORM_ACCENT.primary }} data-engine-models-done>
               {t('page.admin_panel.engines.done')}
             </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Add engine: pick one of the engines ClinWriteAI knows (its address is filled in) or "Other engine" (any engine that
+ * answers OpenAI's chat-completions format: enter its address), paste the key, Add. The new engine gets its own card
+ * — key, Test connection, Enabled models — like the built-in ones. A company's engine must be at a public https
+ * address; the platform's IT admin may add one on the platform's own network (a self-hosted model).
+ */
+function AddEngine({ view, onClose, onAdded }: { view: AiEnginesView; onClose: () => void; onAdded: (label: string) => void }) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const [presetId, setPresetId] = useState<string | null>(null)
+  const [label, setLabel] = useState('')
+  const [baseUrl, setBaseUrl] = useState('')
+  const [apiKey, setApiKey] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const preset: AiEnginePreset | null = view.presets.find(p => p.id === presetId) ?? null
+
+  const choose = (p: AiEnginePreset) => {
+    setPresetId(p.id)
+    setLabel(p.id === 'custom' ? '' : p.label)
+    // A company's self-hosted engine needs a public address, so the platform's localhost default isn't offered.
+    setBaseUrl(p.editableUrl && view.scope === 'company' && p.baseUrl.startsWith('http://') ? '' : p.baseUrl)
+    setError(null)
+  }
+  const close = onClose
+
+  const add = useMutation({
+    mutationFn: () => platformApi.addAiEngine({
+      preset: preset!.id,
+      ...(label.trim() && { label: label.trim() }),
+      ...(preset!.editableUrl && baseUrl.trim() && { baseUrl: baseUrl.trim() }),
+      ...(apiKey.trim() && { apiKey: apiKey.trim() }),
+    }),
+    onSuccess: async r => {
+      onAdded(r.label)
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['ai-engines'] }),
+        qc.invalidateQueries({ queryKey: ['external-api-credentials'] }),
+      ])
+    },
+    onError: err => setError(describeApiError(err).message),
+  })
+  const submit = () => {
+    if (!preset) return
+    if (preset.id === 'custom' && !label.trim()) { setError(t('page.admin_panel.engines.add_err_name')); return }
+    if (preset.editableUrl && !baseUrl.trim()) { setError(t('page.admin_panel.engines.add_err_url')); return }
+    if (!preset.keyOptional && !apiKey.trim()) { setError(t('page.admin_panel.engines.err_key_required')); return }
+    add.mutate()
+  }
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-4" style={{ boxShadow: '0 1px 3px rgba(0,0,0,0.08)' }} data-add-engine-panel>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-[14px] font-bold text-slate-900">{t('page.admin_panel.engines.add_engine')}</p>
+          <p className="mt-0.5 text-[12px] text-slate-600">{t('page.admin_panel.engines.add_intro')}</p>
+        </div>
+        <button type="button" onClick={close} className="h-7 rounded-md border border-slate-300 bg-white px-2 text-[12px] text-slate-700 hover:bg-slate-50" data-add-engine-cancel>
+          {t('page.admin_panel.engines.cancel')}
+        </button>
+      </div>
+
+      <div className="mt-3 grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }} role="radiogroup" aria-label={t('page.admin_panel.engines.add_engine')}>
+        {view.presets.map(p => {
+          const on = p.id === presetId
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => choose(p)}
+              className="rounded-md px-3 py-2 text-left hover:bg-slate-50"
+              style={{ border: `${on ? 2 : 1}px solid ${on ? PLATFORM_ACCENT.primary : '#E2E8F0'}`, backgroundColor: on ? PLATFORM_ACCENT.bgTint : undefined }}
+              data-add-engine-preset={p.id}
+            >
+              <span className="block text-[13px] font-semibold text-slate-900">{p.label}</span>
+              {p.note && <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">{p.note}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      {preset && (
+        <div className="mt-4 grid gap-3" data-add-engine-form={preset.id}>
+          <label className="block">
+            <span className="block font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">{t('page.admin_panel.engines.add_name')}</span>
+            <input
+              value={label}
+              onChange={ev => { setLabel(ev.target.value); setError(null) }}
+              maxLength={60}
+              placeholder={preset.id === 'custom' ? t('page.admin_panel.engines.add_name_placeholder') : preset.label}
+              className="mt-1 h-8 w-full max-w-md rounded-md border border-slate-300 bg-white px-2 text-[13px] outline-none focus:border-blue-500"
+              data-add-engine-name
+            />
+          </label>
+          <label className="block">
+            <span className="block font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">{t('page.admin_panel.engines.add_url')}</span>
+            {preset.editableUrl ? (
+              <input
+                value={baseUrl}
+                onChange={ev => { setBaseUrl(ev.target.value); setError(null) }}
+                placeholder={view.scope === 'company' ? 'https://llm.example.com/v1' : preset.baseUrl || 'https://llm.example.com/v1'}
+                spellCheck={false}
+                className="mt-1 h-8 w-full max-w-md rounded-md border border-slate-300 bg-white px-2 font-mono text-[12px] outline-none focus:border-blue-500"
+                data-add-engine-url
+              />
+            ) : (
+              <code className="mt-1 block w-fit rounded bg-slate-100 px-2 py-1 font-mono text-[12px] text-slate-700" data-add-engine-url-fixed>{preset.baseUrl}</code>
+            )}
+            {preset.editableUrl && (
+              <span className="mt-1 block text-[11px] text-slate-500">
+                {t(view.scope === 'company' ? 'page.admin_panel.engines.add_url_hint_company' : 'page.admin_panel.engines.add_url_hint_platform')}
+              </span>
+            )}
+          </label>
+          <label className="block">
+            <span className="block font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+              {t('page.admin_panel.engines.api_key')}{preset.keyOptional ? ` ${t('page.admin_panel.engines.add_optional')}` : ''}
+            </span>
+            <input
+              type="password"
+              value={apiKey}
+              onChange={ev => { setApiKey(ev.target.value); setError(null) }}
+              placeholder={t('page.admin_panel.engines.paste_key', { hint: preset.keyPlaceholder })}
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-1 h-8 w-full max-w-md rounded-md border border-slate-300 bg-white px-2 font-mono text-[12px] outline-none focus:border-blue-500"
+              data-add-engine-key
+            />
+            <span className="mt-1 block font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_where', { where: preset.keyUrl })}</span>
+          </label>
+          <p className="text-[11px] text-slate-600" data-add-engine-text-only>{t('page.admin_panel.engines.add_text_only')}</p>
+          {error && <p className="text-[12px] text-red-600" role="alert" data-add-engine-error>{error}</p>}
+          <div>
+            <button
+              type="button"
+              onClick={submit}
+              disabled={add.isPending}
+              className="h-9 rounded-md px-4 text-[13px] font-semibold text-white disabled:cursor-wait disabled:opacity-60"
+              style={{ backgroundColor: PLATFORM_ACCENT.primary }}
+              data-add-engine-submit
+            >{add.isPending ? t('page.admin_panel.engines.adding') : t('page.admin_panel.engines.add_submit')}</button>
           </div>
         </div>
       )}

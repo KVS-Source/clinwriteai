@@ -12,7 +12,11 @@ export function providerAccountProblem(err: unknown): string | null {
   if (/credit balance is too low/i.test(text)) {
     return 'The AI provider account has run out of credit, so the AI calls were refused. An administrator needs to add credit to the Anthropic account (console.anthropic.com → Plans & Billing), then press Resume drafting.'
   }
-  if (status === 401 || /authentication_error|invalid x-api-key/i.test(text)) {
+  // GPT, Gemini and the added engines (Admin Panel -> AI engine) word it their own way.
+  if (status === 402 || /insufficient_quota|exceeded your current quota|insufficient balance|billing.*(not active|required)/i.test(text)) {
+    return 'The AI provider account has run out of credit or quota, so the AI calls were refused. An administrator needs to add credit to the account of the engine in Settings › AI engine, then press Resume drafting.'
+  }
+  if (status === 401 || /authentication_error|invalid x-api-key|invalid api key|incorrect api key|api key not valid/i.test(text)) {
     return 'The AI provider rejected the API key. An administrator needs to check the key in Settings › AI engine, then press Resume drafting.'
   }
   if (status === 403 || /permission_error/i.test(text)) {

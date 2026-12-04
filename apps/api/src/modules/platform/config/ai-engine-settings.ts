@@ -1,7 +1,8 @@
 // AI engine settings (Admin Panel -> AI engine, PRD sPM04 / AC-PM-001), per company:
 //   - the default model (and so the default engine) every AI call uses,
 //   - the fallback model,
-//   - each engine's default model (engineModels: Anthropic → claude-…, OpenAI → gpt-…, Gemini → gemini-…),
+//   - each engine's default model (engineModels: Anthropic → claude-…, OpenAI → gpt-…, Gemini → gemini-…, an added
+//     engine → 'ai-<name>::<model>'),
 //   - each engine's enabled models (enabledModels): the models the IT admin turned on; an AI call may only use one
 //     of them. An engine with no saved list (settings saved before this existed) is not restricted.
 //   - whether modules may override the engine.
@@ -12,16 +13,16 @@
 // platform's (tenantId null). That keeps the PRD's "every change is written to the audit trail" true by
 // construction. When a settings table exists, only load/save here need to change.
 //
-// Section drafting runs on Claude only (draftingModel): with GPT or Gemini as the default it uses the company's
-// Claude model. The worker mirrors this in apps/worker/src/ai-engine-settings.ts.
+// Documents are drafted with the default model, on any engine (draftingModel). The worker mirrors this in
+// apps/worker/src/ai-engine-settings.ts.
 
 import type { PrismaClient } from '@prisma/client'
-import { isProviderId, providerInfo, providerOf, type AiProviderId } from './ai-providers.js'
+import { engineName, isEngineId, MAX_MODEL_ID, providerOf, type EngineId } from './ai-providers.js'
 
 export const AI_ENGINE_SAVED = 'ai_engine_config_saved'
 
-export type EngineModels = Partial<Record<AiProviderId, string>>
-export type EnabledModels = Partial<Record<AiProviderId, string[]>>
+export type EngineModels = Partial<Record<EngineId, string>>
+export type EnabledModels = Partial<Record<EngineId, string[]>>
 export const MAX_ENABLED_MODELS = 50
 
 export interface AiEngineSettings {
@@ -78,7 +79,7 @@ export function availableEngineOptions(env: NodeJS.ProcessEnv = process.env): Ai
 }
 
 /** The engine a model belongs to: by its prefix, or Anthropic for a Claude model renamed in the environment. */
-export function engineOfModel(model: string, env: NodeJS.ProcessEnv = process.env): AiProviderId | null {
+export function engineOfModel(model: string, env: NodeJS.ProcessEnv = process.env): EngineId | null {
   const byPrefix = providerOf(model)
   if (byPrefix) return byPrefix
   const named = availableEngineOptions(env).find(e => e.id === model)
@@ -87,7 +88,7 @@ export function engineOfModel(model: string, env: NodeJS.ProcessEnv = process.en
 }
 
 const isKnownModel = (v: unknown, env: NodeJS.ProcessEnv): v is string =>
-  typeof v === 'string' && v.trim().length > 0 && v.length <= 128 && engineOfModel(v, env) !== null
+  typeof v === 'string' && v.trim().length > 0 && v.length <= MAX_MODEL_ID && engineOfModel(v, env) !== null
 
 /** What applies when nothing has been saved: the env-configured Claude models. */
 export function defaultEngineSettings(env: NodeJS.ProcessEnv = process.env): AiEngineSettings {
@@ -105,7 +106,7 @@ function cleanEngineModels(raw: unknown, env: NodeJS.ProcessEnv): EngineModels {
   const out: EngineModels = {}
   if (!raw || typeof raw !== 'object') return out
   for (const [engine, model] of Object.entries(raw as Record<string, unknown>)) {
-    if (isProviderId(engine) && isKnownModel(model, env) && engineOfModel(model, env) === engine) out[engine] = model
+    if (isEngineId(engine) && isKnownModel(model, env) && engineOfModel(model, env) === engine) out[engine] = model
   }
   return out
 }
@@ -114,7 +115,7 @@ function cleanEnabledModels(raw: unknown, env: NodeJS.ProcessEnv): EnabledModels
   const out: EnabledModels = {}
   if (!raw || typeof raw !== 'object') return out
   for (const [engine, list] of Object.entries(raw as Record<string, unknown>)) {
-    if (!isProviderId(engine) || !Array.isArray(list)) continue
+    if (!isEngineId(engine) || !Array.isArray(list)) continue
     out[engine] = [...new Set(list.filter((m): m is string => isKnownModel(m, env) && engineOfModel(m, env) === engine))].slice(0, MAX_ENABLED_MODELS)
   }
   return out
@@ -126,7 +127,7 @@ function cleanEnabledModels(raw: unknown, env: NodeJS.ProcessEnv): EnabledModels
  */
 export function withRequiredModels(s: Pick<AiEngineSettings, 'default' | 'fallback' | 'engineModels' | 'enabledModels'>, env: NodeJS.ProcessEnv = process.env): EnabledModels {
   const out: EnabledModels = {}
-  for (const [engine, list] of Object.entries(s.enabledModels) as Array<[AiProviderId, string[]]>) out[engine] = [...list]
+  for (const [engine, list] of Object.entries(s.enabledModels) as Array<[EngineId, string[]]>) out[engine] = [...list]
   const ensure = (model: string | undefined) => {
     const engine = model ? engineOfModel(model, env) : null
     if (!model || !engine) return
@@ -203,14 +204,11 @@ export const chooseModelFor = (prisma: PrismaClient, tenantId: string | null | u
   chooseModel(prisma, requested, process.env, tenantId ?? null)
 
 /**
- * The Claude model section drafting uses: the default when it is a Claude model, else the company's Claude model,
- * else a Claude fallback, else the env default. (Drafting runs on Claude only.)
+ * The model documents are drafted with: the company's default model, on whichever engine it is (Claude, GPT, Gemini
+ * or an added engine). Claude, GPT and Gemini read the source PDFs; an added engine drafts from their text.
  */
 export function draftingModel(settings: AiEngineSettings, env: NodeJS.ProcessEnv = process.env): string {
-  for (const m of [settings.default, settings.engineModels.anthropic, settings.fallback]) {
-    if (m && engineOfModel(m, env) === 'anthropic') return m
-  }
-  return env.ANTHROPIC_DRAFT_MODEL?.trim() || defaultEngineSettings(env).default
+  return settings.default || env.ANTHROPIC_DRAFT_MODEL?.trim() || defaultEngineSettings(env).default
 }
 
 /**
@@ -221,19 +219,19 @@ export function validateAiEngineSettings(
   input: Omit<AiEngineSettings, 'engineModels' | 'enabledModels'> & { engineModels?: EngineModels; enabledModels?: EnabledModels },
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  if (!isKnownModel(input.default, env))  return `"${input.default}" is not a model of a known AI engine (Anthropic, OpenAI or Gemini).`
-  if (!isKnownModel(input.fallback, env)) return `"${input.fallback}" is not a model of a known AI engine (Anthropic, OpenAI or Gemini).`
+  if (!isKnownModel(input.default, env))  return `"${input.default}" is not a model of a known AI engine.`
+  if (!isKnownModel(input.fallback, env)) return `"${input.fallback}" is not a model of a known AI engine.`
   if (input.default === input.fallback) return 'The fallback engine must be different from the default engine.'
   for (const [engine, model] of Object.entries(input.engineModels ?? {})) {
-    if (!isProviderId(engine)) return `"${engine}" is not a known AI engine.`
-    if (!isKnownModel(model, env) || engineOfModel(model, env) !== engine) return `"${model}" is not a model of ${providerInfo(engine).label}.`
+    if (!isEngineId(engine)) return `"${engine}" is not a known AI engine.`
+    if (!isKnownModel(model, env) || engineOfModel(model, env) !== engine) return `"${model}" is not a model of ${engineName(engine)}.`
   }
   for (const [engine, list] of Object.entries(input.enabledModels ?? {})) {
-    if (!isProviderId(engine)) return `"${engine}" is not a known AI engine.`
-    if (!Array.isArray(list)) return `The enabled models of ${providerInfo(engine).label} must be a list.`
+    if (!isEngineId(engine)) return `"${engine}" is not a known AI engine.`
+    if (!Array.isArray(list)) return `The enabled models of ${engineName(engine)} must be a list.`
     if (list.length > MAX_ENABLED_MODELS) return `At most ${MAX_ENABLED_MODELS} models can be enabled per engine.`
     for (const model of list) {
-      if (!isKnownModel(model, env) || engineOfModel(model, env) !== engine) return `"${model}" is not a model of ${providerInfo(engine).label}.`
+      if (!isKnownModel(model, env) || engineOfModel(model, env) !== engine) return `"${model}" is not a model of ${engineName(engine)}.`
     }
   }
   return null

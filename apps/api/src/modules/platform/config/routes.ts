@@ -19,18 +19,18 @@ import {
   AI_ENGINE_SAVED, availableEngineOptions, engineOfModel, resolveAiEngineSettings, validateAiEngineSettings, withRequiredModels,
   type AiEngineSettings,
 } from './ai-engine-settings.js'
-import { resolveProviderKey } from './ai-providers.js'
+import { MAX_MODEL_ID, resolveEngine } from './ai-providers.js'
 import { AI_TEST_ACTION, testEngineConnection } from './ai-engines-routes.js'
 import { z } from 'zod'
 
 const saveAiEngineSchema = z.object({
-  default:                  z.string().min(1).max(128),
-  fallback:                 z.string().min(1).max(128),
+  default:                  z.string().min(1).max(MAX_MODEL_ID),
+  fallback:                 z.string().min(1).max(MAX_MODEL_ID),
   perModuleOverrideEnabled: z.boolean(),
   // Each engine's default model (Admin Panel -> AI engine). Optional: older clients send only the three above.
-  engineModels:             z.record(z.string().min(1).max(128)).optional(),
+  engineModels:             z.record(z.string().min(1).max(MAX_MODEL_ID)).optional(),
   // Each engine's enabled models (Admin Panel -> AI engine -> Enabled models). Optional for older clients.
-  enabledModels:            z.record(z.array(z.string().min(1).max(128)).max(50)).optional(),
+  enabledModels:            z.record(z.array(z.string().min(1).max(MAX_MODEL_ID)).max(50)).optional(),
 })
 
 const SEAT_LIMIT = 50
@@ -70,9 +70,10 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
     const tenantId = request.user?.tenantId ?? null
     const engine   = await resolveAiEngineSettings(app.prisma, process.env, tenantId)
     const provider = engineOfModel(engine.default) ?? 'unknown'
-    // The key saved in Admin Panel -> AI engine for the default engine (company, else platform).
-    const { key } = provider === 'unknown' ? { key: '' } : await resolveProviderKey(app.prisma, provider, tenantId)
-    const configured = !!key || (provider !== 'anthropic' && hasEnvKey(provider))
+    // The key saved in Admin Panel -> AI engine for the default engine (company, else platform); an added engine
+    // that needs no key (self-hosted) counts once it has an address.
+    const resolved = provider === 'unknown' ? null : await resolveEngine(app.prisma, provider, tenantId)
+    const configured = !!resolved?.configured || (provider !== 'anthropic' && hasEnvKey(provider))
     const blockers: string[] = []
     if (!configured) {
       if (provider === 'anthropic') {
@@ -154,7 +155,7 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
 
     // DB-first key check so the Admin Panel reflects a key the admin
     // just pasted via Settings → AI engine, not only the server env.
-    const aiConnected   = !!(await resolveProviderKey(app.prisma, engineOfModel(engine.default) ?? 'anthropic', user.tenantId ?? null)).key
+    const aiConnected   = !!(await resolveEngine(app.prisma, engineOfModel(engine.default) ?? 'anthropic', user.tenantId ?? null))?.configured
     const smtpConnected = (env.EMAIL_PROVIDER ?? '').toLowerCase() === 'smtp' && !!env.SMTP_HOST
 
     const notConfigured = (id: string, label: string, extra: Record<string, string> = {}) =>

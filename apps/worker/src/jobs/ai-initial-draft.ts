@@ -9,12 +9,10 @@
 //     editor's per-section Undo stack respects the AI origin
 //   - On completion, chain to clinical.ai_validation_pass
 //
-// LLM provider: Anthropic Claude when ANTHROPIC_API_KEY is set, with
-// the model id taken from ANTHROPIC_DRAFT_MODEL (default
-// 'claude-sonnet-4-5'). Mirrors the pattern already used by the
-// Whisper transcription job — admins override per deployment via env.
-// When no key is present, falls back to a deterministic stub so the
-// pipeline is still testable without network calls.
+// LLM provider: the company's default model (Admin Panel -> AI engine), on whichever engine it is — Claude, GPT,
+// Gemini or an engine the IT admin added (engine-client.ts). Claude, GPT and Gemini read the source PDFs; an added
+// engine gets their text. With no key for that engine nothing is drafted ("AI not configured"); the deterministic
+// stub runs only with AI_ALLOW_STUB=1 (dev/CI).
 //
 // Idempotency: enqueued with jobId=`ai-initial-draft-${documentId}` so
 // BullMQ dedupes retries. The handler also skips any section whose
@@ -31,7 +29,8 @@
 
 import { providerAccountProblem } from './provider-account-problem.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
-import { projectTenantId, resolveDraftModel } from '../ai-engine-settings.js'
+import { projectTenantId } from '../ai-engine-settings.js'
+import { messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
 import { extractMissingItems } from './missing-items.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind, type SourceRole } from './source-files.js'
 import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type PlannedSection } from './build-plan.js'
@@ -240,6 +239,8 @@ async function draftSection(args: {
   /** From the build plan: the earlier sections this one is given, and the stage's rules (empty without a plan). */
   planBlock?:   string
   apiKey:    string                                         // resolved at handler entry (DB first, env fallback)
+  /** The engine to draft with (Admin Panel -> AI engine); omitted = Claude with apiKey. */
+  engine?:   DraftEngine
   abortSignal?: AbortSignal                                 // flipped to aborted when writer hits Stop
   /** Cost tracker (migration 117). Records each Claude call into ai_call_records. */
   tracker?:   ClaudeTracker
@@ -266,6 +267,7 @@ const countFacts = (sheet: FactSheet) => {
  */
 async function extractFactSheet(args: {
   apiKey: string
+  engine?: DraftEngine
   model: string
   sourceBlocks: SourceBlocks
   fields: Array<{ key: string; label: string; hint?: string }>
@@ -276,8 +278,7 @@ async function extractFactSheet(args: {
   /** For the tracker's entity tag — the document whose fact sheet this is. */
   documentId?: string
 }): Promise<{ facts: FactSheet['facts']; inputTokens: number; cachedTokens: number; outputTokens: number }> {
-  const { default: Anthropic } = await import('@anthropic-ai/sdk')
-  const client = new Anthropic({ apiKey: args.apiKey })
+  const client = await messagesClientFor(args.engine, args.apiKey)
   const callStart = Date.now()
   const message = await client.messages.create({
     model: args.model,
@@ -294,7 +295,8 @@ async function extractFactSheet(args: {
   }
   const text = message.content.map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : '')).join('\n')
   const answers = parseFactAnswer(text)
-  if (answers.length === 0) throw new Error('the answer had no facts in the expected form')
+  // The call was answered (and recorded by the tracker); only its answer is unusable.
+  if (answers.length === 0) throw answeredButUnusable('the answer had no facts in the expected form', !!args.tracker)
   const { inputTokens, cachedTokens } = inputUsage(message.usage)
   return {
     facts: verifyFacts(args.fields, answers, args.indexed),
@@ -302,6 +304,18 @@ async function extractFactSheet(args: {
     outputTokens: typeof message.usage?.output_tokens === 'number' ? message.usage.output_tokens : 0,
   }
 }
+
+/**
+ * An AI call that was answered — and so already recorded in ai_call_records by the tracker — but whose answer can't be
+ * used. The caller must not record it again as a failed call.
+ */
+function answeredButUnusable(message: string, recorded: boolean): Error {
+  return Object.assign(new Error(message), { aiCallRecorded: recorded })
+}
+const alreadyRecorded = (err: unknown) => typeof err === 'object' && err !== null && (err as { aiCallRecorded?: unknown }).aiCallRecorded === true
+
+/** Marks a self-hosted engine that needs no key as configured; never sent anywhere (the adapter uses the engine's own key). */
+const KEYLESS = 'keyless-engine'
 
 /** Dev/CI only: AI_ALLOW_STUB=1 lets the placeholder drafter run. Off by default. */
 function stubAllowed(): boolean {
@@ -321,6 +335,7 @@ async function draftWithClaude(args: {
   sourceBlocks: SourceBlocks
   docType:    string
   apiKey:     string
+  engine?:    DraftEngine
   model:      string
   aiInstructions: string | null
   policy:     PolicyRowForAi | null
@@ -332,10 +347,8 @@ async function draftWithClaude(args: {
   /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
   tracker?:   ClaudeTracker
 }): Promise<{ html: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number }> {
-  const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
-    throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
-  })
-  const client = new Anthropic({ apiKey: args.apiKey })
+  // Claude through its SDK; GPT, Gemini or an added engine through the adapter, which speaks Claude's format.
+  const client = await messagesClientFor(args.engine, args.apiKey)
 
   // Author's instructions are rendered as their own block so they
   // visibly steer the draft without displacing the structural rules
@@ -458,7 +471,7 @@ async function draftWithClaude(args: {
     .trim()
 
   if (!text) {
-    throw new Error('Claude returned no text content')
+    throw answeredButUnusable(`${args.engine?.label ?? 'Claude'} returned no text content`, !!args.tracker)
   }
   // Usage counters from the Anthropic response — fed into the step log
   // so the AI Debug panel's build summary can roll up input/output
@@ -535,17 +548,22 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // fallback. One lookup for the whole job so every section uses the same
   // key the admin had set at enqueue time; rotating the key mid-draft
   // won't cause a mix.
-  // The company's own Claude key (Admin Panel -> AI engine), else the platform key.
+  // The engine of the company's default model (Admin Panel -> AI engine) and its key: the company's own, else the
+  // platform's. Claude's key comes from resolveAnthropicKey, as before.
   const tenantId = await projectTenantId(prisma, job.data.projectId)
-  const apiKey = await resolveAnthropicKey(prisma, tenantId)
+  const draftEngine = await resolveDraftEngine(prisma, tenantId)
+  // Truthy when the engine can be called. A self-hosted engine may need no key: KEYLESS stands in for it.
+  const apiKey = draftEngine.kind === 'anthropic'
+    ? await resolveAnthropicKey(prisma, tenantId)
+    : draftEngine.configured ? (draftEngine.key || KEYLESS) : ''
 
   // --- No AI set up: draft nothing --------------------------------------
   // Sections stay empty (the API seeded them blank), nothing is queued after this, and the document's
   // draft status says "AI not configured" so the writer sees why.
   if (!apiKey && !stubAllowed()) {
     log.warn({ documentId }, 'ai_initial_draft: AI not configured — sections left empty')
-    await steps.emit('warning', 'AI engine not configured — nothing drafted. Admin must paste an Anthropic key in Settings → AI engine.', {
-      details: { stubAllowed: stubAllowed() },
+    await steps.emit('warning', `AI engine not configured — nothing drafted. An administrator must paste the ${draftEngine.label} key in Settings → AI engine.`, {
+      details: { stubAllowed: stubAllowed(), engine: draftEngine.id, model: draftEngine.model },
     })
     if (!targetSectionIds || targetSectionIds.length === 0) {
       await prisma.document.update({
@@ -600,8 +618,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     })
   }
 
-  // --- Resolve the drafting model: the company's Claude model (Admin Panel -> AI engine) → env → hardcode ----
-  const resolvedModel = await resolveDraftModel(prisma, tenantId)
+  // --- The drafting model: the company's default model, on its engine (Admin Panel -> AI engine) → env → hardcode ----
+  const resolvedModel = draftEngine.model
 
   // Cost tracker (migration 117). Records every Claude call from this draft
   // (section drafts + fact-sheet extraction) into ai_call_records so the DB
@@ -874,7 +892,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     sourceBlocks = await buildSourceBlocks(
       sourcePdfs.map(p => ({ ...p, example: isExample(p.role) })),
       resolvedModel,
-      { cacheTtl: '1h' },
+      // An added engine reads text only: every PDF goes as its text, sized to the engine's context window.
+      { cacheTtl: '1h', pdfInput: draftEngine.readsPdf, contextTokens: draftEngine.contextTokens },
     )
   } catch (err) {
     if (!(err instanceof SourcesTooLongError)) throw err
@@ -939,7 +958,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       let factCallRecorded = false
       try {
         const result = await extractFactSheet({
-          apiKey, model: resolvedModel, sourceBlocks, fields: buildPlan.factSheet.fields, indexed,
+          apiKey, engine: draftEngine, model: resolvedModel, sourceBlocks, fields: buildPlan.factSheet.fields, indexed,
           abortSignal: abortController.signal,
           tracker, documentId,
         })
@@ -954,7 +973,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           },
         })
       } catch (err) {
-        if (!factCallRecorded) {
+        if (!factCallRecorded && !alreadyRecorded(err)) {
           await recordAiCall(prisma, log, {
             ...callScope, intent: 'extract_fact_sheet', model: resolvedModel, latencyMs: Date.now() - factCallStartMs,
             errorCode: abortController.signal.aborted ? 'cancelled' : 'provider_err',
@@ -1151,6 +1170,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         sectionTemplateInstructions,
         sectionTemplateGuidance,
         apiKey,
+        engine: draftEngine,
         abortSignal: abortController.signal,
         tracker,
       })
@@ -1261,7 +1281,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         })
     } catch (err) {
       // The AI call itself failed or was stopped (not a later write): record it, with no tokens, like the gateway.
-      if (sectionCallStarted && !sectionCallRecorded && apiKey) {
+      if (sectionCallStarted && !sectionCallRecorded && apiKey && !alreadyRecorded(err)) {
         await recordAiCall(prisma, log, {
           ...callScope, intent: 'draft_section', model: resolvedModel, sectionId: sec.id, latencyMs: Date.now() - sectionCallStartMs,
           errorCode: abortController.signal.aborted ? 'cancelled' : 'provider_err',

@@ -28,6 +28,7 @@ const ENGINES = {
     {
       id: 'anthropic', label: 'Anthropic (Claude)', keyUrl: 'console.anthropic.com → API keys', keyPlaceholder: 'sk-ant-…',
       key: { hasKey: true, masked: '••••a1b2', source: 'platform', updatedAt: '2026-11-20T05:39:00Z' },
+      configured: true, readsPdf: true, added: null,
       defaultModel: 'claude-sonnet-4-6', enabledModels: ['claude-sonnet-4-6'], isDefault: true,
       models: [{ id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' }, { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' }],
       lastTest: { status: 'connected', model: 'claude-sonnet-4-6', latency: 412, message: null, testedAt: '2026-12-01T09:00:00Z' },
@@ -35,16 +36,19 @@ const ENGINES = {
     {
       id: 'openai', label: 'OpenAI (GPT)', keyUrl: 'platform.openai.com → API keys', keyPlaceholder: 'sk-…',
       key: { hasKey: false, masked: null, source: null, updatedAt: null },
+      configured: false, readsPdf: true, added: null,
       defaultModel: 'gpt-4.1', enabledModels: ['gpt-4.1'], isDefault: false,
       models: [{ id: 'gpt-4.1', label: 'GPT-4.1' }, { id: 'gpt-5', label: 'GPT-5' }], lastTest: null,
     },
     {
       id: 'gemini', label: 'Google (Gemini)', keyUrl: 'aistudio.google.com → Get API key', keyPlaceholder: 'AIza…',
       key: { hasKey: true, masked: '••••9z9z', source: 'company', updatedAt: '2026-12-01T10:00:00Z' },
+      configured: true, readsPdf: true, added: null,
       defaultModel: 'gemini-2.5-flash', enabledModels: ['gemini-2.5-flash'], isDefault: false,
       models: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }, { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }], lastTest: null,
     },
   ],
+  presets: [],
 }
 
 async function open(page: Page) {
@@ -110,7 +114,9 @@ test('every engine has its own key and Test connection; only an engine with a ke
   await expect(card(page, 'openai').locator('[data-engine-test-result]')).toHaveAttribute('data-connection-status', 'never-tested')
   // An engine without a key can't be made the default.
   await expect(card(page, 'openai').locator('[data-make-default]')).toBeDisabled()
-  await expect(page.locator('[data-drafting-note]')).toContainText('claude-sonnet-4-6')
+  // Documents are drafted with the default model.
+  await expect(page.locator('[data-drafting-note]')).toContainText('Claude Sonnet 4.6 — Anthropic (Claude)')
+  await expect(page.locator('[data-drafting-text-only]')).toHaveCount(0)
 })
 
 test('Test connection shows its result under that engine\'s key — a typed key is tested before it is saved', async ({ page }) => {
@@ -179,7 +185,7 @@ test('the IT admin enables several models from a searchable list above the field
   await gemini.locator('[data-make-default]').click()
   await expect(gemini).toHaveAttribute('data-engine-active', 'true')
   await expect(page.locator('[data-unsaved-indicator]')).toBeVisible()
-  await expect(page.locator('[data-drafting-note]')).toContainText('claude-sonnet-4-6')   // drafting stays on Claude
+  await expect(page.locator('[data-drafting-note]')).toContainText('Gemini 3 Pro Preview — Google (Gemini)')   // drafting follows the default
   await expect(page.locator('[data-fallback-select] option[value="gemini-2.5-pro"]')).toHaveCount(1)   // fallback: enabled models
 
   // The last model can't be removed.

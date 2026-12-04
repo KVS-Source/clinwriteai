@@ -98,15 +98,33 @@ describe('chooseModel (all AI calls use the saved engine until changed)', () => 
   it('ignores the caller\'s engine once override is switched off', async () => expect(await chooseModel(saved({ perModuleOverrideEnabled: false }), 'hai', ENV)).toBe('opu'))
 })
 
-describe('draftingModel (section drafting runs on Claude only)', () => {
-  const base = { fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true }
+describe('draftingModel (documents are drafted with the default model, on any engine)', () => {
+  const base = { fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true, enabledModels: {} }
   it('a Claude default drafts with it', () => {
     expect(draftingModel({ ...base, default: 'claude-sonnet-5-5', engineModels: {} }, ENV)).toBe('claude-sonnet-5-5')
   })
-  it('a GPT or Gemini default drafts with the company\'s Claude model, else a Claude fallback, else the env default', () => {
-    expect(draftingModel({ ...base, default: 'gpt-4.1', engineModels: { anthropic: 'claude-opus-5-5', openai: 'gpt-4.1' } }, ENV)).toBe('claude-opus-5-5')
-    expect(draftingModel({ ...base, default: 'gpt-4.1', engineModels: { openai: 'gpt-4.1' } }, ENV)).toBe('claude-haiku-4-5')
-    expect(draftingModel({ default: 'gpt-4.1', fallback: 'gemini-2.5-pro', perModuleOverrideEnabled: true, engineModels: {} }, ENV)).toBe('son')
+  it('a GPT, Gemini or added-engine default drafts with that model — no longer Claude regardless', () => {
+    expect(draftingModel({ ...base, default: 'gpt-4.1', engineModels: { anthropic: 'claude-opus-5-5', openai: 'gpt-4.1' } }, ENV)).toBe('gpt-4.1')
+    expect(draftingModel({ ...base, default: 'gemini-2.5-pro', engineModels: {} }, ENV)).toBe('gemini-2.5-pro')
+    expect(draftingModel({ ...base, default: 'ai-mistral::mistral-large-latest', engineModels: {} }, ENV)).toBe('ai-mistral::mistral-large-latest')
+  })
+})
+
+describe('added engines in the settings (ai-<name>::<model>)', () => {
+  it('a model of an added engine is a valid default, fallback, engine model and enabled model', () => {
+    const s = { default: 'ai-mistral::mistral-large-latest', fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true }
+    expect(validateAiEngineSettings({ ...s, engineModels: { 'ai-mistral': 'ai-mistral::mistral-large-latest' }, enabledModels: { 'ai-mistral': ['ai-mistral::mistral-large-latest', 'ai-mistral::mistral-small-latest'] } }, ENV)).toBeNull()
+  })
+  it('a model filed under another engine, a bare name without its engine, or a malformed engine id is refused', () => {
+    const s = { default: 'claude-sonnet-4-6', fallback: 'claude-haiku-4-5', perModuleOverrideEnabled: true }
+    expect(validateAiEngineSettings({ ...s, engineModels: { 'ai-mistral': 'ai-deepseek::deepseek-chat' } }, ENV)).toMatch(/not a model of ai-mistral/)
+    expect(validateAiEngineSettings({ ...s, default: 'mistral-large-latest' }, ENV)).toMatch(/not a model of a known AI engine/)
+    expect(validateAiEngineSettings({ ...s, default: 'AI-X::m' }, ENV)).toMatch(/not a model of a known AI engine/)
+    expect(validateAiEngineSettings({ ...s, enabledModels: { 'ai-': ['ai-::m'] } }, ENV)).toMatch(/not a known AI engine/)
+  })
+  it('engineOfModel files a qualified id under its engine', () => {
+    expect(engineOfModel('ai-openrouter::meta-llama/llama-3.3-70b-instruct', ENV)).toBe('ai-openrouter')
+    expect(engineOfModel('ai-x::', ENV)).toBeNull()
   })
 })
 

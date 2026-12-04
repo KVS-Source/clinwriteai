@@ -41,7 +41,8 @@ import { asFactSheet, factSheetBlock, type FactSheet } from './fact-sheet.js'
 import { finishSafely } from './finishing-run.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind } from './source-files.js'
-import { projectTenantId, resolveDraftModel } from '../ai-engine-settings.js'
+import { projectTenantId } from '../ai-engine-settings.js'
+import { messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
 import { recordAiCall } from './ai-call-record.js'
@@ -205,9 +206,13 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   // Combined into one Claude call per pass. Only runs when a key is set
   // AND there's enough drafted content to be worth critiquing.
   let modelUsed: string | null = null
-  // The company's own Claude key (Admin Panel -> AI engine), else the platform key.
+  // The engine the document was drafted with — the company's default model (Admin Panel -> AI engine) — and its key.
   const tenantId = await projectTenantId(prisma, job.data.projectId)
-  const apiKey = await resolveAnthropicKey(prisma, tenantId)
+  const draftEngine = await resolveDraftEngine(prisma, tenantId)
+  // Truthy when the engine can be called; a self-hosted engine may need no key.
+  const apiKey = draftEngine.kind === 'anthropic'
+    ? await resolveAnthropicKey(prisma, tenantId)
+    : draftEngine.configured ? (draftEngine.key || 'keyless-engine') : ''
   const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   // The AI cost limit: pause before this pass's AI call would pass it (cost-guard.ts). Resume starts again here.
   const costGuard = apiKey && hasDraftedContent ? await loadCostGuard(prisma, documentId) : null
@@ -224,7 +229,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   let critiqueRecorded = false
   if (apiKey && hasDraftedContent) {
     try {
-      modelUsed = await resolveDraftModel(prisma, tenantId)
+      modelUsed = draftEngine.model
       const sourcePdfs = await loadSourcePdfsForJob(prisma, documentId, job.data.sourceUploadIds, log)
       // Thread the author's instructions through so the critique scores
       // sections against the SAME directives the drafter was asked to
@@ -256,7 +261,9 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         aiInstructions,
         factSheet: asFactSheet(docRow?.factSheet),
         tracker, documentId,
-        useBatchApi: job.data.useBatchApi === true,
+        engine: draftEngine,
+        // Anthropic's Batch API exists for Claude only.
+        useBatchApi: job.data.useBatchApi === true && draftEngine.kind === 'anthropic',
         log,
       })
       critiqueRecorded = true   // the tracker wrote the row
@@ -556,6 +563,8 @@ interface AiCheckFlag {
  */
 async function runLlmChecks(args: {
   apiKey:     string
+  /** The engine to check with (Admin Panel -> AI engine); omitted = Claude with apiKey. */
+  engine?:    DraftEngine
   model:      string
   docType:    string
   sections:   Array<{ id: string; html: string }>
@@ -571,10 +580,8 @@ async function runLlmChecks(args: {
   useBatchApi?: boolean
   log?: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void }
 }): Promise<{ flags: AiCheckFlag[]; inputTokens: number; outputTokens: number }> {
-  const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
-    throw new Error('ANTHROPIC_API_KEY is set but @anthropic-ai/sdk is not installed in apps/worker.')
-  })
-  const client = new Anthropic({ apiKey: args.apiKey })
+  // Claude through its SDK; GPT, Gemini or an added engine through the adapter, which speaks Claude's format.
+  const client = await messagesClientFor(args.engine, args.apiKey)
 
   // Author's instructions anchor the "Template compliance" judgement
   // when they override defaults (e.g. "draft in Japanese" — the critic
@@ -614,7 +621,10 @@ async function runLlmChecks(args: {
   // validator cache-reads the exact prefix the drafter wrote. Validator
   // pays only cache_read on the attached sources — the biggest line
   // item on the bill before this.
-  const { blocks } = await buildSourceBlocks(args.sourcePdfs, args.model, { cacheTtl: '1h' })
+  const { blocks } = await buildSourceBlocks(args.sourcePdfs, args.model, {
+    cacheTtl: '1h',
+    ...(args.engine && { pdfInput: args.engine.readsPdf, contextTokens: args.engine.contextTokens }),
+  })
 
   const userPrompt = [
     `Attached sources (reference for the source-consistency check):`,

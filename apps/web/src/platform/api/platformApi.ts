@@ -3,7 +3,7 @@ import { api, ApiError } from '../../api/client'
 import type { TherapeuticArea } from '../../api/taxonomy'
 import type {
   PlatformConfig, AiConnectionTestResult, AiEngineSaveBody, PlatformUser, MasterLibraryItem,
-  AiEnginesView, AiEngineTestResult, AiEngineModelList,
+  AiEnginesView, AiEngineTestResult, AiEngineModelList, AiEngineAddBody,
   MasterLibraryShareRecord, MasterLibraryVersion, MasterLibraryAuditPage, BestPractice,
   AuditTrailEntry, RateCard, Subscription, ReportDefinition,
   ModuleHealthScore, TATag, RegulatoryFramework, SlideDeckJob, Slide,
@@ -211,6 +211,10 @@ export const platformApi = {
   // The models this engine's key can use (live), or the built-in list.
   listAiEngineModels: (engine: string) =>
     api.get<AiEngineModelList>(`/admin/ai-engines/${encodeURIComponent(engine)}/models`),
+  /** Add engine: a preset or a custom OpenAI-compatible engine. */
+  addAiEngine: (body: AiEngineAddBody) => api.post<{ id: string; label: string }>('/admin/ai-engines', body),
+  /** Remove an added engine (not while it holds the default or fallback model). */
+  removeAiEngine: (engine: string) => api.delete<void>(`/admin/ai-engines/${encodeURIComponent(engine)}`),
   getConfig: () =>
     api.get<PlatformConfig>('/admin/config'),
 

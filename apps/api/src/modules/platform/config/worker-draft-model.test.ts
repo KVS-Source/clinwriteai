@@ -1,4 +1,5 @@
-// The worker's drafting model and Claude key follow Admin Panel -> AI engine for the project's company.
+// The worker's drafting model and key follow Admin Panel -> AI engine for the project's company: the default model,
+// on whichever engine it is (Claude, GPT, Gemini or an added engine).
 // (The worker has no test runner of its own.) It used to read an audit action nothing writes ('ai.engine_saved'),
 // so a saved engine never reached drafting.
 
@@ -35,16 +36,18 @@ describe('resolveDraftModel', () => {
     expect(new Set(actions)).toEqual(new Set(['ai_engine_config_saved']))
   })
 
-  it('drafts on Claude when the default engine is GPT or Gemini: the company\'s Claude model, else a Claude fallback', async () => {
-    expect(await resolveDraftModel(prismaSaved({ platform: { default: 'gpt-4.1', fallback: 'gemini-2.5-pro', engineModels: { anthropic: 'claude-opus-5-5' } } }).prisma, null)).toBe('claude-opus-5-5')
-    expect(await resolveDraftModel(prismaSaved({ platform: { default: 'gemini-2.5-pro', fallback: 'claude-haiku-4-5' } }).prisma, null)).toBe('claude-haiku-4-5')
+  it('drafts with the default model on any engine — GPT, Gemini or an added engine — and gives the fallback when asked', async () => {
+    expect(await resolveDraftModel(prismaSaved({ platform: { default: 'gpt-4.1', fallback: 'gemini-2.5-pro', engineModels: { anthropic: 'claude-opus-5-5' } } }).prisma, null)).toBe('gpt-4.1')
+    expect(await resolveDraftModel(prismaSaved({ platform: { default: 'ai-mistral::mistral-large-latest', fallback: 'claude-haiku-4-5' } }).prisma, null)).toBe('ai-mistral::mistral-large-latest')
+    expect(await resolveDraftModel(prismaSaved({ platform: { default: 'gemini-2.5-pro', fallback: 'claude-haiku-4-5' } }).prisma, null, { withFallback: true }))
+      .toEqual({ model: 'gemini-2.5-pro', fallback: 'claude-haiku-4-5' })
   })
 
-  it('nothing saved, or no Claude model in it: ANTHROPIC_DRAFT_MODEL, else Sonnet 4.6', async () => {
+  it('nothing saved, or no model of a known engine in it: ANTHROPIC_DRAFT_MODEL, else Sonnet 4.6', async () => {
     vi.stubEnv('ANTHROPIC_DRAFT_MODEL', '')
     expect(await resolveDraftModel(prismaSaved({}).prisma, 't-acme')).toBe('claude-sonnet-4-6')
     vi.stubEnv('ANTHROPIC_DRAFT_MODEL', 'claude-haiku-5-5')
-    expect(await resolveDraftModel(prismaSaved({ platform: { default: 'gpt-4.1', fallback: 'gemini-2.5-pro' } }).prisma, null)).toBe('claude-haiku-5-5')
+    expect(await resolveDraftModel(prismaSaved({ platform: { default: 'mistral-large', fallback: 'ai-::x' } }).prisma, null)).toBe('claude-haiku-5-5')
   })
 
   it('a failing lookup never stops a draft', async () => {

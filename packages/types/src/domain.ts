@@ -1785,7 +1785,7 @@ export interface AiEngineLastTest {
   testedAt: string
 }
 export interface AiEngineView {
-  id:             string           // 'anthropic' | 'openai' | 'gemini'
+  id:             string           // 'anthropic' | 'openai' | 'gemini' | an added engine 'ai-…'
   label:          string
   keyUrl:         string
   keyPlaceholder: string
@@ -1796,19 +1796,48 @@ export interface AiEngineView {
     source:    'company' | 'platform' | null
     updatedAt: string | null
   }
+  /** Has what a call needs: a key, or (a self-hosted engine) an address that needs none. */
+  configured:     boolean
+  /** Claude, GPT and Gemini read the source PDFs; an added engine drafts from their text. */
+  readsPdf:       boolean
   defaultModel:   string
   /** The models the IT admin enabled for this engine, including its default. */
   enabledModels:  string[]
   models:         AiModelOption[]
   isDefault:      boolean
   lastTest:       AiEngineLastTest | null
+  /** An engine added with Add engine; null for Claude, GPT and Gemini. */
+  added:          AiAddedEngineInfo | null
 }
+export interface AiAddedEngineInfo {
+  preset:      string
+  baseUrl:     string | null
+  /** Added by this company, or by the platform for every company. */
+  addedBy:     'company' | 'platform'
+  keyOptional: boolean
+  removable:   boolean
+}
+/** An engine Add engine offers. */
+export interface AiEnginePreset {
+  id:             string
+  label:          string
+  baseUrl:        string
+  keyUrl:         string
+  keyPlaceholder: string
+  keyOptional:    boolean
+  editableUrl:    boolean
+  defaultModel:   string
+  models:         AiModelOption[]
+  note:           string | null
+}
+export interface AiEngineAddBody { preset: string; label?: string; baseUrl?: string; apiKey?: string }
 export interface AiEnginesView {
   scope:         'company' | 'platform'
   settings:      Required<AiEngineSaveBody>
-  /** Section drafting runs on Claude only; the model it uses. */
+  /** The model documents are drafted with: the default model, on any engine. */
   draftingModel: string
   engines:       AiEngineView[]
+  presets:       AiEnginePreset[]
 }
 export interface AiEngineModelList { source: 'live' | 'catalog'; models: AiModelOption[]; message: string | null }
 

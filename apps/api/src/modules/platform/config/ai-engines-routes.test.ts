@@ -11,27 +11,38 @@ const engine = vi.hoisted(() => ({
   live: null as Array<{ id: string; label: string }> | null,
   liveError: null as string | null,
 }))
-vi.mock('./ai-providers.js', async (original) => ({
-  ...(await original<object>()),
-  llmClientFor: (provider: string, key: string) => ({
+vi.mock('./ai-providers.js', async (original) => {
+  const fakeClient = (provider: string, key: string) => ({
     send: async ({ model }: { model: string }) => {
       engine.sent.push({ provider, key, model })
       if (engine.fail) throw new Error(engine.fail)
       return { responseText: 'ok', inputTokens: 1, outputTokens: 1 }
     },
-  }),
-  listProviderModels: async () => {
+  })
+  const fakeList = async () => {
     if (engine.liveError) throw new Error(engine.liveError)
     return engine.live ?? []
-  },
+  }
+  return {
+    ...(await original<object>()),
+    llmClientFor: fakeClient,
+    // Added engines are filed under their id; built-in ones under their engine.
+    llmClientForEngine: (e: { id: string; key: string }) => fakeClient(e.id, e.key),
+    listProviderModels: fakeList,
+    listEngineModels: fakeList,
+  }
+})
+// Names resolve without a network: a name with 'inside' points into a private network, every other name is public.
+vi.mock('node:dns/promises', () => ({
+  lookup: async (host: string) => [{ address: host.includes('inside') ? '10.0.0.9' : '104.18.2.3', family: 4 }],
 }))
 const { aiEnginesRoutes } = await import('./ai-engines-routes.js')
 
-type Row = { apiId: string; tenantId: string | null; apiKey: string; updatedAt: Date }
+type Row = { apiId: string; tenantId: string | null; apiKey: string | null; updatedAt: Date; username?: string | null; baseUrl?: string | null; notes?: string | null; createdAt?: Date }
 
 async function build(opts: { role?: Role; tenantId?: string | null; creds?: Row[]; saved?: Record<string, unknown> | null; tests?: Array<{ provider: string; details: Record<string, unknown> }> } = {}) {
   const append = vi.fn(async () => ({}))
-  const creds = opts.creds ?? []
+  const creds = [...(opts.creds ?? [])]
   const app = Fastify()
   app.decorate('prisma', {
     // ai_engine_config_saved: (sql, action, tenantId); ai_connection_tested: (sql, action, provider, tenantId).
@@ -43,6 +54,11 @@ async function build(opts: { role?: Role; tenantId?: string | null; creds?: Row[
     externalApiCredential: {
       findFirst: vi.fn(async ({ where }: { where: { apiId: string; tenantId: string | null } }) =>
         creds.find(c => c.apiId === where.apiId && c.tenantId === where.tenantId) ?? null),
+      // listAddedEngines: rows whose apiId starts with 'ai-', for the company and the platform.
+      findMany: vi.fn(async ({ where }: { where: { apiId: { startsWith: string }; OR: Array<{ tenantId: string | null }> } }) =>
+        creds.filter(c => c.apiId.startsWith(where.apiId.startsWith) && where.OR.some(o => o.tenantId === c.tenantId))),
+      create: vi.fn(async ({ data }: { data: Row }) => { creds.push({ ...data, updatedAt: new Date() }); return { id: `cred-${creds.length}` } }),
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => { const i = creds.findIndex(c => (c as Row & { id?: string }).id === where.id); if (i >= 0) creds.splice(i, 1); return {} }),
     },
   } as never)
   app.decorate('audit', { append } as never)
@@ -53,7 +69,7 @@ async function build(opts: { role?: Role; tenantId?: string | null; creds?: Row[
   })
   await app.register(aiEnginesRoutes)
   await app.ready()
-  return { app, append }
+  return { app, append, creds }
 }
 
 let current: FastifyInstance | null = null
@@ -122,11 +138,11 @@ describe('GET /admin/ai-engines', () => {
     ])
   })
 
-  it('with GPT as the default, drafting still names its Claude model', async () => {
+  it('with GPT as the default, documents are drafted with GPT (the default model, on any engine)', async () => {
     const { app } = await setup({ saved: { default: 'gpt-4.1', fallback: 'claude-sonnet-4-6', perModuleOverrideEnabled: true, engineModels: { anthropic: 'claude-sonnet-5-5' } } })
     const body = (await app.inject({ method: 'GET', url: '/admin/ai-engines' })).json()
     expect(body.engines.find((e: { id: string }) => e.id === 'openai').isDefault).toBe(true)
-    expect(body.draftingModel).toBe('claude-sonnet-5-5')
+    expect(body.draftingModel).toBe('gpt-4.1')
   })
 })
 
@@ -193,5 +209,168 @@ describe('GET /admin/ai-engines/:engine/models — options for the IT admin', ()
     expect(res.source).toBe('catalog')
     expect(res.message).toMatch(/Could not load the model list/)
     expect(res.message).not.toContain('PLATFORM-1234')
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------
+// Add engine: engines beyond Claude, GPT and Gemini (one ExternalApiCredential row each, apiId 'ai-<name>').
+// ---------------------------------------------------------------------------------------------------------------
+
+const ACME_MISTRAL: Row = {
+  apiId: 'ai-mistral-ai', tenantId: 't-acme', apiKey: 'mistral-ACME-KEY-5678', username: 'Mistral AI',
+  baseUrl: 'https://api.mistral.ai/v1', notes: 'preset:mistral', updatedAt: new Date('2026-12-03T09:00:00Z'),
+}
+const PLATFORM_OLLAMA: Row = {
+  apiId: 'ai-our-llama', tenantId: null, apiKey: null, username: 'Our Llama', baseUrl: 'http://10.0.0.20:11434/v1',
+  notes: 'preset:self-hosted', updatedAt: new Date('2026-12-03T08:00:00Z'),
+}
+const OTHER_CO_DEEPSEEK: Row = {
+  apiId: 'ai-deepseek', tenantId: 't-other', apiKey: 'sk-OTHER', username: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1',
+  notes: 'preset:deepseek', updatedAt: new Date('2026-12-03T08:00:00Z'),
+}
+const byId = (body: { engines: Array<{ id: string }> }, id: string) => body.engines.find(e => e.id === id) as Record<string, any>
+
+describe('GET /admin/ai-engines — added engines', () => {
+  it('lists the company’s own and the platform’s engines after Claude, GPT and Gemini (never another company’s), with the presets', async () => {
+    const { app } = await setup({ tenantId: 't-acme', creds: [PLATFORM_CLAUDE, ACME_MISTRAL, PLATFORM_OLLAMA, OTHER_CO_DEEPSEEK] })
+    const body = (await app.inject({ method: 'GET', url: '/admin/ai-engines' })).json()
+    expect(body.engines.map((e: { id: string }) => e.id)).toEqual(['anthropic', 'openai', 'gemini', 'ai-mistral-ai', 'ai-our-llama'])
+
+    expect(byId(body, 'ai-mistral-ai')).toMatchObject({
+      label: 'Mistral AI', configured: true, readsPdf: false,
+      key: { hasKey: true, masked: '••••5678', source: 'company' },
+      defaultModel: 'ai-mistral-ai::mistral-large-latest',
+      enabledModels: ['ai-mistral-ai::mistral-large-latest'],
+      added: { preset: 'mistral', baseUrl: 'https://api.mistral.ai/v1', addedBy: 'company', removable: true },
+    })
+    expect(byId(body, 'ai-mistral-ai').models[0]).toEqual({ id: 'ai-mistral-ai::mistral-large-latest', label: 'Mistral Large' })
+    // The platform's self-hosted engine needs no key; a company can use it but not remove it.
+    expect(byId(body, 'ai-our-llama')).toMatchObject({ configured: true, key: { hasKey: false }, added: { addedBy: 'platform', keyOptional: true, removable: false } })
+    expect(byId(body, 'anthropic')).toMatchObject({ readsPdf: true, added: null })
+
+    expect(body.presets.map((p: { id: string }) => p.id)).toEqual(expect.arrayContaining(['mistral', 'deepseek', 'xai', 'groq', 'together', 'fireworks', 'openrouter', 'self-hosted', 'custom']))
+  })
+
+  it('an added engine can be the default: it drafts the documents', async () => {
+    const { app } = await setup({
+      tenantId: 't-acme', creds: [ACME_MISTRAL],
+      saved: { default: 'ai-mistral-ai::mistral-small-latest', fallback: 'claude-sonnet-4-6', perModuleOverrideEnabled: true },
+    })
+    const body = (await app.inject({ method: 'GET', url: '/admin/ai-engines' })).json()
+    expect(byId(body, 'ai-mistral-ai')).toMatchObject({ isDefault: true, defaultModel: 'ai-mistral-ai::mistral-small-latest' })
+    expect(body.draftingModel).toBe('ai-mistral-ai::mistral-small-latest')
+  })
+})
+
+describe('POST /admin/ai-engines — add an engine', () => {
+  it('adds a preset for the company: its own address, the key kept server-side, audited without the key', async () => {
+    const { app, append, creds } = await setup({ tenantId: 't-acme' })
+    const res = await app.inject({ method: 'POST', url: '/admin/ai-engines', payload: { preset: 'mistral', apiKey: 'mistral-NEW-KEY-0001', baseUrl: 'https://evil.example/v1' } })
+    expect(res.statusCode).toBe(201)
+    expect(res.json()).toEqual({ id: 'ai-mistral-ai', label: 'Mistral AI' })
+    // A preset's address is fixed: an address sent with it is ignored.
+    expect(creds.at(-1)).toMatchObject({ tenantId: 't-acme', apiId: 'ai-mistral-ai', apiKey: 'mistral-NEW-KEY-0001', username: 'Mistral AI', baseUrl: 'https://api.mistral.ai/v1', notes: 'preset:mistral' })
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'ai_engine_added', entityId: 'ai-mistral-ai',
+      details: expect.objectContaining({ engine: 'ai-mistral-ai', preset: 'mistral', tenantId: 't-acme', hasApiKey: true, baseUrl: 'https://api.mistral.ai/v1' }),
+    }))
+    expect(JSON.stringify(append.mock.calls)).not.toContain('mistral-NEW-KEY-0001')
+  })
+
+  it('a custom engine: named by the IT admin, at the address they give, its id made from the name', async () => {
+    const { app, creds } = await setup({ tenantId: 't-acme', creds: [ACME_MISTRAL] })
+    const res = await app.inject({ method: 'POST', url: '/admin/ai-engines', payload: { preset: 'custom', label: 'Azure OpenAI EU', baseUrl: 'https://acme-eu.openai.azure.com/openai/v1/', apiKey: 'az-key' } })
+    expect(res.statusCode).toBe(201)
+    expect(res.json().id).toBe('ai-azure-openai-eu')
+    expect(creds.at(-1)).toMatchObject({ apiId: 'ai-azure-openai-eu', baseUrl: 'https://acme-eu.openai.azure.com/openai/v1', notes: 'preset:custom' })
+  })
+
+  it('refuses a company’s engine on this server’s network or over http — the server would send it documents', async () => {
+    const { app, creds } = await setup({ tenantId: 't-acme' })
+    for (const baseUrl of ['http://localhost:11434/v1', 'https://10.0.0.5/v1', 'https://llm.inside.example/v1', 'http://llm.example.com/v1']) {
+      const res = await app.inject({ method: 'POST', url: '/admin/ai-engines', payload: { preset: 'self-hosted', label: `Llama ${baseUrl.length}`, baseUrl } })
+      expect(res.statusCode, baseUrl).toBe(400)
+      expect(res.json().message, baseUrl).toMatch(/public internet|https/)
+    }
+    expect(creds).toHaveLength(0)
+  })
+
+  it('the platform’s IT admin may add a self-hosted engine on the platform’s own network, with no key', async () => {
+    const { app, creds } = await setup({ tenantId: null })
+    const res = await app.inject({ method: 'POST', url: '/admin/ai-engines', payload: { preset: 'self-hosted', label: 'Our Llama', baseUrl: 'http://10.0.0.20:11434/v1' } })
+    expect(res.statusCode).toBe(201)
+    expect(creds.at(-1)).toMatchObject({ tenantId: null, apiId: 'ai-our-llama', apiKey: null, baseUrl: 'http://10.0.0.20:11434/v1' })
+  })
+
+  it('refuses an unknown preset, a missing key or name or address, a name already used, and anyone but the IT admin', async () => {
+    const { app } = await setup({ tenantId: 't-acme', creds: [ACME_MISTRAL] })
+    const post = (payload: object) => app.inject({ method: 'POST', url: '/admin/ai-engines', payload })
+    expect((await post({ preset: 'skynet', apiKey: 'k' })).statusCode).toBe(400)
+    expect((await post({ preset: 'deepseek' })).json().message).toMatch(/Paste the DeepSeek API key/)
+    expect((await post({ preset: 'custom', baseUrl: 'https://llm.example.com/v1' })).json().message).toMatch(/name/)
+    expect((await post({ preset: 'custom', label: 'X' })).json().message).toMatch(/address/)
+    const dup = await post({ preset: 'mistral', apiKey: 'k' })
+    expect(dup.statusCode).toBe(409)
+    expect(dup.json().message).toMatch(/already added/)
+    const { app: pm } = await setup({ role: 'pm', tenantId: 't-acme' })
+    expect((await pm.inject({ method: 'POST', url: '/admin/ai-engines', payload: { preset: 'mistral', apiKey: 'k' } })).statusCode).toBe(403)
+  })
+
+  it('the new engine’s id never takes one the company already sees', async () => {
+    const { app } = await setup({ tenantId: 't-acme', creds: [{ ...PLATFORM_OLLAMA, apiId: 'ai-mistral-eu', username: 'Platform Mistral' }] })
+    const res = await app.inject({ method: 'POST', url: '/admin/ai-engines', payload: { preset: 'custom', label: 'Mistral EU', baseUrl: 'https://llm.example.com/v1', apiKey: 'k' } })
+    expect(res.json().id).toBe('ai-mistral-eu-2')
+  })
+})
+
+describe('DELETE /admin/ai-engines/:engine — remove an added engine', () => {
+  it('removes the company’s own engine, audited', async () => {
+    const { app, append, creds } = await setup({ tenantId: 't-acme', creds: [{ ...ACME_MISTRAL, id: 'cred-m' } as Row] })
+    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/ai-mistral-ai' })).statusCode).toBe(204)
+    expect(creds).toHaveLength(0)
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({ action: 'ai_engine_removed', entityId: 'ai-mistral-ai', details: expect.objectContaining({ tenantId: 't-acme' }) }))
+  })
+
+  it('not while it holds the default or the fallback model; never a built-in engine, nor the platform’s from a company', async () => {
+    const { app } = await setup({
+      tenantId: 't-acme', creds: [ACME_MISTRAL, PLATFORM_OLLAMA],
+      saved: { default: 'claude-sonnet-4-6', fallback: 'ai-mistral-ai::mistral-small-latest', perModuleOverrideEnabled: true },
+    })
+    const inUse = await app.inject({ method: 'DELETE', url: '/admin/ai-engines/ai-mistral-ai' })
+    expect(inUse.statusCode).toBe(409)
+    expect(inUse.json().message).toMatch(/default or the fallback/)
+    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/anthropic' })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'DELETE', url: '/admin/ai-engines/ai-our-llama' })).statusCode).toBe(404)
+  })
+})
+
+describe('Test connection and models for an added engine', () => {
+  it('tests with the engine’s saved key and its model (sent to that engine)', async () => {
+    const { app } = await setup({ tenantId: 't-acme', creds: [ACME_MISTRAL] })
+    const res = (await app.inject({ method: 'POST', url: '/admin/ai-engines/ai-mistral-ai/test', payload: {} })).json()
+    expect(res).toMatchObject({ provider: 'ai-mistral-ai', status: 'connected', model: 'ai-mistral-ai::mistral-large-latest', keyTested: 'saved' })
+    expect(engine.sent).toEqual([{ provider: 'ai-mistral-ai', key: 'mistral-ACME-KEY-5678', model: 'ai-mistral-ai::mistral-large-latest' }])
+  })
+
+  it('a company engine whose name now points inside is refused before any call', async () => {
+    const { app } = await setup({ tenantId: 't-acme', creds: [{ ...ACME_MISTRAL, baseUrl: 'https://llm.inside.example/v1', notes: 'preset:custom' }] })
+    const res = (await app.inject({ method: 'POST', url: '/admin/ai-engines/ai-mistral-ai/test', payload: { model: 'ai-mistral-ai::m' } })).json()
+    expect(res).toMatchObject({ status: 'failed', message: expect.stringMatching(/public internet/) })
+    expect(engine.sent).toEqual([])
+  })
+
+  it('a model of another engine, an engine the company can’t see, and a custom engine with no model yet are refused', async () => {
+    const { app } = await setup({ tenantId: 't-acme', creds: [{ ...ACME_MISTRAL, notes: 'preset:custom' }, OTHER_CO_DEEPSEEK] })
+    expect((await app.inject({ method: 'POST', url: '/admin/ai-engines/ai-mistral-ai/test', payload: { model: 'gpt-4.1' } })).statusCode).toBe(400)
+    expect((await app.inject({ method: 'POST', url: '/admin/ai-engines/ai-deepseek/test', payload: {} })).statusCode).toBe(404)
+    const noModel = await app.inject({ method: 'POST', url: '/admin/ai-engines/ai-mistral-ai/test', payload: {} })
+    expect(noModel.statusCode).toBe(400)
+    expect(noModel.json().message).toMatch(/Add a model/)
+  })
+
+  it('lists the models the engine has for the key', async () => {
+    engine.live = [{ id: 'ai-mistral-ai::mistral-large-latest', label: 'Mistral Large' }, { id: 'ai-mistral-ai::codestral-latest', label: 'codestral-latest' }]
+    const { app } = await setup({ tenantId: 't-acme', creds: [ACME_MISTRAL] })
+    expect((await app.inject({ method: 'GET', url: '/admin/ai-engines/ai-mistral-ai/models' })).json()).toEqual({ source: 'live', models: engine.live, message: null })
   })
 })

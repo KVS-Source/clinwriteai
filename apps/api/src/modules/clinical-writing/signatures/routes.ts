@@ -45,7 +45,7 @@ import { afterWorkflowSigned, completeWorkflowChain, ensureFinalVersion as ensur
 import { nextCommentId } from '../comments/routes.js'
 import { APPROVE_DOCUMENT_REF } from './auto-start.js'
 import {
-  activeWorkflowChain, checkSignerCredential, hasSigned, openCrmMeeting, recordWorkflowSignature, signatureAuditEntry,
+  activeWorkflowChain, checkSignerCredential, hasSigned, nextRoundSigners, openCrmMeeting, recordWorkflowSignature, signatureAuditEntry,
   workflowSigningState, SIGNING_AUTH_METHOD, SIGNING_TIME_SOURCE, WORKFLOW_CHAIN_TYPE,
 } from './workflow-chain.js'
 
@@ -197,9 +197,21 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
       const ret = p.meaning === 'approved' ? returnedBy.get(p.userId) : undefined
       return ret ? { ...p, returnedAt: ret.rejectedAt, returnNote: ret.rejectionNote ?? null } : p
     })
+    // Someone added after their own step had passed this round (an Author once the document is in review, a
+    // Reviewer once it awaits signature) signs from the next round: not waited for, so not in pendingSigners. Listed
+    // apart, so the page can say why they aren't there.
+    const nextRoundKeys = running ? [...(await nextRoundSigners(app.prisma, documentId, doc.status))] : []
+    const nextRoundNames = nextRoundKeys.length === 0 ? [] : await app.prisma.user.findMany({
+      where:  { id: { in: [...new Set(nextRoundKeys.map(k => k.split(':')[0]!))] } },
+      select: { id: true, name: true },
+    })
+    const nextRound = nextRoundKeys.map(k => {
+      const [userId, meaning] = k.split(':') as [string, 'authored' | 'reviewed']
+      return { userId, name: nextRoundNames.find(u => u.id === userId)?.name ?? userId, meaning }
+    })
     return chains.map(c => ({
       ...c,
-      ...(c === running ? { pendingSigners } : {}),
+      ...(c === running ? { pendingSigners, nextRoundSigners: nextRound } : {}),
       records: c.records.map(r => ({
         ...r,
         credentialHash:   undefined,

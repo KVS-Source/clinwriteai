@@ -842,6 +842,23 @@ export function ESignature() {
               </div>
             )}
 
+            {/* People added after their own step had passed this round: they sign from the next round, so they have no
+                row above. Says so, instead of leaving them out without a word. */}
+            {workflow && chainActive && (chain.nextRoundSigners?.length ?? 0) > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-white px-4 py-3" data-next-round-signers>
+                <p className="text-[13px] font-semibold text-slate-900">{t('page.e_signature.next_round_title')}</p>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-slate-600">{t('page.e_signature.next_round_body')}</p>
+                <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-slate-700">
+                  {chain.nextRoundSigners!.map(p => (
+                    <li key={`${p.userId}:${p.meaning}`} className="flex items-center gap-1.5" data-next-round-signer={p.userId}>
+                      <span className="font-semibold">{p.name}</span>
+                      <span className="font-mono text-[10px] text-slate-500">· {signerRoleLabel(p.meaning === 'authored' ? 'Author' : 'Reviewer')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {/* Signature chain */}
             <div className="flex flex-col gap-2.5">
               <div className="flex items-baseline justify-between gap-3">

@@ -247,6 +247,20 @@ describe('who still has to sign, as the E-Signature page shows it', () => {
   })
 })
 
+describe('people added after their step (2026-12-04)', () => {
+  it('are listed as taking part from the next round, not as still to sign', async () => {
+    // Awaiting signature: a Reviewer added now has not reviewed; they sign from the next round.
+    const w = world({
+      raci: [{ userId: 'u-author', letter: 'R', submittedAt: new Date() }, { userId: 'u-rev', letter: 'C', reviewedAt: new Date() }, { userId: 'u-app2', letter: 'C' }, { userId: 'u-app', letter: 'A' }],
+      signed: [{ signerId: 'u-author', meaning: 'authored' }, { signerId: 'u-rev', meaning: 'reviewed' }],
+    })
+    w.as('u-author')
+    const chain = (await w.app.inject({ method: 'GET', url: `/documents/${DOC}/signature-chains` })).json()[0]
+    expect(chain.nextRoundSigners).toEqual([{ userId: 'u-app2', name: 'Name u-app2', meaning: 'reviewed' }])
+    expect(chain.pendingSigners.map((p: { userId: string }) => p.userId)).toEqual(['u-app'])
+  })
+})
+
 describe('no separate cancel', () => {
   it('a chain signed as work finishes cannot be cancelled; it ends with the last signature or a return', async () => {
     const w = world({ status: 'in_review', raci: RACI, signed: [{ signerId: 'u-author', meaning: 'authored' }] })

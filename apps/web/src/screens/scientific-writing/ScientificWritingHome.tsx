@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { Publication, PublicationStage, PublicationStatus, PublicationType } from '@platform/types'
 import { publicationsApi } from '../../api'
-import { SourceChip } from '../../components/ui'
+import { SourceChip, SlidePanel } from '../../components/ui'
 import { usePublicationStore } from '../../modules/scientific-writing/store'
+import { NewPublicationWizard } from './NewPublicationWizard'
 
 // Stable empty-array fallback for useQuery — prevents React #185
 // (setter-in-useEffect loops on the transient `[]` default reference).
@@ -212,6 +213,20 @@ function formatDate(iso: string | null | undefined): string {
 export function ScientificWritingHome() {
   const { projectId }         = useParams()
   const navigate              = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  // New-publication slide panel. Opens from the "+ New publication" button
+  // OR from a ?new=1 query flag (used by the /scientific-writing/new
+  // legacy route which redirects here so bookmarks keep working).
+  const [newPubOpen, setNewPubOpen] = useState(false)
+  useEffect(() => {
+    if (searchParams.get('new') === '1') {
+      setNewPubOpen(true)
+      const next = new URLSearchParams(searchParams)
+      next.delete('new')
+      setSearchParams(next, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
   const stageFilter           = usePublicationStore(s => s.stageFilter)
   const searchQuery           = usePublicationStore(s => s.searchQuery)
   const setStageFilter        = usePublicationStore(s => s.setStageFilter)
@@ -270,7 +285,7 @@ export function ScientificWritingHome() {
   }
 
   const handleNewPublication = () => {
-    navigate(`/projects/${projectId}/scientific-writing/new`)
+    setNewPubOpen(true)
   }
 
   const handleOpenPub = (pub: Publication) => {
@@ -480,6 +495,22 @@ export function ScientificWritingHome() {
           </p>
         </div>
       </div>
+
+      {/* New publication wizard — opens in a right-edge slide panel, same
+          UX as the Clinical Writing "New document" flow. */}
+      <SlidePanel
+        open={newPubOpen}
+        onClose={() => setNewPubOpen(false)}
+        title="New publication"
+        subtitle="Step through type, sources, authors, details, and AI."
+        storageKey="panel-width-new-publication"
+        minWidth={520}
+        closeOnOutsideClick={false}
+      >
+        {newPubOpen && projectId && (
+          <NewPublicationWizard onClose={() => setNewPubOpen(false)} />
+        )}
+      </SlidePanel>
     </div>
   )
 }

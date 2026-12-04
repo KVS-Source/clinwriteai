@@ -115,7 +115,11 @@ const cmp = (a: string | number, b: string | number) =>
   typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true })
 
 export const documentsSourceRoutes: FastifyPluginAsync = async (app) => {
-  const gate = requireAuth({ modules: ['A'] })
+  // Opened to Module B too (2026-12-04): the SW Sources tab reuses this
+  // same project-scoped source-document store so the wizard's source
+  // pool draws from one place. The routes are project-scoped and have
+  // no CW-specific logic; opening them to B is a gate change only.
+  const gate = requireAuth({ modules: ['A', 'B'] })
 
   // `?documentId=` on view/download: the file was opened from that document (editor source
   // panel), so the audit entry goes on the document's trail instead of the upload's.

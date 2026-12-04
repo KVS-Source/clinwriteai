@@ -505,7 +505,7 @@ export function ScientificWritingHome() {
         subtitle="Step through type, sources, authors, details, and AI."
         storageKey="panel-width-new-publication"
         minWidth={520}
-        closeOnOutsideClick={false}
+        closeOnOutsideClick
       >
         {newPubOpen && projectId && (
           <NewPublicationWizard onClose={() => setNewPubOpen(false)} />
@@ -524,7 +524,7 @@ export function ScientificWritingHome() {
         subtitle="Parsed to NL + distilled so the New Publication wizard can use it as a source."
         storageKey="panel-width-upload-source-sw"
         minWidth={520}
-        closeOnOutsideClick={false}
+        closeOnOutsideClick
       >
         {uploadOpen && projectId && (
           <UploadDocumentForm

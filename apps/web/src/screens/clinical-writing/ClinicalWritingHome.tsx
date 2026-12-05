@@ -12,8 +12,9 @@ import { RaciEditor } from '../../components/raci/RaciEditor'
 import { documentRaciKey } from './MyRaciRole'
 import { useProjectStore } from '../../store'
 import { NewDocumentForm } from './NewDocument'
-import { UploadDocumentForm } from './UploadDocument'
-import { SourceDocumentsTab } from './SourceDocumentsTab'
+// UploadDocumentForm + SourceDocumentsTab moved to the project-level
+// Source Documents screen (2026-12-05). See
+// apps/web/src/screens/shell/ProjectSourcesPage.tsx.
 import { useSourceAccess } from '../../hooks/useSourceAccess'
 import { DocumentDetailPanel } from './DocumentDetailPanel'
 import { documentOpenPath } from './documentOpenPath'
@@ -133,11 +134,9 @@ export function ClinicalWritingHome() {
   const setSelectedStatus = (v: DocumentStatus | 'all') => setParams({ status: v })
   const setSelectedType   = (v: DocumentType | 'all') => setParams({ type: v })
   const showStage         = (stage: DocumentLifecycleStage | 'all') => setParams({ tab: null, stage })
-  const showSources       = () => setParams({ tab: 'sources' })
   // Slider state — holds the id of the document being duplicated (null
   // for a plain new-doc flow). `null` with the panel open means fresh.
   const [newDocOpen, setNewDocOpen] = useState<false | { duplicateSourceId: string | null; sourceIds?: string[] }>(false)
-  const [uploadOpen, setUploadOpen] = useState(false)
   // Document whose audit trail is open in the side panel (row "⋯ → Audit trail").
   const [auditDoc, setAuditDoc] = useState<{ id: string; title: string } | null>(null)
   // Document whose detail panel is open (row click) and the table's column sort.
@@ -152,9 +151,6 @@ export function ClinicalWritingHome() {
   const [protocolDoc, setProtocolDoc] = useState<Document | null>(null)
   const [docSort, setDocSort] = useState<{ key: DocSortKey; dir: 'asc' | 'desc' } | null>(null)
   const qc = useQueryClient()
-  // Set after "Save to library" in the upload drawer: we stay on the Source Documents
-  // tab and offer to write a document from the file that was just saved.
-  const [justAdded, setJustAdded] = useState<{ count: number } | null>(null)
 
   useEffect(() => { if (view !== 'documents') { setDetailDoc(null); setCommentsDocId(null); setRaciDoc(null) } }, [view])
 
@@ -174,30 +170,10 @@ export function ClinicalWritingHome() {
     if (project) setActiveProject(project)
   }, [project, setActiveProject])
 
-  // Count for the "Source Documents" tab label (also refreshed after uploads).
-  const { data: sourceSummary } = useQuery({
-    queryKey: ['source-documents', projectId, 'summary'],
-    queryFn:  () => documentsApi.listSources(projectId!, { pageSize: 10 }),
-    enabled:  !!projectId && sourceAccess?.canView === true,
-    staleTime: 30_000,
-  })
-  const sourceCount = sourceSummary?.summary.files
-
-  // Close the upload drawer and refresh the library: a file is stored as soon as
-  // it is uploaded, even if the user cancels before saving it to the library.
-  // An upload is stored as soon as the file transfers, but it only joins the library when the
-  // user presses "Save to library". Closing the panel any other way discards it.
-  const pendingUploadRef = useRef<readonly string[]>([])
-  const closeUpload = () => {
-    const pending = pendingUploadRef.current
-    pendingUploadRef.current = []
-    setUploadOpen(false)
-    const refresh = () => { void qc.invalidateQueries({ queryKey: ['source-documents', projectId] }) }
-    if (pending.length > 0 && projectId) {
-      void Promise.all(pending.map(id => documentsApi.discardSource(projectId, id).catch(() => undefined))).finally(refresh)
-    }
-    else refresh()
-  }
+  // Source document summary query + upload drawer helpers retired
+  // 2026-12-05 along with the per-module Source Documents tab. See
+  // apps/web/src/screens/shell/ProjectSourcesPage.tsx for the
+  // project-level replacement.
 
   // Documents are assigned to user accounts (any writer can be picked in New Document), not only to
   // project-team members — so resolve names from the project's people, with the team as a fallback.
@@ -358,16 +334,9 @@ export function ClinicalWritingHome() {
                   + {t('page.clinical_writing_home.new_document')}
                 </button>
               )}
-              {sourceAccess?.canUpload && (
-                <button
-                  type="button"
-                  onClick={() => setUploadOpen(true)}
-                  className="rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-[13px] font-semibold text-slate-900 transition-colors hover:bg-slate-50"
-                  data-action="upload-source"
-                >
-                  {t('page.clinical_writing_home.upload_source_doc')}
-                </button>
-              )}
+              {/* "Upload source document" button moved to the project-
+                  level Source Documents screen (2026-12-05). Reach via
+                  the sidebar's project Source Documents link. */}
             </div>
           </div>
 
@@ -429,22 +398,12 @@ export function ClinicalWritingHome() {
 
       {/* ============ Stage Tabs ============ */}
       <div className="flex flex-none gap-6 overflow-x-auto whitespace-nowrap border-b border-slate-200 bg-white px-8">
-        <TabButton label={t('page.clinical_writing_home.tab_all_stages', { count: documents.length })}  active={view === 'documents' && selectedStage === 'all'} onClick={() => showStage('all')} />
-        {sourceAccess?.canView && (
-          <TabButton
-            label={sourceCount !== undefined
-              ? t('page.clinical_writing_home.tab_source_documents_with_count', { count: sourceCount })
-              : t('page.clinical_writing_home.tab_source_documents')}
-            active={view === 'sources'}
-            onClick={showSources}
-          />
-        )}
-        <span aria-hidden="true" className="my-3.5 w-px flex-none bg-slate-200" />
+        <TabButton label={t('page.clinical_writing_home.tab_all_stages', { count: documents.length })}  active={selectedStage === 'all'} onClick={() => showStage('all')} />
         {STAGES_ORDERED.map(stage => (
           <TabButton
             key={stage}
             label={t('page.clinical_writing_home.tab_stage_with_count', { stage: lifecycleStageLabel(stage), count: stageCounts.get(stage) ?? 0 })}
-            active={view === 'documents' && selectedStage === stage}
+            active={selectedStage === stage}
             onClick={() => showStage(stage)}
           />
         ))}
@@ -452,23 +411,6 @@ export function ClinicalWritingHome() {
 
       {/* ============ Content ============ */}
       <div className="flex flex-1 items-start gap-6 overflow-auto px-8 py-6">
-
-        {view === 'sources' && projectId ? (
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
-            {justAdded && (
-              <div className="flex items-center justify-between gap-3 rounded-md border border-green-200 bg-green-50 px-4 py-3 text-[13px] text-green-900" role="status" data-upload-success>
-                <span>{t('page.clinical_writing_home.source_saved_toast', { count: justAdded.count })}</span>
-                <span className="flex flex-none items-center gap-4">
-                  <button type="button" onClick={() => setJustAdded(null)} className="font-semibold underline" aria-label={t('page.clinical_writing_home.dismiss')}>{t('page.clinical_writing_home.dismiss')}</button>
-                </span>
-              </div>
-            )}
-            <SourceDocumentsTab
-              projectId={projectId}
-              onUpload={sourceAccess?.canUpload ? () => setUploadOpen(true) : undefined}
-            />
-          </div>
-        ) : (
           <>
         {/* Left column: document table card */}
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
@@ -677,7 +619,6 @@ export function ClinicalWritingHome() {
 
         </div>}
           </>
-        )}
       </div>
 
       {view === 'documents' && projectId && (
@@ -811,28 +752,8 @@ export function ClinicalWritingHome() {
         )}
       </SlidePanel>
 
-      <SlidePanel
-        open={uploadOpen}
-        onClose={closeUpload}
-        title={t('page.clinical_writing_home.upload_source_doc_panel')}
-        subtitle={project?.shortTitle ? t('page.clinical_writing_home.project_subtitle', { project: project.shortTitle }) : undefined}
-        storageKey="panel-width-upload-document"
-        closeOnOutsideClick
-      >
-        {uploadOpen && projectId && (
-          <UploadDocumentForm
-            projectId={projectId}
-            onCancel={closeUpload}
-            onPendingChange={ids => { pendingUploadRef.current = ids }}
-            onSaved={uploadIds => {
-              closeUpload()
-              // Stay on the project's source-document list: the new row(s) appear here as "Saved".
-              showSources()
-              setJustAdded({ count: uploadIds.length })
-            }}
-          />
-        )}
-      </SlidePanel>
+      {/* Upload source document panel removed 2026-12-05 — upload lives
+          on the project-level Source Documents screen now. */}
     </div>
   )
 }

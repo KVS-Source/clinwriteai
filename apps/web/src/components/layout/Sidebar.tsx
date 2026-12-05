@@ -18,7 +18,7 @@ const MODULE_COLOURS: Record<string, string> = {
   'scientific-writing':  '#0D9488',
   'medical-writing':     '#7C3AED',
   'regulatory-writing':  '#B0200D',
-  'ideation-publishing': '#0D9488',
+  'ideation-publishing': '#D97706',
   'platform':            '#1A3C5E',
 }
 

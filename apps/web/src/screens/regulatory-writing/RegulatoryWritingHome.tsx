@@ -23,8 +23,11 @@ const RW_PRIMARY_TINT  = '#FFF5F5'
 const STAGES_ORDERED: readonly number[] = [1, 2, 3, 4, 5, 6]
 
 // Human labels for the six numeric stages tracked on RegulatorySubmission.
+// "Preparation" (not "Source gathering") so it doesn't visually collide
+// with the Source Documents tab in the top bar — different concepts,
+// one is a workflow stage, the other is an upload library.
 const STAGE_NAMES: Record<number, string> = {
-  1: 'Source gathering',
+  1: 'Preparation',
   2: 'Authoring',
   3: 'Finalisation',
   4: 'Super review',
@@ -45,7 +48,7 @@ const TYPE_META: Record<RegSubmissionType, { label: string; bg: string; fg: stri
 
 // Submission status → pill meta.
 const STATUS_META: Record<SubmissionStatus, { label: string; bg: string; fg: string }> = {
-  'source-gathering':   { label: 'Source gathering',   bg: '#F8FAFC', fg: '#64748B' },
+  'source-gathering':   { label: 'Preparation',        bg: '#F8FAFC', fg: '#64748B' },
   'module2-authoring':  { label: 'Authoring',          bg: '#EFF6FF', fg: '#2563EB' },
   'finalisation':       { label: 'Finalisation',       bg: '#FFFBEB', fg: '#B45309' },
   'super-review':       { label: 'Super review',       bg: '#FFFBEB', fg: '#B45309' },

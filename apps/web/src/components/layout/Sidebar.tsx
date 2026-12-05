@@ -340,6 +340,22 @@ function ProjectModulesMenu({ projectId }: { projectId: string }) {
           </button>
         )
       })}
+
+      {/* Project-level Source Documents (shared across every module in
+          the project). Sits below the module list so it reads as a
+          project resource, not a module one. */}
+      <div className="my-1 h-px w-full bg-slate-800" aria-hidden />
+      <button
+        type="button"
+        onClick={() => navigate(`/projects/${projectId}/sources`)}
+        data-project-sources-nav
+        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden className="flex-none">
+          <path d="M2 3.5h5l1 1.3h2a.5.5 0 0 1 .5.5v3.7a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+        <span>Source Documents</span>
+      </button>
     </div>
   )
 }

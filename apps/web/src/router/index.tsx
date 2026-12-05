@@ -11,6 +11,7 @@ import { MFAVerify }            from '../screens/shell/MFAVerify'
 import { TCGate }               from '../screens/shell/TCGate'
 import { AllProjects }          from '../screens/shell/AllProjects'
 import { ProjectSettings }      from '../screens/shell/ProjectSettings'
+import { ProjectSourcesPage }   from '../screens/shell/ProjectSourcesPage'
 // NewProject is now rendered inside a SlidePanel from AllProjects — the
 // standalone /projects/new route is retired. See docs/decisions/
 // module-a-defaults.md §1.
@@ -249,6 +250,11 @@ export const router = createBrowserRouter([
           // project's Lead (team member with RACI='A'); non-leads land
           // on /projects/:id instead of /home so they stay oriented.
           { path: 'settings', element: <ProjectSettings /> },
+          // Shared project source-document library (2026-12-05). One
+          // surface for every module in this project — the per-module
+          // "Source Documents" tabs that used to live on each module
+          // home were removed in favour of this.
+          { path: 'sources',  element: <ProjectSourcesPage /> },
           {
             path: 'clinical-writing',
             element: <ModuleGate slug="clinical-writing" />,

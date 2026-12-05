@@ -13,9 +13,7 @@ import { IDEATION_STAGE_META } from '@platform/types'
 import { ideationPublishingApi } from '../../modules/ideation-publishing/api/ideationPublishing'
 import { useIdeationStore } from '../../modules/ideation-publishing/store'
 import { projectsApi } from '../../api/projects'
-import { SlidePanel } from '../../components/ui/SlidePanel'
-import { SourceDocumentsTab } from '../clinical-writing/SourceDocumentsTab'
-import { UploadDocumentForm } from '../clinical-writing/UploadDocument'
+// Source Documents moved to /projects/:projectId/sources (2026-12-05).
 
 // Amber palette — the IP accent. Canonical colour is #D97706 (see
 // apps/web/src/config/modules.ts — "disambiguated from SW's teal").
@@ -113,8 +111,6 @@ export function IdeationPublishingHome() {
   const [stageFilter, setStageFilter] = useState<StageTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [taFilter,    setTaFilter]    = useState<string | 'all'>('all')
-  const [uploadSourceOpen, setUploadSourceOpen] = useState(false)
-  const [view, setView] = useState<'ideations' | 'sources'>('ideations')
 
   const { data: fetched = EMPTY_PROJECTS } = useQuery({
     queryKey: ['ideation-projects', projectId],
@@ -207,14 +203,6 @@ export function IdeationPublishingHome() {
               >
                 + New ideation project
               </button>
-              <button
-                type="button"
-                onClick={() => setUploadSourceOpen(true)}
-                className="rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-[13px] font-semibold text-slate-900 transition-colors hover:bg-slate-50"
-                data-action="upload-source"
-              >
-                Upload source document
-              </button>
             </div>
           </div>
 
@@ -276,28 +264,14 @@ export function IdeationPublishingHome() {
           <TabButton
             key={String(tab.id)}
             label={`${tab.label} (${counts[tab.id]})`}
-            active={view === 'ideations' && stageFilter === tab.id}
-            onClick={() => { setView('ideations'); setStageFilter(tab.id) }}
+            active={stageFilter === tab.id}
+            onClick={() => setStageFilter(tab.id)}
           />
         ))}
-        <span aria-hidden="true" className="my-3.5 w-px flex-none bg-slate-200" />
-        <TabButton
-          label="Source Documents"
-          active={view === 'sources'}
-          onClick={() => setView('sources')}
-        />
       </div>
 
       {/* ============ Content ============ */}
       <div className="flex flex-1 items-start gap-6 overflow-auto bg-slate-50 px-8 py-6">
-        {view === 'sources' && projectId ? (
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <SourceDocumentsTab
-              projectId={projectId}
-              onUpload={() => setUploadSourceOpen(true)}
-            />
-          </div>
-        ) : (
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
 
@@ -416,27 +390,7 @@ export function IdeationPublishingHome() {
             <span>Showing {filtered.length} of {all.length} ideation projects</span>
           </div>
         </div>
-        )}
       </div>
-
-      {/* Upload source document panel — shared CW flow; routes gated to A-E */}
-      <SlidePanel
-        open={uploadSourceOpen}
-        onClose={() => setUploadSourceOpen(false)}
-        title="Upload source document"
-        subtitle="Parsed to NL + distilled; feeds the New ideation project wizard."
-        storageKey="panel-width-upload-source-ip"
-        minWidth={520}
-        closeOnOutsideClick
-      >
-        {uploadSourceOpen && projectId && (
-          <UploadDocumentForm
-            projectId={projectId}
-            onCancel={() => setUploadSourceOpen(false)}
-            onSaved={() => setUploadSourceOpen(false)}
-          />
-        )}
-      </SlidePanel>
     </div>
   )
 }

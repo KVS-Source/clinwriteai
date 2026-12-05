@@ -6,8 +6,9 @@ import { publicationsApi, projectsApi } from '../../api'
 import { SlidePanel } from '../../components/ui'
 import { usePublicationStore } from '../../modules/scientific-writing/store'
 import { NewPublicationWizard } from './NewPublicationWizard'
-import { SourceDocumentsTab } from '../clinical-writing/SourceDocumentsTab'
-import { UploadDocumentForm } from '../clinical-writing/UploadDocument'
+// Source Documents moved to /projects/:projectId/sources (2026-12-05).
+// The per-module tab + upload panel used to live here; sources are a
+// project-level asset and belong under the project, not per module.
 
 // Scientific Writing's five stages, in lifecycle order. Mirrors the
 // Clinical Writing stepper's shape so both home screens read the same
@@ -134,12 +135,6 @@ export function ScientificWritingHome() {
   // OR from a ?new=1 query flag (used by the /scientific-writing/new
   // legacy route which redirects here so bookmarks keep working).
   const [newPubOpen, setNewPubOpen] = useState(false)
-  // Upload-source slide panel. Reuses CW's UploadDocumentForm (same
-  // project-scoped /documents/upload endpoint; gate opened to Module B).
-  const [uploadOpen, setUploadOpen] = useState(false)
-  // Which pane renders below the tab bar: 'publications' (the default
-  // table) or 'sources' (the project's source-document library).
-  const [view, setView] = useState<'publications' | 'sources'>('publications')
   useEffect(() => {
     if (searchParams.get('new') === '1') {
       setNewPubOpen(true)
@@ -270,14 +265,6 @@ export function ScientificWritingHome() {
               >
                 + New publication
               </button>
-              <button
-                type="button"
-                onClick={() => setUploadOpen(true)}
-                className="rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-[13px] font-semibold text-slate-900 transition-colors hover:bg-slate-50"
-                data-action="upload-source"
-              >
-                Upload source document
-              </button>
             </div>
           </div>
 
@@ -339,28 +326,14 @@ export function ScientificWritingHome() {
           <TabButton
             key={tab.id}
             label={`${tab.label} (${counts[tab.id]})`}
-            active={view === 'publications' && stageFilter === tab.id}
-            onClick={() => { setView('publications'); setStageFilter(tab.id) }}
+            active={stageFilter === tab.id}
+            onClick={() => setStageFilter(tab.id)}
           />
         ))}
-        <span aria-hidden="true" className="my-3.5 w-px flex-none bg-slate-200" />
-        <TabButton
-          label="Source Documents"
-          active={view === 'sources'}
-          onClick={() => setView('sources')}
-        />
       </div>
 
       {/* ============ Content ============ */}
       <div className="flex flex-1 items-start gap-6 overflow-auto bg-slate-50 px-8 py-6">
-        {view === 'sources' && projectId ? (
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <SourceDocumentsTab
-              projectId={projectId}
-              onUpload={() => setUploadOpen(true)}
-            />
-          </div>
-        ) : (
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
 
@@ -493,7 +466,6 @@ export function ScientificWritingHome() {
             <span>Showing {filtered.length} of {publications.length} publications</span>
           </div>
         </div>
-        )}
       </div>
 
       {/* New publication wizard — opens in a right-edge slide panel, same
@@ -509,29 +481,6 @@ export function ScientificWritingHome() {
       >
         {newPubOpen && projectId && (
           <NewPublicationWizard onClose={() => setNewPubOpen(false)} />
-        )}
-      </SlidePanel>
-
-      {/* Upload-source slide panel — reuses CW's UploadDocumentForm. The
-          same project source library is shared across CW + SW (routes
-          opened to both modules in upload-routes.ts). Uploads are
-          classified + distilled by the shared workers, then appear in
-          the New Publication wizard's source pool. */}
-      <SlidePanel
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        title="Upload source document"
-        subtitle="Parsed to NL + distilled so the New Publication wizard can use it as a source."
-        storageKey="panel-width-upload-source-sw"
-        minWidth={520}
-        closeOnOutsideClick
-      >
-        {uploadOpen && projectId && (
-          <UploadDocumentForm
-            projectId={projectId}
-            onCancel={() => setUploadOpen(false)}
-            onSaved={() => setUploadOpen(false)}
-          />
         )}
       </SlidePanel>
     </div>

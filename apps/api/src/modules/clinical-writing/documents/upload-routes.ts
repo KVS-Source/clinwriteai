@@ -100,7 +100,7 @@ export function classifyByFilename(filename: string) {
 export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
   const svc = new DocumentService(app.prisma)
 
-  app.post('/:projectId/documents/upload', { preHandler: requireAuth({ modules: ['A', 'B', 'C'] }) }, async (request, reply) => {
+  app.post('/:projectId/documents/upload', { preHandler: requireAuth({ modules: ['A', 'B', 'C', 'D'] }) }, async (request, reply) => {
     const { projectId } = request.params as { projectId: string }
     if (await projectIsClosed(app.prisma, projectId)) return reply.code(423).send(PROJECT_CLOSED)
     const project = await app.prisma.project.findUnique({ where: { id: projectId } })
@@ -218,7 +218,7 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
 
   // Save an uploaded file to the project's source-document library. No Document is
   // created: a source is evidence, linked to documents later (document_sources).
-  app.post('/:projectId/source-documents/:uploadId/save', { preHandler: requireAuth({ modules: ['A', 'B', 'C'] }) }, async (request, reply) => {
+  app.post('/:projectId/source-documents/:uploadId/save', { preHandler: requireAuth({ modules: ['A', 'B', 'C', 'D'] }) }, async (request, reply) => {
     const { projectId, uploadId } = request.params as { projectId: string; uploadId: string }
     if (await projectIsClosed(app.prisma, projectId)) return reply.code(423).send(PROJECT_CLOSED)
     const parsed = saveSchema.safeParse(request.body)
@@ -295,7 +295,7 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
     return reply.code(200).send({ id: saved.id, title: saved.title, category: saved.sourceCategory, origin: saved.origin, version: saved.version, role: parsed.data.role ?? null, sourceKind: parsed.data.sourceKind ?? null })
   })
 
-  app.post('/:projectId/documents/confirm-classification', { preHandler: requireAuth({ modules: ['A', 'B', 'C'] }) }, async (request, reply) => {
+  app.post('/:projectId/documents/confirm-classification', { preHandler: requireAuth({ modules: ['A', 'B', 'C', 'D'] }) }, async (request, reply) => {
     const { projectId } = request.params as { projectId: string }
     if (await projectIsClosed(app.prisma, projectId)) return reply.code(423).send(PROJECT_CLOSED)
     const parsed = confirmSchema.safeParse(request.body)

@@ -48,12 +48,12 @@ const EMPTY_ITEMS: MedContentItem[] = []
 type StageTab = 'all' | 1 | 2 | 3 | 4 | 5 | 6
 const TABS: { id: StageTab; label: string; stage: number | null }[] = [
   { id: 'all', label: 'All',                  stage: null },
-  { id: 1,     label: `Stage 1 · ${MED_STAGE_NAMES[1]}`, stage: 1 },
-  { id: 2,     label: `Stage 2 · ${MED_STAGE_NAMES[2]}`, stage: 2 },
-  { id: 3,     label: `Stage 3 · ${MED_STAGE_NAMES[3]}`, stage: 3 },
-  { id: 4,     label: `Stage 4 · ${MED_STAGE_NAMES[4]}`, stage: 4 },
-  { id: 5,     label: `Stage 5 · ${MED_STAGE_NAMES[5]}`, stage: 5 },
-  { id: 6,     label: `Stage 6 · ${MED_STAGE_NAMES[6]}`, stage: 6 },
+  { id: 1,     label: MED_STAGE_NAMES[1]!, stage: 1 },
+  { id: 2,     label: MED_STAGE_NAMES[2]!, stage: 2 },
+  { id: 3,     label: MED_STAGE_NAMES[3]!, stage: 3 },
+  { id: 4,     label: MED_STAGE_NAMES[4]!, stage: 4 },
+  { id: 5,     label: MED_STAGE_NAMES[5]!, stage: 5 },
+  { id: 6,     label: MED_STAGE_NAMES[6]!, stage: 6 },
 ]
 
 // Stage tab button — matches the CW home's TabButton shape.

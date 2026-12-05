@@ -78,12 +78,12 @@ const EMPTY_SUBS: RegulatorySubmission[] = []
 type StageTab = 'all' | 1 | 2 | 3 | 4 | 5 | 6
 const TABS: { id: StageTab; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 1,     label: `Stage 1 · ${STAGE_NAMES[1]}` },
-  { id: 2,     label: `Stage 2 · ${STAGE_NAMES[2]}` },
-  { id: 3,     label: `Stage 3 · ${STAGE_NAMES[3]}` },
-  { id: 4,     label: `Stage 4 · ${STAGE_NAMES[4]}` },
-  { id: 5,     label: `Stage 5 · ${STAGE_NAMES[5]}` },
-  { id: 6,     label: `Stage 6 · ${STAGE_NAMES[6]}` },
+  { id: 1,     label: STAGE_NAMES[1]! },
+  { id: 2,     label: STAGE_NAMES[2]! },
+  { id: 3,     label: STAGE_NAMES[3]! },
+  { id: 4,     label: STAGE_NAMES[4]! },
+  { id: 5,     label: STAGE_NAMES[5]! },
+  { id: 6,     label: STAGE_NAMES[6]! },
 ]
 
 function TabButton({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {

@@ -11,6 +11,8 @@ import type { RegulatorySubmission, RegSubmissionType, SubmissionStatus } from '
 import { regulatoryWritingApi } from '../../modules/regulatory-writing/api/regulatoryWriting'
 import { useRegulatorySubmissionStore } from '../../modules/regulatory-writing/store'
 import { projectsApi } from '../../api/projects'
+import { SlidePanel } from '../../components/ui/SlidePanel'
+import { NewSubmissionWizard } from './NewSubmissionWizard'
 // Source Documents moved to /projects/:projectId/sources (2026-12-05).
 
 // Red palette — the RW accent. Equivalent of CW blue / SW teal / MW purple.
@@ -143,6 +145,9 @@ export function RegulatoryWritingHome() {
   const [statusFilter, setStatusFilter] = useState<SubmissionStatus | 'all'>('all')
   const [searchQuery,  setSearchQuery]  = useState('')
 
+  // New-submission slide-panel open state. Replaces the earlier
+  // navigation to /submissions/new which never routed anywhere.
+  const [newSubmissionOpen, setNewSubmissionOpen] = useState(false)
 
   const { data: fetchedSubs = EMPTY_SUBS } = useQuery({
     queryKey: ['reg-submissions', projectId],
@@ -203,8 +208,7 @@ export function RegulatoryWritingHome() {
     setStatusFilter('all')
   }
 
-  const handleNewSubmission = () =>
-    navigate(`/projects/${projectId}/regulatory-writing/submissions/new`)
+  const handleNewSubmission = () => setNewSubmissionOpen(true)
   const handleOpen = (s: RegulatorySubmission) => navigate(routeForStage(s, projectId!))
 
   const subtitle = [
@@ -442,6 +446,20 @@ export function RegulatoryWritingHome() {
           </div>
         </div>
       </div>
+
+      <SlidePanel
+        open={newSubmissionOpen}
+        onClose={() => setNewSubmissionOpen(false)}
+        title="New regulatory submission"
+        subtitle="Step through type, target HAs, source project, and owner."
+        storageKey="panel-width-new-reg-submission"
+        minWidth={520}
+        closeOnOutsideClick
+      >
+        {newSubmissionOpen && projectId && (
+          <NewSubmissionWizard onClose={() => setNewSubmissionOpen(false)} />
+        )}
+      </SlidePanel>
     </div>
   )
 }

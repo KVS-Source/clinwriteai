@@ -82,7 +82,7 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
   // status in ('approved','awaiting_review','distilling') are returned so the
   // wizard can show state; the source-check route is what enforces 'approved'-only
   // at submit time.
-  app.get('/:projectId/publications/source-pool', { preHandler: requireAuth({ modules: ['B'] }) }, async (request, reply) => {
+  app.get('/:projectId/publications/source-pool', { preHandler: requireAuth({ modules: ['B', 'C'] }) }, async (request, reply) => {
     const { projectId } = request.params as { projectId: string }
 
     const project = await app.prisma.project.findUnique({ where: { id: projectId }, select: { tenantId: true } })
@@ -172,7 +172,7 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
   // Validates that every supplied distillationId exists AND is approved.
   // The wizard's source step shows a block/warn based on the response so
   // the author can't submit non-approved sources.
-  app.post('/:projectId/publications/source-check', { preHandler: requireAuth({ modules: ['B'] }) }, async (request, reply) => {
+  app.post('/:projectId/publications/source-check', { preHandler: requireAuth({ modules: ['B', 'C'] }) }, async (request, reply) => {
     const { projectId } = request.params as { projectId: string }
     const parsed = sourceCheckSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
@@ -205,7 +205,7 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
   // Blocks the wizard for Manuscript (and any other type whose policy pins
   // a templateId) when the template.sections isn't populated OR any section
   // is missing formatRules. The distill-pub-template worker fills these.
-  app.post('/:projectId/publications/template-check', { preHandler: requireAuth({ modules: ['B'] }) }, async (request, reply) => {
+  app.post('/:projectId/publications/template-check', { preHandler: requireAuth({ modules: ['B', 'C'] }) }, async (request, reply) => {
     const { projectId } = request.params as { projectId: string }
     const parsed = templateCheckSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
@@ -258,7 +258,7 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
   // Rough cost band for the AI initial draft + validator pass. Mirrors
   // the CW cost-estimate route; surfaces only when the admin flipped the
   // dedicated costEstimateEnabled column on the policy (migration 122).
-  app.post('/:projectId/publications/cost-estimate', { preHandler: requireAuth({ modules: ['B'] }) }, async (request, reply) => {
+  app.post('/:projectId/publications/cost-estimate', { preHandler: requireAuth({ modules: ['B', 'C'] }) }, async (request, reply) => {
     const { projectId } = request.params as { projectId: string }
     const parsed = costEstimateSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
@@ -328,7 +328,7 @@ export const publicationsWizardRoutes: FastifyPluginAsync = async (app) => {
   // formatRules + wordCountCaps + submissionNotes before Submit. The
   // drafter does an independent lookup at draft time (case-insensitive
   // name match) so stale profiles get picked up.
-  app.get('/journal-profiles', { preHandler: requireAuth({ modules: ['B'] }) }, async (_request, _reply) => {
+  app.get('/journal-profiles', { preHandler: requireAuth({ modules: ['B', 'C'] }) }, async (_request, _reply) => {
     const rows = await app.prisma.journalProfile.findMany({
       orderBy: { name: 'asc' },
       select: {
@@ -342,7 +342,7 @@ export const publicationsWizardRoutes: FastifyPluginAsync = async (app) => {
   // DB-driven type cards for the wizard's Step 1. Reads PublicationTypePolicy
   // isCurrent rows; derives the display label from the docType slug; flags
   // which types require a subtype (manuscript parent types).
-  app.get('/type-cards', { preHandler: requireAuth({ modules: ['B'] }) }, async (_request, _reply) => {
+  app.get('/type-cards', { preHandler: requireAuth({ modules: ['B', 'C'] }) }, async (_request, _reply) => {
     const service = new PublicationTypePolicyService(app.prisma)
     const policies = await service.listAll()
     const out: PublicationTypeCard[] = []

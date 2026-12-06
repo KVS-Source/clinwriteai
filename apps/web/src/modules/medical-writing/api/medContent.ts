@@ -19,6 +19,7 @@ export interface CreateMedContentBody {
   medicalAffairsPlanId?: string | null
   publicationPlanId?:    string | null
   ownerId?:              string
+  sourceDistillationIds?: string[]   // migration 128 — picked in wizard step 3
 }
 
 export interface AISuggestBody { sectionId: string; prompt?: string }

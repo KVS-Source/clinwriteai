@@ -13,7 +13,7 @@ import { medContentApi } from '../../modules/medical-writing/api/medContent'
 import { useMedContentStore } from '../../modules/medical-writing/store'
 import { projectsApi } from '../../api/projects'
 import { SlidePanel } from '../../components/ui/SlidePanel'
-import { NewMedContent } from './NewMedContent'
+import { NewMedContentWizard } from './NewMedContentWizard'
 import { UploadMedContent } from './UploadMedContent'
 // Source Documents moved to /projects/:projectId/sources (2026-12-05).
 import { MED_STAGE_NAMES } from './medLabels'
@@ -416,25 +416,18 @@ export function MedicalWritingHome() {
         </div>
       </div>
 
-      {/* New content item slide panel */}
+      {/* New content item wizard — 5-step slide panel. */}
       <SlidePanel
         open={!!newContentOpen}
         onClose={() => setNewContentOpen(false)}
         title="New content item"
-        subtitle="Set type, compliance track, audience, and seed the draft."
+        subtitle="Step through type, track, sources, owner + audience, details."
         storageKey="panel-width-new-med-content"
         minWidth={520}
         closeOnOutsideClick
       >
         {newContentOpen && projectId && (
-          <NewMedContent
-            projectId={projectId}
-            onCancel={() => setNewContentOpen(false)}
-            onCreated={(id: string) => {
-              setNewContentOpen(false)
-              navigate(`/projects/${projectId}/medical-writing/content/${id}`)
-            }}
-          />
+          <NewMedContentWizard onClose={() => setNewContentOpen(false)} />
         )}
       </SlidePanel>
 

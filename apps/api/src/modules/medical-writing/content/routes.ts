@@ -68,6 +68,11 @@ const createSchema = z.object({
   channels: z.array(z.string()).default([]),
   targetAudience: z.array(z.string()).default([]),
   ownerId: z.string().optional(),                   // defaults to creator
+  // Source distillation ids picked in the New Content Item wizard
+  // (migration 128). Stored on the row; drafter resolves them to
+  // distilled records at runtime. Empty array = fall back to
+  // project-scoped sources (pre-wizard behaviour).
+  sourceDistillationIds: z.array(z.string()).default([]),
 })
 
 const patchSchema = z.object({
@@ -264,6 +269,7 @@ export const medContentProjectScopedRoutes: FastifyPluginAsync = async (app) => 
           targetAudience: parsed.data.targetAudience,
           ownerId: parsed.data.ownerId ?? request.user!.id,
           createdBy: request.user!.id,
+          sourceDistillationIds: parsed.data.sourceDistillationIds,
           // Phase M-C.1 pins
           medContentTypePolicyVersionAtCreate:    policy?.version ?? null,
           medContentAiPromptRecordId:             promptPin?.id      ?? null,

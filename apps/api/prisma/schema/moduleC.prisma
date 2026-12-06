@@ -89,6 +89,12 @@ model MedContentItem {
   fkScores                  FkScoreRecord[]
   preMlrRuns                PreMlrCheckResult[]
 
+  // Source distillation ids picked in the New Content Item wizard's
+  // Sources step (migration 128). Same shape + semantics as
+  // Publication.sourceDistillationIds — distilled example records
+  // from the project source pool.
+  sourceDistillationIds     String[] @default([]) @map("source_distillation_ids")
+
   @@map("med_content_items")
   @@index([projectId])
   @@index([status])

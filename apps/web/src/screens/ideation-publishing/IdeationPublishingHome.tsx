@@ -13,6 +13,8 @@ import { IDEATION_STAGE_META } from '@platform/types'
 import { ideationPublishingApi } from '../../modules/ideation-publishing/api/ideationPublishing'
 import { useIdeationStore } from '../../modules/ideation-publishing/store'
 import { projectsApi } from '../../api/projects'
+import { SlidePanel } from '../../components/ui/SlidePanel'
+import { NewIdeationProjectForm } from './NewIdeationProjectForm'
 // Source Documents moved to /projects/:projectId/sources (2026-12-05).
 
 // Amber palette — the IP accent. Canonical colour is #D97706 (see
@@ -111,6 +113,7 @@ export function IdeationPublishingHome() {
   const [stageFilter, setStageFilter] = useState<StageTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [taFilter,    setTaFilter]    = useState<string | 'all'>('all')
+  const [newProjectOpen, setNewProjectOpen] = useState(false)
 
   const { data: fetched = EMPTY_PROJECTS } = useQuery({
     queryKey: ['ideation-projects', projectId],
@@ -166,8 +169,7 @@ export function IdeationPublishingHome() {
     setTaFilter('all')
   }
 
-  const handleNewProject = () =>
-    navigate(`/projects/${projectId}/ideation-publishing/projects/new`)
+  const handleNewProject = () => setNewProjectOpen(true)
   const handleOpen = (p: IdeationProject) =>
     navigate(`/projects/${projectId}/ideation-publishing/projects/${p.id}`)
 
@@ -391,6 +393,26 @@ export function IdeationPublishingHome() {
           </div>
         </div>
       </div>
+
+      <SlidePanel
+        open={newProjectOpen}
+        onClose={() => setNewProjectOpen(false)}
+        title="New ideation project"
+        subtitle="Pick source material and TA; artefacts + content cards come next."
+        storageKey="panel-width-new-ideation-project"
+        minWidth={520}
+        closeOnOutsideClick
+      >
+        {newProjectOpen && projectId && (
+          <NewIdeationProjectForm
+            onCancel={() => setNewProjectOpen(false)}
+            onCreated={(id) => {
+              setNewProjectOpen(false)
+              navigate(`/projects/${projectId}/ideation-publishing/projects/${id}`)
+            }}
+          />
+        )}
+      </SlidePanel>
     </div>
   )
 }

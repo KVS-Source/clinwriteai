@@ -18,6 +18,7 @@ vi.mock('@anthropic-ai/sdk', () => ({
 vi.mock('../../../../../worker/src/jobs/resolve-anthropic-key.js', () => ({ resolveAnthropicKey: async () => 'k' }))
 vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({ resolveDraftModel: async () => 'claude-sonnet-4-6', projectTenantId: async () => 'T1' }))
 const { handleAiValidationPass } = await import('../../../../../worker/src/jobs/ai-validation-pass.js')
+const { __resetRateCardCache } = await import('../../../../../worker/src/jobs/claude-tracked.js')
 
 function harness() {
   const aiCalls: Array<Record<string, unknown>> = []
@@ -45,7 +46,7 @@ function harness() {
 }
 
 describe('validation critique in ai_call_records', () => {
-  beforeEach(() => { state.refuse = false })
+  beforeEach(() => { state.refuse = false; __resetRateCardCache() })
 
   it('records the critique call with its tokens and cost, for the project and the person who started the draft', async () => {
     const h = harness()

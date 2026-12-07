@@ -371,8 +371,16 @@ function ChipChecklist({ policy }: { policy: DocumentTypePolicy }) {
 }
 
 function ChipFramework({ policy }: { policy: DocumentTypePolicy }) {
-  if (policy.ichFramework) {
-    return <Chip state="pinned" label={policy.ichFramework} hint={`ICH framework pin: ${policy.ichFramework}`} />
+  // ichFrameworkNames is the live list; ichFramework is the deprecated single pin.
+  const names = policy.ichFrameworkNames && policy.ichFrameworkNames.length > 0
+    ? policy.ichFrameworkNames
+    : (policy.ichFramework ? [policy.ichFramework] : [])
+  if (names.length > 0) {
+    return (
+      <div className="flex flex-wrap gap-1">
+        {names.map(n => <Chip key={n} state="pinned" label={n} hint={`ICH framework pin: ${n}`} />)}
+      </div>
+    )
   }
   return <Chip state="missing" label="none" />
 }

@@ -55,6 +55,8 @@ async function build(blob: { get: ReturnType<typeof vi.fn>; del?: ReturnType<typ
       delete: vi.fn(async ({ where }: { where: { id: string } }) => { const i = ROWS.findIndex(r => r.id === where.id); return ROWS.splice(i, 1)[0] }),
       findFirst: vi.fn(async ({ where }: { where: { id: string; projectId: string } }) => ROWS.find(r => r.id === where.id && r.projectId === where.projectId) ?? null),
     },
+    // A PM manages proj-1 (their Project Manager membership).
+    projectMember: { findMany: vi.fn(async () => (caller.role === 'pm' ? [{ projectId: 'proj-1' }] : [])) },
     documentSource: { findMany: vi.fn(async () => [{ documentId: 'DOC-9', uploadId: 'a', linkedBy: 'u1', createdAt: new Date() }]) },
     document: {
       findMany:  vi.fn(async () => [{ id: 'DOC-9', title: 'CSR — VELORA-301' }]),
@@ -228,10 +230,20 @@ describe('DELETE /projects/:id/source-documents/:uploadId (discard an unsaved up
 
   it('refuses to delete a saved source that a document is drafted from', async () => {
     const del = vi.fn()
-    const { app } = await build({ get: vi.fn(), del })
+    // Deleting a saved source is for the project's PMs only.
+    const { app } = await build({ get: vi.fn(), del }, { role: 'pm', letters: [] })
     const res = await app.inject({ method: 'DELETE', url: '/projects/proj-1/source-documents/a' })
     expect(res.statusCode).toBe(409)
     expect(res.json().error).toBe('source_in_use')
+    expect(del).not.toHaveBeenCalled()
+  })
+
+  it('an author cannot delete a saved source: only a PM can', async () => {
+    const del = vi.fn()
+    const { app } = await build({ get: vi.fn(), del })
+    const res = await app.inject({ method: 'DELETE', url: '/projects/proj-1/source-documents/a' })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().error).toBe('source_edit_forbidden')
     expect(del).not.toHaveBeenCalled()
   })
 

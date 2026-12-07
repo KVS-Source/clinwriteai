@@ -29,6 +29,8 @@
 
 import { resolveForDocument, renderPolicyPromptBlock, type PolicyRowForAi } from './policy-prompt.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
+import { ensureClaudeModel } from './claude-model-fallback.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
@@ -235,9 +237,13 @@ export const handleGenerateMedSlide: JobHandler<AiSlidePayload, Report> = async 
     excerpt:  s.bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CONTEXT_BODY_CHARS),
   }))
 
-  // 4. Call Claude (or the dev stub).
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
-  const model  = await resolveDraftModel(prisma, null)
+  // 4. Call Claude (or the dev stub). Key + default model come from
+  // the DB (Admin -> AI engine). Slide-draft needs Claude for the
+  // mixed document / image inputs, so guard the model against
+  // non-Anthropic defaults.
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
+  const savedModel = await resolveDraftModel(prisma, null)
+  const model = ensureClaudeModel(savedModel)
 
   // Cost tracker (migration 117) — tags cost against this deck job.
   const tracker = createClaudeTracker({

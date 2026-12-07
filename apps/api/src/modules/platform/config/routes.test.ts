@@ -40,12 +40,16 @@ async function build(opts: { role?: Role | null; lastTest?: { timestamp: Date; d
 }
 
 let current: FastifyInstance | null = null
-const saved = { key: process.env.ANTHROPIC_API_KEY, model: process.env.ANTHROPIC_MODEL_SONNET }
-beforeEach(() => { delete process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_MODEL_SONNET })
+// Env-var fallback for ANTHROPIC_API_KEY retired 2026-12-07 — "configured"
+// is now driven solely by the seeded externalApiCredential row (opts.anthropicKey).
+// ANTHROPIC_MODEL_SONNET is still read by ai-engine-settings.ts for the
+// default-model id (not a secret), so it's reset around each test.
+const savedModel = process.env.ANTHROPIC_MODEL_SONNET
+beforeEach(() => { delete process.env.ANTHROPIC_MODEL_SONNET })
 afterEach(async () => {
   await current?.close(); current = null
-  if (saved.key === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved.key
-  if (saved.model === undefined) delete process.env.ANTHROPIC_MODEL_SONNET; else process.env.ANTHROPIC_MODEL_SONNET = saved.model
+  if (savedModel === undefined) delete process.env.ANTHROPIC_MODEL_SONNET
+  else process.env.ANTHROPIC_MODEL_SONNET = savedModel
 })
 const setup = async (o: Parameters<typeof build>[0] = {}) => { const b = await build(o); current = b.app; return b }
 

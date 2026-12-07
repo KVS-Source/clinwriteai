@@ -19,6 +19,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { requireAuth } from '../../../auth/rbac.js'
+import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
 import { buildGppReport } from './gpp/builder.js'
 import { renderGppReportPdf } from './gpp/pdf-renderer.js'
 import { initialisePublicationVersion, templateSectionPayloads, type PublicationSectionPayload } from './section-service.js'
@@ -340,13 +341,15 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
     })
 
     // Optional drafter kick-off (Publications wizard parallels CW).
-    // Only when aiDraft=true and ANTHROPIC_API_KEY is configured. Same
-    // jobId convention as the existing /ai-initial-draft route so retries
-    // from either path dedupe. Non-fatal — a failed enqueue still returns
-    // 201; author can retry via the editor's "Run AI draft" button.
+    // Only when aiDraft=true and an Anthropic key is configured in Admin ->
+    // AI engine. Same jobId convention as the existing /ai-initial-draft
+    // route so retries from either path dedupe. Non-fatal — a failed enqueue
+    // still returns 201; author can retry via the editor's "Run AI draft"
+    // button. Env fallback retired 2026-12-07.
     let aiDraftState: 'idle' | 'pending' | 'not_configured' = 'idle'
     if (parsed.data.aiDraft) {
-      if (!process.env.ANTHROPIC_API_KEY?.trim()) {
+      const apiKey = await resolveAnthropicKey(app.prisma, request.user?.tenantId ?? null)
+      if (!apiKey) {
         aiDraftState = 'not_configured'
       } else {
         try {

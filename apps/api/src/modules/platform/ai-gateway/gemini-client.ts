@@ -101,10 +101,6 @@ export class GeminiLlmClient implements LlmClient {
   }
 }
 
-/** Factory — returns a GeminiLlmClient when GOOGLE_API_KEY (or GEMINI_API_KEY) is set, else null. */
-export function createGeminiClientFromEnv(): GeminiLlmClient | null {
-  const key = (process.env.GOOGLE_API_KEY ?? process.env.GEMINI_API_KEY)?.trim()
-  if (!key) return null
-  const model = process.env.GEMINI_DEFAULT_MODEL?.trim() || 'gemini-1.5-pro'
-  return new GeminiLlmClient(key, model)
-}
+// Env-fallback factory (createGeminiClientFromEnv) retired 2026-12-07 —
+// routes resolve the admin-pasted DB key via resolveApiKey(prisma, …, 'gemini')
+// and construct GeminiLlmClient directly.

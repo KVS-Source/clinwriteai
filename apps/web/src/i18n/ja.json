@@ -2020,7 +2020,7 @@
       "scan_passed": "合格",
       "scan_pending": "保留中",
       "scan_failed": "失敗",
-      "heading": "ソース ドキュメント",
+      "shared_across": "このプロジェクトのすべてのモジュールで共有されます。",
       "description": "このプロジェクトのエビデンス — プロトコル、SAP、TLF 出力、ラボ エクスポート、他システムのファイル。",
       "description_extra": " ドキュメント作成時に「ソース ドキュメントに基づく」で選択してください。",
       "filter_state_aria": "状態で絞り込む",
@@ -2060,6 +2060,9 @@
       "archive": "アーカイブ",
       "archive_tooltip": "アーカイブ エンドポイントは保留中 (Phase 2)。",
       "delete": "削除",
+      "delete_authors_only": "ソース ドキュメントを削除できるのは作成者のみです。",
+      "delete_confirm": "「{{name}}」を削除しますか？ プロジェクトのソース ライブラリからファイルが削除され、元に戻せません。",
+      "delete_failed": "ソース ドキュメントを削除できませんでした。",
       "delete_tooltip": "削除エンドポイントは保留中 (Phase 2); 管理者専用。",
       "soon": "近日公開"
     },

@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
   documentsApi,
@@ -13,6 +13,7 @@ import {
   type SourceDocument,
 } from '../../api/documents'
 import { useSourceCategories } from './useSourceCategories'
+import { useSourceAccess } from '../../hooks/useSourceAccess'
 import { SourceDetailPanel } from './SourceDetailPanel'
 
 const PAGE_SIZES = [10, 25, 50, 100] as const
@@ -63,6 +64,8 @@ interface Props {
 export function SourceDocumentsTab({ projectId, onUpload }: Props) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const canDelete = useSourceAccess(projectId)?.canDelete === true
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')                     // debounced value actually sent
   const [state, setState] = useState<SourceDocState | 'all'>('all')
@@ -76,7 +79,7 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
 
   useEffect(() => {
     const t = setTimeout(() => { setQ(search.trim()); setPage(1) }, 250)
-    return () => clearTimeout(t)
+  return () => clearTimeout(t)
   }, [search])
 
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
@@ -115,17 +118,20 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
     </th>
   )
 
+  const deleteSource = async (r: SourceDocument) => {
+    if (!window.confirm(t('page.source_documents_tab.delete_confirm', { name: r.fileName }))) return
+    try {
+      await documentsApi.discardSource(projectId, r.id)
+      setSelected(cur => (cur?.id === r.id ? null : cur))
+      await queryClient.invalidateQueries({ queryKey: ['source-documents', projectId] })
+    } catch (err) {
+      const body = (err as { body?: { message?: string } }).body
+      window.alert(body?.message ?? t('page.source_documents_tab.delete_failed'))
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4" data-screen="source-documents">
-      {/* Header — the file count is already on the tab label and the pager */}
-      <div>
-        <h2 className="text-[18px] font-bold text-slate-900">{t('page.source_documents_tab.heading')}</h2>
-        <p className="mt-1 max-w-[640px] text-[13px] text-slate-500">
-          {t('page.source_documents_tab.description')}
-          <span className="text-slate-400">{t('page.source_documents_tab.description_extra')}</span>
-        </p>
-      </div>
-
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
         {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-3.5">
@@ -182,6 +188,8 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
                   onOpenDoc={id => navigate(`/projects/${projectId}/clinical-writing/documents/${id}`)}
                   selected={selectedRow?.id === r.id}
                   onSelect={() => setSelected(cur => (cur?.id === r.id ? null : r))}
+                  canDelete={canDelete}
+                  onDelete={() => deleteSource(r)}
                 />
               ))}
               {isLoading && (
@@ -247,7 +255,7 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
 
 // The "⋯" menu. Rendered with fixed positioning because the table scrolls horizontally
 // (overflow-x clips an absolutely positioned menu on the last rows).
-function RowMenu({ label }: { label: string }) {
+function RowMenu({ label, canDelete, onDelete }: { label: string; canDelete: boolean; onDelete: () => void }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
@@ -326,14 +334,14 @@ function RowMenu({ label }: { label: string }) {
           style={{ top: pos?.top ?? -9999, right: pos?.right ?? 0, visibility: pos ? 'visible' : 'hidden' }}
         >
           {item(<>{t('page.source_documents_tab.archive')} {soon}</>, { disabled: true, title: t('page.source_documents_tab.archive_tooltip') })}
-          {item(<>{t('page.source_documents_tab.delete')} {soon}</>, { disabled: true, danger: true, title: t('page.source_documents_tab.delete_tooltip') })}
+          {item(<>{t('page.source_documents_tab.delete')}</>, { danger: true, onClick: onDelete, action: 'delete-source', disabled: !canDelete, title: canDelete ? undefined : t('page.source_documents_tab.delete_authors_only') })}
         </div>
       )}
     </div>
   )
 }
 
-function Row({ r, selected, onSelect, onOpenDoc }: { r: SourceDocument; selected: boolean; onSelect: () => void; onOpenDoc: (documentId: string) => void }) {
+function Row({ r, selected, onSelect, onOpenDoc, canDelete, onDelete }: { r: SourceDocument; selected: boolean; onSelect: () => void; onOpenDoc: (documentId: string) => void; canDelete: boolean; onDelete: () => void }) {
   const { t } = useTranslation()
   const { label: sourceCategoryLabel } = useSourceCategories()
   const stMeta = STATE_STYLE_KEY[r.state]
@@ -391,7 +399,7 @@ function Row({ r, selected, onSelect, onOpenDoc }: { r: SourceDocument; selected
           >
             {t('page.source_documents_tab.open_label')}
           </button>
-          <RowMenu label={r.fileName} />
+          <RowMenu label={r.fileName} canDelete={canDelete} onDelete={onDelete} />
         </div>
       </td>
     </tr>

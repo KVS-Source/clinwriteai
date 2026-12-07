@@ -19,7 +19,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { requireAuth } from '../../../auth/rbac.js'
-import { actorCanChangeSource, actorCanUploadSources, actorCanViewSources, SOURCE_EDIT_FORBIDDEN, SOURCE_VIEW_FORBIDDEN } from '../../platform/document-raci/access.js'
+import { actorCanChangeSource, actorCanUploadSources, actorIsProjectAuthor, actorCanViewSources, SOURCE_EDIT_FORBIDDEN, SOURCE_VIEW_FORBIDDEN } from '../../platform/document-raci/access.js'
 import { fileCheckOf } from './source-check.js'
 import { sourceCategoryLabels, suggestSourceCategory } from './source-categories.js'
 
@@ -133,11 +133,13 @@ export const documentsSourceRoutes: FastifyPluginAsync = async (app) => {
   // What the signed-in user may do with this project's source documents, for the screens.
   app.get('/:projectId/source-documents/access', { preHandler: gate }, async (request) => {
     const { projectId } = request.params as { projectId: string }
-    const [canView, canUpload] = await Promise.all([
+    const [canView, canUpload, canDelete] = await Promise.all([
       actorCanViewSources(app.prisma, request.user!, projectId),
       actorCanUploadSources(app.prisma, request.user!, projectId),
+      // Removing a saved source is for authors (R) only — a PM can upload but not delete.
+      actorIsProjectAuthor(app.prisma, request.user!, projectId),
     ])
-    return { canView, canUpload }
+    return { canView, canUpload, canDelete }
   })
 
   app.get('/:projectId/source-documents', { preHandler: gate }, async (request, reply) => {
@@ -243,8 +245,9 @@ export const documentsSourceRoutes: FastifyPluginAsync = async (app) => {
     }
   })
 
-  // Discard an upload that was never saved to the library (the user cancelled the upload form).
-  // Saved sources are never deleted here — only status='pending_classification'.
+  // Remove a source: either discard an upload that was never saved (the user cancelled the
+  // upload form) or delete a saved library source — the latter only while no live document
+  // is drafted from it (409 source_in_use).
   app.delete('/:projectId/source-documents/:uploadId', { preHandler: gate }, async (request, reply) => {
     const { projectId, uploadId } = request.params as { projectId: string; uploadId: string }
     const row = await app.prisma.documentUpload.findFirst({ where: { id: uploadId, projectId } }) as UploadRow | null
@@ -257,8 +260,19 @@ export const documentsSourceRoutes: FastifyPluginAsync = async (app) => {
     if (project?.status === 'closed') {
       return reply.code(423).send({ error: 'document_locked', status: 'project_closed', message: 'The project is closed and read-only, so its source documents can’t be changed.' })
     }
-    if (row.status !== 'pending_classification') {
-      return reply.code(409).send({ error: 'not_discardable', message: 'Only an upload that was not saved to the library can be discarded.' })
+    const wasSaved = row.status !== 'pending_classification'
+    if (wasSaved) {
+      const links = await app.prisma.documentSource.findMany({ where: { uploadId: row.id } })
+      const docIds = [...new Set(links.map(l => l.documentId))]
+      const live = docIds.length
+        ? await app.prisma.document.findMany({ where: { id: { in: docIds }, deletedAt: null }, select: { id: true, title: true } })
+        : []
+      if (live.length > 0) {
+        return reply.code(409).send({
+          error: 'source_in_use',
+          message: `This source is used by ${live.length === 1 ? `“${live[0].title}”` : `${live.length} documents`}, so it can’t be deleted.`,
+        })
+      }
     }
 
     // Best effort: the row is what makes the file visible, so it goes even if the bytes are already gone.
@@ -268,7 +282,7 @@ export const documentsSourceRoutes: FastifyPluginAsync = async (app) => {
     await app.audit.append({
       timestamp: new Date().toISOString(),
       actorId: request.user!.id,
-      action: 'source_upload_discarded',
+      action: wasSaved ? 'source_document_deleted' : 'source_upload_discarded',
       entityType: 'document_upload',
       entityId: row.id,
       details: { projectId, fileName: row.fileName, fileSizeBytes: row.fileSizeBytes },

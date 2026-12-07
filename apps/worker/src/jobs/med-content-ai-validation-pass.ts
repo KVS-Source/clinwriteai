@@ -22,6 +22,7 @@
 
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
 import { resolveMedPolicyForContent } from './med-policy-prompt.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
@@ -344,7 +345,7 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
 
   // --- 4. LLM checks -----------------------------------------------------
   let modelUsed: string | null = null
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
   const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   if (apiKey && hasDraftedContent && item) {
     try {

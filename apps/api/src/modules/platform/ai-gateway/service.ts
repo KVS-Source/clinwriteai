@@ -18,9 +18,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { computeCostUsdWithCard, getActiveRateCard } from './rate-card.js'
 import { scrubPii } from './pii-scrub.js'
-import { createOpenAIClientFromEnv } from './openai-client.js'
-import { createGeminiClientFromEnv } from './gemini-client.js'
-import { engineCallProblem, isProviderId, llmClientForEngine, providerOf, resolveEngine, type EngineId } from '../config/ai-providers.js'
+import { engineCallProblem, llmClientForEngine, providerOf, resolveEngine } from '../config/ai-providers.js'
 import { failoverEngines } from '../config/engine-failover.js'
 
 /**
@@ -199,30 +197,22 @@ class StubLlmClient implements LlmClient {
  *   gpt-… / o3 / o4-…   → OpenAI
  *   gemini-…            → Google Gemini
  *
- * The key is resolved per call from Admin Panel -> AI engine: the company's own key for that engine, else the
- * platform key (resolveProviderKey), so a new or rotated key applies without a restart. OPENAI_API_KEY /
- * GOOGLE_API_KEY in the server environment still work as a last resort for GPT / Gemini (older installs).
- * No key → AiNotConfiguredError ("AI is not configured"); the deterministic StubLlmClient only when
- * AI_ALLOW_STUB=1 (dev/CI).
+ * The key is resolved per call from Admin Panel -> AI engine: the company's own key for that
+ * engine, else the platform key (resolveProviderKey), so a new or rotated key applies without a
+ * restart. Env-var fallback for OpenAI / Gemini keys retired 2026-12-07 — the AI engine page is
+ * the only source of truth. No key → AiNotConfiguredError ("AI is not configured"); the
+ * deterministic StubLlmClient only when AI_ALLOW_STUB=1 (dev/CI).
  */
 class MultiProviderLlmClient implements LlmClient {
-  private readonly openaiEnv = createOpenAIClientFromEnv()
-  private readonly geminiEnv = createGeminiClientFromEnv()
-  private readonly stub      = new StubLlmClient()
+  private readonly stub = new StubLlmClient()
 
   constructor(private readonly prisma: PrismaClient) {}
-
-  private envClient(provider: EngineId | null): LlmClient | null {
-    if (provider === 'openai') return this.openaiEnv
-    if (provider === 'gemini') return this.geminiEnv
-    return null
-  }
 
   async isConfiguredAsync(model: string, tenantId?: string | null): Promise<boolean> {
     const provider = providerOf(model)
     if (!provider) return stubAllowed()
     const engine = await resolveEngine(this.prisma, provider, tenantId)
-    if (engine?.configured || this.envClient(provider) || stubAllowed()) return true
+    if (engine?.configured || stubAllowed()) return true
     // This engine has no key, but another can take over.
     return (await failoverEngines(this.prisma, tenantId ?? null, new Set([provider]))).length > 0
   }
@@ -238,16 +228,12 @@ class MultiProviderLlmClient implements LlmClient {
     let failed: unknown = null
     if (provider) {
       const engine = await resolveEngine(this.prisma, provider, args.tenantId)
-      const env = !engine?.configured && isProviderId(provider) ? this.envClient(provider) : null
-      if (engine?.configured || env) {
+      if (engine?.configured) {
         try {
-          if (engine?.configured) {
-            // An added engine's address is checked before every call (engine-url.ts).
-            const problem = await engineCallProblem(engine)
-            if (problem) throw new Error(problem)
-            return await llmClientForEngine(engine, args.model).send(args)
-          }
-          return await env!.send(args)
+          // An added engine's address is checked before every call (engine-url.ts).
+          const problem = await engineCallProblem(engine)
+          if (problem) throw new Error(problem)
+          return await llmClientForEngine(engine, args.model).send(args)
         } catch (err) { failed = err }
       }
       // It failed, or has no key: the next engine that can answer takes over, in the order of the AI engine page.
@@ -271,9 +257,9 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 
 /**
  * Factory that returns a MultiProviderLlmClient capable of routing to
- * every provider whose API key is set up (Anthropic via DB, OpenAI +
- * Gemini still env). Falls back to the stub for any model id whose
- * provider isn't configured.
+ * every provider whose API key is set up (all three resolved from the
+ * Admin Panel -> AI engine DB rows). Falls back to the stub for any
+ * model id whose provider isn't configured.
  */
 export function createLlmClient(prisma: PrismaClient): LlmClient {
   return new MultiProviderLlmClient(prisma)

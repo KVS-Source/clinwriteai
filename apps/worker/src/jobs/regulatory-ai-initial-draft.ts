@@ -15,6 +15,7 @@
 
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
 import {
   resolveRegPolicyForDocument,
   renderRegPolicyPromptBlock,
@@ -54,7 +55,9 @@ const MAX_SOURCE_BYTES = 20 * 1024 * 1024
 const MAX_SECTION_OUTPUT_TOKENS = DRAFT_OUTPUT_TOKENS
 
 function stubAllowed(): boolean { return process.env.AI_ALLOW_STUB === '1' }
-function aiConfigured(): boolean { return !!process.env.ANTHROPIC_API_KEY?.trim() || stubAllowed() }
+// aiConfigured() retired 2026-12-07 — we now resolve the real
+// Anthropic key from the DB (Admin -> AI engine) at the top of the
+// handler and bail if it's missing (unless stubAllowed()).
 
 function escapeHtml(input: string): string {
   return input.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -203,12 +206,13 @@ async function draftSection(args: {
   sectionTemplateGuidance:     string | null
   tracker?:       ClaudeTracker
   regulatoryDocumentId?: string
+  apiKey:         string
 }): Promise<{ contentHtml: string; engine: string }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
-  if (!apiKey) {
+  if (!args.apiKey) {
     if (!stubAllowed()) throw new Error('AI not configured')
     return { contentHtml: buildStubDraftHtml(args), engine: 'stub' }
   }
+  const apiKey = args.apiKey
   const html = await draftWithClaude({ ...args, apiKey })
   return { contentHtml: html, engine: args.model }
 }
@@ -224,8 +228,11 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
 ) => {
   const { regulatoryDocumentId, targetSectionIds } = job.data
 
-  if (!aiConfigured()) {
-    log.warn({ regulatoryDocumentId }, 'reg_ai_initial_draft: AI not configured — sections left empty')
+  // DB-only key resolution (Admin -> AI engine). Env fallback retired
+  // 2026-12-07. Stub mode still works for CI / local dev.
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
+  if (!apiKey && !stubAllowed()) {
+    log.warn({ regulatoryDocumentId }, 'reg_ai_initial_draft: AI not configured (no Anthropic key in AI engine settings) — sections left empty')
     if (!targetSectionIds || targetSectionIds.length === 0) {
       await prisma.regulatoryDocument.update({
         where: { id: regulatoryDocumentId },
@@ -299,7 +306,7 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
   // when extractedText is cached, skip the blob read + pdf-parse.
   const sourcePdfs: SourcePdfPayload[] = []
   const MIN_EXTRACTED_CHARS = 500
-  if (process.env.ANTHROPIC_API_KEY?.trim()) {
+  if (apiKey) {
     const uploads = await prisma.documentUpload.findMany({
       where: {
         projectId: doc.projectId,
@@ -358,6 +365,7 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
         sourcePdfs,
         docType,
         model:          resolvedModel,
+        apiKey,
         aiInstructions: doc.aiInstructions?.trim() || null,
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,

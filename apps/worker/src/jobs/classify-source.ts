@@ -19,6 +19,8 @@ import type { PrismaClient } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
+import { ensureClaudeModel } from './claude-model-fallback.js'
 import {
   buildClassifierPrompt,
   parseClassifierResponse,
@@ -67,12 +69,13 @@ export const handleClassifySource: JobHandler<ClassifySourcePayload, Report> = a
     return { status: 'failed', reason: 'blob_read_failed' }
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
   if (!apiKey) {
-    log.info({ uploadId }, 'classify-source: AI not configured — skip')
+    log.info({ uploadId }, 'classify-source: AI not configured (no Anthropic key in AI engine settings) — skip')
     return { status: 'skipped', reason: 'ai_not_configured' }
   }
-  const model = await resolveDraftModel(prisma, null)
+  const savedModel = await resolveDraftModel(prisma, null)
+  const model = ensureClaudeModel(savedModel)
 
   const userDeclared = upload.sourceKind === 'evidence' || upload.sourceKind === 'example'
     ? upload.sourceKind

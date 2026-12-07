@@ -26,6 +26,8 @@
 
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
+import { ensureClaudeModel } from './claude-model-fallback.js'
 import {
   type ParsedSection,
   type ExtractedGuidance,
@@ -466,9 +468,9 @@ export const handleDistillPubTemplate: JobHandler<DistillPubTemplatePayload, Rep
     return { status: 'failed', reason: 'blob_read_failed' }
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
   if (!apiKey) {
-    log.warn({ templateId }, 'pub template parse: AI not configured')
+    log.warn({ templateId }, 'pub template parse: AI not configured (no Anthropic key in AI engine settings)')
     return { status: 'failed', reason: 'ai_not_configured' }
   }
 
@@ -484,7 +486,8 @@ export const handleDistillPubTemplate: JobHandler<DistillPubTemplatePayload, Rep
     guideline = pol?.guidelineKey ?? null
   } catch { /* policy missing → guideline just stays null */ }
 
-  const model = await resolveDraftModel(prisma, null)
+  const savedModel = await resolveDraftModel(prisma, null)
+  const model = ensureClaudeModel(savedModel)
 
   // Cost tracker (migration 117). Records each Claude call this job makes —
   // the 4 phases (structure parse + format extract + format refine + guidance

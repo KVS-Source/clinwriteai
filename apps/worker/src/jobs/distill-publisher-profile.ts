@@ -37,6 +37,8 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
+import { ensureClaudeModel } from './claude-model-fallback.js'
 import { createClaudeTracker, type ClaudeTracker, type ModuleKey } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 import {
@@ -283,13 +285,14 @@ export const handleDistillPublisherProfile: JobHandler<DistillPublisherProfilePa
     return { status: 'failed', reason: 'blob_read_failed', moduleKey }
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
   if (!apiKey) {
-    log.warn({ publisherProfileId }, 'distill-publisher: AI not configured — leaving draft empty')
+    log.warn({ publisherProfileId }, 'distill-publisher: AI not configured (no Anthropic key in AI engine settings) — leaving draft empty')
     return { status: 'failed', reason: 'ai_not_configured', moduleKey }
   }
 
-  const model = await resolveDraftModel(prisma, null)
+  const savedModel = await resolveDraftModel(prisma, null)
+  const model = ensureClaudeModel(savedModel)
   const tracker = createClaudeTracker({
     prisma, log,
     actorId,

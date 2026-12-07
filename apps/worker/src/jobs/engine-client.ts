@@ -91,9 +91,12 @@ export async function engineForModel(prisma: CredLookup, model: string, tenantId
     }
   }
   const kind = id as EngineKind
-  // GPT / Gemini keys set only in the worker's environment (older installs) still work.
-  const envKey = kind === 'openai' ? process.env.OPENAI_API_KEY?.trim() : kind === 'gemini' ? (process.env.GOOGLE_API_KEY ?? process.env.GEMINI_API_KEY)?.trim() : ''
-  const k = key || envKey || ''
+  // Env-var fallback for OpenAI / Gemini keys retired 2026-12-07:
+  // every provider's key now lives only in external_api_credentials
+  // (Admin -> AI engine). Removing the env read keeps "configured"
+  // honest: if the admin didn't paste the key in Settings, workers
+  // can't call the provider, period.
+  const k = key || ''
   return {
     id, kind, label: kind === 'anthropic' ? 'Anthropic (Claude)' : kind === 'openai' ? 'OpenAI (GPT)' : 'Google (Gemini)',
     key: k, baseUrl: null, addedBy: null, model, configured: !!k, readsPdf: true, contextTokens: contextTokensOf(kind, model),

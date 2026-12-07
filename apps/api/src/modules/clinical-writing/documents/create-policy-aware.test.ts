@@ -76,6 +76,9 @@ async function build(opts: { policy?: PolicyRow | null } = {}) {
         return opts.policy ?? null
       }),
     },
+    // Unified Policy table (migration 126). require-policy.ts 2026-12-07 gate
+    // — these tests cover policy-pinning behaviour, so always allow past the gate.
+    policy: { findFirst: vi.fn(async () => ({ id: 'pol-1' })) },
     // Phase-1 pointer refactor (migration 73): create route resolves
     // the latest-approved AiPromptRecord for the docType. These tests
     // don't exercise the pin path, so return null — the Document

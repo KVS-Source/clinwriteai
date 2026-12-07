@@ -45,6 +45,8 @@ async function build(opts: { policy?: boolean } = {}) {
     // The current template of the type: used for the starter sections AND (no policy) as the document's template.
     documentTemplate: { findFirst: vi.fn(async () => ({ id: TEMPLATE.id, sections: TEMPLATE.sections })) },
     documentTypePolicy: { findFirst: vi.fn(async () => (opts.policy ? null : null)) },
+    // Unified Policy table (migration 126). require-policy.ts 2026-12-07 gate.
+    policy: { findFirst: vi.fn(async () => ({ id: 'pol-1' })) },
     aiPromptRecord: { findFirst: vi.fn(async () => null) },
     bestPracticeRecord: { findFirst: vi.fn(async () => null) },
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),

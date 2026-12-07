@@ -34,6 +34,7 @@ import { assignableUsersApi } from '../../api/raci'
 import { AssigneeCombobox, type AssigneeOption } from '../../components/raci/AssigneeCombobox'
 import { platformApi, type DocumentTypePolicy } from '../../platform/api/platformApi'
 import { useAiReadiness, isAiReady, AiReadinessBanner } from '../../platform/ai-readiness'
+import { usePolicyDocTypes } from '../../hooks/usePolicyDocTypes'
 import { useSourceCategories } from './useSourceCategories'
 import { sourceCategoriesForDocType } from '../../utils/documentTypeSourceCategories'
 
@@ -253,6 +254,10 @@ export function NewDocumentForm({
   const { data: aiReadiness } = useAiReadiness()
   const aiReady = isAiReady(aiReadiness)
 
+  // Doc types that have an authored CW policy. Types without one are disabled
+  // in the dropdown (API refuses the create too — require-policy.ts).
+  const { docTypes: policyDocTypes } = usePolicyDocTypes('A')
+
   const { data: sourceDoc } = useQuery({
     queryKey: ['document', duplicateSourceId],
     queryFn:  () => documentsApi.get(duplicateSourceId!),
@@ -461,10 +466,23 @@ export function NewDocumentForm({
                 className="h-10 rounded-md border border-slate-300 px-3 text-[13px]"
                 data-field="type"
               >
-                {docTypeOptions.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
+                {docTypeOptions.map(opt => {
+                  const docTypeKey = opt.value.replace(/-/g, '_').toLowerCase()
+                  const hasPolicy  = policyDocTypes.has(docTypeKey)
+                  return (
+                    <option key={opt.value} value={opt.value} disabled={!hasPolicy}>
+                      {opt.label}{hasPolicy ? '' : ' — needs policy'}
+                    </option>
+                  )
+                })}
               </select>
+              {!policyDocTypes.has(type.replace(/-/g, '_').toLowerCase()) && (
+                <p className="text-[11px] font-medium text-amber-700" data-policy-required>
+                  No policy authored for this type. A PM must add one in{' '}
+                  <a href="/master-library/policies/clinical" className="underline">Master Library → Policies → Clinical Writing</a>{' '}
+                  before this document can be created.
+                </p>
+              )}
             </label>
             {selectedTypeMeta && (
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3">

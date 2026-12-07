@@ -25,6 +25,7 @@ import { requireAuth, type AuthenticatedUser, hasAnyRole, onlyRolesIn } from '..
 import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { DATE_IN_PAST, isPastDay } from '../../platform/past-date.js'
 import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
+import { hasCurrentPolicy, policyRequiredError } from '../../platform/policies/require-policy.js'
 import { canSeeDocument, documentVisibilityWhere, visibleProjectIdsForUser } from '../../projects/visibility.js'
 import { notifyRaciAssigned } from '../../platform/document-raci/notify-assigned.js'
 import { lettersForTransition, transitionForbidden } from './transition-roles.js'
@@ -503,6 +504,14 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
     const parsed = createSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
     if (parsed.data.targetCompletionDate && isPastDay(parsed.data.targetCompletionDate)) return reply.code(422).send(DATE_IN_PAST)
+
+    // Policy required gate (2026-12-07) — a doc type without an authored policy
+    // can no longer be created. Enforced at the API edge so UI bugs or direct
+    // curl calls can't bypass. The wizard disables the dropdown option too.
+    if (!(await hasCurrentPolicy(app.prisma, 'A', parsed.data.type))) {
+      const err = policyRequiredError('A', parsed.data.type)
+      return reply.code(err.statusCode).send(err.body)
+    }
 
     // Hard-block "Draft with AI" when the platform has no AI configured:
     // without this guard the worker enqueue succeeds, the document stamps

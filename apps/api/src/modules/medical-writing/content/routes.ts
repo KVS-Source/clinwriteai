@@ -21,6 +21,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { requireAuth } from '../../../auth/rbac.js'
 import { chooseModel } from '../../platform/config/ai-engine-settings.js'
+import { hasCurrentPolicy, policyRequiredError } from '../../platform/policies/require-policy.js'
 import { invalidTaBody, resolveTa } from '../../platform/taxonomy/validate.js'
 import {
   complianceTrackIsLocked,
@@ -157,6 +158,15 @@ export const medContentProjectScopedRoutes: FastifyPluginAsync = async (app) => 
     const { projectId } = request.params as { projectId: string }
     const parsed = createSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', message: parsed.error.issues[0]?.message ?? 'invalid request body', issues: parsed.error.issues })
+
+    // Policy required gate (2026-12-07) — see require-policy.ts. MW stores
+    // docType as the DB enum value (slide-deck -> slide_deck), matching what
+    // the policy admin stores.
+    const gateDocType = (UI_TYPE_TO_DB[parsed.data.type] ?? parsed.data.type).replace(/-/g, '_').toLowerCase()
+    if (!(await hasCurrentPolicy(app.prisma, 'C', gateDocType))) {
+      const err = policyRequiredError('C', gateDocType)
+      return reply.code(err.statusCode).send(err.body)
+    }
 
     const project = await app.prisma.project.findUnique({ where: { id: projectId } })
     if (!project) return reply.code(404).send({ error: 'project_not_found' })

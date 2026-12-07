@@ -20,6 +20,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { requireAuth } from '../../../auth/rbac.js'
 import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
+import { hasCurrentPolicy, policyRequiredError } from '../../platform/policies/require-policy.js'
 import { buildGppReport } from './gpp/builder.js'
 import { renderGppReportPdf } from './gpp/pdf-renderer.js'
 import { initialisePublicationVersion, templateSectionPayloads, type PublicationSectionPayload } from './section-service.js'
@@ -173,6 +174,15 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
     const { projectId } = request.params as { projectId: string }
     const parsed = createSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
+
+    // Policy required gate (2026-12-07) — see require-policy.ts. The SW docType
+    // is `${type}_${subtype}` when a subtype is set, matching what Policy admin
+    // stores (migration 126).
+    const pubDocType = parsed.data.subtype ? `${parsed.data.type}_${parsed.data.subtype}` : parsed.data.type
+    if (!(await hasCurrentPolicy(app.prisma, 'B', pubDocType))) {
+      const err = policyRequiredError('B', pubDocType)
+      return reply.code(err.statusCode).send(err.body)
+    }
 
     const project = await app.prisma.project.findUnique({ where: { id: projectId } })
     if (!project) return reply.code(404).send({ error: 'project_not_found' })

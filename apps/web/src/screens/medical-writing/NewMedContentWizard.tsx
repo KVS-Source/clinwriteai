@@ -166,11 +166,12 @@ export function NewMedContentWizard({ onClose }: WizardProps = {}) {
     return out
   }, [policies])
 
+  // Policy-required gate (2026-12-07): only types with a configured policy are
+  // creatable. No fallback to the full UI_TYPES list — the API refuses the
+  // create anyway (require-policy.ts). When no policies exist the dropdown is
+  // empty and the warning banner tells the PM to author one.
   const availableTypes = useMemo(() => {
-    if (configuredTypes.length > 0) {
-      return UI_TYPES.filter(t => configuredTypes.includes(t.value))
-    }
-    return UI_TYPES
+    return UI_TYPES.filter(t => configuredTypes.includes(t.value))
   }, [configuredTypes])
 
   const nextDisabled = useMemo(() => {
@@ -379,7 +380,7 @@ function Step1Type({ available, selected, onSelect, card, noPoliciesConfigured }
 
       {noPoliciesConfigured && (
         <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          No Medical Content Policies configured yet. Showing the 7 standard types as a fallback. An admin can add policies via <strong>Master Library → Policies → Medical Writing</strong> to pin AI prompts + templates per type.
+          No Medical Content Policies authored yet. A PM must add one in <strong>Master Library → Policies → Medical Writing</strong> before any content item can be created here.
         </div>
       )}
 

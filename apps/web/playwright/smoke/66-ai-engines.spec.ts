@@ -62,6 +62,7 @@ async function open(page: Page) {
     w.__calls = []
     const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } })
     const real = window.fetch.bind(window)
+    let gptKeySaved = false          // a GPT key saved in this page: its test then connects
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const p = new URL(url, location.origin).pathname
@@ -76,7 +77,9 @@ async function open(page: Page) {
         return json({ source: 'live', models: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }, { id: 'gemini-3-pro-preview', label: 'Gemini 3 Pro Preview' }], message: null })
       }
       if (/\/admin\/ai-engines\/\w+\/models$/.test(p)) return json({ source: 'catalog', models: [], message: 'Save a key to see every model it can use.' })
+      if (p.endsWith('/admin/external-apis/openai/credentials') && method === 'PUT') { gptKeySaved = true; return json({ apiId: 'openai' }) }
       if (/\/admin\/ai-engines\/openai\/test$/.test(p)) {
+        if (gptKeySaved && !body?.apiKey) return json({ status: 'connected', model: body?.model, latency: 512, message: null, testedAt: '2026-12-02T06:05:00Z', provider: 'openai', keyTested: 'saved' })
         return json(body?.apiKey
           ? { status: 'failed', model: body.model, latency: null, message: '401 Incorrect API key provided.', testedAt: '2026-12-02T06:00:00Z', provider: 'openai', keyTested: 'typed' }
           : { status: 'not-configured', model: body?.model, latency: null, message: 'No OpenAI (GPT) API key is set. Paste the key, then Test connection.', testedAt: '2026-12-02T06:00:00Z', provider: 'openai', keyTested: 'none' })
@@ -252,4 +255,21 @@ test('the default engine’s card comes first; dragging another card onto it mak
   await expect(card(page, 'anthropic')).toHaveAttribute('data-engine-active', 'true')
   expect(await ids()).toEqual(['anthropic', 'openai', 'gemini'])
   await expect.poll(opacities).toEqual(['1', '1', '1'])
+})
+
+test('saving a new key clears the old key’s failed result and tests the new key straight away', async ({ page }) => {
+  await open(page)
+  const gpt = card(page, 'openai')
+  await gpt.locator('[data-engine-key-edit]').click()
+  await gpt.locator('[data-engine-key-input]').fill('sk-wrong')
+  await gpt.locator('[data-engine-test-button]').click()
+  await expect(gpt.locator('[data-engine-test-result]')).toContainText('Incorrect API key')
+
+  // Paste the right key and save it: the old failure goes; the new key is tested with no click.
+  await gpt.locator('[data-engine-key-input]').fill('sk-right')
+  await gpt.locator('[data-engine-key-save]').click()
+  await expect(gpt.locator('[data-engine-test-result]')).toHaveAttribute('data-connection-status', 'connected')
+  await expect(gpt.locator('[data-engine-test-result]')).not.toContainText('Incorrect API key')
+  const tests = (await calls(page)).filter(c => c.path.endsWith('/admin/ai-engines/openai/test'))
+  expect(tests.at(-1)?.body).toEqual({ model: 'gpt-4.1' })        // the saved key, not a typed one
 })

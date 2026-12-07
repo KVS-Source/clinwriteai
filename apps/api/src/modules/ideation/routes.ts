@@ -20,6 +20,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { requireAuth } from '../../auth/rbac.js'
 import { invalidTaBody, resolveTa } from '../platform/taxonomy/validate.js'
+import { hasCurrentPolicy, policyRequiredError } from '../platform/policies/require-policy.js'
 import { deriveOverallStatus, type ReviewStatus } from './card-status.js'
 
 const createIdeationSchema = z.object({
@@ -339,6 +340,14 @@ export const ideationRoutes: FastifyPluginAsync = async (app) => {
     const { ideationProjectId } = request.params as { ideationProjectId: string }
     const parsed = createArtefactSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
+
+    // Policy required gate (2026-12-07) — see require-policy.ts. Only enforced
+    // when the caller passes docType (artefacts predating the policy stack can
+    // still be ingested without one). The wizard always sends docType.
+    if (parsed.data.docType && !(await hasCurrentPolicy(app.prisma, 'E', parsed.data.docType))) {
+      const err = policyRequiredError('E', parsed.data.docType)
+      return reply.code(err.statusCode).send(err.body)
+    }
 
     const parent = await app.prisma.ideationProject.findUnique({ where: { id: ideationProjectId } })
     if (!parent) return reply.code(404).send({ error: 'not_found' })

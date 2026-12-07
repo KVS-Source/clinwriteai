@@ -34,6 +34,7 @@ import { assignableUsersApi } from '../../api/raci'
 import { AssigneeCombobox, type AssigneeOption } from '../../components/raci/AssigneeCombobox'
 import { platformApi, type DocumentTypePolicy } from '../../platform/api/platformApi'
 import { useAiReadiness, isAiReady, AiReadinessBanner } from '../../platform/ai-readiness'
+import { usePolicyDocTypes } from '../../hooks/usePolicyDocTypes'
 import { useSourceCategories } from './useSourceCategories'
 import { sourceCategoriesForDocType } from '../../utils/documentTypeSourceCategories'
 
@@ -129,6 +130,15 @@ export function NewDocumentForm({
     }
     return DOC_TYPES_FALLBACK
   }, [dbTemplates])
+
+  // The form starts on 'csr-full', which may not be among the templates this install has (today: Protocol only).
+  // A dropdown whose value is not an option shows its first option while the form still holds the old type, so the
+  // policy checks below ran for the wrong document type. Move to the first available type instead.
+  useEffect(() => {
+    if (dbTemplates.length === 0 || docTypeOptions.some(o => o.value === type)) return
+    setType(docTypeOptions[0]!.value)
+    setCategoryFilter('all'); setRoleFilter('all'); setSourceSearch('')
+  }, [dbTemplates.length, docTypeOptions, type])
 
   // Saved source documents in this project's library (evidence the document is written from).
   // AI drafter only ingests PDFs today — the worker skips non-PDF uploads
@@ -252,6 +262,10 @@ export function NewDocumentForm({
   // the author why they're authoring by hand this time.
   const { data: aiReadiness } = useAiReadiness()
   const aiReady = isAiReady(aiReadiness)
+
+  // Doc types that have an authored CW policy. Types without one are disabled
+  // in the dropdown (API refuses the create too — require-policy.ts).
+  const { docTypes: policyDocTypes } = usePolicyDocTypes('A')
 
   const { data: sourceDoc } = useQuery({
     queryKey: ['document', duplicateSourceId],
@@ -461,10 +475,23 @@ export function NewDocumentForm({
                 className="h-10 rounded-md border border-slate-300 px-3 text-[13px]"
                 data-field="type"
               >
-                {docTypeOptions.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
+                {docTypeOptions.map(opt => {
+                  const docTypeKey = opt.value.replace(/-/g, '_').toLowerCase()
+                  const hasPolicy  = policyDocTypes.has(docTypeKey)
+                  return (
+                    <option key={opt.value} value={opt.value} disabled={!hasPolicy}>
+                      {opt.label}{hasPolicy ? '' : ' — needs policy'}
+                    </option>
+                  )
+                })}
               </select>
+              {!policyDocTypes.has(type.replace(/-/g, '_').toLowerCase()) && (
+                <p className="text-[11px] font-medium text-amber-700" data-policy-required>
+                  No policy authored for this type. A PM must add one in{' '}
+                  <a href="/master-library/policies/clinical" className="underline">Master Library → Policies → Clinical Writing</a>{' '}
+                  before this document can be created.
+                </p>
+              )}
             </label>
             {selectedTypeMeta && (
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3">

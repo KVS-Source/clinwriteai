@@ -77,6 +77,12 @@ async function build(userOver: Partial<AuthenticatedUser> = {}, memberOf: string
     documentTypePolicy: {
       findFirst: vi.fn(async () => null),
     },
+    // Unified Policy table (migration 126). The create route checks this
+    // first (require-policy.ts 2026-12-07) — tests must return a row to
+    // get past the gate.
+    policy: {
+      findFirst: vi.fn(async () => ({ id: 'pol-1' })),
+    },
     // Phase-1 pointer refactor (migration 73): create route resolves
     // the latest-approved AiPromptRecord. Returning null leaves the
     // Document unpinned — AI falls back to the policy row's smePrompt.

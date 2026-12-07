@@ -34,6 +34,8 @@ async function build(opts: { notifications?: boolean } = {}) {
     documentRaci: { findFirst: vi.fn(async () => null), create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'raci-1', ...data })) },
     documentTemplate: { findFirst: vi.fn(async () => null) },
     documentTypePolicy: { findFirst: vi.fn(async () => null) },
+    // Unified Policy table (migration 126). require-policy.ts 2026-12-07 gate.
+    policy: { findFirst: vi.fn(async () => ({ id: 'pol-1' })) },
     aiPromptRecord: { findFirst: vi.fn(async () => null) },
     bestPracticeRecord: { findFirst: vi.fn(async () => null) },
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),

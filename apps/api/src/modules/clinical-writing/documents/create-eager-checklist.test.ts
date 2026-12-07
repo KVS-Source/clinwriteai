@@ -64,6 +64,11 @@ async function build(opts: { existingTemplate?: boolean } = {}) {
     documentTypePolicy: {
       findFirst: vi.fn(async () => null),
     },
+    // Unified Policy table (migration 126). require-policy.ts 2026-12-07
+    // gate — tests need a row for the create to proceed.
+    policy: {
+      findFirst: vi.fn(async () => ({ id: 'pol-1' })),
+    },
     // Phase-1 pointer refactor (migration 73): the create route now
     // probes AiPromptRecord for a latest-approved row to pin on the
     // Document. Null leaves the Document unpinned.

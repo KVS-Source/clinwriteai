@@ -25,6 +25,7 @@ import { regulatoryWritingApi } from '../../modules/regulatory-writing/api/regul
 import { assignableUsersApi, type AssignableUser } from '../../api/raci'
 import { projectsApi } from '../../api/projects'
 import { ApiError } from '../../api/client'
+import { usePolicyDocTypes } from '../../hooks/usePolicyDocTypes'
 
 type Step = 1 | 2 | 3 | 4
 const STEP_LABELS: Record<Step, string> = {
@@ -71,6 +72,10 @@ export function NewSubmissionWizard({ onClose }: WizardProps = {}) {
   const qc            = useQueryClient()
 
   const [step, setStep] = useState<Step>(1)
+
+  // Policy-required gate (2026-12-07): dropdown disables types without a
+  // configured Regulatory policy; API refuses the create for the same reason.
+  const { docTypes: policyDocTypes } = usePolicyDocTypes('D')
 
   // Step 1
   const [submissionType, setSubmissionType] = useState<RegSubmissionType | null>(null)
@@ -191,7 +196,7 @@ export function NewSubmissionWizard({ onClose }: WizardProps = {}) {
 
       <div ref={bodyRef} className="flex-1 overflow-y-auto px-6 py-5" data-step-body={step}>
         {step === 1 && (
-          <Step1Type selected={submissionType} onSelect={setSubmissionType} />
+          <Step1Type selected={submissionType} onSelect={setSubmissionType} policyDocTypes={policyDocTypes} />
         )}
         {step === 2 && (
           <Step2Config
@@ -287,10 +292,12 @@ function FooterNav({ step, canAdvance, submitting, onBack, onNext, onSubmit }: {
 
 // --- Step 1: Submission type --------------------------------------------
 
-function Step1Type({ selected, onSelect }: {
+function Step1Type({ selected, onSelect, policyDocTypes }: {
   selected: RegSubmissionType | null
   onSelect: (v: RegSubmissionType) => void
+  policyDocTypes: Set<string>
 }) {
+  const noneConfigured = TYPE_OPTIONS.every(t => !policyDocTypes.has(uiToApiType(t.value)))
   return (
     <div>
       <label htmlFor="type-select" className="mb-1 block text-sm font-medium text-slate-900">Submission type</label>
@@ -304,10 +311,21 @@ function Step1Type({ selected, onSelect }: {
         className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
       >
         <option value="" disabled>Select a submission type…</option>
-        {TYPE_OPTIONS.map(t => (
-          <option key={t.value} value={t.value}>{t.label}</option>
-        ))}
+        {TYPE_OPTIONS.map(t => {
+          const hasPolicy = policyDocTypes.has(uiToApiType(t.value))
+          return (
+            <option key={t.value} value={t.value} disabled={!hasPolicy}>
+              {t.label}{hasPolicy ? '' : ' — needs policy'}
+            </option>
+          )
+        })}
       </select>
+
+      {noneConfigured && (
+        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          No Regulatory policies authored yet. A PM must add one in <strong>Master Library → Policies → Regulatory Writing</strong> before any submission can be created here.
+        </div>
+      )}
 
       {selected && (
         <p className="mt-3 text-xs text-slate-500">

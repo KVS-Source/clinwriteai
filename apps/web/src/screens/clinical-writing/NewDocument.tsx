@@ -165,15 +165,13 @@ export function NewDocumentForm({
   const recommendedSet = useMemo(() => new Set(recommendedCategories ?? []), [recommendedCategories])
 
   const term = sourceSearch.trim().toLowerCase()
-  // Until the writer searches or filters, the list shows only the sources suggested for the chosen document type.
-  // Any search or filter looks across every source in the library, whatever the type.
-  const filtersInUse = term !== '' || categoryFilter !== 'all' || roleFilter !== 'all'
-  const showSuggestedOnly = !filtersInUse && recommendedCategories !== null
+  // Every source in the library is listed; those suggested for the chosen document type come first.
+  const isSuggested = (s: SourceDocument) => recommendedSet.has(s.category)
   const filteredSources = sources.filter(s =>
-    (!showSuggestedOnly || recommendedSet.has(s.category))
-    && (categoryFilter === 'all' || s.category === categoryFilter)
+    (categoryFilter === 'all' || s.category === categoryFilter)
     && (roleFilter === 'all' || roleOf(s.id) === roleFilter)
     && (!term || `${s.title} ${s.fileName}`.toLowerCase().includes(term)))
+    .sort((a, b) => Number(isSuggested(b)) - Number(isSuggested(a)))
   // The picked source type has no file in this project's library at all, as opposed to none passing the other filters.
   const categoryHasNoUploads = categoryFilter !== 'all' && !allSources.some(s => s.category === categoryFilter)
   // "Select all" acts on the rows on screen only; picks hidden by a filter stay picked.
@@ -606,9 +604,7 @@ export function NewDocumentForm({
                     ? t('page.new_document.no_sources_library')
                     : categoryHasNoUploads
                       ? t('page.new_document.no_documents_uploaded')
-                    : showSuggestedOnly
-                      ? t('page.new_document.no_suggested_sources')
-                      : t('page.new_document.no_sources_match')}
+                    : t('page.new_document.no_sources_match')}
                 </p>
               </div>
             ) : (

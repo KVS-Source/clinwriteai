@@ -23,9 +23,9 @@ import { PastDateError } from '../../components/ui/PastDateError'
 import { isPastDate, localToday } from '../../utils/formatDate'
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import type { BestPractice, CreateDocumentBody, DocumentType } from '@platform/types'
+import type { CreateDocumentBody, DocumentType } from '@platform/types'
 import { documentsApi, type DocumentTemplate } from '../../api'
 import type { CostEstimate, SourceDocument, SourceRole } from '../../api/documents'
 import { ApiError } from '../../api/client'
@@ -208,36 +208,6 @@ export function NewDocumentForm({
     queryFn:  () => assignableUsersApi.listForAssignee(projectId),
     retry: false,
   })
-
-  // Best Practices Library — surface the items whose applicableDocTypes
-  // includes the chosen type (and that are Module A / Clinical Writing
-  // or platform-wide). The writer sees them during setup so framework
-  // expectations aren't a surprise during authoring.
-  const { data: allBestPractices = [] } = useQuery<BestPractice[]>({
-    queryKey: ['best-practices'],
-    queryFn:  () => platformApi.listBestPractices(),
-    staleTime: 5 * 60_000,
-    retry: false,
-  })
-  const relevantBestPractices = useMemo(() => {
-    // Guidance that has run out (validUntil before today) or hasn't started yet
-    // (effectiveFrom after today) must not steer a new document. Items that are only
-    // close to expiry stay, flagged "review due". The Best Practices screen still
-    // lists everything so an admin can renew it. Dates are UTC calendar days, as the API sends them.
-    const today = new Date().toISOString().slice(0, 10)
-    return allBestPractices.filter(bp => {
-      if (bp.validUntil && bp.validUntil < today) return false
-      if (bp.effectiveFrom && bp.effectiveFrom > today) return false
-      // Module match: Module A (Clinical Writing) items + platform-wide.
-      // (The screen is clinical-writing-only; other modules' items filter out.)
-      const moduleOk = bp.module === 'A' || (bp.module as string) === 'platform'
-      if (!moduleOk) return false
-      // If applicableDocTypes is empty, treat it as "applies to all" for
-      // the module — operators who leave it blank clearly meant everything.
-      if (!bp.applicableDocTypes || bp.applicableDocTypes.length === 0) return true
-      return bp.applicableDocTypes.includes(type)
-    })
-  }, [allBestPractices, type])
 
   // DocumentTypePolicy for the chosen type — drives the "AI will use"
   // preview so the author sees up front which SME prompt + BP digest +
@@ -520,15 +490,6 @@ export function NewDocumentForm({
                 docTypeLabel={selectedTypeMeta?.label ?? type}
               />
             )}
-
-            {/* Best Practices Library — items whose applicableDocTypes
-                matches the selected type. Shows the writer the framework
-                expectations before they even hit step 2. Collapsible so
-                writers who already know can skip past. */}
-            <BestPracticesCard
-              items={relevantBestPractices}
-              docTypeLabel={selectedTypeMeta?.label ?? type}
-            />
           </section>
         )}
 
@@ -667,9 +628,6 @@ export function NewDocumentForm({
               <h3 className="text-[14px] font-semibold text-slate-900">{t('page.new_document.step3_title')}</h3>
               <p className="mt-0.5 text-[12px] text-slate-500">
                 {t('page.new_document.step3_summary', { type: selectedTypeMeta?.label ?? '', count: sourceIds.length })}
-                {relevantBestPractices.length > 0 && (
-                  <> {t('page.new_document.step3_best_practices', { count: relevantBestPractices.length })}{relevantBestPractices.some(bp => bp.reviewDue) ? t('page.new_document.step3_review_due_suffix') : ''}.</>
-                )}
               </p>
             </div>
 
@@ -1006,85 +964,6 @@ function SourceCheckPanel({ loading, failed, result }: {
           </li>
         ))}
       </ul>
-    </div>
-  )
-}
-
-function BestPracticesCard({ items, docTypeLabel }: { items: BestPractice[]; docTypeLabel: string }) {
-  const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(items.length <= 2 || items.some(bp => bp.reviewDue))
-
-  if (items.length === 0) {
-    return (
-      <div className="rounded-md border border-dashed border-slate-200 bg-white p-3">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-          {t('page.new_document.best_practices_header')}
-        </p>
-        <p className="mt-1 text-[12px] text-slate-500">
-          <Trans
-            i18nKey="page.new_document.best_practices_empty"
-            values={{ docType: docTypeLabel }}
-            components={{ libraryPath: <span className="font-mono" /> }}
-          />
-        </p>
-      </div>
-    )
-  }
-
-  const reviewDueCount = items.filter(bp => bp.reviewDue).length
-
-  return (
-    <div className="rounded-md border border-slate-200 bg-white">
-      <button
-        type="button"
-        onClick={() => setExpanded(e => !e)}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
-        aria-expanded={expanded}
-        data-action="toggle-best-practices"
-      >
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-            {t('page.new_document.best_practices_for', { docType: docTypeLabel })}
-          </span>
-          <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-            {items.length}
-          </span>
-          {reviewDueCount > 0 && (
-            <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
-              {t('page.new_document.best_practices_review_due_count', { count: reviewDueCount })}
-            </span>
-          )}
-        </div>
-        <span className="text-slate-400">{expanded ? '▾' : '▸'}</span>
-      </button>
-
-      {expanded && (
-        <div className="flex flex-col gap-2 border-t border-slate-200 p-3">
-          {items.map(bp => (
-            <div
-              key={bp.id}
-              className={`rounded-md border p-2.5 ${bp.reviewDue ? 'border-amber-200 bg-amber-50/50' : 'border-slate-200 bg-slate-50'}`}
-              data-best-practice-id={bp.id}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-[13px] font-semibold text-slate-900">{bp.name}</p>
-                {bp.reviewDue && (
-                  <span className="flex-none rounded-full border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                    {t('page.new_document.best_practices_review_due_badge')}
-                  </span>
-                )}
-              </div>
-              {bp.guidance && (
-                <p className="mt-1 text-[12px] leading-relaxed text-slate-700">{bp.guidance}</p>
-              )}
-              <p className="mt-2 font-mono text-[10px] text-slate-500">
-                {bp.version} · {bp.category}
-                {bp.frameworkRefs.length > 0 && <> · {bp.frameworkRefs.join(', ')}</>}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

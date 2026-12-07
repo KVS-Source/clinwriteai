@@ -20,6 +20,7 @@ import { resolveIdeationPolicyForArtefact } from './ideation-policy-prompt.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import { buildCachedPdfBlocks } from './source-blocks.js'
+import { resolveApiKey } from './resolve-api-key.js'
 import type { JobHandler } from './types.js'
 
 interface IdeationAiValidationPassPayload {
@@ -313,7 +314,7 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
 
   // --- 3. LLM checks -----------------------------------------------------
   let modelUsed: string | null = null
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
   const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   if (apiKey && hasDraftedContent && doc) {
     try {

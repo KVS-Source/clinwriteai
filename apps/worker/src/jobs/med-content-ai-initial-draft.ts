@@ -18,6 +18,7 @@
 
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
 import {
   resolveMedPolicyForContent,
   renderMedPolicyPromptBlock,
@@ -58,7 +59,8 @@ const MAX_SOURCE_BYTES = 20 * 1024 * 1024
 const MAX_SECTION_OUTPUT_TOKENS = DRAFT_OUTPUT_TOKENS
 
 function stubAllowed(): boolean { return process.env.AI_ALLOW_STUB === '1' }
-function aiConfigured(): boolean { return !!process.env.ANTHROPIC_API_KEY?.trim() || stubAllowed() }
+// aiConfigured() retired 2026-12-07 — key resolution now happens via
+// resolveApiKey (DB only) at the top of the handler.
 
 function escapeHtml(input: string): string {
   return input.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -209,13 +211,13 @@ async function draftSection(args: {
   sectionTemplateGuidance:     string | null
   tracker?:       ClaudeTracker
   contentItemId?: string
+  apiKey:         string
 }): Promise<{ contentHtml: string; engine: string }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
-  if (!apiKey) {
+  if (!args.apiKey) {
     if (!stubAllowed()) throw new Error('AI not configured')
     return { contentHtml: buildStubDraftHtml(args), engine: 'stub' }
   }
-  const html = await draftWithClaude({ ...args, apiKey })
+  const html = await draftWithClaude({ ...args })
   return { contentHtml: html, engine: args.model }
 }
 
@@ -230,8 +232,10 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
 ) => {
   const { contentItemId, targetSectionIds } = job.data
 
-  if (!aiConfigured()) {
-    log.warn({ contentItemId }, 'med_ai_initial_draft: AI not configured — sections left empty')
+  // DB-only key resolution (Admin -> AI engine). Env fallback retired 2026-12-07.
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
+  if (!apiKey && !stubAllowed()) {
+    log.warn({ contentItemId }, 'med_ai_initial_draft: AI not configured (no Anthropic key in AI engine settings) — sections left empty')
     if (!targetSectionIds || targetSectionIds.length === 0) {
       await prisma.medContentItem.update({
         where: { id: contentItemId },
@@ -307,7 +311,7 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
   // as a text document instead of base64 PDF. Same shape as every
   // other module's drafter.)
   const sourcePdfs: SourcePdfPayload[] = []
-  if (process.env.ANTHROPIC_API_KEY?.trim()) {
+  if (apiKey) {
     const uploads = await prisma.documentUpload.findMany({
       where:  { mwContentItemId: contentItemId },
       select: {
@@ -364,6 +368,7 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
         sourcePdfs,
         docType,
         model:          resolvedModel,
+        apiKey,
         aiInstructions: item.aiInstructions?.trim() || null,
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,

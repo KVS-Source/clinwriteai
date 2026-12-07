@@ -23,6 +23,8 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
+import { ensureClaudeModel } from './claude-model-fallback.js'
 import { sha256Hex } from './source-distillation/content-hash.js'
 import {
   applyVerifierDrops,
@@ -133,12 +135,13 @@ export const handleDistillMasterDoc: JobHandler<DistillMasterDocPayload, Report>
     return { status: 'ok', distillationId: existing.id, nextStatus: existing.status as 'approved' | 'awaiting_review' }
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  const apiKey = await resolveApiKey(prisma, row.tenantId, 'anthropic')
   if (!apiKey) {
-    log.info({ librarySectionId }, 'distill-master-doc: AI not configured — skip')
+    log.info({ librarySectionId }, 'distill-master-doc: AI not configured (no Anthropic key in AI engine settings) — skip')
     return { status: 'skipped', reason: 'ai_not_configured' }
   }
-  const model = await resolveDraftModel(prisma, row.tenantId)
+  const savedModel = await resolveDraftModel(prisma, row.tenantId)
+  const model = ensureClaudeModel(savedModel)
 
   let distillationId: string
   try {

@@ -66,11 +66,11 @@ describe('AI not configured', () => {
     expect(lookups.slice(0, 2)).toEqual([{ apiId: 'openai', tenantId: 't-acme' }, { apiId: 'openai', tenantId: null }])
   })
 
-  it('a GPT key set only in the server environment (older installs) still counts', async () => {
+  it('a GPT / Gemini key in the server environment is IGNORED — the AI engine page is the only source of truth (2026-12-07)', async () => {
     clearEnv()
     vi.stubEnv('OPENAI_API_KEY', 'sk-openai')
     const svc = new AiGatewayService(prismaWithKey(null))
-    expect(await (svc as unknown as { llm: { isConfiguredAsync(m: string): Promise<boolean> } }).llm.isConfiguredAsync('gpt-4o')).toBe(true)
+    expect(await (svc as unknown as { llm: { isConfiguredAsync(m: string): Promise<boolean> } }).llm.isConfiguredAsync('gpt-4o')).toBe(false)
     expect(await (svc as unknown as { llm: { isConfiguredAsync(m: string): Promise<boolean> } }).llm.isConfiguredAsync('gemini-2.5-pro')).toBe(false)
   })
 

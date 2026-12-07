@@ -21,6 +21,7 @@
 
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
 import {
   resolvePubPolicyForPublication,
   renderPubPolicyPromptBlock,
@@ -69,9 +70,9 @@ const MAX_SECTION_OUTPUT_TOKENS = DRAFT_OUTPUT_TOKENS
 function stubAllowed(): boolean {
   return process.env.AI_ALLOW_STUB === '1'
 }
-function aiConfigured(): boolean {
-  return !!process.env.ANTHROPIC_API_KEY?.trim() || stubAllowed()
-}
+// aiConfigured() retired 2026-12-07 — we now resolve the real
+// Anthropic key from the DB (Admin -> AI engine) at the top of the
+// handler and bail if it's missing (unless stubAllowed()).
 
 function escapeHtml(input: string): string {
   return input
@@ -326,12 +327,13 @@ async function draftSection(args: {
   journalProfile: { name: string; formatRules: string; wordCountCaps: unknown } | null
   tracker?:       ClaudeTracker
   publicationId?: string
+  apiKey:         string
 }): Promise<{ contentHtml: string; engine: string }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
-  if (!apiKey) {
+  if (!args.apiKey) {
     if (!stubAllowed()) throw new Error('AI not configured')
     return { contentHtml: buildStubDraftHtml(args), engine: 'stub' }
   }
+  const apiKey = args.apiKey
   const html = await draftWithClaude({ ...args, apiKey })
   return { contentHtml: html, engine: args.model }
 }
@@ -347,8 +349,11 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
 ) => {
   const { publicationId, targetSectionIds } = job.data
 
-  if (!aiConfigured()) {
-    log.warn({ publicationId }, 'pub_ai_initial_draft: AI not configured — sections left empty')
+  // DB-only key resolution (Admin -> AI engine). Env fallback retired
+  // 2026-12-07. Stub mode still works for CI / local dev.
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
+  if (!apiKey && !stubAllowed()) {
+    log.warn({ publicationId }, 'pub_ai_initial_draft: AI not configured (no Anthropic key in AI engine settings) — sections left empty')
     if (!targetSectionIds || targetSectionIds.length === 0) {
       await prisma.publication.update({
         where: { id: publicationId },
@@ -460,7 +465,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
   // Legacy PDF path (kept for backwards compat with pre-wizard publications).
   // Picks up the migration 118 reader fast-path (same shape as CW): when
   // extractedText is cached, skip the blob read + pdf-parse and send as text.
-  if (process.env.ANTHROPIC_API_KEY?.trim() && pub.sourceDocumentId) {
+  if (apiKey && pub.sourceDocumentId) {
     const links = await prisma.documentSource.findMany({
       where:  { documentId: pub.sourceDocumentId },
       select: { uploadId: true },
@@ -570,6 +575,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         sourcePdfs,
         docType,
         model:          resolvedModel,
+        apiKey,
         aiInstructions: pub.aiInstructions?.trim() || null,
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,

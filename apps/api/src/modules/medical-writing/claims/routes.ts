@@ -24,6 +24,7 @@ import { requireAuth } from '../../../auth/rbac.js'
 import { bestLibraryMatch } from './library-match.js'
 import { extractClaimsWithClaude, buildStubClaims, normaliseClaimText, type ExtractedClaim } from './ai-extract.js'
 import { resolveAiEngineSettings } from '../../platform/config/ai-engine-settings.js'
+import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
 import {
   bestLibraryMatchPgvector,
   embedClaimText,
@@ -159,7 +160,8 @@ export const claimsRoutes: FastifyPluginAsync = async (app) => {
 
     let extractedCount = 0
     try {
-      const apiKey = process.env.ANTHROPIC_API_KEY?.trim() ?? ''
+      // DB-only key resolution (Admin -> AI engine). Env fallback retired 2026-12-07.
+      const apiKey = await resolveAnthropicKey(app.prisma, request.user?.tenantId ?? null)
       const extracted: ExtractedClaim[] = aiConfigured
         ? await extractClaimsWithClaude({ prisma: app.prisma, contentId, model: aiModel, apiKey })
         : buildStubClaims()

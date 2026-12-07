@@ -1970,6 +1970,8 @@
       "version_label": "Version",
       "version_placeholder": "v1.0 (optional)",
       "role_label": "Source Role *",
+      "role_suggested": "Suggested: {{role}}",
+      "role_missing": "Choose Evidence or Example to save this file.",
       "cancel_upload": "Cancel upload",
       "saving": "Saving…",
       "save_to_library": "Save to library",

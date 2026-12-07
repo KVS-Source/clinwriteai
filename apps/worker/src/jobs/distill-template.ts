@@ -28,6 +28,8 @@
 
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
+import { resolveApiKey } from './resolve-api-key.js'
+import { ensureClaudeModel } from './claude-model-fallback.js'
 // Pure helpers extracted in Package B-2 (migration 105) so the
 // Scientific Writing distiller (distill-pub-template.ts) can share the
 // same parsers, rubric, gates, and merges without copy-paste drift.
@@ -635,9 +637,14 @@ export const handleDistillTemplate: JobHandler<DistillTemplatePayload, Report> =
     return { status: 'failed', reason: 'blob_read_failed' }
   }
 
-  // 4. Call Claude (or dev stub).
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
-  const model  = await resolveDraftModel(prisma, null)
+  // 4. Call Claude (or dev stub). Key + default model come from the
+  // DB (Admin -> AI engine). Template distillation needs Claude
+  // specifically for its native PDF document support, so guard the
+  // saved default: if it's OpenAI/Gemini, fall back to a known Claude
+  // model instead of 404'ing against the Anthropic SDK.
+  const apiKey = await resolveApiKey(prisma, null, 'anthropic')
+  const savedModel = await resolveDraftModel(prisma, null)
+  const model = ensureClaudeModel(savedModel)
 
   // Cost tracker (migration 117). Records each Claude call this job makes —
   // the 4 phases (structure parse + format extract + format refine + guidance
@@ -663,7 +670,7 @@ export const handleDistillTemplate: JobHandler<DistillTemplatePayload, Report> =
     } else if (stubAllowed()) {
       sections = buildStubSections()
     } else {
-      log.warn({ templateId }, 'template parse: AI not configured (no ANTHROPIC_API_KEY, AI_ALLOW_STUB off)')
+      log.warn({ templateId }, 'template parse: AI not configured (no Anthropic key in AI engine settings, AI_ALLOW_STUB off)')
       return { status: 'failed', reason: 'ai_not_configured' }
     }
   } catch (err) {

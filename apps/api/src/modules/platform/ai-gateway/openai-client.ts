@@ -153,10 +153,6 @@ export class OpenAILlmClient implements LlmClient {
   }
 }
 
-/** Factory — returns an OpenAILlmClient when OPENAI_API_KEY is set, else null. */
-export function createOpenAIClientFromEnv(): OpenAILlmClient | null {
-  const key = process.env.OPENAI_API_KEY?.trim()
-  if (!key) return null
-  const model = process.env.OPENAI_DEFAULT_MODEL?.trim() || 'gpt-4o'
-  return new OpenAILlmClient(key, model)
-}
+// Env-fallback factory (createOpenAIClientFromEnv) retired 2026-12-07 —
+// routes resolve the admin-pasted DB key via resolveApiKey(prisma, …, 'openai')
+// and construct OpenAILlmClient directly.

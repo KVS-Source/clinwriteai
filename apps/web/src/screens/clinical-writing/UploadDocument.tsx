@@ -91,8 +91,8 @@ interface Item {
   title:    string
   origin:   string
   version:  string
-  /** Evidence or Example (pre-set from the AI's "looks like a sample" check; the writer confirms it). */
-  role:     SourceRole
+  /** Evidence or Example. Blank until the user picks one (the AI's guess is only shown as a suggestion). */
+  role:     SourceRole | ''
   touched:  ReadonlySet<string>
 }
 
@@ -101,7 +101,7 @@ const isZeroSize = (item: Item) => item.file.size === 0
 
 const newItem = (key: number, file: File): Item => ({
   key, file, status: 'queued', progress: 0, error: null, upload: null,
-  category: '', title: '', origin: '', version: '', role: 'evidence', touched: new Set(),
+  category: '', title: '', origin: '', version: '', role: '', touched: new Set(),
 })
 
 export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChange }: Props) {
@@ -178,7 +178,6 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
             category: c.sourceCategory === 'other' ? '' : c.sourceCategory,
             title:    f.name.replace(/\.[^.]+$/, ''),
             version:  c.versionConfidence >= 50 ? c.version : '',
-            role:     c.looksLikeExample ? 'example' : 'evidence',
           })
           setPending(resp.uploadId, true)
         } catch {
@@ -245,11 +244,11 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
           category:   item.category,
           origin:     item.origin.trim() || undefined,
           version:    item.version.trim() || undefined,
-          role:       item.role,
+          role:       item.role as SourceRole,
           // sourceKind mirrors the PM's role choice. Separate field on the API
           // because role is per-document (document_sources link) while sourceKind
           // is per-upload (document_uploads.sourceKind) — see migration 114 (X-9).
-          sourceKind: item.role,
+          sourceKind: item.role as SourceRole,
           overrides:  Array.from(item.touched),
         })
         savedIds.push(uploadId)
@@ -269,7 +268,7 @@ export function UploadDocumentForm({ projectId, onSaved, onCancel, onPendingChan
   const usable  = items.filter(i => i.status !== 'failed')
   const ready   = items.filter(i => i.status === 'ready')
   const busy    = items.some(i => i.status === 'queued' || i.status === 'uploading')
-  const canSave = !busy && !saving && ready.length > 0 && ready.every(i => i.category !== '' && i.title.trim().length > 0 && !isZeroSize(i))
+  const canSave = !busy && !saving && ready.length > 0 && ready.every(i => i.category !== '' && i.role !== '' && i.title.trim().length > 0 && !isZeroSize(i))
 
   // State 1 — nothing uploaded yet (or nothing that was chosen could be)
   if (usable.length === 0) {
@@ -550,12 +549,15 @@ function FileCard({ item, alone, locked, onEdit, onRemove }: {
           <div role="radiogroup" aria-label={t('page.upload_document.role_label')} className="flex flex-col gap-1" data-source-role>
             <span className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               {t('page.upload_document.role_label')}
-              {!stub && upload.classification.looksLikeExample && !touched.has('role') && (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-slate-600" title={upload.classification.exampleReason ?? undefined}>
-                  {t('page.upload_document.ai_pick_chip')}
-                </span>
-              )}
             </span>
+            {/* Nothing is chosen for the user: the AI's guess is a one-line suggestion only. */}
+            {!stub && !item.role && (
+              <p className="text-[11px] text-slate-500" title={upload.classification.exampleReason ?? undefined} data-source-role-suggestion>
+                {t('page.upload_document.role_suggested', {
+                  role: t(`page.new_document.role_${upload.classification.looksLikeExample ? 'example' : 'evidence'}`),
+                })}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {(['evidence', 'example'] as const).map(r => (
                 <label
@@ -577,6 +579,9 @@ function FileCard({ item, alone, locked, onEdit, onRemove }: {
                 </label>
               ))}
             </div>
+            {!item.role && (
+              <p className="text-[11px] font-medium text-amber-700" data-source-role-missing>{t('page.upload_document.role_missing')}</p>
+            )}
           </div>
         </div>
       </fieldset>

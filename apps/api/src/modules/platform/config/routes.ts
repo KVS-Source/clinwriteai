@@ -38,12 +38,9 @@ const saveAiEngineSchema = z.object({
 
 const SEAT_LIMIT = 50
 
-// A GPT / Gemini key set only in the server environment (older installs) still counts.
-function hasEnvKey(provider: string): boolean {
-  if (provider === 'openai') return !!process.env.OPENAI_API_KEY?.trim()
-  if (provider === 'gemini') return !!(process.env.GOOGLE_API_KEY ?? process.env.GEMINI_API_KEY)?.trim()
-  return false
-}
+// Env-var fallback for AI provider keys retired 2026-12-07 — the AI engine
+// admin page is now the sole source of truth. Routes resolve the key via
+// resolveEngine() / resolveProviderKey() against external_api_credentials.
 
 export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
   // The company's most recent Test-connection result, from the audit trail (never another company's).
@@ -76,17 +73,13 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
     // The key saved in Admin Panel -> AI engine for the default engine (company, else platform); an added engine
     // that needs no key (self-hosted) counts once it has an address.
     const resolved = provider === 'unknown' ? null : await resolveEngine(app.prisma, provider, tenantId)
-    const ownKey = !!resolved?.configured || (provider !== 'anthropic' && hasEnvKey(provider))
+    const ownKey = !!resolved?.configured
     // Without one, another engine with a key takes over (engine-failover.ts): AI still works.
     const takeOver = ownKey ? [] : await failoverEngines(app.prisma, tenantId, new Set(provider === 'unknown' ? [] : [provider]))
     const configured = ownKey || takeOver.length > 0
     const blockers: string[] = []
     if (!configured) {
-      if (provider === 'anthropic') {
-        blockers.push('ANTHROPIC_API_KEY')
-      } else {
-        blockers.push(`${provider}-credentials`)                                   // generic: unknown provider or opaque gateway state
-      }
+      blockers.push(`${provider}-credentials`)                                   // Set the key in Admin Panel -> AI engine.
     }
     return {
       configured,

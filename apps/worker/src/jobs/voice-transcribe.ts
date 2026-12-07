@@ -19,6 +19,7 @@
 
 import type { JobHandler } from './types.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
+import { resolveApiKey } from './resolve-api-key.js'
 
 interface VoiceTranscribePayload {
   noteId: string
@@ -90,7 +91,9 @@ export const handleVoiceTranscribe: JobHandler<VoiceTranscribePayload> = async (
     return { skipped: 'already_complete', transcriptLength: note.transcript.length }
   }
 
-  const openaiKey = process.env.OPENAI_API_KEY?.trim()
+  // DB-only key resolution (Admin -> AI engine). Env fallback retired
+  // 2026-12-07.
+  const openaiKey = await resolveApiKey(prisma, null, 'openai')
   const useWhisper = !!openaiKey
 
   let transcript: string

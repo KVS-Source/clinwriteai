@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleAiInitialDraft } from '../../../../../worker/src/jobs/ai-initial-draft.js'
+import { __resetRateCardCache } from '../../../../../worker/src/jobs/claude-tracked.js'
 
 const PLAN = JSON.parse(readFileSync(new URL('../../../../../../policy-packages/protocol-build-plan/build-plan.json', import.meta.url), 'utf8')) as {
   stages: Array<{ sections: Array<{ number: string; title: string }> }>
@@ -113,6 +114,7 @@ describe('drafting with the Protocol build plan', () => {
     state.factAnswer = '[]'
     state.outOfCredit = false
     state.pdf = await pdf([''])
+    __resetRateCardCache()
   })
 
   it('the AI account is out of credit: stops at the first section, marks the draft failed, and queues no validation', async () => {

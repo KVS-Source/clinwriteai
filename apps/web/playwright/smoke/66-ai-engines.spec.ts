@@ -62,6 +62,7 @@ async function open(page: Page) {
     w.__calls = []
     const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } })
     const real = window.fetch.bind(window)
+    let gptKeySaved = false          // a GPT key saved in this page: its test then connects
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const p = new URL(url, location.origin).pathname
@@ -76,7 +77,9 @@ async function open(page: Page) {
         return json({ source: 'live', models: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }, { id: 'gemini-3-pro-preview', label: 'Gemini 3 Pro Preview' }], message: null })
       }
       if (/\/admin\/ai-engines\/\w+\/models$/.test(p)) return json({ source: 'catalog', models: [], message: 'Save a key to see every model it can use.' })
+      if (p.endsWith('/admin/external-apis/openai/credentials') && method === 'PUT') { gptKeySaved = true; return json({ apiId: 'openai' }) }
       if (/\/admin\/ai-engines\/openai\/test$/.test(p)) {
+        if (gptKeySaved && !body?.apiKey) return json({ status: 'connected', model: body?.model, latency: 512, message: null, testedAt: '2026-12-02T06:05:00Z', provider: 'openai', keyTested: 'saved' })
         return json(body?.apiKey
           ? { status: 'failed', model: body.model, latency: null, message: '401 Incorrect API key provided.', testedAt: '2026-12-02T06:00:00Z', provider: 'openai', keyTested: 'typed' }
           : { status: 'not-configured', model: body?.model, latency: null, message: 'No OpenAI (GPT) API key is set. Paste the key, then Test connection.', testedAt: '2026-12-02T06:00:00Z', provider: 'openai', keyTested: 'none' })
@@ -191,7 +194,6 @@ test('the IT admin enables several models from a searchable list above the field
 
   await gemini.locator('[data-make-default]').click()
   await expect(gemini).toHaveAttribute('data-engine-active', 'true')
-  await expect(page.locator('[data-unsaved-indicator]')).toBeVisible()
   await expect(page.locator('[data-drafting-note]')).toContainText('Gemini 3 Pro Preview — Google (Gemini)')   // drafting follows the default
   await expect(page.locator('[data-drafting-failover]')).toContainText('in this order: Anthropic (Claude).')   // Claude takes over from Gemini
 
@@ -201,11 +203,73 @@ test('the IT admin enables several models from a searchable list above the field
   await expect(claude.locator('[data-engine-models-notice]')).toContainText('At least one model')
   await expect(claude.locator('[data-engine-model-chip]')).toHaveCount(1)
 
-  await page.locator('[data-save-changes]').click()
-  await expect.poll(async () => (await calls(page)).find(c => c.method === 'PUT' && c.path.endsWith('/admin/config/ai-engine'))?.body).toMatchObject({
+  // No Save button: the changes save themselves a moment after the last one.
+  await expect(page.locator('[data-save-changes]')).toHaveCount(0)
+  await expect(page.locator('[data-autosave-status="saved"]')).toBeVisible()
+  await expect.poll(async () => (await calls(page)).filter(c => c.method === 'PUT' && c.path.endsWith('/admin/config/ai-engine')).at(-1)?.body).toMatchObject({
     default: 'gemini-3-pro-preview',
     fallback: 'gemini-3-pro-preview',       // no separate fallback model
     engineModels: { gemini: 'gemini-3-pro-preview' },
     enabledModels: { gemini: ['gemini-3-pro-preview', 'gemini-2.5-pro', 'gemini-2.5-flash'], anthropic: ['claude-sonnet-4-6'] },
   })
+})
+
+test('the default engine’s card comes first; dragging another card onto it makes that engine the default — saved at once', async ({ page }) => {
+  await open(page)
+  const ids = () => page.locator('[data-engine-card]').evaluateAll(els => els.map(e => e.getAttribute('data-engine-card')))
+  expect(await ids()).toEqual(['anthropic', 'openai', 'gemini'])
+  // The default card isn't dragged; GPT has no key, so its card can't be. Gemini's can.
+  await expect(card(page, 'anthropic').locator('[data-engine-drag-handle]')).toHaveCount(0)
+  await expect(card(page, 'anthropic')).not.toHaveAttribute('draggable', 'true')
+  await expect(card(page, 'openai')).toHaveAttribute('draggable', 'false')
+  await expect(card(page, 'gemini')).toHaveAttribute('draggable', 'true')
+
+  // As a person does it: press on the card (its name, not the ⠿), move over the default card, let go.
+  const from = (await card(page, 'gemini').locator('p').first().boundingBox())!
+  const to = (await card(page, 'anthropic').boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + from.width / 2 + 10, from.y + 10, { steps: 3 })
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
+  await expect(page.locator('[data-engine-drop-default]')).toContainText('Drop here to make it the default engine')
+  await page.mouse.up()
+  await expect(card(page, 'gemini')).toHaveAttribute('data-engine-active', 'true')
+  // Gemini is now first; Claude and GPT follow in their own order.
+  expect(await ids()).toEqual(['gemini', 'anthropic', 'openai'])
+  await expect(page.locator('[data-engine-drop-default]')).toHaveCount(0)
+  await expect(page.locator('[data-drafting-note]')).toContainText('Gemini 2.5 Flash — Google (Gemini)')
+  await expect.poll(async () => (await calls(page)).filter(c => c.method === 'PUT' && c.path.endsWith('/admin/config/ai-engine')).at(-1)?.body).toMatchObject({ default: 'gemini-2.5-flash' })
+  await expect(page.locator('[data-autosave-status="saved"]')).toContainText('AI engine settings saved')
+
+  // Nothing stays faded after a drop — the dragged card is now the default (it used to stay half-transparent).
+  const opacities = () => page.locator('[data-engine-card]').evaluateAll(els => els.map(e => getComputedStyle(e).opacity))
+  expect(await opacities()).toEqual(['1', '1', '1'])
+  // And back: drag Claude onto Gemini.
+  const from2 = (await card(page, 'anthropic').locator('p').first().boundingBox())!
+  const to2 = (await card(page, 'gemini').boundingBox())!
+  await page.mouse.move(from2.x + from2.width / 2, from2.y + from2.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from2.x + from2.width / 2 + 10, from2.y + 10, { steps: 3 })
+  await page.mouse.move(to2.x + to2.width / 2, to2.y + to2.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await expect(card(page, 'anthropic')).toHaveAttribute('data-engine-active', 'true')
+  expect(await ids()).toEqual(['anthropic', 'openai', 'gemini'])
+  await expect.poll(opacities).toEqual(['1', '1', '1'])
+})
+
+test('saving a new key clears the old key’s failed result and tests the new key straight away', async ({ page }) => {
+  await open(page)
+  const gpt = card(page, 'openai')
+  await gpt.locator('[data-engine-key-edit]').click()
+  await gpt.locator('[data-engine-key-input]').fill('sk-wrong')
+  await gpt.locator('[data-engine-test-button]').click()
+  await expect(gpt.locator('[data-engine-test-result]')).toContainText('Incorrect API key')
+
+  // Paste the right key and save it: the old failure goes; the new key is tested with no click.
+  await gpt.locator('[data-engine-key-input]').fill('sk-right')
+  await gpt.locator('[data-engine-key-save]').click()
+  await expect(gpt.locator('[data-engine-test-result]')).toHaveAttribute('data-connection-status', 'connected')
+  await expect(gpt.locator('[data-engine-test-result]')).not.toContainText('Incorrect API key')
+  const tests = (await calls(page)).filter(c => c.path.endsWith('/admin/ai-engines/openai/test'))
+  expect(tests.at(-1)?.body).toEqual({ model: 'gpt-4.1' })        // the saved key, not a typed one
 })

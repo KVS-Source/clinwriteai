@@ -40,7 +40,7 @@ const { aiEnginesRoutes } = await import('./ai-engines-routes.js')
 
 type Row = { apiId: string; tenantId: string | null; apiKey: string | null; updatedAt: Date; username?: string | null; baseUrl?: string | null; notes?: string | null; createdAt?: Date }
 
-async function build(opts: { role?: Role; tenantId?: string | null; creds?: Row[]; saved?: Record<string, unknown> | null; tests?: Array<{ provider: string; details: Record<string, unknown> }> } = {}) {
+async function build(opts: { role?: Role; tenantId?: string | null; creds?: Row[]; saved?: Record<string, unknown> | null; tests?: Array<{ provider: string; details: Record<string, unknown>; at?: string }>; records?: Array<{ model: string; errorCode: string | null; createdAt: Date }> } = {}) {
   const append = vi.fn(async () => ({}))
   const creds = [...(opts.creds ?? [])]
   const app = Fastify()
@@ -57,8 +57,10 @@ async function build(opts: { role?: Role; tenantId?: string | null; creds?: Row[
         return [...latest].map(([engine, act]) => ({ engine, action: act }))
       }
       const t = (opts.tests ?? []).find(x => x.provider === a)
-      return t ? [{ timestamp: new Date('2026-12-02T05:00:00Z'), details: t.details }] : []
+      return t ? [{ timestamp: new Date(t.at ?? '2026-12-02T05:00:00Z'), details: t.details }] : []
     }),
+    // The company's AI calls, newest first (the "last AI call failed" notice).
+    aiCallRecord: { findMany: vi.fn(async () => [...(opts.records ?? [])].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())) },
     externalApiCredential: {
       findFirst: vi.fn(async ({ where }: { where: { apiId: string; tenantId: string | null } }) =>
         creds.find(c => c.apiId === where.apiId && c.tenantId === where.tenantId) ?? null),
@@ -430,5 +432,32 @@ describe('Test connection and models for an added engine', () => {
     engine.live = [{ id: 'ai-mistral-ai::mistral-large-latest', label: 'Mistral Large' }, { id: 'ai-mistral-ai::codestral-latest', label: 'codestral-latest' }]
     const { app } = await setup({ tenantId: 't-acme', creds: [ACME_MISTRAL] })
     expect((await app.inject({ method: 'GET', url: '/admin/ai-engines/ai-mistral-ai/models' })).json()).toEqual({ source: 'live', models: engine.live, message: null })
+  })
+})
+
+describe('an old key’s test result and failed calls are not shown once the key is changed', () => {
+  const engineOf = async (o: Parameters<typeof build>[0], id: string) =>
+    ((await (await setup(o)).app.inject({ method: 'GET', url: '/admin/ai-engines' })).json().engines as Array<{ id: string; lastTest: unknown; lastFailedAt: string | null }>).find(e => e.id === id)!
+
+  it('a failed test from before the key was saved is dropped; one after it is shown', async () => {
+    const failed = { status: 'failed', model: 'gpt-4.1', latencyMs: null, message: '401 Incorrect API key' }
+    // ACME_OPENAI's key was saved 2026-12-01 10:00.
+    expect((await engineOf({ tenantId: 't-acme', creds: [ACME_OPENAI], tests: [{ provider: 'openai', details: failed, at: '2026-12-01T09:00:00Z' }] }, 'openai')).lastTest).toBeNull()
+    await current?.close()
+    expect((await engineOf({ tenantId: 't-acme', creds: [ACME_OPENAI], tests: [{ provider: 'openai', details: failed, at: '2026-12-01T11:00:00Z' }] }, 'openai')).lastTest).toMatchObject({ status: 'failed' })
+  })
+
+  it('"last AI call failed": not for a failure before the key changed, nor once a test has connected since', async () => {
+    const before = { model: 'gpt-4.1', errorCode: 'provider_err', createdAt: new Date('2026-12-01T09:00:00Z') }
+    const after = { ...before, createdAt: new Date('2026-12-01T12:00:00Z') }
+    expect((await engineOf({ tenantId: 't-acme', creds: [ACME_OPENAI], records: [before] }, 'openai')).lastFailedAt).toBeNull()
+    await current?.close()
+    expect((await engineOf({ tenantId: 't-acme', creds: [ACME_OPENAI], records: [after] }, 'openai')).lastFailedAt).toBe('2026-12-01T12:00:00.000Z')
+    await current?.close()
+    const connected = { status: 'connected', model: 'gpt-4.1', latencyMs: 400, message: null }
+    expect((await engineOf({ tenantId: 't-acme', creds: [ACME_OPENAI], records: [after], tests: [{ provider: 'openai', details: connected, at: '2026-12-01T13:00:00Z' }] }, 'openai')).lastFailedAt).toBeNull()
+    await current?.close()
+    // A later answer from the engine clears it too.
+    expect((await engineOf({ tenantId: 't-acme', creds: [ACME_OPENAI], records: [after, { ...after, errorCode: null, createdAt: new Date('2026-12-01T14:00:00Z') }] }, 'openai')).lastFailedAt).toBeNull()
   })
 })

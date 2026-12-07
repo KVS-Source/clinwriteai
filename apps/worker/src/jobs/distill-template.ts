@@ -56,6 +56,9 @@ import {
   FORMAT_MAX_ITERATIONS,
 } from './template-distill-common.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
+import { parseDocxTemplate, reuseSectionIds, keepExtraRules, DocxTemplateError, type DocxSection } from './docx-template.js'
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 import type { JobHandler } from './types.js'
 
 interface DistillTemplatePayload {
@@ -621,8 +624,9 @@ export const handleDistillTemplate: JobHandler<DistillTemplatePayload, Report> =
     log.warn({ uploadId }, 'template parse: upload not found — abort')
     return { status: 'failed', reason: 'upload_not_found' }
   }
-  if ((upload.contentType ?? '').toLowerCase() !== 'application/pdf') {
-    log.warn({ uploadId, contentType: upload.contentType }, 'template parse: upload is not a PDF')
+  const isDocx = (upload.contentType ?? '').toLowerCase() === DOCX_MIME || /\.docx$/i.test(upload.fileName ?? '')
+  if (!isDocx && (upload.contentType ?? '').toLowerCase() !== 'application/pdf') {
+    log.warn({ uploadId, contentType: upload.contentType }, 'template parse: upload is not a PDF or Word file')
     return { status: 'failed', reason: 'not_pdf' }
   }
 
@@ -635,6 +639,22 @@ export const handleDistillTemplate: JobHandler<DistillTemplatePayload, Report> =
   } catch (err) {
     log.warn({ err, uploadId }, 'template parse: blob read failed')
     return { status: 'failed', reason: 'blob_read_failed' }
+  }
+
+  // 3b. A Word template is read directly: its headings, tables and the formatting of its styles are used as
+  // they are. No AI call, so it gives the same result every time and needs no AI key.
+  if (isDocx) {
+    let parsed: DocxSection[]
+    try {
+      // Same ids as before, and the extra rules / instructions added on top of the file's styles are kept.
+      parsed = keepExtraRules(reuseSectionIds(await parseDocxTemplate(pdfBytes), template.sections), template.sections)
+    } catch (err) {
+      log.warn({ err, templateId }, 'template parse: Word file could not be read')
+      return { status: 'failed', reason: err instanceof DocxTemplateError ? err.code : 'docx_parse_failed' }
+    }
+    await prisma.documentTemplate.update({ where: { id: templateId }, data: { sections: parsed as unknown as object } })
+    log.info({ templateId, sectionCount: parsed.length, actorId, source: 'docx' }, 'template parse: sections written from Word file')
+    return { status: 'ok', sectionsIn: parsed.length }
   }
 
   // 4. Call Claude (or dev stub). Key + default model come from the

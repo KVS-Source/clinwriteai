@@ -29,6 +29,17 @@ import { checkPlanAgainstTemplate, parseBuildPlan } from '../../platform/policy-
 import { templateSectionsOf } from '../../platform/policy-packages/package.js'
 
 const MAX_TEMPLATE_PDF_BYTES = 50 * 1024 * 1024    // 50 MB
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+/** A template upload is a PDF or a Word (.docx) file. Browsers sometimes label a .docx as a generic type, so the file name counts too. */
+export function templateFileKind(mimetype: string | undefined, filename: string | undefined): 'pdf' | 'docx' | null {
+  const type = (mimetype ?? '').toLowerCase()
+  if (type === 'application/pdf') return 'pdf'
+  if (type === DOCX_MIME) return 'docx'
+  const generic = type === '' || type === 'application/octet-stream' || type === 'application/zip' || type === 'application/x-zip-compressed'
+  if (generic && /\.docx$/i.test(filename ?? '')) return 'docx'
+  return null
+}
 
 const AI_NOT_CONFIGURED = {
   error:     'ai_not_configured',
@@ -326,7 +337,6 @@ export const documentTemplatesRoutes: FastifyPluginAsync = async (app) => {
   // Returns 202 Accepted + { jobId, templateId, uploadId }. UI polls
   // the template row for sections to populate.
   app.post('/parse-file', { preHandler: writeGate }, async (request, reply) => {
-    if (!(await assertAiReady())) return reply.code(503).send(AI_NOT_CONFIGURED)
     const q = parseFileQuerySchema.safeParse(request.query)
     if (!q.success) return reply.code(400).send({ error: 'validation', issues: q.error.issues })
 
@@ -337,13 +347,16 @@ export const documentTemplatesRoutes: FastifyPluginAsync = async (app) => {
     if (buf.length > MAX_TEMPLATE_PDF_BYTES) {
       return reply.code(413).send({ error: 'too_large', message: `File > ${MAX_TEMPLATE_PDF_BYTES / 1024 / 1024}MB` })
     }
-    if ((file.mimetype ?? '').toLowerCase() !== 'application/pdf') {
+    const kind = templateFileKind(file.mimetype, file.filename)
+    if (!kind) {
       return reply.code(400).send({
         error: 'not_pdf',
         mimetype: file.mimetype,
-        message: 'Template parser only accepts application/pdf.',
+        message: 'The template parser accepts a PDF or a Word (.docx) file.',
       })
     }
+    // A Word template is read in code (no AI); only a PDF needs the AI engine.
+    if (kind === 'pdf' && !(await assertAiReady())) return reply.code(503).send(AI_NOT_CONFIGURED)
 
     // Resolve or create the target template row.
     let template: { id: string; type: string } | null = null
@@ -390,13 +403,14 @@ export const documentTemplatesRoutes: FastifyPluginAsync = async (app) => {
     }
 
     // Store PDF in the 'documents' bucket.
-    const blobKey = generateBlobKey(`platform/templates/${template.id}`, 'pdf')
+    const contentType = kind === 'docx' ? DOCX_MIME : 'application/pdf'
+    const blobKey = generateBlobKey(`platform/templates/${template.id}`, kind)
     try {
       await app.blob.put({
         bucket: 'documents',
         key:    blobKey,
         body:   buf,
-        contentType: file.mimetype,
+        contentType,
         metadata: {
           originalFilename: file.filename,
           templateId:       template.id,
@@ -417,7 +431,7 @@ export const documentTemplatesRoutes: FastifyPluginAsync = async (app) => {
         blobKey,
         fileName:        file.filename,
         fileSizeBytes:   buf.length,
-        contentType:     file.mimetype,
+        contentType,
         virusScanStatus: 'passed',
         sourceCategory:  'template',
         status:          'confirmed',

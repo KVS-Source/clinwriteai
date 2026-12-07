@@ -1725,7 +1725,7 @@ async function seedSlideDeck() {
   console.log('→ Seeding document templates...')
   const templateReport = await seedDocumentTemplates(prisma, baselineActor?.id ?? 'system')
   console.log(
-    `   ${templateReport.inserted} inserted · ${templateReport.skipped} already present`
+    `   ${templateReport.inserted} inserted · ${templateReport.upgraded} upgraded · ${templateReport.skipped} already present`
     + (templateReport.errors.length > 0 ? ` · ${templateReport.errors.length} errors` : ''),
   )
   for (const e of templateReport.errors) console.warn(`   ! ${e.type}: ${e.error}`)

@@ -630,7 +630,7 @@ function TemplateEditor({
 
   const parseFile = useMutation({
     mutationFn: () => {
-      if (!pdfFile) throw new Error('Pick a PDF first')
+      if (!pdfFile) throw new Error('Pick a PDF or Word file first')
       return platformApi.parseTemplateFile(pdfFile, { templateId: template.id })
     },
     onSuccess: (res) => {
@@ -671,13 +671,13 @@ function TemplateEditor({
       {actionError && <p className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">{actionError}</p>}
       {actionInfo  && <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] text-emerald-800">{actionInfo}</p>}
 
-      <Field label="Parse a PDF exemplar" help="Upload a completed / final document of this type. The parser extracts its section outline into the sections below. Overwrites the current sections on success.">
+      <Field label="Parse a PDF or Word template" help="Upload the template (or a completed document) of this type. The parser extracts its sections into the sections below. Overwrites the current sections on success.">
         <div className="flex flex-col gap-2 rounded-md border border-slate-200 bg-slate-50 p-3" data-parse-upload>
           <div className="flex items-center gap-2">
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf,.pdf"
+              accept={TEMPLATE_FILE_ACCEPT}
               onChange={e => setPdfFile(e.currentTarget.files?.[0] ?? null)}
               className="min-w-0 flex-1 text-[12px]"
               data-field="template-pdf-file"
@@ -686,8 +686,8 @@ function TemplateEditor({
             <button
               type="button"
               onClick={() => parseFile.mutate()}
-              disabled={parseFile.isPending || !pdfFile || !aiReady}
-              title={!aiReady ? 'AI is not set up — the parser needs an AI engine.' : undefined}
+              disabled={parseFile.isPending || !pdfFile || (!aiReady && !isWordFile(pdfFile))}
+              title={!aiReady && !isWordFile(pdfFile) ? 'AI is not set up — reading a PDF needs an AI engine. A Word file does not.' : undefined}
               className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               data-action="parse-file"
             >
@@ -701,7 +701,8 @@ function TemplateEditor({
             </p>
           )}
           <p className="text-[11px] text-slate-500">
-            PDF only, up to 50 MB. The parser extracts <code>[id, number, title, usOnly?]</code> per section.
+            PDF or Word (.docx), up to 50 MB. A Word file is read directly: its headings, tables and the fonts and
+            formatting of its styles are used as they are. A PDF is read by the AI engine.
           </p>
         </div>
       </Field>
@@ -794,6 +795,10 @@ function TemplateEditor({
 
 // The × next to a chosen file: removes it so another can be picked (or none). The browser's own file box keeps showing the
 // old name unless its value is reset too, so callers clear both.
+// A template can be uploaded as a PDF (read by the AI engine) or a Word file (read directly, no AI needed).
+const TEMPLATE_FILE_ACCEPT = 'application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx'
+const isWordFile = (f: File | null): boolean => !!f && /\.docx$/i.test(f.name)
+
 function ClearFileButton({ onClick }: { onClick: () => void }) {
   return (
     <button
@@ -902,7 +907,7 @@ function NewTemplateForm({
 
   const parse = useMutation({
     mutationFn: () => {
-      if (!pdfFile) throw new Error('Pick a PDF first')
+      if (!pdfFile) throw new Error('Pick a PDF or Word file first')
       return platformApi.parseTemplateFile(pdfFile, { type: docType })
     },
     onSuccess: (res) => { setError(null); onCreated(res.templateId) },
@@ -913,7 +918,7 @@ function NewTemplateForm({
     <div data-new-template>
       <p className="text-[12px] text-slate-500">
         Pick the document type — the label, description, framework and required source categories come
-        from the standard catalogue. Start by uploading a PDF exemplar (sections auto-extracted) or with
+        from the standard catalogue. Start by uploading a PDF or Word template (sections auto-extracted) or with
         an empty template whose sections you edit by hand.
       </p>
 
@@ -928,7 +933,7 @@ function NewTemplateForm({
             }`}
             data-mode={m}
           >
-            {m === 'parse' ? 'Upload + parse PDF' : 'Empty template'}
+            {m === 'parse' ? 'Upload + parse PDF / Word' : 'Empty template'}
           </button>
         ))}
       </div>
@@ -964,7 +969,7 @@ function NewTemplateForm({
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf,.pdf"
+              accept={TEMPLATE_FILE_ACCEPT}
               onChange={e => setPdfFile(e.currentTarget.files?.[0] ?? null)}
               className="min-w-0 flex-1 text-[12px]"
               data-field="new-pdf"
@@ -980,12 +985,12 @@ function NewTemplateForm({
           <button
             type="button"
             onClick={() => parse.mutate()}
-            disabled={parse.isPending || !metaReady || !pdfFile || !aiReady}
-            title={!aiReady ? 'AI is not set up — configure an AI engine first.' : undefined}
+            disabled={parse.isPending || !metaReady || !pdfFile || (!aiReady && !isWordFile(pdfFile))}
+            title={!aiReady && !isWordFile(pdfFile) ? 'AI is not set up — reading a PDF needs an AI engine. A Word file does not.' : undefined}
             className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             data-action="create-parse"
           >
-            {parse.isPending ? 'Creating + parsing…' : 'Create + parse PDF'}
+            {parse.isPending ? 'Creating + parsing…' : 'Create + parse'}
           </button>
         ) : (
           <button

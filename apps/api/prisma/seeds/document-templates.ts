@@ -25,6 +25,8 @@
 //
 // Called from prisma/seed.ts after the baseline tenant + users exist.
 
+import { readFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 
 export interface TemplateSectionSeed {
@@ -32,6 +34,8 @@ export interface TemplateSectionSeed {
   number:  string
   title:   string
   usOnly?: boolean
+  // The ICH M11 Protocol template also carries level, parentId, instructions, formatRules, defaultContentHtml, …
+  [extra: string]: unknown
 }
 
 export interface TemplateSeed {
@@ -40,47 +44,56 @@ export interface TemplateSeed {
   description:              string
   framework:                string
   sections:                 TemplateSectionSeed[]
+  /** Everything about the template that is not its section list (page layout, styles, front matter, …). */
+  spec?:                    Record<string, unknown>
   requiredSourceCategories: string[]
 }
 
-// ---------- Section skeletons ----------
+// ---------- The Protocol template ----------
+//
+// The ICH M11 Protocol template: 67 sections (five front-matter pages — title page, approval and version history
+// with the signature table, table of contents, list of tables, abbreviations — and the numbered sections), each
+// with its formatting rules, instructions and starter content. It is read from a file shipped in the repo, so a
+// re-created or reset database gets the full template back, not a bare outline. The same file is kept at
+// docs/templates/protocol-ich-m11.template.json; a test keeps the two identical.
 
-const PROTOCOL_SECTIONS: TemplateSectionSeed[] = [
-  { id: 'p1',  number: '§1',  title: 'Protocol Signature Page' },
-  { id: 'p2',  number: '§2',  title: 'Protocol Synopsis' },
-  { id: 'p3',  number: '§3',  title: 'Schema / Flow Chart' },
-  { id: 'p4',  number: '§4',  title: 'Table of Contents' },
-  { id: 'p5',  number: '§5',  title: 'Background & Study Rationale' },
-  { id: 'p6',  number: '§6',  title: 'Objectives and Endpoints' },
-  { id: 'p7',  number: '§7',  title: 'Study Design' },
-  { id: 'p8',  number: '§8',  title: 'Study Population (Inclusion/Exclusion)' },
-  { id: 'p9',  number: '§9',  title: 'Method of Treatment Assignment & Blinding' },
-  { id: 'p10', number: '§10', title: 'Study Treatment' },
-  { id: 'p11', number: '§11', title: 'Concomitant Therapy' },
-  { id: 'p12', number: '§12', title: 'Study Assessments' },
-  { id: 'p13', number: '§13', title: 'Assessment of Safety' },
-  { id: 'p14', number: '§14', title: 'Statistical Considerations' },
-  { id: 'p15', number: '§15', title: 'Data Collection, Management & QA' },
-  { id: 'p16', number: '§16', title: 'Ethics & Regulatory' },
-  { id: 'p17', number: '§17', title: 'References' },
-  { id: 'p18', number: '§18', title: 'Appendices' },
-]
+interface ProtocolTemplateFile {
+  template: { type: string; label: string; description: string; framework: string }
+  sections: TemplateSectionSeed[]
+  [rest: string]: unknown
+}
+
+export function loadProtocolTemplateSeed(): TemplateSeed {
+  const file = JSON.parse(readFileSync(new URL('./protocol-ich-m11.template.json', import.meta.url), 'utf8')) as ProtocolTemplateFile
+  const { sections, template, ...rest } = file
+  return {
+    type:                     template.type,
+    label:                    template.label,
+    description:              template.description,
+    framework:                template.framework,
+    sections,
+    spec:                     { ...rest, template },
+    requiredSourceCategories: ['protocol', 'ib', 'csr', 'regulatory'],
+  }
+}
 
 // ---------- Full template seeds (type → everything) ----------
 
-export const DOCUMENT_TEMPLATE_SEEDS: TemplateSeed[] = [
-  {
-    type:                     'protocol',
-    label:                    'Protocol',
-    description:              'Study protocol — ICH E6(R3) GCP compliance.',
-    framework:                'ICH E6(R3)',
-    sections:                 PROTOCOL_SECTIONS,
-    requiredSourceCategories: ['protocol', 'ib', 'csr', 'regulatory'],
-  },
-]
+export const DOCUMENT_TEMPLATE_SEEDS: TemplateSeed[] = [loadProtocolTemplateSeed()]
+
+/**
+ * The 18-section Protocol outline this seed used to ship (ids p1…p18, no spec). A current row that is still exactly
+ * that was never edited or replaced by anyone, so it is safe to supersede with the full template. Anything else —
+ * an edited template, a parsed one, the full one already — is left alone.
+ */
+export function isUntouchedLegacyProtocol(row: { sections: unknown; spec: unknown }): boolean {
+  if (row.spec != null || !Array.isArray(row.sections) || row.sections.length !== 18) return false
+  return row.sections.every((s, i) => !!s && typeof s === 'object' && (s as { id?: unknown }).id === `p${i + 1}` && !('formatRules' in s))
+}
 
 export interface SeedReport {
   inserted: number
+  upgraded: number   // an untouched legacy Protocol outline replaced by the full template
   skipped:  number   // existed with same type + isCurrent=true, left alone
   errors:   Array<{ type: string; error: string }>
 }
@@ -89,33 +102,44 @@ export interface SeedReport {
  * Idempotent seed. Writes any missing document templates (keyed by
  * `type` with `isCurrent=TRUE`) and leaves existing current rows
  * untouched — operators can edit a template without worrying about the
- * next seed run clobbering them.
+ * next seed run clobbering them. The one exception is the old built-in 18-section Protocol
+ * outline, which is superseded (kept as a retired row) by the full template.
  */
 export async function seedDocumentTemplates(prisma: PrismaClient, actorId: string): Promise<SeedReport> {
-  const report: SeedReport = { inserted: 0, skipped: 0, errors: [] }
+  const report: SeedReport = { inserted: 0, upgraded: 0, skipped: 0, errors: [] }
 
   for (const seed of DOCUMENT_TEMPLATE_SEEDS) {
     try {
       const existing = await prisma.documentTemplate.findFirst({
         where: { type: seed.type, isCurrent: true },
-        select: { id: true },
+        select: { id: true, version: true, sections: true, spec: true },
       })
-      if (existing) {
-        report.skipped++
+      const data = {
+        type:                     seed.type,
+        label:                    seed.label,
+        description:              seed.description,
+        framework:                seed.framework,
+        sections:                 seed.sections as unknown as object,
+        ...(seed.spec ? { spec: seed.spec as unknown as object } : {}),
+        requiredSourceCategories: seed.requiredSourceCategories,
+        createdBy:                actorId,
+      }
+      if (!existing) {
+        await prisma.documentTemplate.create({ data })
+        report.inserted++
         continue
       }
-      await prisma.documentTemplate.create({
-        data: {
-          type:                     seed.type,
-          label:                    seed.label,
-          description:              seed.description,
-          framework:                seed.framework,
-          sections:                 seed.sections as unknown as object,
-          requiredSourceCategories: seed.requiredSourceCategories,
-          createdBy:                actorId,
-        },
-      })
-      report.inserted++
+      if (seed.type === 'protocol' && isUntouchedLegacyProtocol(existing)) {
+        const newId = 'c' + randomBytes(12).toString('hex')
+        // Retire first: at most one current row per type.
+        await prisma.$transaction([
+          prisma.documentTemplate.update({ where: { id: existing.id }, data: { isCurrent: false, retiredAt: new Date(), supersededBy: newId } }),
+          prisma.documentTemplate.create({ data: { ...data, id: newId, version: existing.version + 1 } }),
+        ])
+        report.upgraded++
+        continue
+      }
+      report.skipped++
     } catch (err) {
       report.errors.push({ type: seed.type, error: err instanceof Error ? err.message : String(err) })
     }

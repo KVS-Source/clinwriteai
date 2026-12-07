@@ -102,6 +102,7 @@ import { intentToAsk, type CarrySuggestIntent } from '../carry-prompt/intent-to-
 import { parseFlagTokens, summariseFlagTokens } from '../carry-prompt/parse.js'
 import { providerAccountProblem } from './provider-account-problem.js'
 import { draftActivity, draftProgressWithCode } from './ai-draft-progress.js'
+import { failStalledDraft } from './ai-draft-stalled.js'
 import { draftRollup } from './ai-draft-rollup.js'
 import { findResumePoint } from './ai-draft-resume-point.js'
 
@@ -1636,9 +1637,13 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         aiLastPassNumber: true,
         type: true,
         policyVersionAtCreate: true,
+        updatedAt: true,
       },
     })
     if (!doc) return reply.code(404).send({ error: 'not_found' })
+    // A draft whose worker stopped (no progress for too long) is marked failed, with the reason, instead of showing as
+    // running for good. See ai-draft-stalled.ts.
+    doc.aiDraftState = await failStalledDraft(app.prisma, doc)
 
     const sectionRows = doc.currentVersionId
       ? await app.prisma.sectionContent.findMany({

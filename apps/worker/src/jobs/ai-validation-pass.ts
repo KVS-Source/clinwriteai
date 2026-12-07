@@ -152,7 +152,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   // Stop set 'validating' again and queued re-drafts, so the draft looked as if Stop did nothing).
   const heldBefore = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
   // (A pause already recorded where Resume picks up; a new step here would replace that point.)
-  if (heldBefore === 'cancelled' || heldBefore === 'paused') {
+  // 'failed': the API's stalled-draft check gave the draft up while this pass waited in the queue.
+  if (heldBefore === 'cancelled' || heldBefore === 'paused' || heldBefore === 'failed') {
     if (heldBefore === 'cancelled') {
       await steps.emit('job_cancelled', `Validation pass ${iteration} not run — the draft was stopped.`, { details: { iteration } })
     }
@@ -394,7 +395,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   // flagged sections and carries on with the next pass.
   // Stopped during the last pass too: keep 'cancelled' rather than marking the draft complete over it.
   const heldState = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
-  const held = stop ? heldState === 'cancelled' : (heldState === 'paused' || heldState === 'cancelled')
+  // Marked failed while it ran (the stalled-draft check): keep that, so the writer is not told it carried on.
+  const held = heldState === 'failed' || (stop ? heldState === 'cancelled' : (heldState === 'paused' || heldState === 'cancelled'))
   const nextState: 'validating' | 'complete' = stop ? 'complete' : 'validating'
   const passFinishedAt = new Date()
   await prisma.$transaction([

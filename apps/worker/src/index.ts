@@ -51,6 +51,7 @@ import { handleDistillMasterDoc } from './jobs/distill-master-doc.js'
 import { handleExtractUploadText } from './jobs/extract-upload-text.js'
 import { handleAiValidationPassBatch } from './jobs/ai-validation-pass-batch.js'
 import { handleDistillPublisherProfile } from './jobs/distill-publisher-profile.js'
+import { DRAFT_MAX_STALLED, DRAFT_QUEUES, isFinalFailure, markDraftJobFailed } from './jobs/draft-job-failed.js'
 
 // Local/dev convenience: pick up the API's env files when present. Existing
 // process env always wins (loadEnvFile never overrides), so systemd/CI
@@ -297,9 +298,19 @@ for (const name of Object.keys(handlers) as JobName[]) {
         throw err  // let BullMQ retry per the default job options
       }
     },
-    { connection, concurrency: concurrency[name] },
+    // A drafting job is picked up again a few times when its worker dies (it resumes where it stopped).
+    { connection, concurrency: concurrency[name], ...(DRAFT_QUEUES.has(name) && { maxStalledCount: DRAFT_MAX_STALLED }) },
   )
-  w.on('failed', (job, err) => log.warn({ name, jobId: job?.id, err: err?.message }, 'job attempt failed'))
+  w.on('failed', (job, err) => {
+    log.warn({ name, jobId: job?.id, err: err?.message }, 'job attempt failed')
+    // Given up on for good: the draft must not be left showing as running.
+    const documentId = (job?.data as { documentId?: unknown } | undefined)?.documentId
+    if (DRAFT_QUEUES.has(name) && typeof documentId === 'string' && isFinalFailure(job, err)) {
+      void markDraftJobFailed(prisma, documentId, err).then(marked => {
+        if (marked) log.warn({ name, jobId: job?.id, documentId }, 'drafting job given up on — draft marked failed')
+      })
+    }
+  })
   workers.push(w)
   log.info({ name, concurrency: concurrency[name] }, 'worker started')
 }

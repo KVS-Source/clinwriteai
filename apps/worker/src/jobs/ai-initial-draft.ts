@@ -591,9 +591,11 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         where:  { id: documentId },
         select: { aiDraftState: true },
       })
-      if (row?.aiDraftState === 'cancelled' && !abortController.signal.aborted) {
+      // 'failed' while running: the API's stalled-draft check gave this run up (no progress for too long). Stop too,
+      // or this worker would write on after the writer was told the draft stopped (and maybe started it again).
+      if ((row?.aiDraftState === 'cancelled' || row?.aiDraftState === 'failed') && !abortController.signal.aborted) {
         abortController.abort()
-        log.info({ documentId }, 'ai_initial_draft: cancel-poll aborted the in-flight Claude call')
+        log.info({ documentId, state: row.aiDraftState }, 'ai_initial_draft: cancel-poll aborted the in-flight Claude call')
       }
     } catch { /* transient DB errors must not crash the interval */ }
   }, 2_000)
@@ -1150,6 +1152,13 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         })
       return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
     }
+    if (stateCheck?.aiDraftState === 'failed') {
+      log.warn({ documentId, drafted: report.drafted }, 'ai_initial_draft: the draft was marked failed while running (stalled-draft check) — exiting loop')
+      await steps.emit('warning', `This run stopped: the draft had been marked as stalled. Start the draft again to carry on; written sections are kept.`, {
+        details: { reason: 'marked_stalled', drafted: report.drafted },
+      })
+      return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
+    }
     if (stateCheck?.aiDraftState === 'paused') {
       log.info({ documentId, draftedBeforePause: report.drafted }, 'ai_initial_draft: paused by writer — exiting loop; Resume re-enqueues from here')
       await steps.emit('job_paused',
@@ -1338,9 +1347,16 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // would exit anyway, but breaking here is cleaner (no "section
       // errored" entry in the report for what was really a user action).
       if (abortController.signal.aborted) {
-        log.info({ documentId, sectionId: sec.id }, 'ai_initial_draft: section aborted mid-call by writer Stop')
-        await steps.emit('job_cancelled',
-          `§${sec.number} AI call was aborted mid-flight by writer Stop.`, { sectionId: sec.id })
+        const markedStalled = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState === 'failed'
+        log.info({ documentId, sectionId: sec.id, markedStalled }, 'ai_initial_draft: section aborted mid-call')
+        if (markedStalled) {
+          await steps.emit('warning', `§${sec.number} AI call stopped: the draft had been marked as stalled. Start the draft again to carry on; written sections are kept.`, {
+            sectionId: sec.id, details: { reason: 'marked_stalled' },
+          })
+        } else {
+          await steps.emit('job_cancelled',
+            `§${sec.number} AI call was aborted mid-flight by writer Stop.`, { sectionId: sec.id })
+        }
         break sectionLoop
       }
       // The engine failed (not a later write, not an answer it gave): the next engine takes over and redrafts it.
@@ -1469,8 +1485,11 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   }
 }
 
-/** The writer stopped or paused the draft: the worker must not move its state on or queue the next step. */
+/**
+ * The writer stopped or paused the draft, or the API's stalled-draft check marked it failed: the worker must not move
+ * its state on or queue the next step.
+ */
 async function draftHeld(prisma: { document: { findUnique: (a: { where: { id: string }; select: { aiDraftState: true } }) => Promise<{ aiDraftState: string | null } | null> } }, documentId: string): Promise<boolean> {
   const state = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
-  return state === 'cancelled' || state === 'paused'
+  return state === 'cancelled' || state === 'paused' || state === 'failed'
 }

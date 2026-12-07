@@ -238,6 +238,25 @@ export class EngineCallError extends Error {
   constructor(message: string, readonly status: number) { super(message); this.name = 'EngineCallError' }
 }
 
+/**
+ * How long one AI call may take before it is given up (AI_CALL_TIMEOUT_MS, default 6 minutes): a long section of 8000
+ * tokens takes 3-4 minutes on the slowest model. Without it a connection that stalls left the draft waiting for good.
+ * Claude retries once after a timeout, so a section is never silent for more than about 12 minutes; the API's
+ * stalled-draft check (STALLED_DRAFT_MINUTES) waits longer than that.
+ */
+export function aiCallTimeoutMs(): number {
+  const n = Number(process.env.AI_CALL_TIMEOUT_MS)
+  return Number.isInteger(n) && n > 0 ? n : 6 * 60_000
+}
+/** Retries after a failed or timed-out Claude call (the SDK's default is 2: 3 tries of up to 10 minutes each). */
+export const CLAUDE_MAX_RETRIES = 1
+
+/** The writer's Stop (when given) or the time limit, whichever comes first. */
+export function withCallTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const timeout = AbortSignal.timeout(ms)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
 const docTitle = (b: DocBlock, i: number) => (b.title || `Source ${i + 1}`).replace(/"/g, "'")
 const asDocText = (title: string, text: string) => `<document title="${title}">\n${text}\n</document>`
 
@@ -364,7 +383,7 @@ export async function messagesClientFor(engine: DraftEngine | null | undefined, 
     const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
       throw new Error('@anthropic-ai/sdk is not installed in apps/worker.')
     })
-    return new Anthropic({ apiKey: engine?.key || anthropicKey }) as unknown as MessagesClient
+    return new Anthropic({ apiKey: engine?.key || anthropicKey, timeout: aiCallTimeoutMs(), maxRetries: CLAUDE_MAX_RETRIES }) as unknown as MessagesClient
   }
   const inner = engine.kind === 'gemini' ? geminiClient(engine) : chatCompletionsClient(engine)
   return {
@@ -372,7 +391,17 @@ export async function messagesClientFor(engine: DraftEngine | null | undefined, 
       async create(params, opts) {
         const problem = await engineCallProblem(engine)
         if (problem) throw new EngineCallError(problem, 400)
-        return inner.messages.create(params, opts)
+        const ms = aiCallTimeoutMs()
+        const signal = withCallTimeout(opts?.signal, ms)
+        try {
+          return await inner.messages.create(params, { signal })
+        } catch (err) {
+          // Timed out, not stopped by the writer: say so (the next engine takes over, or the section is reported failed).
+          if (signal.aborted && !opts?.signal?.aborted) {
+            throw new EngineCallError(`${engine.label} did not answer within ${Math.round(ms / 60_000)} minutes`, 504)
+          }
+          throw err
+        }
       },
     },
   }

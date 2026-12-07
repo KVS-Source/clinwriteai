@@ -18,9 +18,13 @@ describe('source category labels', () => {
     expect(english('component.source_categories.other')).toBe(other)
   })
 
-  it('match the built-in rows the migration inserts', () => {
-    const sql = readFileSync(new URL('../../../../prisma/migrations/00000000000116_source_categories/migration.sql', import.meta.url), 'utf8')
-    const rows = [...sql.matchAll(/\('srccat-[a-z-]+',\s*'(\w+)',\s*'((?:[^']|'')+)'/g)].map(m => [m[1], m[2]!.replace(/''/g, "'")])
+  it('match the built-in rows the migrations insert', () => {
+    // Clinical Writing types seeded in migration 116; cross-module types seeded in migration 129.
+    const sqls = [
+      '../../../../prisma/migrations/00000000000116_source_categories/migration.sql',
+      '../../../../prisma/migrations/00000000000129_cross_module_source_categories/migration.sql',
+    ].map(p => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n')
+    const rows = [...sqls.matchAll(/\('srccat-[a-z-]+',\s*'(\w+)',\s*'((?:[^']|'')+)'/g)].map(m => [m[1], m[2]!.replace(/''/g, "'")])
     const { other: _other, ...offered } = SOURCE_CATEGORY_LABEL
     expect(rows).toEqual(Object.entries(offered))
   })

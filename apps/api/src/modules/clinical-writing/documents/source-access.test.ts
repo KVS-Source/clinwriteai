@@ -138,18 +138,18 @@ describe('viewing source documents', () => {
 })
 
 describe('GET source-documents/access', () => {
-  it.each<[string, Who, { canView: boolean; canUpload: boolean }]>([
-    ['an author', { letters: ['R'] }, { canView: true, canUpload: true }],
-    ['the assignee', { assignee: true }, { canView: true, canUpload: true }],
-    ['a PM on the project', { role: 'pm' }, { canView: true, canUpload: true }],
-    ['a PM on another project', { role: 'pm', memberOfProject: false }, { canView: false, canUpload: false }],
-    ['a reviewer', { letters: ['C'] }, { canView: true, canUpload: false }],
-    ['QC', { letters: ['Q'] }, { canView: true, canUpload: false }],
-    ['an approver', { letters: ['A'] }, { canView: true, canUpload: false }],
-    ['an auditor', { role: 'auditor' }, { canView: true, canUpload: false }],
-    ['Informed', { letters: ['I'] }, { canView: false, canUpload: false }],
-    ['a tenant admin holding R', { role: 'tenant-admin', letters: ['R'] }, { canView: false, canUpload: false }],
-    ['a guest holding R', { role: 'guest', letters: ['R'] }, { canView: false, canUpload: false }],
+  it.each<[string, Who, { canView: boolean; canUpload: boolean; canDelete: boolean }]>([
+    ['an author', { letters: ['R'] }, { canView: true, canUpload: true, canDelete: true }],
+    ['the assignee', { assignee: true }, { canView: true, canUpload: true, canDelete: true }],
+    ['a PM on the project', { role: 'pm' }, { canView: true, canUpload: true, canDelete: false }],
+    ['a PM on another project', { role: 'pm', memberOfProject: false }, { canView: false, canUpload: false, canDelete: false }],
+    ['a reviewer', { letters: ['C'] }, { canView: true, canUpload: false, canDelete: false }],
+    ['QC', { letters: ['Q'] }, { canView: true, canUpload: false, canDelete: false }],
+    ['an approver', { letters: ['A'] }, { canView: true, canUpload: false, canDelete: false }],
+    ['an auditor', { role: 'auditor' }, { canView: true, canUpload: false, canDelete: false }],
+    ['Informed', { letters: ['I'] }, { canView: false, canUpload: false, canDelete: false }],
+    ['a tenant admin holding R', { role: 'tenant-admin', letters: ['R'] }, { canView: false, canUpload: false, canDelete: false }],
+    ['a guest holding R', { role: 'guest', letters: ['R'] }, { canView: false, canUpload: false, canDelete: false }],
   ])('%s', async (_label, who, expected) => {
     const { app } = await build(who)
     expect((await app.inject({ method: 'GET', url: `/projects/${P}/source-documents/access` })).json()).toEqual(expected)

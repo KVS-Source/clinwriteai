@@ -226,12 +226,12 @@ describe('DELETE /projects/:id/source-documents/:uploadId (discard an unsaved up
     ROWS.push(up({ id: 'unsaved', fileName: 'never-saved.pdf', createdAt: new Date('2026-10-22T08:00:00Z') }))   // restore for later tests
   })
 
-  it('never deletes a source that was saved to the library', async () => {
+  it('refuses to delete a saved source that a document is drafted from', async () => {
     const del = vi.fn()
     const { app } = await build({ get: vi.fn(), del })
     const res = await app.inject({ method: 'DELETE', url: '/projects/proj-1/source-documents/a' })
     expect(res.statusCode).toBe(409)
-    expect(res.json().error).toBe('not_discardable')
+    expect(res.json().error).toBe('source_in_use')
     expect(del).not.toHaveBeenCalled()
   })
 

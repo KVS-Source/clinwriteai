@@ -223,6 +223,10 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, onEnabled, onMa
   const [reveal, setReveal] = useState(false)
   const [keyError, setKeyError] = useState<string | null>(null)
   const [shown, setShown] = useState<ShownTest | null>(engine.lastTest)
+  // The server's last test follows the key: a new key drops the old key's result (ai-engines-routes.ts).
+  useEffect(() => { setShown(engine.lastTest) }, [engine.lastTest?.testedAt, engine.key.updatedAt])   // eslint-disable-line react-hooks/exhaustive-deps
+  // A key just saved is tested straight away, so the card says whether it works.
+  const [testSaved, setTestSaved] = useState(false)
 
   const refresh = () => Promise.all([
     qc.invalidateQueries({ queryKey: ['ai-engines'] }),
@@ -234,7 +238,7 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, onEnabled, onMa
 
   const saveKey = useMutation({
     mutationFn: (apiKey: string) => platformApi.saveExternalApiCredentials(engine.id, { apiKey }),
-    onSuccess: async () => { closeEditor(); await refresh() },
+    onSuccess: async () => { closeEditor(); setShown(null); await refresh(); setTestSaved(true) },
     onError: err => setKeyError(describeApiError(err).message),
   })
   const removeKey = useMutation({
@@ -252,10 +256,17 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, onEnabled, onMa
     mutationFn: () => platformApi.testAiEngine(engine.id, { ...(chosen && { model: chosen }), ...(typedKey && { apiKey: typedKey }) }),
     onSuccess: r => {
       setShown({ status: r.status, model: r.model, latency: r.latency, message: r.message, testedAt: r.testedAt, typed: r.keyTested === 'typed' })
-      if (r.status === 'connected') void qc.invalidateQueries({ queryKey: ['ai-readiness'] })
+      // It works: the readiness banner, and a "last AI call failed" notice on this card, catch up.
+      if (r.status === 'connected') void Promise.all([qc.invalidateQueries({ queryKey: ['ai-readiness'] }), qc.invalidateQueries({ queryKey: ['ai-engines'] })])
     },
     onError: err => setShown({ status: 'failed', model: chosen, latency: null, message: describeApiError(err).message, testedAt: new Date().toISOString() }),
   })
+
+  useEffect(() => {
+    if (!testSaved) return
+    setTestSaved(false)
+    if (chosen) test.mutate()
+  }, [testSaved])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const { hasKey, masked, source, updatedAt } = engine.key
   // A company can remove only its own key; the platform key belongs to the platform's IT admin.

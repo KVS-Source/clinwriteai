@@ -163,6 +163,15 @@ export const aiEnginesRoutes: FastifyPluginAsync = async (app) => {
     const builtIn = await Promise.all(AI_PROVIDERS.filter(p => !deleted.has(p.id)).map(p => resolveEngine(app.prisma, p.id, tenantId)))
     const all = [...builtIn.filter((e): e is ResolvedEngine => !!e), ...await listAddedEngines(app.prisma, tenantId)]
     const engines = await Promise.all(all.map(async e => {
+      // A test or a failed call from before the key was last changed was about the old key: not shown.
+      const keyChangedAt = e.updatedAt?.getTime() ?? 0
+      const test = await lastTest(e.id, tenantId)
+      const shownTest = test && new Date(test.testedAt).getTime() >= keyChangedAt ? test : null
+      const failed = failedAt.get(e.id)
+      const shownFailure = failed && new Date(failed).getTime() >= keyChangedAt
+        // A connected test after the failure says it works again.
+        && !(shownTest?.status === 'connected' && new Date(shownTest.testedAt).getTime() > new Date(failed).getTime())
+        ? failed : null
       const preset = e.kind === 'openai_compatible' ? presetInfo(e.preset) : null
       const fallbackModel = engineDefaultModel(e)
       const defaultModel = settings.engineModels[e.id] ?? fallbackModel
@@ -190,9 +199,9 @@ export const aiEnginesRoutes: FastifyPluginAsync = async (app) => {
         isDefault:    defaultEngine === e.id,
         // Claude, GPT and Gemini can be deleted (and brought back); an added engine only by whoever added it.
         removable:    e.kind !== 'openai_compatible' || e.addedBy === (tenantId ? 'company' : 'platform'),
-        lastTest:     await lastTest(e.id, tenantId),
+        lastTest:     shownTest,
         // Its last AI call failed (the next engine with a key took over): when. Null when it last answered.
-        lastFailedAt: failedAt.get(e.id) ?? null,
+        lastFailedAt: shownFailure,
         added: e.kind === 'openai_compatible'
           ? {
               preset:      e.preset ?? CUSTOM_PRESET,

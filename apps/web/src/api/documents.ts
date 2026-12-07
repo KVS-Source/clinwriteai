@@ -237,7 +237,7 @@ export const documentsApi = {
 
   // Source documents
   getSourceAccess: (projectId: string) =>
-    api.get<{ canView: boolean; canUpload: boolean }>(`/projects/${projectId}/source-documents/access`),
+    api.get<{ canView: boolean; canUpload: boolean; canDelete: boolean }>(`/projects/${projectId}/source-documents/access`),
   listSources: (projectId: string, query: SourceDocumentQuery = {}) => {
     const qs = new URLSearchParams()
     for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '' && v !== 'all') qs.set(k, String(v))

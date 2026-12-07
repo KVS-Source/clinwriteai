@@ -70,7 +70,7 @@ export const documentHandlers = [
     MOCK_CATEGORIES.push(created)
     return HttpResponse.json(created, { status: 201 })
   }),
-  http.get(`${BASE}/projects/:projectId/source-documents/access`, () => HttpResponse.json({ canView: true, canUpload: true })),
+  http.get(`${BASE}/projects/:projectId/source-documents/access`, () => HttpResponse.json({ canView: true, canUpload: true, canDelete: true })),
   http.get(`${BASE}/projects/:projectId/source-documents`, async ({ request }) => {
     await delay(150)
     return HttpResponse.json(sourceDocumentPage(new URL(request.url)))

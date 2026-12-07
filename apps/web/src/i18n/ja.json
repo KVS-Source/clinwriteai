@@ -2113,6 +2113,8 @@
       "version_label": "バージョン",
       "version_placeholder": "v1.0 (任意)",
       "role_label": "ソースの役割 *",
+      "role_suggested": "提案: {{role}}",
+      "role_missing": "このファイルを保存するには「エビデンス」か「例」を選択してください。",
       "cancel_upload": "アップロードをキャンセル",
       "saving": "保存中…",
       "save_to_library": "ライブラリに保存",

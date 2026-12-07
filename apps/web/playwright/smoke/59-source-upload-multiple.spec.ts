@@ -66,7 +66,11 @@ const pick = (page: Page, ...names: string[]) =>
   page.locator('[data-form="upload-document"] input[type="file"]')
     .setInputFiles(names.map(name => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })))
 const card = (page: Page, name: string) => page.locator(`[data-upload-file="${name}"]`)
-const submit = (page: Page) => card(page, 'a.pdf').locator('input').first().press('Enter')
+// Source Role has no default: pick Evidence on every file still waiting to be saved, then submit.
+const submit = async (page: Page) => {
+  for (const radio of await page.locator('[data-upload-status="ready"] [data-source-role-option="evidence"]').all()) await radio.check()
+  await card(page, 'a.pdf').locator('input').first().press('Enter')
+}
 
 test('three files upload one after another, each with its own details, and are saved together', async ({ page }) => {
   await open(page)
@@ -75,6 +79,9 @@ test('three files upload one after another, each with its own details, and are s
   await expect(card(page, 'sap-b.pdf').locator('[data-source-category]')).toHaveValue('sap')
   await expect(card(page, 'a.pdf').locator('[data-source-category]')).toHaveValue('protocol')
   await card(page, 'c.pdf').locator('input').first().fill('Renamed C')
+  // Nothing is saved until every file has a Source Role.
+  await expect(page.getByRole('button', { name: 'Save 3 files to library' })).toBeDisabled()
+  for (const radio of await page.locator('[data-source-role-option="evidence"]').all()) await radio.check()
   await expect(page.getByRole('button', { name: 'Save 3 files to library' })).toBeEnabled()
   await submit(page)
 

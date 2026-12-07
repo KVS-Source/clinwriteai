@@ -246,9 +246,11 @@ test('uploading a source document saves it to the library without creating a doc
   // the review form is a library form: category + title, no assignee / TA / output type
   const review = page.locator('[data-form="upload-document-review"]')
   await expect(review.locator('[data-source-category]')).toHaveValue('protocol')
-  await expect(review.locator('input[type="radio"]')).toHaveCount(0)
   await expect(review.locator('[data-ta-select]')).toHaveCount(0)
   await review.locator('input').first().fill('E2E Protocol')   // title
+  // Source Role starts unchosen and must be picked before saving.
+  await expect(page.getByRole('button', { name: 'Save to library' })).toBeDisabled()
+  await review.locator('[data-source-role-option="evidence"]').check()
   // Submit with Enter: in dev builds the "MSW: n groups" badge floats over this button and
   // swallows the click (it isn't in production builds). The button must still be enabled.
   await expect(page.getByRole('button', { name: 'Save to library' })).toBeEnabled()

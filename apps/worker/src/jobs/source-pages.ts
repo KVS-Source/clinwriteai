@@ -113,5 +113,5 @@ export function pageBlocks(sources: IndexedSource[], refs: PageRef[]): SourceBlo
   })
 }
 
-/** Pages without text, per source (1-based). */
-export const scannedPages = (s: IndexedSource) => s.pages.flatMap((t, i) => (t.trim().length < 20 ? [i + 1] : []))
+/** Pages without text, per source (1-based). Blank pages are left out: there is nothing on them to read. */
+export const scannedPages = (s: IndexedSource) => s.pages.flatMap((t, i) => (t.trim().length < 20 && !s.blank?.includes(i + 1) ? [i + 1] : []))

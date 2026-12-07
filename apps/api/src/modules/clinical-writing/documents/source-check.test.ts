@@ -1,7 +1,7 @@
 // The checks a source file goes through before a document is drafted from it: at upload (can the AI read it, the
 // study it names, does it look like a sample) and at New Document (evidence vs example, missing or conflicting files).
 
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
 import { checkSources, fileCheckOf, type CheckedSource } from './source-check.js'
 import { parseClassificationResponse } from './source-classifier.js'
@@ -37,7 +37,13 @@ const codes = (r: ReturnType<typeof checkSources>) => r.issues.map(i => `${i.sev
 async function pdf(pages: Array<string>): Promise<Buffer> {
   const doc = await PDFDocument.create()
   const font = await doc.embedFont(StandardFonts.Helvetica)
-  for (const text of pages) doc.addPage().drawText(text, { x: 20, y: 700, size: 10, font })
+  // '' is a figure (a drawn shape, no text); '<blank>' is a page with nothing on it.
+  for (const text of pages) {
+    const page = doc.addPage()
+    if (text === '<blank>') continue
+    if (text === '') page.drawRectangle({ x: 50, y: 50, width: 300, height: 200, color: rgb(0, 0, 0) })
+    else page.drawText(text, { x: 20, y: 700, size: 10, font })
+  }
   return Buffer.from(await doc.save())
 }
 

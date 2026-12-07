@@ -7,6 +7,7 @@
 
 import { createHash } from 'node:crypto'
 import { fileExtension } from '../../platform/uploads/source-files.js'
+import { blankPageIndexes } from './blank-pages.js'
 
 /** Pages with less text than this count as scans (the drafter uses the same threshold). */
 const MIN_PAGE_CHARS = 20
@@ -61,13 +62,17 @@ export async function inspectSource(buffer: Buffer, fileName: string, contentTyp
     } catch {
       return { ...base, usable: false, problem: 'The PDF could not be opened. It may be damaged or password-protected.' }
     }
-    const scanned = pages.filter(p => p.length < MIN_PAGE_CHARS).length
+    const noText = pages.filter(p => p.length < MIN_PAGE_CHARS).length
+    // Pages with nothing drawn on them are skipped by the drafter, so they are not counted as scans.
+    const blank = noText > 0 ? (await blankPageIndexes(buffer, pages, MIN_PAGE_CHARS)).length : 0
+    const scanned = noText - blank
     const chars = pages.reduce((n, p) => n + p.length, 0)
     const result = { ...base, pages: pages.length, scannedPages: scanned, chars }
     if (pages.length === 0) return { ...result, usable: false, problem: 'The PDF has no pages.' }
     if (scanned > MAX_SCANNED_PAGES) {
       return { ...result, usable: false, problem: `${scanned} pages are scans with no text; the AI can read at most ${MAX_SCANNED_PAGES}. Upload a searchable (text) PDF.` }
     }
+    if (blank === pages.length) return { ...result, usable: false, problem: 'Every page of the PDF is blank.' }
     if (scanned === pages.length) return { ...result, usable: true, problem: 'Every page is a scan with no text. The AI reads it as images, so check its figures carefully.' }
     if (scanned > 0) return { ...result, usable: true, problem: `${scanned} of ${pages.length} pages have no text (scans or figures). The AI reads them as images.` }
     return { ...result, usable: true, problem: null }

@@ -1,14 +1,22 @@
 // AI drafting has no page limit on its sources: past 100 PDF pages the longest files go as text, with no page left out.
 
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
 import { buildCachedPdfBlocks, buildSourceBlocks, inputUsage, SourcesTooLongError } from '../../../../../worker/src/jobs/source-blocks.js'
 
 const MODEL = 'claude-sonnet-4-6'
+const BLANK = '<blank>'
 async function pdf(pages: number, text: (n: number) => string): Promise<Buffer> {
   const doc = await PDFDocument.create()
   const font = await doc.embedFont(StandardFonts.Helvetica)
-  for (let n = 1; n <= pages; n++) doc.addPage().drawText(text(n), { x: 20, y: 700, size: 2, lineHeight: 4, font })
+  // '' is a figure (a drawn shape, no text); BLANK is a page with nothing on it.
+  for (let n = 1; n <= pages; n++) {
+    const t = text(n)
+    const page = doc.addPage()
+    if (t === BLANK) continue
+    if (t === '') page.drawRectangle({ x: 50, y: 50, width: 300, height: 200, color: rgb(0, 0, 0) })
+    else page.drawText(t, { x: 20, y: 700, size: 2, lineHeight: 4, font })
+  }
   return Buffer.from(await doc.save())
 }
 const body = (n: number) => `Unique protocol sentence number ${n} of this source.`
@@ -39,6 +47,13 @@ describe('buildSourceBlocks', () => {
     expect(r.asText).toEqual([{ title: 'L', pages: 120, pdfPages: 1 }])
     expect(r.blocks[1]!.title).toBe('L (its pages 7)')
     expect((await PDFDocument.load(Buffer.from(r.blocks[1]!.source.data, 'base64'))).getPageCount()).toBe(1)
+  }, 60_000)
+
+  it('a blank page is left out; only the figure is sent as a PDF page', async () => {
+    const r = await buildSourceBlocks([{ title: 'L', bytes: await pdf(120, n => (n === 7 ? '' : n === 9 ? BLANK : body(n))) }], MODEL)
+    expect(r.asText).toEqual([{ title: 'L', pages: 120, pdfPages: 1 }])
+    expect(r.blocks[0]!.source.data).toContain('[Page 9]\n(blank page)')
+    expect(r.blocks[1]!.title).toBe('L (its pages 7)')
   }, 60_000)
 
   it('an unreadable PDF is passed on as it is', async () => {

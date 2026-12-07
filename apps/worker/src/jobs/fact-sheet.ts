@@ -8,6 +8,7 @@
 // (documents.fact_sheet) and reused by later runs (resume, targeted re-drafts) while the sources stay the same.
 
 import { pageTexts } from './source-blocks.js'
+import { blankPageIndexes } from './blank-pages.js'
 
 export interface FactField { key: string; label: string; hint?: string }
 
@@ -42,6 +43,8 @@ export interface IndexedSource {
   title: string
   example: boolean
   pages: string[]               // '' for a page without text
+  /** 1-based pages with nothing drawn on them: never sent as images. */
+  blank?: number[]
 }
 
 const PART_CHARS = 3000
@@ -50,14 +53,16 @@ export async function indexSources(sources: Array<{ id: string; title: string; b
   const out: IndexedSource[] = []
   for (const [i, s] of sources.entries()) {
     let pages: string[]
+    let blank: number[] | undefined
     if (s.text !== undefined) {
       const plain = s.text.replace(/<[^>]+>/g, ' ')
       pages = []
       for (let at = 0; at < plain.length; at += PART_CHARS) pages.push(plain.slice(at, at + PART_CHARS))
     } else {
       pages = await pageTexts(s.bytes).catch(() => [])
+      blank = (await blankPageIndexes(s.bytes, pages)).map(n => n + 1)
     }
-    out.push({ no: i + 1, id: s.id, title: s.title, example: s.example, pages })
+    out.push({ no: i + 1, id: s.id, title: s.title, example: s.example, pages, blank })
   }
   return out
 }

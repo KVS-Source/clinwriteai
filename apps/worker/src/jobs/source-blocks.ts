@@ -20,6 +20,7 @@ const TOKENS_PER_PDF_PAGE = 2500
 const RESERVED_TOKENS = 40_000
 
 import { exampleTitle } from './source-files.js'
+import { blankPageIndexes } from './blank-pages.js'
 
 export interface SourcePdf {
   title: string
@@ -137,11 +138,13 @@ export async function buildSourceBlocks(sources: SourcePdf[], model: string, opt
       pdfPages += t?.length ?? 0
       continue
     }
-    const noText = t.flatMap((p, n) => (p.length < MIN_PAGE_CHARS ? [n] : []))
+    // Blank pages (nothing drawn on them) are skipped; only figures and scans go on as PDF pages.
+    const blank = new Set(await blankPageIndexes(s.bytes, t, MIN_PAGE_CHARS))
+    const noText = t.flatMap((p, n) => (p.length < MIN_PAGE_CHARS && !blank.has(n) ? [n] : []))
     // A protected file can't be split; its text is still sent, with the missing pages named.
     const rest = pdfOk && noText.length ? await onlyPages(s.bytes, noText).catch(() => null) : null
     const missing = rest ? '(attached separately as a PDF page)' : pdfOk ? '(no text on this page)' : UNREADABLE_PAGE
-    const data = t.map((p, n) => `[Page ${n + 1}]\n${p.length < MIN_PAGE_CHARS ? missing : p}`).join('\n\n')
+    const data = t.map((p, n) => `[Page ${n + 1}]\n${blank.has(n) ? '(blank page)' : p.length < MIN_PAGE_CHARS ? missing : p}`).join('\n\n')
     blocks.push({ type: 'document', title: titleOf(s), source: { type: 'text', media_type: 'text/plain', data } })
     chars += data.length
     if (rest) {

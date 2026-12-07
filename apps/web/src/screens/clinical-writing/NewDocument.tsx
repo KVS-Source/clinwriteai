@@ -131,6 +131,15 @@ export function NewDocumentForm({
     return DOC_TYPES_FALLBACK
   }, [dbTemplates])
 
+  // The form starts on 'csr-full', which may not be among the templates this install has (today: Protocol only).
+  // A dropdown whose value is not an option shows its first option while the form still holds the old type, so the
+  // policy checks below ran for the wrong document type. Move to the first available type instead.
+  useEffect(() => {
+    if (dbTemplates.length === 0 || docTypeOptions.some(o => o.value === type)) return
+    setType(docTypeOptions[0]!.value)
+    setCategoryFilter('all'); setRoleFilter('all'); setSourceSearch('')
+  }, [dbTemplates.length, docTypeOptions, type])
+
   // Saved source documents in this project's library (evidence the document is written from).
   // AI drafter only ingests PDFs today — the worker skips non-PDF uploads
   // ([ai-initial-draft.ts:403](apps/worker/src/jobs/ai-initial-draft.ts)),

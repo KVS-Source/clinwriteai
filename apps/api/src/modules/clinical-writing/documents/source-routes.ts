@@ -268,9 +268,10 @@ export const documentsSourceRoutes: FastifyPluginAsync = async (app) => {
         ? await app.prisma.document.findMany({ where: { id: { in: docIds }, deletedAt: null }, select: { id: true, title: true } })
         : []
       if (live.length > 0) {
+        const first = live[0]
         return reply.code(409).send({
           error: 'source_in_use',
-          message: `This source is used by ${live.length === 1 ? `“${live[0].title}”` : `${live.length} documents`}, so it can’t be deleted.`,
+          message: `This source is used by ${live.length === 1 && first ? `“${first.title}”` : `${live.length} documents`}, so it can’t be deleted.`,
         })
       }
     }

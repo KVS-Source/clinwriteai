@@ -371,6 +371,22 @@ export async function actorCanChangeSource(
     && pmOnProject(prisma, actor, upload.projectId)
 }
 
+// Deleting a source saved to the library is for the project's PMs only — not authors or anyone else.
+// An upload not saved yet is only being cancelled: that stays with whoever may change it (above).
+export async function actorCanDeleteSource(
+  prisma: PrismaClient,
+  actor: AuthenticatedUser,
+  upload: { projectId: string; status: string; uploadedBy: string },
+): Promise<boolean> {
+  if (upload.status === 'pending_classification') return actorCanChangeSource(prisma, actor, upload)
+  return pmOnProject(prisma, actor, upload.projectId)
+}
+
+/** Whether the user may delete this project's saved sources (its PMs only), for the screens. */
+export async function actorCanDeleteSources(prisma: PrismaClient, actor: AuthenticatedUser, projectId: string): Promise<boolean> {
+  return pmOnProject(prisma, actor, projectId)
+}
+
 // AI Chat (and the inline section AI prompt) is for a document's authors only: the
 // routes also require actorCanEditDocumentContent. A PM is refused outright, even
 // holding R. The web disables the entry points; the API refuses so it can't be bypassed.

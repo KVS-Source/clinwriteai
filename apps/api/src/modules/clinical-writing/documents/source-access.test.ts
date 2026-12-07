@@ -139,9 +139,9 @@ describe('viewing source documents', () => {
 
 describe('GET source-documents/access', () => {
   it.each<[string, Who, { canView: boolean; canUpload: boolean; canDelete: boolean }]>([
-    ['an author', { letters: ['R'] }, { canView: true, canUpload: true, canDelete: true }],
-    ['the assignee', { assignee: true }, { canView: true, canUpload: true, canDelete: true }],
-    ['a PM on the project', { role: 'pm' }, { canView: true, canUpload: true, canDelete: false }],
+    ['an author', { letters: ['R'] }, { canView: true, canUpload: true, canDelete: false }],
+    ['the assignee', { assignee: true }, { canView: true, canUpload: true, canDelete: false }],
+    ['a PM on the project', { role: 'pm' }, { canView: true, canUpload: true, canDelete: true }],
     ['a PM on another project', { role: 'pm', memberOfProject: false }, { canView: false, canUpload: false, canDelete: false }],
     ['a reviewer', { letters: ['C'] }, { canView: true, canUpload: false, canDelete: false }],
     ['QC', { letters: ['Q'] }, { canView: true, canUpload: false, canDelete: false }],
@@ -227,9 +227,31 @@ describe('saving (editing) and deleting a source', () => {
     await b.app.close()
   })
 
+  it('an author cannot delete a saved source (only a PM can)', async () => {
+    for (const who of [{ letters: ['R'] }, { assignee: true }] as Who[]) {
+      const b = await build(who)
+      const res = await discard(b.app)
+      expect(res.statusCode).toBe(403)
+      expect(b.writes.delete).not.toHaveBeenCalled()
+      await b.app.close()
+    }
+  })
+
+  it('a PM on the project can delete a saved source, but not edit it', async () => {
+    for (const who of [{ role: 'pm' as const, uploadedBy: ME }, { role: 'pm' as const }]) {
+      const del = await build(who)
+      expect((await discard(del.app)).statusCode).toBe(204)
+      expect(del.writes.delete).toHaveBeenCalled()
+      await del.app.close()
+      const edit = await build(who)
+      expect((await save(edit.app)).statusCode).toBe(403)
+      await edit.app.close()
+    }
+  })
+
   it.each<[string, Who]>([
-    ['a PM on a source already saved, even their own', { role: 'pm', uploadedBy: ME }],
     ["a PM on someone else's upload", { role: 'pm', uploadStatus: 'pending_classification' }],
+    ['a PM on another project', { role: 'pm', memberOfProject: false }],
     ['a reviewer', { letters: ['C'], uploadStatus: 'pending_classification', uploadedBy: ME }],
     ['QC', { letters: ['Q'] }],
     ['an approver', { letters: ['A'] }],

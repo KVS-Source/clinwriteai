@@ -187,11 +187,11 @@ test('an added engine made the default drafts the documents, from the sources’
   // The engine holding the default can't be deleted until another is the default.
   await expect(deepseek.locator('[data-engine-delete]')).toHaveAttribute('data-blocked', 'true')
   await deepseek.locator('[data-engine-delete]').click({ force: true })   // aria-disabled: it explains instead of deleting
-  await expect(deepseek.locator('[role="alert"]')).toContainText('Make another engine the default and save, then delete this one')
+  await expect(deepseek.locator('[role="alert"]')).toContainText('Make another engine the default first, then delete this one')
   expect((await calls(page)).some(c => c.method === 'DELETE')).toBe(false)
 
-  await page.locator('[data-save-changes]').click()
-  await expect.poll(async () => (await calls(page)).find(c => c.method === 'PUT' && c.path.endsWith('/admin/config/ai-engine'))?.body).toMatchObject({
+  // Saved by itself (no Save button).
+  await expect.poll(async () => (await calls(page)).filter(c => c.method === 'PUT' && c.path.endsWith('/admin/config/ai-engine')).at(-1)?.body).toMatchObject({
     default: 'ai-deepseek::deepseek-chat',
     engineModels: { 'ai-deepseek': 'ai-deepseek::deepseek-chat' },
   })

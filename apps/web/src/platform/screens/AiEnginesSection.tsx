@@ -66,6 +66,9 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState<string | null>(null)
+  // A card being dragged by its handle onto the first place (the default engine's), and whether it is over it.
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [overDefault, setOverDefault] = useState(false)
   // An engine's built-in models and, once loaded, the ones its key can use (for readable names).
   const knownModels = (e: AiEngineView) => [...e.models, ...(qc.getQueryData<AiEngineModelList>(['ai-engine-models', e.id])?.models ?? [])]
   const engineModels: Record<string, string> = {}
@@ -100,6 +103,24 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
   const draftingLabel = draftingEngine ? `${modelName(draft.default, knownModels(draftingEngine))} — ${draftingEngine.label}` : draft.default
   // When it fails (or has no key), the next engine with a key takes over, in the order of this page; the default stays.
   const takeOverEngines = view.engines.filter(e => e.configured && e.id !== defaultEngine).map(e => e.label)
+  // The default engine's card comes first; the others keep their order (the order they take over in).
+  const ordered = [...view.engines.filter(e => e.id === defaultEngine), ...view.engines.filter(e => e.id !== defaultEngine)]
+  // Can be made the default: a key (or no key needed) and a model.
+  const canBeDefault = (e: AiEngineView) => e.configured && !!chosenFor(e)
+  const endDrag = () => { setDragging(null); setOverDefault(false) }
+  // However a drag ends (dropped anywhere, Esc, the dragged card turned into the default), nothing stays faded.
+  useEffect(() => {
+    if (!dragging) return
+    const end = () => endDrag()
+    window.addEventListener('dragend', end)
+    window.addEventListener('drop', end)
+    return () => { window.removeEventListener('dragend', end); window.removeEventListener('drop', end) }
+  }, [dragging])
+  const dropOnDefault = () => {
+    const e = view.engines.find(x => x.id === dragging)
+    if (e && canBeDefault(e)) makeDefault(e)
+    endDrag()
+  }
 
   return (
     <section className="flex flex-col gap-3" data-ai-engines data-scope={view.scope}>
@@ -127,7 +148,7 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
       {adding && <AddEngine view={view} onClose={() => setAdding(false)} onAdded={label => { setAdding(false); setAdded(label) }} />}
 
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }} data-engine-grid>
-        {view.engines.map(e => (
+        {ordered.map(e => (
           <EngineCard
             key={e.id}
             engine={e}
@@ -135,9 +156,23 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
             chosen={chosenFor(e)}
             enabled={enabledFor(e)}
             isDefault={defaultEngine === e.id}
-            changed={defaultEngine === e.id && draft.default !== view.settings.default}
             onEnabled={list => setEnabled(e, list)}
             onMakeDefault={() => makeDefault(e)}
+            drag={defaultEngine === e.id
+              ? {
+                  // The default card is where a dragged card is dropped to become the default.
+                  dropping: !!dragging && dragging !== e.id,
+                  over: overDefault,
+                  allowed: !!dragging && canBeDefault(view.engines.find(x => x.id === dragging) ?? e),
+                  onOver: setOverDefault,
+                  onDrop: dropOnDefault,
+                }
+              : {
+                  canDrag: canBeDefault(e),
+                  lifted: dragging === e.id,
+                  onStart: () => setDragging(e.id),
+                  onEnd: endDrag,
+                }}
           />
         ))}
       </div>
@@ -166,15 +201,20 @@ function EngineList({ view, draft, onDraft }: { view: AiEnginesView; draft: Draf
 }
 
 type ShownTest = AiEngineLastTest & { typed?: boolean }
-function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnabled, onMakeDefault }: {
+/** Drag a card by its handle onto the first place to make it the default; the default card is the drop target. */
+type CardDrag =
+  | { canDrag: boolean; lifted: boolean; onStart: () => void; onEnd: () => void }
+  | { dropping: boolean; over: boolean; allowed: boolean; onOver: (over: boolean) => void; onDrop: () => void }
+
+function EngineCard({ engine, scope, chosen, enabled, isDefault, onEnabled, onMakeDefault, drag }: {
   engine: AiEngineView
   scope: AiEnginesView['scope']
   chosen: string
   enabled: string[]
   isDefault: boolean
-  changed: boolean
   onEnabled: (models: string[]) => void
   onMakeDefault: () => void
+  drag?: CardDrag
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -237,15 +277,59 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
     >{test.isPending ? t('page.admin_panel.testing') : t('page.admin_panel.test_connection')}</button>
   )
 
+  const target = drag && 'dropping' in drag ? drag : null
+  const handle = drag && 'canDrag' in drag ? drag : null
+  // Faded while it is being dragged: the list's state, so it can never be left on.
+  const lifted = !!handle?.lifted
+
   return (
     <div
-      className="flex flex-col gap-2 rounded-lg bg-white px-3 py-2.5"
-      style={{ border: `${isDefault ? 2 : 1}px solid ${isDefault ? PLATFORM_ACCENT.primary : '#E2E8F0'}`, boxShadow: '0 1px 3px rgba(0,0,0,0.08)' }}
+      className="relative flex flex-col gap-2 rounded-lg bg-white px-3 py-2.5 transition-shadow"
+      style={{
+        border: `${isDefault ? 2 : 1}px ${target?.dropping ? 'dashed' : 'solid'} ${isDefault ? PLATFORM_ACCENT.primary : '#E2E8F0'}`,
+        boxShadow: target?.over && target.allowed ? `0 0 0 3px ${PLATFORM_ACCENT.borderMedium}` : '0 1px 3px rgba(0,0,0,0.08)',
+        opacity: lifted ? 0.5 : 1,
+      }}
       data-engine-card={engine.id}
       data-engine-active={isDefault || undefined}
+      // The whole card is dragged (not while a key is typed in it); the ⠿ only shows that it can be.
+      {...(handle && {
+        draggable: handle.canDrag && !editing,
+        onDragStart: (ev: React.DragEvent) => {
+          if (ev.target !== ev.currentTarget) return          // a model chip being reordered inside the card
+          ev.dataTransfer.effectAllowed = 'move'
+          ev.dataTransfer.setData('application/x-clinwrite-engine', engine.id)
+          // Changing the page while the drag starts can cancel it (Chrome): show it a moment later.
+          setTimeout(() => handle.onStart(), 0)
+        },
+        onDragEnd: (ev: React.DragEvent) => { if (ev.target !== ev.currentTarget) return; handle.onEnd() },
+      })}
+      {...(target && {
+        onDragOver: (ev: React.DragEvent) => { if (!target.dropping) return; ev.preventDefault(); ev.dataTransfer.dropEffect = target.allowed ? 'move' : 'none'; if (!target.over) target.onOver(true) },
+        onDragLeave: (ev: React.DragEvent) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) target.onOver(false) },
+        onDrop: (ev: React.DragEvent) => { if (!target.dropping) return; ev.preventDefault(); target.onDrop() },
+      })}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+      {target?.dropping && (
+        <div
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-lg text-[12px] font-semibold"
+          style={{ backgroundColor: 'rgba(255,255,255,0.85)', color: target.allowed ? PLATFORM_ACCENT.primary : '#B91C1C' }}
+          data-engine-drop-default
+        >
+          {t(target.allowed ? 'page.admin_panel.engines.drop_to_default' : 'page.admin_panel.engines.default_needs_key')}
+        </div>
+      )}
+      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+        <div className="flex min-w-[9rem] flex-1 items-start gap-1.5">
+          {handle && (
+            <span
+              title={handle.canDrag ? t('page.admin_panel.engines.drag_to_default') : t('page.admin_panel.engines.default_needs_key')}
+              aria-hidden="true"
+              className={`mt-0.5 flex-none select-none rounded px-0.5 text-[13px] leading-none ${handle.canDrag ? 'cursor-grab text-slate-400 hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing' : 'cursor-not-allowed text-slate-200'}`}
+              data-engine-drag-handle
+            >⠿</span>
+          )}
+          <div className="min-w-0 flex-1">
           <p className="text-[13px] font-bold leading-tight text-slate-900">{engine.label}</p>
           {engine.keyUrl && <p className="mt-0.5 font-mono text-[10px] text-slate-500">{t('page.admin_panel.engines.key_where', { where: engine.keyUrl })}</p>}
           {added && (
@@ -259,11 +343,12 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, changed, onEnab
           {!engine.readsPdf && (
             <p className="mt-0.5 text-[10px] text-slate-500" data-engine-text-only>{t('page.admin_panel.engines.reads_text_only')}</p>
           )}
+          </div>
         </div>
-        <div className="flex flex-none items-center gap-1.5">
+        <div className="ml-auto flex flex-none items-center gap-1.5">
         {isDefault ? (
           <span className="inline-flex flex-none items-center rounded-full px-2 py-0.5 text-[10px] font-medium" style={{ backgroundColor: '#F0FDF4', color: '#166534', border: '1px solid #BBF7D0' }} data-engine-default-chip>
-            ✓ {t('page.admin_panel.engines.default_chip')}{changed ? t('page.admin_panel.not_saved_yet_suffix') : ''}
+            ✓ {t('page.admin_panel.engines.default_chip')}
           </span>
         ) : (
           <button

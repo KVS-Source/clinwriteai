@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import type { AiEngineSaveBody, PlatformConfig } from '@platform/types'
@@ -482,9 +482,11 @@ export function AdminPanel() {
   const [activeTab, setActiveTab] = useState<TabKey>('branding')
   // The top bar reads "Administrative Panel / <this tab>".
   useTopNavSection('/admin', t(TABS.find(tab => tab.key === activeTab)?.labelKey ?? TABS[0]!.labelKey))
-  const [otherUnsaved, setOtherUnsaved] = useState(false)   // edits on tabs that don't persist yet
   const [aiDraft,   setAiDraft]   = useState<AiDraft | null>(null)
-  const [saveNote,  setSaveNote]  = useState<string | null>(null)
+  // AI engine changes save themselves a moment after the last one (no Save button): 'saved' once the server has them.
+  const [aiSaved,   setAiSaved]   = useState(false)
+  const [aiWaiting, setAiWaiting] = useState(false)     // a change is waiting for its save to start
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const qc = useQueryClient()
 
   const { data: config, isError: configFailed, refetch: refetchConfig } = useQuery({
@@ -494,12 +496,10 @@ export function AdminPanel() {
   useEffect(() => { if (config) setConfig(config) }, [config, setConfig])
 
   const aiDraftEffective = aiDraft ?? (config ? draftOf(config) : null)
-  const aiDirty = !!config && !!aiDraft && !sameDraft(aiDraft, draftOf(config))
-  const unsaved = otherUnsaved || aiDirty
 
   const saveAi = useMutation({
     mutationFn: (body: AiDraft) => platformApi.saveAiEngine(body),
-    onSuccess: async () => {
+    onSuccess: async (_r, sent) => {
       // Also invalidate ai-readiness so the admin screens' banner +
       // the New Document wizard's gate update immediately after a key
       // lands, rather than waiting out the 30s hook staleTime.
@@ -508,17 +508,28 @@ export function AdminPanel() {
         qc.invalidateQueries({ queryKey: ['ai-readiness'] }),
         qc.invalidateQueries({ queryKey: ['ai-engines'] }),
       ])
-      setAiDraft(null)
-      setSaveNote(t('page.admin_panel.ai_settings_saved_note'))
+      // The reloaded settings now show it: drop the draft — unless a newer change is already on screen.
+      setAiDraft(cur => (cur === sent ? null : cur))
+      setAiSaved(true)
     },
   })
 
-  const markUnsaved = () => { setSaveNote(null); setOtherUnsaved(true) }
-  const handleSave  = () => {
-    setSaveNote(null)
-    if (aiDirty && aiDraft) saveAi.mutate(aiDraft)
-    setOtherUnsaved(false)
+  // Each change: shown at once, saved 600 ms after the last one (a drag of chips or several picks is one save).
+  const changeAi = (d: AiDraft) => {
+    if (config && sameDraft(d, aiDraftEffective ?? draftOf(config))) return
+    setAiDraft(d)
+    setAiSaved(false)
+    setAiWaiting(true)
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => { saveTimer.current = null; setAiWaiting(false); saveAi.mutate(d) }, 600)
   }
+  // Leaving the page with a change still waiting: save it now rather than lose it.
+  const pending = useRef<AiDraft | null>(null)
+  pending.current = saveTimer.current ? aiDraft : null
+  useEffect(() => () => {
+    if (saveTimer.current && pending.current) { clearTimeout(saveTimer.current); void platformApi.saveAiEngine(pending.current).catch(() => undefined) }
+  }, [])
+  const aiStatus = aiWaiting || saveAi.isPending ? 'saving' : saveAi.isError ? 'error' : aiSaved ? 'saved' : null
 
   return (
     <div className="bg-slate-50" data-screen="admin-panel">
@@ -532,29 +543,20 @@ export function AdminPanel() {
               {t('page.admin_panel.user_admin_client', { name: currentUser.name, client: config?.clientName ?? '—' })}
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            {unsaved && (
-              <span
-                className="inline-flex items-center gap-1.5 text-[12px] font-semibold"
-                style={{ color: '#B45309' }}
-                data-unsaved-indicator
-              >
-                <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: '#D97706' }} />
-                {t('page.admin_panel.unsaved_changes')}
-              </span>
-            )}
-            <button
-              type="button"
-              disabled={!unsaved || saveAi.isPending}
-              onClick={handleSave}
-              data-save-changes
-              className="h-9 rounded-md px-4 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
-              style={{ backgroundColor: PLATFORM_ACCENT.primary }}
-            >{saveAi.isPending ? t('page.admin_panel.saving') : t('page.admin_panel.save_changes')}</button>
-          </div>
+          {/* Changes save themselves; this says where that is. */}
+          {aiStatus && aiStatus !== 'error' && (
+            <span
+              className="inline-flex items-center gap-1.5 text-[12px] font-semibold"
+              style={{ color: aiStatus === 'saving' ? '#475569' : '#166534' }}
+              role="status"
+              data-autosave-status={aiStatus}
+            >
+              <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: aiStatus === 'saving' ? '#94A3B8' : '#16A34A' }} />
+              {aiStatus === 'saving' ? t('page.admin_panel.saving') : t('page.admin_panel.ai_settings_saved_note')}
+            </span>
+          )}
         </div>
 
-        {saveNote && <p className="rounded-md bg-green-50 p-2.5 text-[13px] font-semibold text-green-800" role="status" data-save-note>{saveNote}</p>}
         {saveAi.isError && (
           <p className="rounded-md bg-red-50 p-2.5 text-[13px] font-semibold text-red-800" role="alert" data-save-error>
             {t('page.admin_panel.err_save_ai_settings', { message: describeApiError(saveAi.error).message })}
@@ -598,10 +600,10 @@ export function AdminPanel() {
                 <button type="button" onClick={() => { void refetchConfig() }} className="font-semibold underline">{t('page.admin_panel.try_again')}</button>
               </div>
             )}
-            {config && aiDraftEffective && activeTab === 'ai-engine' && <AIEngineTab draft={aiDraftEffective} onDraft={d => { setSaveNote(null); setAiDraft(d) }} />}
+            {config && aiDraftEffective && activeTab === 'ai-engine' && <AIEngineTab draft={aiDraftEffective} onDraft={changeAi} />}
             {config && activeTab === 'voice'              && <VoiceTab             config={config} />}
             {config && activeTab === 'ectd'               && <EctdTab              config={config} />}
-            {config && activeTab === 'external-apis'      && <ExternalApisTab      config={config} onChange={markUnsaved} />}
+            {config && activeTab === 'external-apis'      && <ExternalApisTab      config={config} onChange={() => undefined} />}
             {activeTab === 'licensing'                     && <LicensingTab />}
             {activeTab === 'branding'                      && <BrandingTab />}
             {activeTab === 'localisation'                  && <LocalisationTab />}

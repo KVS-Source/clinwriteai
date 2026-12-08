@@ -43,6 +43,20 @@ describe('listOfTablesHtml', () => {
     expect(r.html).toContain('<li>Appendix A Laboratory Tests</li><li>Appendix B Pregnancy</li>')
   })
 
+  it('reads an uncaptioned appendices table whose first header is "Appendix", the title only (2026-12-08)', () => {
+    const uncaptioned = SECTIONS.map(s => s.id === 's13' ? { ...s, html:
+      '<p>The following appendices form part of this protocol.</p><table><thead><tr><th>Appendix</th><th>Title / Content</th><th>Cross-reference</th></tr></thead><tbody>'
+      + '<tr><td><strong>A</strong></td><td><strong>Schedule of Activities</strong><br>Full Schedule of Activities (SoA) table setting out all procedures.</td><td>Section 1.3</td></tr>'
+      + '<tr><td><strong>B</strong></td><td><strong>RECIST v1.1</strong> — Selected sections</td><td>Section 7.1</td></tr>'
+      + '</tbody></table>' } : s)
+    const r = listOfTablesHtml(uncaptioned, 'lot')
+    expect(r.appendices).toBe(2)
+    expect(r.html).toContain('<li>Appendix A Schedule of Activities</li><li>Appendix B RECIST v1.1</li>')
+    // Any other uncaptioned table in the appendices section is not read as the list.
+    const other = SECTIONS.map(s => s.id === 's13' ? { ...s, html: '<table><thead><tr><th>Visit</th><th>Day</th></tr></thead><tbody><tr><td>1</td><td>1</td></tr></tbody></table>' } : s)
+    expect(listOfTablesHtml(other, 'lot').appendices).toBe(0)
+  })
+
   it('says so when there is nothing to list', () => {
     const r = listOfTablesHtml([{ id: 'lot', number: 'iv', title: 'List of Tables', html: NOTE }, { id: 's1', number: '1', title: 'Intro', html: '<p>x</p>' }], 'lot')
     expect(r.html).toBe(

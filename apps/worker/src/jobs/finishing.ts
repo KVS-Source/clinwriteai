@@ -288,13 +288,21 @@ export function listOfTablesHtml(
     }
     if (appendices.length > before) continue
     for (const t of a.html.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
+      // A list of appendices: its caption says so, or (uncaptioned) its first header cell is "Appendix".
       const cap = /<caption\b[^>]*>([\s\S]*?)<\/caption>/i.exec(t[0])
-      if (!cap || !/appendi/i.test(plainText(cap[1] ?? ''))) continue
+      const firstHeader = /<th\b[^>]*>([\s\S]*?)<\/th>/i.exec(t[0])
+      const isList = cap
+        ? /appendi/i.test(plainText(cap[1] ?? ''))
+        : /^appendi(x|ces)\b/i.test(plainText(firstHeader?.[1] ?? ''))
+      if (!isList) continue
       for (const row of t[0].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
-        const cells = [...(row[1] ?? '').matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(c => plainText(c[1] ?? ''))
+        const raw = [...(row[1] ?? '').matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(c => c[1] ?? '')
+        const cells = raw.map(plainText)
         if (cells.length < 2 || !cells[0] || !cells[1]) continue
-        // The title only: the drafter often adds a description after a dash ("RECIST v1.1 — Selected sections …").
-        const name = cells[1].split(/\s[—–]\s/)[0]!.trim()
+        // The title only: the drafter often adds a description after a dash ("RECIST v1.1 — Selected sections …")
+        // or on the next line ("<strong>Schedule of Activities</strong><br>Full SoA table …").
+        const firstLine = plainText(raw[1]!.split(/<br\s*\/?>/i)[0] ?? '') || cells[1]
+        const name = firstLine.split(/\s[—–]\s/)[0]!.trim()
         add(appendices, /^appendix\b/i.test(cells[0]) ? `${cells[0]} ${name}` : `Appendix ${cells[0]} ${name}`)
       }
     }

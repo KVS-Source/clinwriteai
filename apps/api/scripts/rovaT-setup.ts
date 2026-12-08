@@ -91,9 +91,12 @@ async function main() {
   })
   console.error(`✓ Project created: ${project.id}`)
 
-  // Project member (so the admin can see it)
+  // Project member (so the admin can see it). projectRole must match the
+  // literal string the visibility layer compares against — see
+  // apps/api/src/modules/projects/visibility.ts PM_PROJECT_ROLE = 'Project Manager'.
+  // A short code like 'PM' is accepted by the DB but hides the project from the sidebar.
   await prisma.projectMember.create({
-    data: { projectId: project.id, userId: actorId, projectRole: 'PM', addedBy: actorId },
+    data: { projectId: project.id, userId: actorId, projectRole: 'Project Manager', addedBy: actorId },
   }).catch(err => console.warn(`project_member insert: ${err instanceof Error ? err.message : String(err)}`))
 
   // --- 2. Upload sources ---

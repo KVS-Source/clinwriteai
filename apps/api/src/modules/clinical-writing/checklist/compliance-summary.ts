@@ -60,11 +60,15 @@ export async function buildComplianceSummary(prisma: PrismaClient, doc: { id: st
   })
   const frameworkNames = [...checklistNames, ...extraPolicyNames]
 
+  // A label matched to a revised registry entry ("ICH E6" → "ICH E6(R3)") is shown by the
+  // registry's exact name, so the appendix says which revision applies.
+  const displayName = (name: string) => registryFor(name)?.name ?? name
+
   const frameworks = frameworkNames.map(name => {
     const reg = registryFor(name)
     const rules = items.filter(i => i.framework === name)
     return {
-      name,
+      name:          displayName(name),
       version:       reg?.version ?? null,
       jurisdiction:  reg?.jurisdiction ?? null,
       description:   reg?.description ?? null,
@@ -87,7 +91,7 @@ export async function buildComplianceSummary(prisma: PrismaClient, doc: { id: st
       .filter(i => i.status === 'waived' && i.frameworkMandatory)
       .map(i => ({
         text:      i.text,
-        framework: i.framework,
+        framework: displayName(i.framework),
         waivedBy:  nameOf(i.waivedBy),
         waivedAt:  i.waivedAt?.toISOString() ?? null,
         reason:    i.waiverReason ?? null,
@@ -106,7 +110,7 @@ export async function buildComplianceSummary(prisma: PrismaClient, doc: { id: st
     .filter(i => i.status === 'removed' && i.frameworkMandatory)
     .map(i => ({
       text:      i.text,
-      framework: i.framework,
+      framework: displayName(i.framework),
       removedBy: nameOf(i.waivedBy),
       removedAt: i.waivedAt?.toISOString() ?? null,
       reason:    i.waiverReason ?? null,

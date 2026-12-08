@@ -100,7 +100,7 @@ describe('GET /documents/:id/compliance-summary', () => {
     expect((await app.inject({ method: 'GET', url: '/documents/NOPE/compliance-summary' })).statusCode).toBe(404)
   })
 
-  it('matches a checklist label to the registry entry with a revision suffix, never an annex', async () => {
+  it('matches a checklist label to the registry entry with a revision suffix, never an annex, and shows that name', async () => {
     const { app } = await build([item({ text: 'Protocol synopsis complete', framework: 'ICH E6', status: 'pending' })], {
       registry: [
         { name: 'ICH E6(R3) Good Clinical Practice (GCP) Annex 2', version: 'Step 5', jurisdiction: 'ICH', description: null, sourceUrl: 'https://ich.org/e6-annex2' },
@@ -109,7 +109,7 @@ describe('GET /documents/:id/compliance-summary', () => {
     })
     const body = (await app.inject({ method: 'GET', url: `/documents/${DOC}/compliance-summary` })).json()
     expect(body.frameworks).toHaveLength(1)
-    expect(body.frameworks[0]).toMatchObject({ name: 'ICH E6', version: 'Step 5', sourceUrl: 'https://ich.org/e6r3', inRegistry: true })
+    expect(body.frameworks[0]).toMatchObject({ name: 'ICH E6(R3)', version: 'Step 5', sourceUrl: 'https://ich.org/e6r3', inRegistry: true })
   })
 
   it("adds the ICH guidelines picked on the document type's policy, without repeating a checklist framework", async () => {

@@ -31,8 +31,8 @@ import { providerAccountProblem } from './provider-account-problem.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { projectTenantId } from '../ai-engine-settings.js'
 import { failoverEngines, messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
-import { extractMissingItems } from './missing-items.js'
-import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind, type SourceRole } from './source-files.js'
+import { countMissingItems, extractMissingItems } from './missing-items.js'
+import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, SOURCE_ORDER, sourceKind, type SourceRole } from './source-files.js'
 import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type PlannedSection } from './build-plan.js'
 import { asFactSheet, factSheetBlock, factSheetPrompt, indexSources, parseFactAnswer, sameSources, verifyFacts, type FactSheet, type IndexedSource } from './fact-sheet.js'
 import { pageBlocks, rankPages, scannedPages } from './source-pages.js'
@@ -732,6 +732,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     ? []
     : (await prisma.documentUpload.findMany({
         where: { id: { in: sourceUploadIds } },
+        orderBy: [...SOURCE_ORDER],
         select: {
           id: true, title: true, fileName: true, sourceCategory: true,
           blobKey: true, contentType: true, contentHash: true,
@@ -1230,14 +1231,16 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       })
       const sectionElapsedMs = Date.now() - sectionStartMs
       sectionCallRecorded = true   // the tracker wrote the row; a failed call is recorded below
+      // The count is every marker; the items are a capped sample of the different ones (12 at most).
+      const tbdCount = countMissingItems(contentHtml)
       const tbdItems = extractMissingItems(contentHtml)
       await steps.emit('section_response',
-        `§${sec.number} drafted in ${(sectionElapsedMs / 1000).toFixed(1)}s — ${contentHtml.length.toLocaleString()} chars${tbdItems.length ? `, ${tbdItems.length} TBD${tbdItems.length === 1 ? '' : 's'} left` : ', no TBDs'}. Tokens: ${inputTokens.toLocaleString()} in / ${outputTokens.toLocaleString()} out.`, {
+        `§${sec.number} drafted in ${(sectionElapsedMs / 1000).toFixed(1)}s — ${contentHtml.length.toLocaleString()} chars${tbdCount ? `, ${tbdCount} TBD${tbdCount === 1 ? '' : 's'} left` : ', no TBDs'}. Tokens: ${inputTokens.toLocaleString()} in / ${outputTokens.toLocaleString()} out.`, {
           sectionId: sec.id,
           details:   {
             engine, elapsedMs: sectionElapsedMs,
             outputChars: contentHtml.length,
-            tbdCount: tbdItems.length,
+            tbdCount,
             tbdSamples: tbdItems.slice(0, 5),
             model: engine === 'stub' ? 'stub' : resolvedModel,
             inputTokens, cachedTokens, outputTokens,

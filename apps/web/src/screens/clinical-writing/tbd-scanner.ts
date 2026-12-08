@@ -10,10 +10,14 @@
 // inline formatting (<strong>[TBD: x]</strong>) are preserved because the
 // pattern only looks at text between brackets. Case-insensitive on "TBD" so
 // legacy "[Tbd: ...]" or "[tbd: ...]" also surface.
+//
+// The drafter sometimes leaves a bare "[TBD]" with no description (e.g. "ANC <[TBD]"). Those are
+// listed too, grouped by their exact spelling, so the replace (which matches them literally) finds
+// every one the row counts.
 
 import type { Section } from '@platform/types'
 
-const TBD_RE = /\[tbd:\s*([^\]]+?)\s*\]/gi
+const TBD_RE = /\[tbd(?::\s*([^\]]+?))?\s*\]/gi
 
 const GAP = '(?:\\s|&nbsp;)'
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -44,7 +48,8 @@ export interface TbdGroup {
    *  casing the writer actually typed, not a lowercase-canonical form). */
   placeholder: string
   /** The message between the brackets, trimmed — "protocol number". Shown as
-   *  the row label; the writer rarely wants to read "[TBD:" prefix 12 times. */
+   *  the row label; the writer rarely wants to read "[TBD:" prefix 12 times.
+   *  Empty for a bare "[TBD]" (the panel shows its own label for those). */
   message:     string
   occurrences: TbdOccurrence[]
   totalCount:  number
@@ -62,10 +67,18 @@ export function scanDocumentForTbds(sections: Section[]): TbdGroup[] {
     let m: RegExpExecArray | null
     while ((m = TBD_RE.exec(html)) !== null) {
       const placeholder = m[0]!
-      // Spelled with different spacing (or &nbsp;) it is still the same placeholder.
-      const message     = m[1]!.replace(/(?:\s|&nbsp;)+/g, ' ').trim()
-      if (!message) continue
-      const key = `tbd:${message.toLowerCase()}`
+      let key: string
+      let message: string
+      if (m[1] === undefined) {
+        // A bare "[TBD]": replaced by its exact text, so each spelling is its own row.
+        message = ''
+        key     = `bare:${placeholder}`
+      } else {
+        // Spelled with different spacing (or &nbsp;) it is still the same placeholder.
+        message = m[1].replace(/(?:\s|&nbsp;)+/g, ' ').trim()
+        if (!message) continue
+        key     = `tbd:${message.toLowerCase()}`
+      }
       const existing = perSection.get(key)
       if (existing) {
         existing.count += 1

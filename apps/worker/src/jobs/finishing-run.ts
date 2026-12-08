@@ -10,7 +10,7 @@ import {
   finishDocument, isListOfTablesTitle, isTableOfContentsTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, tableOfContentsHtml,
   type FinishReport, type ReferenceStyle,
 } from './finishing.js'
-import { isExample, readSourceText, sourceKind } from './source-files.js'
+import { isExample, readSourceText, SOURCE_ORDER, sourceKind } from './source-files.js'
 
 type Ctx = Parameters<JobHandler>[1]
 type Steps = { emit: (kind: 'prompt_assembled' | 'warning', message: string, opts?: { details?: Record<string, unknown> }) => Promise<void> }
@@ -291,8 +291,10 @@ export async function buildListOfTables(
 async function loadIndexedSources(ctx: Pick<Ctx, 'prisma' | 'log'>, documentId: string): Promise<IndexedSource[]> {
   const links = await ctx.prisma.documentSource.findMany({ where: { documentId }, select: { uploadId: true, role: true } })
   if (links.length === 0) return []
+  // Numbered as the drafter numbered them: the same order, the same files left out (types the AI can't read).
   const uploads = await ctx.prisma.documentUpload.findMany({
     where: { id: { in: links.map(l => l.uploadId) } },
+    orderBy: [...SOURCE_ORDER],
     select: { id: true, title: true, fileName: true, blobKey: true, contentType: true },
   })
   const reader = createBlobReaderFromEnv()
@@ -300,15 +302,15 @@ async function loadIndexedSources(ctx: Pick<Ctx, 'prisma' | 'log'>, documentId: 
   for (const u of uploads) {
     const kind = sourceKind(u.fileName, u.contentType)
     if (kind === 'other') continue
+    const title = u.title ?? u.fileName
+    const example = isExample(links.find(l => l.uploadId === u.id)?.role)
     try {
       const { bytes } = await reader.read('documents', u.blobKey)
-      files.push({
-        id: u.id, title: u.title ?? u.fileName, bytes,
-        text: kind === 'pdf' ? undefined : await readSourceText(bytes, kind),
-        example: isExample(links.find(l => l.uploadId === u.id)?.role),
-      })
+      files.push({ id: u.id, title, bytes, text: kind === 'pdf' ? undefined : await readSourceText(bytes, kind), example })
     } catch (err) {
       ctx.log.warn({ uploadId: u.id, err: err instanceof Error ? err.message : String(err) }, 'finishing: could not read a source')
+      // Keep its place (with no pages), so the sources after it keep the numbers the drafter cited them by.
+      files.push({ id: u.id, title, bytes: Buffer.alloc(0), text: '', example })
     }
   }
   return indexSources(files)

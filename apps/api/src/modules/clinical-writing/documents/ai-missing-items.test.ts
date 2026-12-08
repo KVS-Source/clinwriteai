@@ -3,7 +3,7 @@
 // ICH E3 progress and the signature gate (API) — otherwise they would be signed as if finished.
 
 import { describe, expect, it } from 'vitest'
-import { extractMissingItems } from '../../../../../worker/src/jobs/missing-items.js'
+import { countMissingItems, extractMissingItems } from '../../../../../worker/src/jobs/missing-items.js'
 import { sectionPlaceholderCount } from '../ich-e3/catalog.js'
 import { checkSignableContent } from '../signatures/content-gate.js'
 import { evaluateContentNoPlaceholders } from '../checklist/autocheck/content-strategies.js'
@@ -17,6 +17,13 @@ describe('extractMissingItems', () => {
     expect(extractMissingItems('<p>Reported in [1] and Table 14.2.1</p>')).toEqual([])
     const many = Array.from({ length: 30 }, (_, i) => `[TBD: item ${i}]`).join(' ')
     expect(extractMissingItems(many)).toHaveLength(12)
+  })
+  it('counts every marker, repeats and bare ones included, past the sample cap', () => {
+    const html = '<p>Study title: [TBD: study title from the protocol]</p><ul><li>Indication [tbd : indication]</li><li>Again [TBD: indication]</li></ul><p>[TBD]</p>'
+    expect(countMissingItems(html)).toBe(4)
+    const many = Array.from({ length: 30 }, (_, i) => `[TBD: item ${i % 20}]`).join(' ')
+    expect(countMissingItems(many)).toBe(30)
+    expect(countMissingItems('<p>Reported in [1] and Table 14.2.1</p>')).toBe(0)
   })
 })
 

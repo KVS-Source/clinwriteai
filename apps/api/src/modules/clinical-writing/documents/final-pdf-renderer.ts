@@ -609,8 +609,10 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
         f.name, f.version ?? '—', f.jurisdiction ?? '—', f.sourceUrl ?? (f.inRegistry ? '—' : 'Not in the framework registry'),
       ]))
 
-      if (c.frameworks.length > 0) heading('Rules applied', 12)
-      for (const f of c.frameworks) {
+      // A framework picked only on the document type's policy has no checklist rules to list.
+      const withRules = c.frameworks.filter(f => f.rules.length > 0)
+      if (withRules.length > 0) heading('Rules applied', 12)
+      for (const f of withRules) {
         heading(f.name, 10.5)
         simpleTable(['Rule', 'Outcome'], f.rules.map(r => [`${r.text}${r.mandatory ? '' : ' (recommended)'}`, RULE_OUTCOME[r.status] ?? r.status]))
       }

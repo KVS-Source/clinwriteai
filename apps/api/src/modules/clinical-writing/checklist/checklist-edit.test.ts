@@ -43,6 +43,7 @@ async function build(items: Array<Record<string, unknown>>, user: Partial<Authen
     user: { findMany: vi.fn(async () => [{ id: 'u-owner', name: 'Dr Priya Nair' }]) },
     signatureChain: { findFirst: vi.fn(async () => (chainActive ? { id: 'chain-1' } : null)) },
     regulatoryFramework: { findMany: vi.fn(async () => []) },
+    documentTypePolicy: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     ichSectionWaiver: { findMany: vi.fn(async () => []) },
   } as never)
   app.decorate('audit', { append } as never)

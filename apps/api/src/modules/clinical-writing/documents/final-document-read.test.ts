@@ -40,6 +40,8 @@ async function build(o: Opts = {}) {
     user:              { findMany: vi.fn(async () => []) },
     checklistInstance: { findUnique: vi.fn(async () => ({ templateVersion: 1, items: [] })) },
     ichSectionWaiver:  { findMany: vi.fn(async () => []) },
+    regulatoryFramework: { findMany: vi.fn(async () => []) },
+    documentTypePolicy: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
   } as never)
   app.decorate('audit', { append: vi.fn(async (e: { action: string; details: Record<string, unknown> }) => { audit.push(e); return {} }) } as never)
   app.decorateRequest('user', null)

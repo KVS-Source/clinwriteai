@@ -38,13 +38,30 @@ export async function buildComplianceSummary(prisma: PrismaClient, doc: { id: st
     : []
   const nameOf = (id: string | null) => (id ? users.find(u => u.id === id)?.name ?? id : null)
 
-  const frameworkNames = [...new Set(items.map(i => i.framework))]
-  const registry = frameworkNames.length
-    ? await prisma.regulatoryFramework.findMany({ where: { name: { in: frameworkNames } } })
+  // The ICH guidelines picked on the document type's policy (the version the document
+  // was created under, else the current one) apply too, even with no checklist rule.
+  const policyFrameworks = await policyIchFrameworks(prisma, documentId, doc.type)
+
+  const checklistNames = [...new Set(items.map(i => i.framework))]
+  const lookupNames = [...new Set([...checklistNames, ...policyFrameworks])]
+  const registry = lookupNames.length
+    ? await prisma.regulatoryFramework.findMany({
+        where: { OR: lookupNames.flatMap(n => [{ name: n }, { name: { startsWith: `${n}(` } }]) },
+      })
     : []
+  const registryFor = (name: string) => matchRegistry(registry, name)
+
+  // A policy pick already covered by a checklist framework (same name or same registry entry) is not repeated.
+  const coveredRegistry = new Set(checklistNames.map(n => registryFor(n)?.name).filter(Boolean))
+  const extraPolicyNames = policyFrameworks.filter(n => {
+    if (checklistNames.includes(n)) return false
+    const reg = registryFor(n)
+    return !(reg && coveredRegistry.has(reg.name))
+  })
+  const frameworkNames = [...checklistNames, ...extraPolicyNames]
 
   const frameworks = frameworkNames.map(name => {
-    const reg = registry.find(r => r.name === name) ?? null
+    const reg = registryFor(name)
     const rules = items.filter(i => i.framework === name)
     return {
       name,
@@ -103,4 +120,32 @@ export async function buildComplianceSummary(prisma: PrismaClient, doc: { id: st
     waivedMandatory,
     removedMandatory,
   }
+}
+
+// The registry entry for a framework label: the exact name, else the same name with a revision
+// suffix ("ICH E6" → "ICH E6(R3)"); the shortest such name wins, so an annex is never picked over
+// the guideline itself.
+function matchRegistry<T extends { name: string }>(registry: T[], name: string): T | null {
+  const exact = registry.find(r => r.name === name)
+  if (exact) return exact
+  const revised = registry
+    .filter(r => r.name.startsWith(`${name}(`))
+    .sort((a, b) => a.name.length - b.name.length)
+  return revised[0] ?? null
+}
+
+// ICH guidelines selected on the document type's policy: the policy version the document was
+// created under, else the current policy. The deprecated single pin is the fallback.
+async function policyIchFrameworks(prisma: PrismaClient, documentId: string, type: string | null): Promise<string[]> {
+  if (!type) return []
+  const docType = type.replace(/-/g, '_')
+  const row = await prisma.document.findUnique({ where: { id: documentId }, select: { policyVersionAtCreate: true } })
+  const select = { ichFrameworkNames: true, ichFramework: true } as const
+  const policy = (row?.policyVersionAtCreate != null
+    ? await prisma.documentTypePolicy.findUnique({ where: { docType_version: { docType, version: row.policyVersionAtCreate } }, select })
+    : null)
+    ?? await prisma.documentTypePolicy.findFirst({ where: { docType, isCurrent: true }, orderBy: { version: 'desc' }, select })
+  if (!policy) return []
+  const names = policy.ichFrameworkNames.length > 0 ? policy.ichFrameworkNames : (policy.ichFramework ? [policy.ichFramework] : [])
+  return [...new Set(names.map(n => n.trim()).filter(Boolean))]
 }

@@ -15,12 +15,15 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { SourceDocumentsTab } from '../clinical-writing/SourceDocumentsTab'
 import { UploadDocumentForm } from '../clinical-writing/UploadDocument'
 import { SlidePanel } from '../../components/ui/SlidePanel'
+import { useSourceAccess } from '../../hooks/useSourceAccess'
 
 export function ProjectSourcesPage() {
   const { projectId } = useParams()
   const navigate = useNavigate()
   const { t } = useTranslation()
   const [uploadOpen, setUploadOpen] = useState(false)
+  // Uploading is for the project's PMs and authors only (the API refuses anyone else).
+  const canUpload = useSourceAccess(projectId)?.canUpload === true
 
   if (!projectId) {
     navigate('/projects', { replace: true })
@@ -35,6 +38,7 @@ export function ProjectSourcesPage() {
             <span className="h-2 w-2 flex-none rounded-full" style={{ backgroundColor: '#64748B' }} />
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Source Documents</h1>
           </div>
+          {canUpload && (
           <button
             type="button"
             onClick={() => setUploadOpen(true)}
@@ -43,6 +47,7 @@ export function ProjectSourcesPage() {
           >
             + Upload source document
           </button>
+          )}
         </div>
         <p className="max-w-[720px] text-[13px] text-slate-500">
           {t('page.source_documents_tab.description')}
@@ -55,13 +60,13 @@ export function ProjectSourcesPage() {
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <SourceDocumentsTab
             projectId={projectId}
-            onUpload={() => setUploadOpen(true)}
+            onUpload={canUpload ? () => setUploadOpen(true) : undefined}
           />
         </div>
       </div>
 
       <SlidePanel
-        open={uploadOpen}
+        open={uploadOpen && canUpload}
         onClose={() => setUploadOpen(false)}
         title="Upload source document"
         subtitle="Parsed to NL + distilled; available to every module in this project."

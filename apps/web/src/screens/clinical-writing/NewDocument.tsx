@@ -237,6 +237,19 @@ export function NewDocumentForm({
   // in the dropdown (API refuses the create too — require-policy.ts).
   const { docTypes: policyDocTypes } = usePolicyDocTypes('A')
 
+  // Batch-mode availability (migration 130, 2026-12-08). IT admin controls
+  // whether the "use batch mode" checkbox appears on step 4; default true.
+  // Fetched once per wizard open; the checkbox hides the whole block when
+  // false so the PM never sees an option they can't use.
+  const { data: platformSettings } = useQuery({
+    queryKey: ['platform-settings'],
+    queryFn:  () => platformApi.getPlatformSettings(),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const batchAvailable = platformSettings?.aiExecution?.batchAvailable !== false
+  const [useBatchValidation, setUseBatchValidation] = useState(false)
+
   const { data: sourceDoc } = useQuery({
     queryKey: ['document', duplicateSourceId],
     queryFn:  () => documentsApi.get(duplicateSourceId!),
@@ -327,6 +340,9 @@ export function NewDocumentForm({
         // Only sent when AI is on — otherwise the directive would be stored
         // against a draft that never runs through AI.
         aiInstructions: aiInstructions.trim().length > 0 ? aiInstructions.trim() : undefined,
+        // Batch mode (migration 130). Only sent when the admin allows it AND the
+        // PM opted in — otherwise omit so the server uses the sync queue.
+        useBatchValidation: batchAvailable && useBatchValidation ? true : undefined,
       }
       return documentsApi.create(projectId, body)
     },
@@ -698,6 +714,30 @@ export function NewDocumentForm({
                 {t('page.new_document.ai_on_description')}
               </p>
             </div>
+
+            {/* Batch-mode opt-in (migration 130, 2026-12-08). Only shown when
+                the IT admin has left batchAvailable=true (default). The PM
+                chooses per-document — batch is ~50% cheaper via Anthropic's
+                Message Batches API but delivered within 24h (vs. seconds for
+                the sync validator), so it's an active decision the author
+                makes with knowledge of their SLA. */}
+            {aiReady && batchAvailable && (
+              <label className="flex gap-3 rounded-md border border-slate-200 bg-white p-3" data-batch-mode>
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={useBatchValidation}
+                  onChange={e => setUseBatchValidation(e.currentTarget.checked)}
+                  data-batch-mode-input
+                />
+                <div>
+                  <p className="text-[13px] font-semibold text-slate-900">Use batch mode for AI validation (~50% cheaper)</p>
+                  <p className="mt-1 text-[12px] text-slate-600">
+                    Each validation iteration goes through Anthropic's Message Batches API. Results typically arrive within minutes, but can take up to 24 hours when Anthropic is busy. Leave unchecked for near-instant turnaround at full price. The initial draft always runs in real time; only the validation passes change.
+                  </p>
+                </div>
+              </label>
+            )}
 
             {/* Source-distillation preflight (migration 114, X-9). When one or more
                 example sources on this project are awaiting Author review (or have

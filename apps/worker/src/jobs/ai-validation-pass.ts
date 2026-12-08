@@ -40,7 +40,7 @@ import { asBuildPlan, headingNumbers } from './build-plan.js'
 import { asFactSheet, factSheetBlock, type FactSheet } from './fact-sheet.js'
 import { finishSafely } from './finishing-run.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
-import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, sourceKind } from './source-files.js'
+import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, SOURCE_ORDER, sourceKind } from './source-files.js'
 import { projectTenantId } from '../ai-engine-settings.js'
 import { failoverEngines, messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
 import { resolveAnthropicKey } from './resolve-anthropic-key.js'
@@ -535,6 +535,7 @@ async function loadSourcePdfsForJob(
   const [uploads, links] = await Promise.all([
     prisma.documentUpload.findMany({
       where: { id: { in: sourceUploadIds } },
+      orderBy: [...SOURCE_ORDER],
       select: {
         id: true, title: true, fileName: true, blobKey: true, contentType: true,
         // Migration 118 / Commit C reader fast-path — same shape as the

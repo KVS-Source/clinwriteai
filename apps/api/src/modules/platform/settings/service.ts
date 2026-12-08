@@ -5,7 +5,11 @@
 // upsert on the fixed 'default' id.
 
 import type { PrismaClient, Prisma } from '@prisma/client'
-import type { Branding, Localisation, PlatformSettingsView, Voice, Sso } from './schema.js'
+import type { AiExecution, Branding, Localisation, PlatformSettingsView, Voice, Sso } from './schema.js'
+
+/** Default aiExecution shape when the row has never been upserted. Keep in
+ *  sync with the migration-130 DB column default: batch available by default. */
+const DEFAULT_AI_EXECUTION: AiExecution = { batchAvailable: true }
 
 const SINGLETON_ID = 'default'
 
@@ -23,6 +27,7 @@ export class PlatformSettingsService {
         localisation: {},
         voice:        {},
         sso:          {},
+        aiExecution:  DEFAULT_AI_EXECUTION,
         updatedBy:    null,
         updatedAt:    new Date(0).toISOString(),
       }
@@ -32,6 +37,7 @@ export class PlatformSettingsService {
       localisation: (row.localisation as unknown as Localisation) ?? {},
       voice:        (row.voice        as unknown as Voice)        ?? {},
       sso:          (row.sso          as unknown as Sso)          ?? {},
+      aiExecution:  { ...DEFAULT_AI_EXECUTION, ...((row.aiExecution as unknown as AiExecution) ?? {}) },
       updatedBy:    row.updatedBy,
       updatedAt:    row.updatedAt.toISOString(),
     }
@@ -42,7 +48,7 @@ export class PlatformSettingsService {
   // the touched section + updatedBy on UPDATE. Keeps the per-section
   // methods a one-liner.
   private async upsertSection(
-    section: 'branding' | 'localisation' | 'voice' | 'sso',
+    section: 'branding' | 'localisation' | 'voice' | 'sso' | 'aiExecution',
     merged:  unknown,
     actorId: string,
   ): Promise<void> {
@@ -55,6 +61,7 @@ export class PlatformSettingsService {
         localisation: section === 'localisation' ? (merged as Prisma.InputJsonValue) : ((current?.localisation as Prisma.InputJsonValue) ?? {}),
         voice:        section === 'voice'        ? (merged as Prisma.InputJsonValue) : ((current?.voice        as Prisma.InputJsonValue) ?? {}),
         sso:          section === 'sso'          ? (merged as Prisma.InputJsonValue) : ((current?.sso          as Prisma.InputJsonValue) ?? {}),
+        aiExecution:  section === 'aiExecution'  ? (merged as Prisma.InputJsonValue) : ((current?.aiExecution  as Prisma.InputJsonValue) ?? (DEFAULT_AI_EXECUTION as unknown as Prisma.InputJsonValue)),
         updatedBy:    actorId,
       },
       update: {
@@ -89,6 +96,13 @@ export class PlatformSettingsService {
     const current = await this.prisma.platformSettings.findUnique({ where: { id: SINGLETON_ID } })
     const merged = { ...(current?.sso as unknown as Sso ?? {}), ...patch }
     await this.upsertSection('sso', merged, actorId)
+    return this.get()
+  }
+
+  async updateAiExecution(patch: AiExecution, actorId: string): Promise<PlatformSettingsView> {
+    const current = await this.prisma.platformSettings.findUnique({ where: { id: SINGLETON_ID } })
+    const merged = { ...DEFAULT_AI_EXECUTION, ...(current?.aiExecution as unknown as AiExecution ?? {}), ...patch }
+    await this.upsertSection('aiExecution', merged, actorId)
     return this.get()
   }
 }

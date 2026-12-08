@@ -126,6 +126,21 @@ export function findReference(sources: IndexedSource[], citation: string, source
   return null
 }
 
+/**
+ * Why a citation matched nothing, in the words of its TBD. A direct citation of an attached file ("source | n")
+ * names what n pointed at, so the writer knows whether to fix the source's role or find the reference; anything
+ * else is a reference the evidence does not list.
+ */
+export function unmatchedReason(sources: IndexedSource[], citation: string, sourceNo: number | null): string {
+  if (citation.trim().toLowerCase() !== 'source') return 'not found in the evidence'
+  if (sourceNo === null) return 'no source number given'
+  const src = sources.find(s => s.no === sourceNo)
+  if (!src) return `source ${sourceNo} is not attached`
+  // The title goes into the HTML inside a [TBD: …] marker: escaped, and without brackets that would end it.
+  if (src.example) return `source ${sourceNo} (${escape(src.title.replace(/[[\]]/g, ''))}) is an example, not evidence`
+  return 'not found in the evidence'
+}
+
 function entryIn(pageText: string, author: string, year: string): string | null {
   const lines = pageText.split('\n')
   // A reference-list entry starts with its author (after any "12." or "[12]"); a line that only mentions the
@@ -338,7 +353,7 @@ export function finishDocument(input: FinishInput): FinishResult {
         if (!entry) {
           report.references.notFound.push({ section: s.number, citation: citation.trim() })
           flag(s.id, 'invented_citation')
-          return `[TBD: reference for “${escape(citation.trim())}” — not found in the evidence]`
+          return `[TBD: reference for “${escape(citation.trim())}” — ${unmatchedReason(input.sources, citation, src ? Number(src) : null)}]`
         }
         const key = norm(entry)
         let ref = listed.get(key)

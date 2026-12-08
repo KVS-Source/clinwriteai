@@ -75,6 +75,7 @@
   },
   "page": {
     "tbds_panel": {
+      "no_description": "[TBD] with no description: read the sentence around it",
       "replace_with": "Replace with",
       "value_placeholder": "Type the value",
       "scope_section": "This section",

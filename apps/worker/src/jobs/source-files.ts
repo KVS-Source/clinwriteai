@@ -78,6 +78,14 @@ const visibleText = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+
 
 export const isExample = (role: string | null | undefined) => role === 'example'
 
+/**
+ * The one order a document's sources are loaded in: oldest upload first, id to break a tie. The drafter, the
+ * validation pass and the finishing step all number the sources by this order, so "source 3" in a citation is the
+ * same file in each (and the validator's prompt prefix matches the drafter's for caching). Without it the database
+ * may return them in any order.
+ */
+export const SOURCE_ORDER = [{ createdAt: 'asc' }, { id: 'asc' }] as const satisfies ReadonlyArray<Record<string, 'asc' | 'desc'>>
+
 /** How an example source is titled when sent to the model, so the label travels with the file itself. */
 export const exampleTitle = (title: string) => `EXAMPLE ONLY, not this study: ${title}`
 

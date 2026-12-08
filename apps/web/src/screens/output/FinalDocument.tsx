@@ -572,7 +572,8 @@ export function FinalDocument() {
                       )}
 
                     <h3 className="mt-6 text-[15px] font-bold text-slate-900">{t('page.final_document.rules_title')}</h3>
-                    {compliance.frameworks.map(f => (
+                    {/* A framework picked only on the document type's policy has no checklist rules to list. */}
+                    {compliance.frameworks.filter(f => f.rules.length > 0).map(f => (
                       <div key={f.name} className="mt-3" style={{ breakInside: 'avoid' }}>
                         <p className="text-[13px] font-semibold text-slate-800">{f.name}</p>
                         <ul className="mt-1 flex flex-col gap-1">

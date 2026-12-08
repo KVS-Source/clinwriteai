@@ -81,6 +81,7 @@
 
   "page": {
     "tbds_panel": {
+      "no_description": "説明のない [TBD]：前後の文を確認してください",
       "replace_with": "置換後の値",
       "value_placeholder": "値を入力",
       "scope_section": "このセクション",

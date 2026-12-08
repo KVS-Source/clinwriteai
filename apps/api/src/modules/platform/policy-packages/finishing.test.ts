@@ -2,7 +2,7 @@
 // consistency are resolved or checked by code after drafting, never left to the AI.
 
 import { describe, expect, it } from 'vitest'
-import { findReference, finishDocument, markerInstructions, type FinishInput } from '../../../../../worker/src/jobs/finishing.js'
+import { findReference, finishDocument, markerInstructions, unmatchedReason, type FinishInput } from '../../../../../worker/src/jobs/finishing.js'
 import type { IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
 
 const IB: IndexedSource = {
@@ -103,6 +103,24 @@ describe('references', () => {
     expect(findReference([IB], 'source', 9, null)).toBeNull()
     // "source" without a sourceNo is not resolvable
     expect(findReference([IB], 'source', null, null)).toBeNull()
+  })
+
+  it('a direct citation that matches nothing says what its number pointed at', () => {
+    const r = finishDocument(base([
+      S('s2_1', '2.1', 'Background', '<p>A [REF: source | 2]. B [REF: source | 9]. C [REF: source]. D [REF: Brown 2020 | 1 | 2].</p>'),
+      REFS,
+    ]))
+    expect(r.html.get('s2_1')).toBe('<p>A [TBD: reference for “source” — source 2 (Sample protocol) is an example, not evidence]. '
+      + 'B [TBD: reference for “source” — source 9 is not attached]. '
+      + 'C [TBD: reference for “source” — no source number given]. '
+      + 'D [TBD: reference for “Brown 2020” — not found in the evidence].</p>')
+    expect(r.flags.get('s2_1')).toEqual(['invented_citation'])
+    expect(r.report.references.notFound).toHaveLength(4)
+  })
+
+  it('an example title is escaped and cannot end the marker early', () => {
+    const odd: IndexedSource = { no: 3, id: 'u3', title: 'Sample [v2] <draft> & notes', example: true, pages: [] }
+    expect(unmatchedReason([odd], 'source', 3)).toBe('source 3 (Sample v2 &lt;draft&gt; &amp; notes) is an example, not evidence')
   })
 
   it('direct source citations populate the References section alongside literature citations', () => {

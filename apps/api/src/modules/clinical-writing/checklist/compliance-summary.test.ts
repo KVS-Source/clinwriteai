@@ -16,7 +16,7 @@ const item = (over: Record<string, unknown>) => ({
   waiverReason: null, sortOrder: 0, ...over,
 })
 
-async function build(items: Array<Record<string, unknown>> | null, opts: { type?: string; ichWaivers?: Array<Record<string, unknown>> } = {}) {
+async function build(items: Array<Record<string, unknown>> | null, opts: { type?: string; ichWaivers?: Array<Record<string, unknown>>; policyIch?: string[]; registry?: Array<Record<string, unknown>> } = {}) {
   const findInstance = vi.fn(async () => (items ? { templateVersion: 3, items } : null))
   const app = Fastify()
   app.decorate('prisma', {
@@ -26,9 +26,13 @@ async function build(items: Array<Record<string, unknown>> | null, opts: { type?
     ichSectionWaiver: { findMany: vi.fn(async () => opts.ichWaivers ?? []) },
     checklistInstance: { findUnique: findInstance, create: vi.fn() },
     user: { findMany: vi.fn(async () => [{ id: 'u-waiver', name: 'Dr Priya Nair' }]) },
-    regulatoryFramework: { findMany: vi.fn(async () => [
+    regulatoryFramework: { findMany: vi.fn(async () => opts.registry ?? [
       { name: 'ICH E3', version: '1995', jurisdiction: 'ICH', description: null, sourceUrl: 'https://ich.org/e3' },
     ]) },
+    documentTypePolicy: {
+      findUnique: vi.fn(async () => null),
+      findFirst:  vi.fn(async () => (opts.policyIch ? { ichFrameworkNames: opts.policyIch, ichFramework: null } : null)),
+    },
   } as never)
   app.decorate('audit', { append: vi.fn() } as never)
   app.decorateRequest('user', null)
@@ -94,5 +98,31 @@ describe('GET /documents/:id/compliance-summary', () => {
   it('404s for an unknown document', async () => {
     const { app } = await build([])
     expect((await app.inject({ method: 'GET', url: '/documents/NOPE/compliance-summary' })).statusCode).toBe(404)
+  })
+
+  it('matches a checklist label to the registry entry with a revision suffix, never an annex', async () => {
+    const { app } = await build([item({ text: 'Protocol synopsis complete', framework: 'ICH E6', status: 'pending' })], {
+      registry: [
+        { name: 'ICH E6(R3) Good Clinical Practice (GCP) Annex 2', version: 'Step 5', jurisdiction: 'ICH', description: null, sourceUrl: 'https://ich.org/e6-annex2' },
+        { name: 'ICH E6(R3)', version: 'Step 5', jurisdiction: 'ICH', description: null, sourceUrl: 'https://ich.org/e6r3' },
+      ],
+    })
+    const body = (await app.inject({ method: 'GET', url: `/documents/${DOC}/compliance-summary` })).json()
+    expect(body.frameworks).toHaveLength(1)
+    expect(body.frameworks[0]).toMatchObject({ name: 'ICH E6', version: 'Step 5', sourceUrl: 'https://ich.org/e6r3', inRegistry: true })
+  })
+
+  it("adds the ICH guidelines picked on the document type's policy, without repeating a checklist framework", async () => {
+    const { app } = await build([item({ text: 'Synopsis present', framework: 'ICH E3', status: 'complete' })], {
+      type: 'protocol',
+      policyIch: ['ICH M11 EWG', 'ICH E3'],
+      registry: [
+        { name: 'ICH E3', version: '1995', jurisdiction: 'ICH', description: null, sourceUrl: 'https://ich.org/e3' },
+        { name: 'ICH M11 EWG', version: 'Step 5', jurisdiction: 'ICH', description: null, sourceUrl: 'https://ich.org/m11' },
+      ],
+    })
+    const body = (await app.inject({ method: 'GET', url: `/documents/${DOC}/compliance-summary` })).json()
+    expect(body.frameworks.map((f: { name: string }) => f.name)).toEqual(['ICH E3', 'ICH M11 EWG'])
+    expect(body.frameworks[1]).toMatchObject({ version: 'Step 5', sourceUrl: 'https://ich.org/m11', inRegistry: true, rules: [] })
   })
 })

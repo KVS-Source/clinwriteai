@@ -13,6 +13,13 @@ import { blankPageIndexes } from './blank-pages.js'
 const MIN_PAGE_CHARS = 20
 /** The most pages without text the model takes at once (Claude's PDF limit). */
 export const MAX_SCANNED_PAGES = 600
+/** Total readable chars below which the file is almost certainly a cover sheet,
+ *  a near-empty template, or an image PDF whose OCR layer is garbage. Set at
+ *  ~400 words so a real 1-page memo clears it. Below this, AI drafting will
+ *  insert [TBD: …] everywhere the file was supposed to supply content — the
+ *  Dec 7 demo Protocol hit 612 TBDs because 5 of its 16 sources were under
+ *  1 KB of extracted text. Amber warning, not a block. */
+export const LOW_TEXT_WARN_CHARS = 2_000
 
 export type SourceKind = 'pdf' | 'word' | 'text' | 'other'
 
@@ -74,6 +81,9 @@ export async function inspectSource(buffer: Buffer, fileName: string, contentTyp
     }
     if (blank === pages.length) return { ...result, usable: false, problem: 'Every page of the PDF is blank.' }
     if (scanned === pages.length) return { ...result, usable: true, problem: 'Every page is a scan with no text. The AI reads it as images, so check its figures carefully.' }
+    // Low-text warning takes precedence over "some pages are scans" — the PM
+    // needs to know the file is almost empty before anything else.
+    if (chars < LOW_TEXT_WARN_CHARS) return { ...result, usable: true, problem: `Only ${chars.toLocaleString()} characters of readable text — likely a cover sheet or near-empty file. AI drafting will treat most content as missing (large [TBD: …] blocks).` }
     if (scanned > 0) return { ...result, usable: true, problem: `${scanned} of ${pages.length} pages have no text (scans or figures). The AI reads them as images.` }
     return { ...result, usable: true, problem: null }
   }
@@ -91,6 +101,7 @@ export async function inspectSource(buffer: Buffer, fileName: string, contentTyp
       return { ...base, usable: false, problem: 'The file could not be opened. It may be damaged or password-protected.' }
     }
     if (text.length < MIN_PAGE_CHARS) return { ...base, chars: text.length, usable: false, problem: 'The file has no readable text.' }
+    if (text.length < LOW_TEXT_WARN_CHARS) return { ...base, chars: text.length, usable: true, problem: `Only ${text.length.toLocaleString()} characters of readable text — likely a cover sheet or near-empty file. AI drafting will treat most content as missing (large [TBD: …] blocks).` }
     return { ...base, chars: text.length, usable: true, problem: null }
   }
 

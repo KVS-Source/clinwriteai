@@ -33,7 +33,7 @@ interface ManifestEntry { key: string; category: string; fileName: string; title
 
 // Blob root mirrors the standalone deploy layout — same env var the blob
 // reader reads at runtime so paths stay in sync.
-const BLOB_ROOT = process.env.BLOB_LOCAL_ROOT ?? '/opt/platform/data/blob-storage'
+const BLOB_ROOT = process.env.BLOB_LOCAL_ROOT_DIR ?? process.env.BLOB_LOCAL_ROOT ?? '/opt/platform/data/blob'
 
 function blobKey(bucket: string, scope: string, ext: string): string {
   const id = randomUUID().replace(/-/g, '').slice(0, 24)

@@ -371,6 +371,9 @@ model PlatformSettings {
   // non-secret fields. OIDC client secret lives on ExternalApiCredential
   // (apiId='sso-oidc').
   sso          Json     @default("{}")
+  // AI execution mode (migration 130, 2026-12-08). Shape:
+  //   { batchAvailable: boolean }  // when true, PMs see a per-doc "use batch mode" checkbox
+  aiExecution  Json     @default("{\"batchAvailable\": true}")
   updatedBy    String?
   updatedAt    DateTime @default(now()) @updatedAt
 

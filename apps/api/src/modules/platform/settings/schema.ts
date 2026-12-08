@@ -62,10 +62,18 @@ export const ssoSchema = z.object({
   saml:          samlSchema.optional().nullable(),
 }).strict()
 
+/** AI execution mode (migration 130, 2026-12-08) — install-wide runtime
+ *  options the PM sees in the New Document / content wizards. Today, just
+ *  the batch API availability switch. */
+export const aiExecutionSchema = z.object({
+  batchAvailable: z.boolean().optional(),
+}).strict()
+
 export type Branding     = z.infer<typeof brandingSchema>
 export type Localisation = z.infer<typeof localisationSchema>
 export type Voice        = z.infer<typeof voiceSchema>
 export type Sso          = z.infer<typeof ssoSchema>
+export type AiExecution  = z.infer<typeof aiExecutionSchema>
 
 /** Composite view returned by GET /platform-settings. */
 export const platformSettingsSchema = z.object({
@@ -73,6 +81,7 @@ export const platformSettingsSchema = z.object({
   localisation: localisationSchema,
   voice:        voiceSchema,
   sso:          ssoSchema,
+  aiExecution:  aiExecutionSchema,
   updatedBy:    z.string().nullable(),
   updatedAt:    z.string(),
 }).strict()
@@ -84,3 +93,4 @@ export const updateBrandingSchema     = brandingSchema
 export const updateLocalisationSchema = localisationSchema
 export const updateVoiceSchema        = voiceSchema
 export const updateSsoSchema          = ssoSchema
+export const updateAiExecutionSchema  = aiExecutionSchema

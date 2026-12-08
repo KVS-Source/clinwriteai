@@ -69,6 +69,13 @@ model Document {
   aiConfidenceOverall    Int?      @map("ai_confidence_overall")
   aiLastPassAt           DateTime? @map("ai_last_pass_at")
   aiLastPassNumber       Int?      @map("ai_last_pass_number")
+  // Batch-mode opt-in (migration 130, 2026-12-08). PM-chosen per document at
+  // create time; the validation worker consults it + PlatformSettings
+  // .aiExecution.batchAvailable to decide between the sync
+  // `clinical.ai_validation_pass` queue and the batch
+  // `clinical.ai_validation_pass_batch` queue (~50% cheaper via Anthropic's
+  // Message Batches API, delivered within 24h).
+  useBatchValidation     Boolean   @default(false) @map("useBatchValidation")
 
   // ---- DocumentTypePolicy snapshot (migration 65, 2026-11-10) ----
   // Which DocumentTypePolicy version was active when this document was

@@ -588,6 +588,8 @@ export const platformApi = {
     api.patch<PlatformSettingsView>(`/platform-settings/voice`, body),
   updateSsoSettings: (body: Partial<SsoSettings>) =>
     api.patch<PlatformSettingsView>(`/platform-settings/sso`, body),
+  updateAiExecution: (body: Partial<AiExecutionSettings>) =>
+    api.patch<PlatformSettingsView>(`/platform-settings/ai-execution`, body),
 
   // SectionTemplate methods retired in migration 94 — per-section
   // formatRules live inside DocumentTemplate.sections[] now; use the
@@ -1445,11 +1447,19 @@ export interface SsoSettings {
   saml?:         SsoSamlSettings | null
 }
 
+/** AI execution mode (migration 130, 2026-12-08) — install-wide runtime
+ *  options the PM sees in the New Document / content wizards. Today, just
+ *  the batch API availability switch. */
+export interface AiExecutionSettings {
+  batchAvailable?: boolean
+}
+
 export interface PlatformSettingsView {
   branding:     BrandingSettings
   localisation: LocalisationSettings
   voice:        VoiceSettings
   sso:          SsoSettings
+  aiExecution:  AiExecutionSettings
   updatedBy:    string | null
   updatedAt:    string
 }

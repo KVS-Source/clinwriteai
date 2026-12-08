@@ -53,16 +53,14 @@ import { swapExamplesForDistillations } from './source-distillation/render.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 
-// Cost-optimisation Commit F: when FEATURE_BATCH_VALIDATION is on, the
-// drafter chains to the batch-API validator queue (~50% off the LLM call)
-// instead of the sync validator. Read live so tests can flip the env var
-// after import; defaults off so existing deployments keep the sync path.
-function batchValidationEnabled(): boolean {
-  const v = (process.env.FEATURE_BATCH_VALIDATION ?? '').trim().toLowerCase()
-  return v === '1' || v === 'true' || v === 'yes' || v === 'on'
-}
-const validationQueueName = (): 'clinical.ai_validation_pass_batch' | 'clinical.ai_validation_pass' =>
-  batchValidationEnabled() ? 'clinical.ai_validation_pass_batch' : 'clinical.ai_validation_pass'
+// Cost-optimisation Commit F: batch-API validator queue (~50% off the LLM
+// call). Original design (2026-12-03) read install-wide FEATURE_BATCH_VALIDATION
+// env flag. Migration 130 (2026-12-08) replaced that with two-tier control:
+// per-document opt-in (documents.useBatchValidation) + admin-level availability
+// (platform_settings.aiExecution.batchAvailable). Env flag retained as an
+// install-wide override so operators can force batch mode without flipping
+// every document. See validation-queue.ts.
+import { resolveValidationQueue } from './validation-queue.js'
 
 /** Feature flag — read from process.env on every draft so a tenant can flip
  *  it on without a worker restart (the Env schema caches at first load). */
@@ -522,10 +520,12 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   const chainNextPass = async () => {
     const iteration = job.data.nextIteration
     if (!targetSectionIds?.length || !iteration) return
-    const state = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
+    const docRow = await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true, useBatchValidation: true } }).catch(() => null)
+    const state = docRow?.aiDraftState
     if (state === 'cancelled' || state === 'paused' || state === 'failed') return
+    const queueName = await resolveValidationQueue(prisma, { useBatchValidation: docRow?.useBatchValidation ?? null })
     try {
-      await enqueue(validationQueueName(), {
+      await enqueue(queueName, {
         documentId,
         versionId,
         projectId:       job.data.projectId,
@@ -1443,8 +1443,11 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     }).catch((err: unknown) => {
       log.warn({ err, documentId }, 'ai_initial_draft: could not set aiDraftState=validating')
     })
+    const initialQueueName = await resolveValidationQueue(prisma, {
+      useBatchValidation: (await prisma.document.findUnique({ where: { id: documentId }, select: { useBatchValidation: true } }).catch(() => null))?.useBatchValidation ?? null,
+    })
     try {
-      await enqueue(validationQueueName(), {
+      await enqueue(initialQueueName, {
         documentId,
         versionId,
         projectId:       job.data.projectId,

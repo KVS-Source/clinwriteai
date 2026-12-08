@@ -47,14 +47,21 @@ async function pdf(pages: Array<string>): Promise<Buffer> {
   return Buffer.from(await doc.save())
 }
 
+/** 20 pages × ~150 chars each (rendered as a single line to stay on-page) —
+ *  totals ~3 KB extracted, clearing the 2 000-char LOW_TEXT_WARN_CHARS threshold.
+ *  Using many pages rather than a single long line because the test's pdf()
+ *  helper draws one line per page and the rest overflows off the page. */
+const DENSE_PAGES = Array.from({ length: 20 }, (_, i) =>
+  `Section ${i + 1}: Protocol MP-301 is a randomised double-blind placebo-controlled study of Moonazumab in asthma.`)
+
 describe('inspectSource: can the AI read the file', () => {
   it('a text PDF is fine; scanned pages are counted and said', async () => {
-    const ok = await inspectSource(await pdf(['A page of protocol text that is long enough.']), 'p.pdf', 'application/pdf')
-    expect(ok).toMatchObject({ kind: 'pdf', pages: 1, scannedPages: 0, usable: true, problem: null })
+    const ok = await inspectSource(await pdf(DENSE_PAGES), 'p.pdf', 'application/pdf')
+    expect(ok).toMatchObject({ kind: 'pdf', pages: DENSE_PAGES.length, scannedPages: 0, usable: true, problem: null })
     expect(ok.sha256).toMatch(/^[0-9a-f]{64}$/)
-    const mixed = await inspectSource(await pdf(['A page of protocol text that is long enough.', '']), 'p.pdf', 'application/pdf')
-    expect(mixed).toMatchObject({ pages: 2, scannedPages: 1, usable: true })
-    expect(mixed.problem).toMatch(/1 of 2 pages have no text/)
+    const mixed = await inspectSource(await pdf([...DENSE_PAGES, '']), 'p.pdf', 'application/pdf')
+    expect(mixed).toMatchObject({ pages: DENSE_PAGES.length + 1, scannedPages: 1, usable: true })
+    expect(mixed.problem).toMatch(/1 of \d+ pages have no text/)
   })
   it('a damaged PDF, an empty text file and an unsupported type cannot be used, and say why', async () => {
     expect(await inspectSource(Buffer.from('not a pdf'), 'p.pdf', 'application/pdf')).toMatchObject({ usable: false, problem: expect.stringMatching(/could not be opened/) })
@@ -63,10 +70,22 @@ describe('inspectSource: can the AI read the file', () => {
     expect(await inspectSource(Buffer.from('x'), 'old.doc', 'application/msword')).toMatchObject({ usable: false, problem: expect.stringMatching(/\.doc/) })
   })
   it('a plain-text file with content is fine; the worker sorts files the same way', async () => {
-    expect(await inspectSource(Buffer.from('Study synopsis: a randomised trial of drug X.'), 'syn.txt', 'text/plain')).toMatchObject({ kind: 'text', usable: true })
+    expect(await inspectSource(Buffer.from(DENSE_PAGES.join('\n')), 'syn.txt', 'text/plain')).toMatchObject({ kind: 'text', usable: true, problem: null })
     for (const [name, type, kind] of [['a.pdf', 'application/pdf', 'pdf'], ['a.docx', '', 'word'], ['a.csv', 'text/csv', 'text'], ['a.xlsx', '', 'other']] as const) {
       expect(sourceKind(name, type)).toBe(kind)
     }
+  })
+  it('a usable file with less than ~400 words of readable text gets an amber "near-empty" warning (2026-12-08)', async () => {
+    // A 1-page PDF whose text layer is "Cover page." — a real demo pattern seen on
+    // IB + CSR + SAP + regulatory uploads that averaged under 1 KB of extracted text.
+    const sparse = await inspectSource(await pdf(['Cover page. Investigator Brochure.']), 'ib.pdf', 'application/pdf')
+    expect(sparse).toMatchObject({ usable: true })
+    expect(sparse.problem).toMatch(/characters of readable text/)
+    expect(sparse.problem).toMatch(/\[TBD/)
+    // A short plain-text file hits the same warning.
+    const shortTxt = await inspectSource(Buffer.from('Notes: see attached protocol v3.'), 'notes.txt', 'text/plain')
+    expect(shortTxt).toMatchObject({ kind: 'text', usable: true })
+    expect(shortTxt.problem).toMatch(/characters of readable text/)
   })
 })
 

@@ -437,6 +437,16 @@ export interface CreateDocumentBody {
    * Only applied when `aiDraft` is true. Omitted / empty = no directive.
    */
   aiInstructions?: string
+  /**
+   * Opt-in to the Anthropic Message Batches API for the validation pass
+   * (~50% off the critique call, delivered within 24h). Added 2026-12-08
+   * alongside migration 130. When true + the IT admin has left
+   * platform_settings.aiExecution.batchAvailable=true, the worker routes
+   * the validation iterations to clinical.ai_validation_pass_batch. When
+   * either is false, falls back to the sync queue. Default false — PMs
+   * pick batch mode per document.
+   */
+  useBatchValidation?: boolean
 }
 
 export interface UpdateSectionBody {

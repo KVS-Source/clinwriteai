@@ -130,6 +130,11 @@ const createSchema = z.object({
   aiInstructions: z.string().max(2000).optional(),
   // AI drafting cost limit, in the install's currency (ai-cost.ts). Only taken when the policy's cost estimate is on.
   aiCostLimit: z.object({ amount: z.number().positive().max(1_000_000_000) }).optional(),
+  // Batch-mode opt-in (migration 130, 2026-12-08). When true + the admin has
+  // left platform_settings.aiExecution.batchAvailable=true, the validation
+  // worker routes to the Anthropic Message Batches API (~50% off, up to 24h).
+  // Defaults false — PM has to pick batch mode in the New Document wizard.
+  useBatchValidation: z.boolean().optional(),
 })
 
 // "```html\n…\n```" → "…"
@@ -652,6 +657,18 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
       bestPracticeRecordId:        bpPin?.id      ?? undefined,
       bestPracticeVersionAtCreate: bpPin?.version ?? undefined,
     })
+
+    // Persist the PM's per-document batch-mode choice (migration 130, 2026-12-08).
+    // The validation worker reads this + platform_settings.aiExecution.batchAvailable
+    // to decide between the sync and the batch validation queue.
+    if (parsed.data.useBatchValidation) {
+      await app.prisma.document.update({
+        where: { id: document.id },
+        data:  { useBatchValidation: true },
+      }).catch((err: unknown) => {
+        app.log.warn({ err, documentId: document.id }, 'useBatchValidation flag save failed — defaulting to sync queue')
+      })
+    }
 
     // The AI cost limit the PM set, kept in USD (what the provider bills) with the amount as entered.
     let aiCostLimit: AiCostLimit | null = null
@@ -2072,7 +2089,27 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     })
     try {
       if (point.kind === 'validation') {
-        await app.queue.enqueue('clinical.ai_validation_pass', { ...base, iteration: point.iteration },
+        // Batch-mode routing (migration 130, 2026-12-08): honour the PM's
+        // per-document opt-in + admin availability. Falls back to the sync
+        // queue when either is false. Each lookup is wrapped in a try/catch
+        // so a mock without `platformSettings` or a stub prisma doesn't crash
+        // the resume path — the batch opt-in just becomes false.
+        const envForce = (process.env.FEATURE_BATCH_VALIDATION ?? '').trim().toLowerCase()
+        const envOn    = envForce === '1' || envForce === 'true' || envForce === 'yes' || envForce === 'on'
+        let useBatch = false
+        if (!envOn) {
+          try {
+            const doc = await app.prisma.document.findUnique({ where: { id: documentId }, select: { useBatchValidation: true } })
+            if (doc?.useBatchValidation) {
+              const settings = await app.prisma.platformSettings?.findUnique?.({ where: { id: 'default' }, select: { aiExecution: true } }).catch(() => null)
+              const adminAllows = ((settings?.aiExecution as { batchAvailable?: boolean } | null)?.batchAvailable) !== false
+              if (adminAllows) useBatch = true
+            }
+          } catch { useBatch = false }
+        }
+        const queueName: 'clinical.ai_validation_pass' | 'clinical.ai_validation_pass_batch' =
+          envOn || useBatch ? 'clinical.ai_validation_pass_batch' : 'clinical.ai_validation_pass'
+        await app.queue.enqueue(queueName, { ...base, iteration: point.iteration },
           { jobId: `ai-validation-${documentId}-${run}-${point.iteration}` })
       } else if (point.kind === 'redraft') {
         await app.queue.enqueue('clinical.ai_initial_draft', { ...base, targetSectionIds: point.targetSectionIds, nextIteration: point.nextIteration },

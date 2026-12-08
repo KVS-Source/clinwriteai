@@ -19,6 +19,19 @@ sudo -u platform git checkout -q origin/main
 HEAD_SHA=$(sudo -u platform git rev-parse --short HEAD)
 log "At commit ${HEAD_SHA}"
 
+# ---------- Skip when nothing changed (2026-12-08) ----------
+# The scheduled platform-deploy.timer fires every 15 min Mon-Fri 09:00-19:00
+# IST. On Dec 7 the 11:45 tick arrived while a Protocol draft was in its 3rd
+# validation iteration — the restart interrupted the SSE channel the UI was
+# subscribed to and looked like a crash (the job itself finished clean inside
+# BullMQ's grace window). Skip the entire rebuild + restart path when the
+# repo already matches origin/main — a timer tick with no commits is a no-op.
+# FORCE_DEPLOY=1 overrides (manual re-run after an env-only change).
+if [[ "${PREV_SHA}" == "${HEAD_SHA}" ]] && [[ "${FORCE_DEPLOY:-0}" != "1" ]]; then
+  log "No new commits (still at ${HEAD_SHA}) — skipping rebuild + restart. Set FORCE_DEPLOY=1 to override."
+  exit 0
+fi
+
 # Self re-exec guard. bash reads scripts as it executes them; if
 # deploy.sh itself changed between PREV_SHA and HEAD_SHA, the running
 # bash is still executing the pre-pull version — any new logic added to

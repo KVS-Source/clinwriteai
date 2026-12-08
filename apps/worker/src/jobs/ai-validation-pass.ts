@@ -120,10 +120,13 @@ const CONFIDENCE_TARGET = 85
 const MIN_ITERATIONS = 3
 const MAX_ITERATIONS = 5
 
-function shouldStopLoop(a: { iteration: number; confidenceOverall: number; failingCount: number }): boolean {
+// Stops at the cap, when nothing is flagged, or — after the minimum passes — once the overall score is on
+// target AND no single section is still below it. A high average alone doesn't stop the loop: a few weak
+// sections can hide behind it (QA saw 96% overall stop at pass 3 with 8 sections under 85%).
+export function shouldStopLoop(a: { iteration: number; confidenceOverall: number; failingCount: number; belowTargetCount: number }): boolean {
   if (a.iteration >= MAX_ITERATIONS) return true
   if (a.failingCount === 0) return true
-  if (a.iteration >= MIN_ITERATIONS && a.confidenceOverall >= CONFIDENCE_TARGET) return true
+  if (a.iteration >= MIN_ITERATIONS && a.confidenceOverall >= CONFIDENCE_TARGET && a.belowTargetCount === 0) return true
   return false
 }
 
@@ -367,7 +370,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   })
 
   const confidenceOverall = overallConfidence(perSectionScores)
-  const stop = shouldStopLoop({ iteration, confidenceOverall, failingCount: failingIds.length })
+  const belowTargetCount = perSectionScores.filter(score => score < CONFIDENCE_TARGET).length
+  const stop = shouldStopLoop({ iteration, confidenceOverall, failingCount: failingIds.length, belowTargetCount })
 
   log.info({
     documentId,

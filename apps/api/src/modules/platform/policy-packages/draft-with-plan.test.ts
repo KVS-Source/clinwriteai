@@ -3,7 +3,7 @@
 // created before the plan in the template's order.
 
 import { readFileSync } from 'node:fs'
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleAiInitialDraft } from '../../../../../worker/src/jobs/ai-initial-draft.js'
 import { __resetRateCardCache } from '../../../../../worker/src/jobs/claude-tracked.js'
@@ -100,10 +100,16 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
   }
 }
 
+// FIGURE is a page with a drawn shape and no text (a figure or a scan); '' is a blank page.
+const FIGURE = '[figure]'
 async function pdf(pages: string[]): Promise<Buffer> {
   const doc = await PDFDocument.create()
   const font = await doc.embedFont(StandardFonts.Helvetica)
-  for (const text of pages) doc.addPage().drawText(text, { x: 20, y: 700, size: 9, font })
+  for (const text of pages) {
+    const page = doc.addPage()
+    if (text === FIGURE) page.drawRectangle({ x: 50, y: 50, width: 200, height: 100, color: rgb(0, 0, 0) })
+    else page.drawText(text, { x: 20, y: 700, size: 9, font })
+  }
   return Buffer.from(await doc.save())
 }
 const callFor = (n: string) => state.calls.find(c => c.prompt.includes(`Draft section ${n} `))!
@@ -218,10 +224,11 @@ describe('drafting with the Protocol build plan', () => {
     expect(callFor('3.1').prompt).toContain('- Trial phase: Phase 3')
   })
 
-  it('long sources: each section gets its matching pages, and scanned pages go to every section', async () => {
+  it('long sources: each section gets its matching pages, scanned pages go to every section, blank pages to none', async () => {
     state.pdf = await pdf([
       'Inclusion criteria: adults aged 18 to 75 years with moderate asthma.',
       'Hypotheses and sample size: 1200 participants give 90 percent power.',
+      FIGURE,
       '',
     ])
     const plan = { ...HEADING_ONLY, sourcePages: { allBelowPages: 0, budgetChars: 10_000 } }
@@ -230,6 +237,8 @@ describe('drafting with the Protocol build plan', () => {
     expect(callFor('5.1').titles).toEqual(['Synopsis (its pages 3, no text)', 'Synopsis (pages 1)'])
     expect(callFor('10.1').titles).toContain('Synopsis (pages 2)')
     expect(callFor('10.1').titles).not.toContain('Synopsis (pages 1)')
+    // Page 4 has nothing drawn on it: it isn't sent to any section.
+    expect(state.calls.flatMap(c => c.titles ?? []).some(t => /4/.test(t))).toBe(false)
   })
 
   it('with a cost limit the draft pauses before the AI call that would pass it, and says why', async () => {

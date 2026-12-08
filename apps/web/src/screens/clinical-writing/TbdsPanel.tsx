@@ -347,7 +347,7 @@ const TbdRow = memo(function TbdRow({ group, sections, documentId, canEdit, isEx
           {group.totalCount}
         </span>
         <span className="flex-1 break-words text-slate-700" style={{ fontWeight: isExpanded ? 600 : 500 }}>
-          {group.message}
+          {group.message || <span className="italic text-slate-500">{t('page.tbds_panel.no_description')}</span>}
         </span>
         <span
           aria-hidden="true"

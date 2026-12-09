@@ -100,32 +100,72 @@ export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = asy
     log.warn({ uploadId }, 'distill-source: upload not found — abort')
     return { status: 'failed', reason: 'upload_not_found' }
   }
-  // In 2b we still only accept kind='example' end-to-end because the Layer A
-  // numeric-strip is tuned for examples. 2c lands kind='evidence' with a
-  // separate Layer A path that preserves numbers. Any evidence job that
-  // arrives on this queue today skips with a clear reason.
   if (kind !== upload.sourceKind) {
     log.info({ uploadId, kind, sourceKind: upload.sourceKind }, 'distill-source: kind mismatch with upload.sourceKind — skip')
     return { status: 'skipped', reason: 'kind_mismatch', kind }
   }
-  if ((upload.contentType ?? '').toLowerCase() !== 'application/pdf') {
-    log.info({ uploadId, contentType: upload.contentType }, 'distill-source: not a PDF — skip')
-    return { status: 'skipped', reason: 'not_pdf', kind }
+
+  // File-type dispatch (Commit 2d, 2026-12-10): PDFs go through Claude's
+  // document block (Claude parses the PDF natively), DOCX + text go through
+  // a text block using the parsedContent.pages text populated by
+  // extract-upload-text. Anything else is unsupported for distillation.
+  const ct = (upload.contentType ?? '').toLowerCase()
+  const isPdf  = ct === 'application/pdf' || ct === 'application/x-pdf'
+  const isDocx = ct === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+              || ct === 'application/msword'
+              || ct.startsWith('text/')
+              || ct === 'application/json'
+              || ct === 'application/xml'
+  if (!isPdf && !isDocx) {
+    log.info({ uploadId, contentType: upload.contentType }, 'distill-source: unsupported content-type — skip')
+    return { status: 'skipped', reason: 'unsupported_content_type', kind }
   }
 
-  // Fetch blob + compute/persist content hash.
+  // Source payload for Claude. PDFs: raw blob bytes. DOCX/text: concatenated
+  // per-page text from parsedContent (Commit 1 lossless cache). For DOCX we
+  // never need the blob — the extract worker already handed us the structured
+  // text at upload time.
   const reader = createBlobReaderFromEnv()
-  let pdfBytes: Buffer
-  try {
-    const got = await reader.read('documents', upload.blobKey)
-    pdfBytes = got.bytes
-  } catch (err) {
-    log.warn({ err, uploadId }, 'distill-source: blob read failed')
-    return { status: 'failed', reason: 'blob_read_failed', kind }
-  }
-  const contentHash = upload.contentHash ?? sha256Hex(pdfBytes)
-  if (!upload.contentHash) {
-    await prisma.documentUpload.update({ where: { id: uploadId }, data: { contentHash } })
+  let pdfBytes: Buffer | null = null
+  let sourceText: string = ''
+  let contentHash: string
+
+  if (isPdf) {
+    try {
+      const got = await reader.read('documents', upload.blobKey)
+      pdfBytes = got.bytes
+    } catch (err) {
+      log.warn({ err, uploadId }, 'distill-source: blob read failed')
+      return { status: 'failed', reason: 'blob_read_failed', kind }
+    }
+    contentHash = upload.contentHash ?? sha256Hex(pdfBytes)
+    if (!upload.contentHash) {
+      await prisma.documentUpload.update({ where: { id: uploadId }, data: { contentHash } })
+    }
+  } else {
+    // DOCX / text path. Requires parsedContent (populated by extract-upload-text).
+    // If parsedContent is missing, bail — the drafter's preflight should have
+    // caught this, but belt+braces.
+    const pc = upload.parsedContent as unknown as { pages?: Array<{ text: string }>; parseError?: string | null } | null
+    if (!pc || !pc.pages || pc.pages.length === 0) {
+      log.warn({ uploadId, contentType: upload.contentType }, 'distill-source: DOCX/text upload has no parsedContent — re-parse upstream first')
+      return { status: 'failed', reason: 'parsed_content_missing', kind }
+    }
+    if (pc.parseError) {
+      log.warn({ uploadId, parseError: pc.parseError }, 'distill-source: DOCX/text parsedContent has parse error — cannot distill')
+      return { status: 'failed', reason: 'parsed_content_error', kind }
+    }
+    sourceText = pc.pages.map(p => p.text).join('\n\n').trim()
+    if (sourceText.length === 0) {
+      log.info({ uploadId }, 'distill-source: DOCX/text parsed to empty text — skip')
+      return { status: 'skipped', reason: 'empty_parsed_text', kind }
+    }
+    // Hash is already on the upload (extract-upload-text sets it); fall back
+    // to hashing the text if somehow missing.
+    contentHash = upload.contentHash ?? sha256Hex(Buffer.from(sourceText, 'utf8'))
+    if (!upload.contentHash) {
+      await prisma.documentUpload.update({ where: { id: uploadId }, data: { contentHash } })
+    }
   }
 
   // Hash+kind dedup — same file already distilled for this kind (approved or awaiting_review)?
@@ -178,17 +218,27 @@ export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = asy
   })
 
   // --- Call Claude for distillation ---
+  // PDF path: Claude parses the PDF natively via a document block; sampleText is
+  // empty because the full file is attached. DOCX/text path: we pass the parsed
+  // text inside the prompt itself (buildDistillationPrompt's sampleText is used
+  // as THE source, not just a hint) and no document block is sent.
   let distillationRaw: string
   try {
-    distillationRaw = await callClaudeWithPdf(apiKey, model, pdfBytes, buildDistillationPrompt({
+    const prompt = buildDistillationPrompt({
       fileName: upload.fileName,
       tocEntries: [],                                                           // Phase 2: deterministic TOC extraction
-      sampleText: '',                                                           // Claude reads the PDF directly
+      sampleText: isPdf ? '' : sourceText,
       kind,
-    }), 12_000, {
-      tracker, intent: 'distill_source',
-      entity: { type: 'example_distillation', id: distillationId },
     })
+    distillationRaw = isPdf
+      ? await callClaudeWithPdf(apiKey, model, pdfBytes!, prompt, 12_000, {
+          tracker, intent: 'distill_source',
+          entity: { type: 'example_distillation', id: distillationId },
+        })
+      : await callClaudeWithText(apiKey, model, prompt, 12_000, {
+          tracker, intent: 'distill_source',
+          entity: { type: 'example_distillation', id: distillationId },
+        })
   } catch (err) {
     log.warn({ err, uploadId, distillationId }, 'distill-source: Claude distillation call failed')
     await markRejected(prisma, { id: distillationId, reason: 'distillation_call_failed' })
@@ -223,7 +273,7 @@ export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = asy
   let layerBReport: VerifierReport | null = null
   if (claims.length > 0) {
     try {
-      layerBReport = await runLayerB({ apiKey, model, pdfBytes, distilled: layerA.value, claims, tracker, distillationId })
+      layerBReport = await runLayerB({ apiKey, model, pdfBytes, sourceText, distilled: layerA.value, claims, tracker, distillationId })
     } catch (err) {
       // Non-fatal — route to hold-for-review with Layer B skipped recorded.
       log.warn({ err, uploadId, distillationId }, 'distill-source: Layer B call failed (non-fatal, route to review)')
@@ -286,21 +336,29 @@ function decideNextStatus(
 }
 
 async function runLayerB(args: {
-  apiKey:    string
-  model:     string
-  pdfBytes:  Buffer
-  distilled: Parameters<typeof buildVerifierPrompt>[0]['distilled']
-  claims:    ReturnType<typeof flattenDistilledToClaims>
-  tracker:   ClaudeTracker
+  apiKey:     string
+  model:      string
+  /** PDF path: raw bytes for the document block. Null for DOCX/text sources. */
+  pdfBytes:   Buffer | null
+  /** DOCX/text path: the source text the verifier checks claims against. Empty
+   *  for PDFs (Claude reads the bytes directly). */
+  sourceText: string
+  distilled:  Parameters<typeof buildVerifierPrompt>[0]['distilled']
+  claims:     ReturnType<typeof flattenDistilledToClaims>
+  tracker:    ClaudeTracker
   distillationId: string
 }): Promise<VerifierReport> {
-  const raw = await callClaudeWithPdf(args.apiKey, args.model, args.pdfBytes, buildVerifierPrompt({
+  const prompt = buildVerifierPrompt({
     distilled:  args.distilled,
-    sourceText: '',           // Claude reads the PDF directly
-  }), 4_000, {
-    tracker: args.tracker, intent: 'distill_source_verifier',
-    entity: { type: 'example_distillation', id: args.distillationId },
+    sourceText: args.pdfBytes ? '' : args.sourceText,
   })
+  const trackOpts = {
+    tracker: args.tracker, intent: 'distill_source_verifier',
+    entity: { type: 'example_distillation' as EntityType, id: args.distillationId },
+  }
+  const raw = args.pdfBytes
+    ? await callClaudeWithPdf(args.apiKey, args.model, args.pdfBytes, prompt, 4_000, trackOpts)
+    : await callClaudeWithText(args.apiKey, args.model, prompt, 4_000, trackOpts)
   const parsed = parseVerifierResponse(raw, args.claims)
   if ('fail' in parsed) {
     throw new Error(`layer_b_parse_${parsed.fail}`)
@@ -312,6 +370,37 @@ interface TrackOpts {
   tracker: ClaudeTracker
   intent:  string
   entity:  { type: EntityType; id: string | null }
+}
+
+/** DOCX / text-source variant of callClaudeWithPdf. Sends the prompt as a
+ *  single text block — no document block. Used when the source is a DOCX or
+ *  text/* / JSON / XML file whose per-page text is in parsedContent.
+ *  Commit 2d, 2026-12-10. */
+async function callClaudeWithText(apiKey: string, model: string, promptText: string, maxTokens: number, track: TrackOpts): Promise<string> {
+  const { default: Anthropic } = await import('@anthropic-ai/sdk').catch(() => {
+    throw new Error('ANTHROPIC_API_KEY set but @anthropic-ai/sdk is not installed in apps/worker.')
+  })
+  const client = new Anthropic({ apiKey })
+  const callStart = Date.now()
+  const message = await client.messages.create({
+    model,
+    max_tokens: maxTokens,
+    system:     'You are a careful, precise assistant. Respond with ONLY the JSON requested — no prose, no code fence.',
+    messages: [{
+      role: 'user',
+      content: [{ type: 'text', text: promptText }],
+    }],
+  })
+  await track.tracker.record({
+    model, message, latencyMs: Date.now() - callStart,
+    entity: track.entity, intent: track.intent,
+  })
+  const text = message.content
+    .map(b => (b.type === 'text' ? (b as { type: 'text'; text: string }).text : ''))
+    .join('\n')
+    .trim()
+  if (!text) throw new Error('claude_empty_response')
+  return text
 }
 
 async function callClaudeWithPdf(apiKey: string, model: string, pdfBytes: Buffer, promptText: string, maxTokens: number, track: TrackOpts): Promise<string> {

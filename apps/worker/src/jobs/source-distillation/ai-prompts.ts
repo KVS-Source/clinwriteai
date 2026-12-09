@@ -143,11 +143,20 @@ export function buildDistillationPrompt(args: BuildDistillationPromptArgs): stri
     .map(e => `  ${e.number ?? ''} ${e.title}`.trim())
     .join('\n') || '(no TOC extracted from the source)'
   if (kind === 'evidence') {
+    // When sampleText is non-empty the caller is on the DOCX/text path — the
+    // text IS the source (no PDF attached). When empty, a PDF document block
+    // accompanies this prompt (Claude reads the file directly).
+    const sourceLabel = args.sampleText.length > 0
+      ? `Source text (authoritative — this is the complete text extracted from the source document):`
+      : `Source text sample (reference only — the full PDF is attached for the authoritative content):`
+    const sourceBody = args.sampleText.length > 0
+      ? (args.sampleText.length > 60_000 ? args.sampleText.slice(0, 60_000) + '\n\n[...truncated]' : args.sampleText)
+      : `[empty — read the attached PDF]`
     return `You are distilling an EVIDENCE source for a clinical-writing drafter. The drafter will cite the facts in this distillation directly in its output, so accuracy matters more than compression. Every claim you include must be present in the source document.
 
 CRITICAL rules — breaking any of these means the distillation is rejected:
   1. PRESERVE facts verbatim. Numbers, dates, trial IDs, drug names, doses, concentrations, patient counts, enrolment targets — all kept exactly as the source states them.
-  2. For each fact, include a page reference where possible (the number from the PDF page containing the claim).
+  2. For each fact, include a page reference where possible (the number from the source page containing the claim).
   3. Produce per-section summaries that tell the drafter what this source says about each topic, not what the writer should do stylistically.
   4. Table structures include column HEADERS and a brief caption; cells are not needed.
   5. Never invent a fact that is not in the source. If a section has no concrete facts, leave keyFacts empty.
@@ -157,9 +166,9 @@ Source document: ${args.fileName}
 Source TOC (use these section numbers + titles verbatim where present):
 ${tocLines}
 
-Source text sample (use this for reference — the full PDF is attached for the authoritative content):
+${sourceLabel}
 <<<
-${args.sampleText.slice(0, 40000)}
+${sourceBody}
 >>>
 
 Produce ONLY a JSON object, no fence, no prose, with this shape:
@@ -178,6 +187,12 @@ Produce ONLY a JSON object, no fence, no prose, with this shape:
 }`
   }
   // Example (default) — structural + style reference, strip all facts.
+  const exampleSourceLabel = args.sampleText.length > 0
+    ? `Source text (this is the complete text extracted from the source — do not quote any numeric data from it):`
+    : `Source text sample (do not quote any numeric data from this):`
+  const exampleSourceBody = args.sampleText.length > 0
+    ? (args.sampleText.length > 60_000 ? args.sampleText.slice(0, 60_000) + '\n\n[...truncated]' : args.sampleText)
+    : `[empty — read the attached PDF]`
   return `You are distilling an example clinical-writing document into a STRUCTURAL + STYLE reference only. It will NEVER be shown as content in a new document; it is used only to teach a drafter what shape and voice to produce.
 
 CRITICAL rules — breaking any of these means the distillation is rejected:
@@ -191,9 +206,9 @@ Source document: ${args.fileName}
 Source TOC (use these section numbers + titles verbatim where present):
 ${tocLines}
 
-Source text sample (do not quote any numeric data from this):
+${exampleSourceLabel}
 <<<
-${args.sampleText.slice(0, 40000)}
+${exampleSourceBody}
 >>>
 
 Produce ONLY a JSON object, no fence, no prose, with this shape:
@@ -259,12 +274,14 @@ export function buildVerifierPrompt(args: BuildVerifierPromptArgs): string {
   // is a 1:1 list. Keeps the JSON parse boring + the drops precise.
   const claims = flattenDistilledToClaims(args.distilled)
   const numbered = claims.map((c, i) => `  ${i + 1}. [${c.path}] ${c.text}`).join('\n')
-  return `You are a verifier. For each CLAIM below, decide whether it is supported by the SOURCE TEXT. "Supported" means a careful reader would accept the claim as describing the source; you do NOT need literal quotes. "Not supported" means the claim is not visible in the source OR contradicts it.
+  // DOCX/text path (Commit 2d 2026-12-10): sourceText is the extracted text.
+  // PDF path: sourceText is empty + a document block accompanies the prompt.
+  const sourceSection = args.sourceText.length > 0
+    ? `SOURCE TEXT:\n<<<\n${args.sourceText.length > 60_000 ? args.sourceText.slice(0, 60_000) + '\n\n[...truncated]' : args.sourceText}\n>>>`
+    : `SOURCE: see the attached PDF document.`
+  return `You are a verifier. For each CLAIM below, decide whether it is supported by the SOURCE below. "Supported" means a careful reader would accept the claim as describing the source; you do NOT need literal quotes. "Not supported" means the claim is not visible in the source OR contradicts it.
 
-SOURCE TEXT:
-<<<
-${args.sourceText.slice(0, 40000)}
->>>
+${sourceSection}
 
 CLAIMS:
 ${numbered}

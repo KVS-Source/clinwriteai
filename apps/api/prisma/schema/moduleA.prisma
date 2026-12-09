@@ -614,6 +614,17 @@ model DocumentUpload {
   extractedText        String?
   extractedTextChars   Int?
 
+  // ---- Lossless parsed content (migration 134, 2026-12-10) ----
+  // Rich structured parse of the source file: per-page text + char counts +
+  // scanned-page markers, plus DOCX table HTML. Written once per unique file
+  // (hash-shared via contentHash) by extract-upload-text; consumed by the
+  // drafter instead of re-parsing the PDF/DOCX on every section call. The
+  // old extractedText/extractedTextChars columns above are kept for one
+  // release as the drafter's fallback path; they'll be dropped once the
+  // new consumer has fully rolled out. See migration 134 header for the
+  // JSONB shape (schemaVersion 1).
+  parsedContent        Json?     @map("parsed_content")
+
   // ---- MW content item pointer (migration 125, 2026-12-03) ----
   // Medical-Writing uploads moved into this table in the uploads
   // consolidation. Points at MedContentItem.id (soft FK — no @relation

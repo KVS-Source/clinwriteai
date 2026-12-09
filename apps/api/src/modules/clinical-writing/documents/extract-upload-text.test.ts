@@ -59,34 +59,48 @@ describe('extract-upload-text handler', () => {
     expect(res).toMatchObject({ status: 'failed', reason: 'upload_not_found' })
   })
 
-  it('skips when extractedText is already populated (even to empty string)', async () => {
+  it('skips when parsedContent is already populated', async () => {
+    const existingParsed = {
+      schemaVersion: 1, contentType: 'application/pdf', parsedAt: 'now', totalPages: 0,
+      pages: [], tablesHtml: null, parseError: null,
+    }
     const { prisma, updates } = fakePrisma({
-      upload: { id: 'u-1', extractedText: '', extractedTextChars: 0, contentType: 'application/pdf', blobKey: 'k', contentHash: 'h' },
+      upload: { id: 'u-1', parsedContent: existingParsed, extractedText: '', extractedTextChars: 0, contentType: 'application/pdf', blobKey: 'k', contentHash: 'h' },
     })
     const res = await handleExtractUploadText(
       { data: { uploadId: 'u-1' } } as never,
       { prisma: prisma as never, log: noopLog as never } as never,
     )
-    expect(res).toMatchObject({ status: 'skipped', reason: 'already_extracted', chars: 0 })
+    expect(res).toMatchObject({ status: 'skipped', reason: 'already_parsed' })
     expect(updates).toHaveLength(0)
   })
 
-  it('marks unsupported content-type with empty text so retries skip', async () => {
+  it('marks unsupported content-type with empty parsedContent so retries skip', async () => {
     const { prisma, updates } = fakePrisma({
-      upload: { id: 'u-2', extractedText: null, contentType: 'image/png', blobKey: 'k', contentHash: 'h' },
+      upload: { id: 'u-2', parsedContent: null, extractedText: null, contentType: 'image/png', blobKey: 'k', contentHash: 'h' },
     })
     const res = await handleExtractUploadText(
       { data: { uploadId: 'u-2' } } as never,
       { prisma: prisma as never, log: noopLog as never } as never,
     )
     expect(res).toMatchObject({ status: 'skipped', reason: 'unsupported_content_type' })
-    expect(updates).toEqual([{ where: { id: 'u-2' }, data: { extractedText: '', extractedTextChars: 0 } }])
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.where).toEqual({ id: 'u-2' })
+    expect(updates[0]!.data).toMatchObject({ extractedText: '', extractedTextChars: 0 })
+    const written = updates[0]!.data.parsedContent as { parseError: string; pages: unknown[] }
+    expect(written.parseError).toBe('unsupported_content_type')
+    expect(written.pages).toEqual([])
   })
 
-  it('reuses the text from another upload with the same contentHash', async () => {
+  it('reuses the parsedContent from another upload with the same contentHash', async () => {
+    const existingParsed = {
+      schemaVersion: 1, contentType: 'application/pdf', parsedAt: 'now', totalPages: 1,
+      pages: [{ pageNumber: 1, text: 'already-parsed text', charCount: 19, isScanned: false }],
+      tablesHtml: null, parseError: null,
+    }
     const { prisma, updates } = fakePrisma({
-      upload:   { id: 'u-3', extractedText: null, contentType: 'application/pdf', blobKey: 'k', contentHash: 'abc123' },
-      dupByHash: { id: 'u-prior', extractedText: 'already-parsed text', extractedTextChars: 19 },
+      upload:   { id: 'u-3', parsedContent: null, extractedText: null, contentType: 'application/pdf', blobKey: 'k', contentHash: 'abc123' },
+      dupByHash: { id: 'u-prior', parsedContent: existingParsed, extractedText: 'already-parsed text', extractedTextChars: 19 },
     })
     // Stub out the blob reader so extract-upload-text can read bytes if
     // it bypasses dedup (it shouldn't — this test asserts dedup wins).
@@ -97,10 +111,13 @@ describe('extract-upload-text handler', () => {
       { data: { uploadId: 'u-3' } } as never,
       { prisma: prisma as never, log: noopLog as never } as never,
     )
-    expect(res).toMatchObject({ status: 'ok', reusedFromId: 'u-prior', chars: 19 })
-    expect(updates).toEqual([{
-      where: { id: 'u-3' },
-      data:  { extractedText: 'already-parsed text', extractedTextChars: 19 },
-    }])
+    expect(res).toMatchObject({ status: 'ok', reusedFromId: 'u-prior', pages: 1, chars: 19 })
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.where).toEqual({ id: 'u-3' })
+    expect(updates[0]!.data).toMatchObject({
+      parsedContent:      existingParsed,
+      extractedText:      'already-parsed text',
+      extractedTextChars: 19,
+    })
   })
 })

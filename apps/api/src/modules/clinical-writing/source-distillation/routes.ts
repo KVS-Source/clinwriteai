@@ -152,19 +152,19 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
     const q = listQuerySchema.safeParse(request.query)
     if (!q.success) return reply.code(400).send({ error: 'validation', issues: q.error.issues })
 
-    const where: Prisma.ExampleDistillationWhereInput = {
+    const where: Prisma.SourceDistillationWhereInput = {
       ...(q.data.status      ? { status:            q.data.status } : {}),
       ...(q.data.reviewerId  ? { reviewedById:      q.data.reviewerId } : {}),
       ...(q.data.contentHash ? { sourceContentHash: q.data.contentHash } : {}),
     }
     const [rows, total] = await Promise.all([
-      app.prisma.exampleDistillation.findMany({
+      app.prisma.sourceDistillation.findMany({
         where,
         orderBy: [{ updatedAt: 'desc' }],
         take:    q.data.limit,
         skip:    q.data.offset,
       }),
-      app.prisma.exampleDistillation.count({ where }),
+      app.prisma.sourceDistillation.count({ where }),
     ])
     return {
       total,
@@ -177,7 +177,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
   // GET /:id — single row (including every layer report + the distilled JSON).
   app.get('/:id', { preHandler: readPreHandler }, async (request, reply) => {
     const { id } = request.params as { id: string }
-    const row = await app.prisma.exampleDistillation.findUnique({ where: { id } })
+    const row = await app.prisma.sourceDistillation.findUnique({ where: { id } })
     if (!row) return reply.code(404).send({ error: 'not_found' })
     return toApiShape(row as DistillationRow)
   })
@@ -188,7 +188,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
     const parsed = approveSchema.safeParse(request.body ?? {})
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
 
-    const existing = await app.prisma.exampleDistillation.findUnique({ where: { id } })
+    const existing = await app.prisma.sourceDistillation.findUnique({ where: { id } })
     if (!existing) return reply.code(404).send({ error: 'not_found' })
     if (existing.status !== 'awaiting_review') {
       return reply.code(409).send({
@@ -198,7 +198,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
       })
     }
 
-    const updated = await app.prisma.exampleDistillation.update({
+    const updated = await app.prisma.sourceDistillation.update({
       where: { id },
       data:  {
         status:       'approved',
@@ -225,7 +225,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
     const parsed = rejectSchema.safeParse(request.body ?? {})
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
 
-    const existing = await app.prisma.exampleDistillation.findUnique({ where: { id } })
+    const existing = await app.prisma.sourceDistillation.findUnique({ where: { id } })
     if (!existing) return reply.code(404).send({ error: 'not_found' })
     if (existing.status !== 'awaiting_review') {
       return reply.code(409).send({
@@ -235,7 +235,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
       })
     }
 
-    const updated = await app.prisma.exampleDistillation.update({
+    const updated = await app.prisma.sourceDistillation.update({
       where: { id },
       data:  {
         status:          'rejected',
@@ -262,7 +262,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
   // No-op if no upload carries this hash anymore (the source was deleted).
   app.post('/:id/re-distill', { preHandler: writePreHandler }, async (request, reply) => {
     const { id } = request.params as { id: string }
-    const existing = await app.prisma.exampleDistillation.findUnique({ where: { id } })
+    const existing = await app.prisma.sourceDistillation.findUnique({ where: { id } })
     if (!existing) return reply.code(404).send({ error: 'not_found' })
 
     const upload = await app.prisma.documentUpload.findFirst({
@@ -275,7 +275,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
 
     // Supersede the current row so the unique index lets the worker open a
     // fresh distilling row for the same hash.
-    await app.prisma.exampleDistillation.update({
+    await app.prisma.sourceDistillation.update({
       where: { id },
       data:  { status: 'superseded', supersededAt: new Date() },
     })
@@ -316,7 +316,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
     // Pull ALL distillations for these hashes so we can tell "no row at all"
     // (never distilled) from "row exists but is approved" (fine). Querying
     // broadly first + filtering in code keeps the two cases distinguishable.
-    const allRowsForHashes = await app.prisma.exampleDistillation.findMany({
+    const allRowsForHashes = await app.prisma.sourceDistillation.findMany({
       where:   { sourceContentHash: { in: hashes } },
       orderBy: [{ updatedAt: 'desc' }],
     })

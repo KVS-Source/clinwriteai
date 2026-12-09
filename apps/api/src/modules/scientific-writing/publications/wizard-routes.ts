@@ -116,7 +116,7 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
     for (const r of libraryRows) if (r.contentHash) hashes.add(r.contentHash)
     const distillations = hashes.size === 0
       ? []
-      : await app.prisma.exampleDistillation.findMany({
+      : await app.prisma.sourceDistillation.findMany({
           where:  { sourceContentHash: { in: Array.from(hashes) }, status: { in: ['approved', 'awaiting_review', 'distilling'] } },
           select: { id: true, sourceContentHash: true, originalFileName: true, originalPageCount: true, status: true, reviewedAt: true },
         })
@@ -180,7 +180,7 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
     const project = await app.prisma.project.findUnique({ where: { id: projectId }, select: { id: true } })
     if (!project) return reply.code(404).send({ error: 'project_not_found' })
 
-    const found = await app.prisma.exampleDistillation.findMany({
+    const found = await app.prisma.sourceDistillation.findMany({
       where:  { id: { in: parsed.data.distillationIds } },
       select: { id: true, status: true, originalFileName: true },
     })
@@ -284,7 +284,7 @@ export const publicationsWizardProjectRoutes: FastifyPluginAsync = async (app) =
     // Source-pages estimate from the chosen distillations.
     let sourcePages = 0
     if (parsed.data.distillationIds.length > 0) {
-      const rows = await app.prisma.exampleDistillation.findMany({
+      const rows = await app.prisma.sourceDistillation.findMany({
         where:  { id: { in: parsed.data.distillationIds } },
         select: { originalPageCount: true },
       })

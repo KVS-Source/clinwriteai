@@ -864,7 +864,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       sourcePdfs.filter(p => p.role === 'example' && p.contentHash).map(p => p.contentHash as string),
     ))
     if (exampleHashes.length > 0) {
-      const approved = await prisma.exampleDistillation.findMany({
+      const approved = await prisma.sourceDistillation.findMany({
         where:  { sourceContentHash: { in: exampleHashes }, status: 'approved' },
         select: { sourceContentHash: true, distilledJson: true },
       }).catch(() => [] as Array<{ sourceContentHash: string; distilledJson: unknown }>)

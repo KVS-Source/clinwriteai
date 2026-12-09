@@ -1201,23 +1201,33 @@ model RegulatoryAlert {
 // Partial UNIQUE INDEX in migration 114 enforces at most one "active"
 // (distilling / awaiting_review / approved) distillation per contentHash.
 // Historical superseded / rejected rows may share the hash.
-model ExampleDistillation {
+model SourceDistillation {
   id                   String    @id @default(cuid())
   sourceContentHash    String                                          // SHA-256 hex of original file bytes; dedup key
+  // 'evidence' | 'example' (migration 135, 2026-12-10). Evidence distillations
+  // preserve numbers verbatim; example distillations strip them. Partial-unique
+  // index below enforces at most one active row per (hash, kind) so both
+  // flavours of the same file can coexist for different downstream uses.
+  kind                 String    @default("example")
   originalFileName     String                                          // file name at first ingestion (for audit; may vary across re-uploads of the same content)
   originalPageCount    Int?                                            // from the source PDF parser; null if not a PDF
-  // status enum: 'distilling' | 'awaiting_review' | 'approved' | 'rejected' | 'superseded'
+  // status enum: 'distilling' | 'awaiting_review' | 'approved' | 'rejected' | 'superseded' | 'failed'
   status               String    @default("distilling")
   distilledJson        Json?                                           // the per-section compact record (null while status='distilling')
   classifierDecision   Json?                                           // AI classifier's evidence-vs-example cross-check {kind, confidence, reasoning}
-  layerAResults        Json?                                           // {schemaOk, tocAnchorOk, numericsStripped, warnings[]}
-  layerBResults        Json?                                           // {totalClaims, supported, unsupported[], confidenceScore}
+  layerAResults        Json?                                           // {schemaOk, tocAnchorOk, numericsStripped (example only), warnings[]}
+  layerBResults        Json?                                           // {totalClaims, supported, unsupported[], confidenceScore, supportRatio}
   layerCResults        Json?                                           // {runs, consensusFields, dissentingFields[]}  (null when Layer C off for the tenant)
   distilledWith        String?                                         // '<model>:<promptHash>' — stale check, future re-distill trigger
+  // Retry + failure tracking (migration 135). retryCount increments each time
+  // the Distillations UI (or drafter preflight) triggers a re-parse; failureReason
+  // is a short string the UI displays alongside a "Retry" button.
+  retryCount           Int       @default(0)
+  failureReason        String?
   // Self-reference for supersession chain (re-upload of the source → new row supersedes the old)
   supersededById       String?
-  supersededBy         ExampleDistillation?  @relation("ExampleDistillationSupersession", fields: [supersededById], references: [id], onDelete: SetNull)
-  supersededChildren   ExampleDistillation[] @relation("ExampleDistillationSupersession")
+  supersededBy         SourceDistillation?  @relation("SourceDistillationSupersession", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersededChildren   SourceDistillation[] @relation("SourceDistillationSupersession")
   supersededAt         DateTime?
   reviewedById         String?                                         // User.id of the Author who approved/rejected
   reviewedAt           DateTime?
@@ -1227,9 +1237,9 @@ model ExampleDistillation {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
-  @@map("example_distillations")
+  @@map("source_distillations")
   @@index([sourceContentHash, status])
   @@index([status])
   @@index([reviewedById])
-  // Partial UNIQUE (sourceContentHash) WHERE status IN ('distilling','awaiting_review','approved') — SQL-only, see migration.
+  // Partial UNIQUE (sourceContentHash, kind) WHERE status IN ('distilling','awaiting_review','approved') — SQL-only, see migration 135.
 }

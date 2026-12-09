@@ -36,7 +36,7 @@ export type DbClient = PrismaClient | Prisma.TransactionClient
  *  Active = status in LIVE_STATUSES; the partial unique index guarantees
  *  at most one. */
 export async function findActiveByHash(prisma: DbClient, sourceContentHash: string) {
-  return prisma.exampleDistillation.findFirst({
+  return prisma.sourceDistillation.findFirst({
     where: {
       sourceContentHash,
       status: { in: [...LIVE_STATUSES] },
@@ -47,7 +47,7 @@ export async function findActiveByHash(prisma: DbClient, sourceContentHash: stri
 /** Find the approved distillation for a given hash (or null). Drafter
  *  path — only approved distillations may feed into a draft. */
 export async function findApprovedByHash(prisma: DbClient, sourceContentHash: string) {
-  return prisma.exampleDistillation.findFirst({
+  return prisma.sourceDistillation.findFirst({
     where: { sourceContentHash, status: 'approved' },
   })
 }
@@ -68,7 +68,7 @@ export interface CreateDistillingArgs {
  *  picking the job up. Throws if an active distillation already exists for
  *  this hash — caller should have resolved that via findActiveByHash first. */
 export async function createDistillingRecord(prisma: DbClient, args: CreateDistillingArgs) {
-  return prisma.exampleDistillation.create({
+  return prisma.sourceDistillation.create({
     data: {
       sourceContentHash:  args.sourceContentHash,
       originalFileName:   args.originalFileName,
@@ -97,7 +97,7 @@ export interface CompleteDistillationArgs {
  *  run Layer A (and typically Layer B) and decided the target status based
  *  on their reports. Writes distilledJson + all layer reports in one UPDATE. */
 export async function completeDistillation(prisma: DbClient, args: CompleteDistillationArgs) {
-  return prisma.exampleDistillation.update({
+  return prisma.sourceDistillation.update({
     where: { id: args.id },
     data: {
       status:        args.nextStatus,
@@ -116,7 +116,7 @@ export async function markRejected(
   prisma: DbClient,
   args: { id: string; reason: string; reviewedById?: string | null },
 ) {
-  return prisma.exampleDistillation.update({
+  return prisma.sourceDistillation.update({
     where: { id: args.id },
     data: {
       status:          'rejected',
@@ -132,7 +132,7 @@ export async function markApproved(
   prisma: DbClient,
   args: { id: string; reviewedById: string; reviewerNote?: string | null },
 ) {
-  return prisma.exampleDistillation.update({
+  return prisma.sourceDistillation.update({
     where: { id: args.id },
     data: {
       status:       'approved',
@@ -149,7 +149,7 @@ export async function markApproved(
  *  at the old hash, but new uploads use the new hash. Keeps history for audit.
  *  Returns the number of rows touched. */
 export async function supersedeActive(prisma: DbClient, args: { sourceContentHash: string; supersededById: string }) {
-  const res = await prisma.exampleDistillation.updateMany({
+  const res = await prisma.sourceDistillation.updateMany({
     where: {
       sourceContentHash: args.sourceContentHash,
       status: { in: [...LIVE_STATUSES] },

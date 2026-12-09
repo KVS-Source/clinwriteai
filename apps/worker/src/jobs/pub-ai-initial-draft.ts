@@ -444,7 +444,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
 
   // Distilled sources (the primary path for new publications).
   if (pub.sourceDistillationIds.length > 0) {
-    const dists = await prisma.exampleDistillation.findMany({
+    const dists = await prisma.sourceDistillation.findMany({
       where:  { id: { in: pub.sourceDistillationIds }, status: 'approved' },
       select: { id: true, originalFileName: true, distilledJson: true },
     })

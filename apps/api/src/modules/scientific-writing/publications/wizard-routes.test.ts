@@ -38,7 +38,7 @@ describe('GET source-pool', () => {
       project: { findUnique: vi.fn(async () => null) },
       documentUpload:   { findMany: vi.fn() },
       librarySection:   { findMany: vi.fn() },
-      exampleDistillation: { findMany: vi.fn() },
+      sourceDistillation: { findMany: vi.fn() },
     }
     const app = await build(prisma); current = app
     const res = await app.inject({ method: 'GET', url: '/projects/p-404/publications/source-pool' })
@@ -60,7 +60,7 @@ describe('GET source-pool', () => {
           { id: 'l2', title: 'Master Gamma', contentHash: 'hC', approvedAt: new Date('2026-11-02T00:00:00Z') },
         ]),
       },
-      exampleDistillation: {
+      sourceDistillation: {
         findMany: vi.fn(async () => [
           { id: 'd-A', sourceContentHash: 'hA', originalFileName: 'csr-alpha.pdf', originalPageCount: 120, status: 'approved',         reviewedAt: new Date('2026-11-10T00:00:00Z') },
           { id: 'd-B', sourceContentHash: 'hB', originalFileName: 'protocol.pdf',   originalPageCount: 40,  status: 'awaiting_review', reviewedAt: null },
@@ -90,7 +90,7 @@ describe('POST source-check', () => {
   it('returns ok=true when every distillation id is approved', async () => {
     const prisma = {
       project: { findUnique: vi.fn(async () => ({ id: 'p1' })) },
-      exampleDistillation: {
+      sourceDistillation: {
         findMany: vi.fn(async () => [
           { id: 'd1', status: 'approved', originalFileName: 'a.pdf' },
           { id: 'd2', status: 'approved', originalFileName: 'b.pdf' },
@@ -109,7 +109,7 @@ describe('POST source-check', () => {
   it('surfaces pending, rejected, and missing as blocking', async () => {
     const prisma = {
       project: { findUnique: vi.fn(async () => ({ id: 'p1' })) },
-      exampleDistillation: {
+      sourceDistillation: {
         findMany: vi.fn(async () => [
           { id: 'd-pending',  status: 'awaiting_review', originalFileName: 'p.pdf' },
           { id: 'd-rejected', status: 'rejected',        originalFileName: 'r.pdf' },

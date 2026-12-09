@@ -20,7 +20,7 @@ function fakePrisma() {
     return (row[k] ?? null) === v
   })
   const prisma: Row = {
-    exampleDistillation: {
+    sourceDistillation: {
       findFirst: async ({ where }: Row) => distillations.find(r => matches(r, where)) ?? null,
       findUnique: async ({ where }: Row) => distillations.find(r => r.id === where.id) ?? null,
       findMany: async ({ where, orderBy, take, skip }: Row = {}) => {

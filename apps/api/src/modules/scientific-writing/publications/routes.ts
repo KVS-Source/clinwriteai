@@ -239,7 +239,7 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
     // close the window where an admin retires a distillation between the
     // wizard's preflight and the Submit.
     if (parsed.data.sourceDistillationIds.length > 0) {
-      const dists = await app.prisma.exampleDistillation.findMany({
+      const dists = await app.prisma.sourceDistillation.findMany({
         where:  { id: { in: parsed.data.sourceDistillationIds } },
         select: { id: true, status: true },
       })

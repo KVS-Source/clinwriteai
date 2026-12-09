@@ -63,7 +63,7 @@ model IdeationArtefact {
   // Phase M-E.2 — ownership + AI draft state + versioned content.
   ownerId                              String?  @map("owner_id")
   aiDraftState                         String   @default("idle") @map("ai_draft_state_e")   // idle | drafting | validating | complete | failed
-  aiInstructions                       String?  @map("ai_instructions_e")
+  smePrompt                            String?  @map("sme_prompt")
   currentVersionId                     String?  @unique @map("current_version_id")
 
   ideationProject        IdeationProject                 @relation(fields: [ideationProjectId], references: [id], onDelete: Cascade)
@@ -385,7 +385,7 @@ model IdeationTypePolicy {
   channelHint         String?                                        // 'kol' | 'hcp' | 'patient' | 'press' | null
   reviewTierFormula   String?
   // bestPracticeDigest dropped by migration 131 (2026-12-09).
-  smePrompt           String    @default("")
+  body                String    @default("")
   sectionRules        Json      @default("{}")
   // Author-input requirements (migration 101) — see /platform/policy-requirements.ts.
   requirements        Json      @default("{\"requireSources\": true, \"requireTemplate\": true, \"requirePurpose\": true}")
@@ -409,7 +409,7 @@ model IdeationAiPromptRecord {
   docType       String
   version       Int
   status        String    @default("draft")                          // 'draft' | 'approved' | 'retired'
-  smePrompt     String
+  body          String
   sectionRules  Json      @default("{}")
   supersededBy  String?
   effectiveDate DateTime?

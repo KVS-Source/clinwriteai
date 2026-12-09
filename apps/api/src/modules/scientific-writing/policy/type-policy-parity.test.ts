@@ -32,7 +32,7 @@ describe('PublicationTypePolicyService — migration 122 parity fields', () => {
     const svc = new PublicationTypePolicyService(client as never)
     await svc.create({
       docType:   'manuscript_original_research',
-      smePrompt: 'Author in NEJM house style.',
+      body: 'Author in NEJM house style.',
       guidelineKeys:       ['CONSORT', 'ICMJE_RECOMMENDATIONS'],
       buildPlan:           { sectionOrder: ['abstract', 'intro', 'methods'] },
       buildPlanSource:     { packageId: 'pkg-1', packageVersion: 1, sha256: 'abc', importedAt: '2026-12-04T00:00:00Z', importedBy: 'u-1' },
@@ -55,7 +55,7 @@ describe('PublicationTypePolicyService — migration 122 parity fields', () => {
   it('create applies safe defaults when the parity fields are omitted', async () => {
     const { client, creates } = fakePrisma(null)
     const svc = new PublicationTypePolicyService(client as never)
-    await svc.create({ docType: 'abstract', smePrompt: '…' }, 'u-1')
+    await svc.create({ docType: 'abstract', body: '…' }, 'u-1')
 
     expect(creates[0]!.data).toMatchObject({
       guidelineKeys:       [],
@@ -88,7 +88,7 @@ describe('PublicationTypePolicyService — migration 122 parity fields', () => {
       updatedBy:        'u-2',
     })
     // Not touched by this update:
-    expect(data).not.toHaveProperty('smePrompt')
+    expect(data).not.toHaveProperty('body')
     expect(data).not.toHaveProperty('costEstimateEnabled')
     expect(data).not.toHaveProperty('buildPlan')
   })
@@ -101,7 +101,7 @@ describe('PublicationTypePolicyService — version history + bump (migration 122
     const current = {
       id: 'p-1', docType: 'manuscript_original_research', version: 1, isCurrent: true,
       retiredAt: null,
-      smePrompt: 'old prompt',
+      body: 'old prompt',
       bestPracticeDigest: { principles: [] },
       sectionRules: {},
       templateId: null, checklistTemplateId: null, guidelineKey: null,
@@ -126,7 +126,7 @@ describe('PublicationTypePolicyService — version history + bump (migration 122
     }
     const svc = new PublicationTypePolicyService(client as never)
     await svc.bumpVersion('manuscript_original_research', {
-      smePrompt:    'new prompt',
+      body:    'new prompt',
       changeReason: 'Add ICMJE clause',
       // Caller overrides one parity field; the rest carry from `current`.
       guidelineKeys: ['CONSORT', 'ICMJE_RECOMMENDATIONS'],
@@ -137,7 +137,7 @@ describe('PublicationTypePolicyService — version history + bump (migration 122
       docType:   'manuscript_original_research',
       version:   2,
       isCurrent: true,
-      smePrompt: 'new prompt',
+      body: 'new prompt',
       // Overridden by the caller.
       guidelineKeys:       ['CONSORT', 'ICMJE_RECOMMENDATIONS'],
       // Carried forward from the current row.
@@ -155,7 +155,7 @@ describe('PublicationTypePolicyService — version history + bump (migration 122
   it('bumpVersion carries buildPlan + buildPlanSource forward unchanged', async () => {
     const current = {
       id: 'p-1', docType: 'manuscript', version: 3, isCurrent: true, retiredAt: null,
-      smePrompt: 'x', bestPracticeDigest: { principles: [] }, sectionRules: {},
+      body: 'x', bestPracticeDigest: { principles: [] }, sectionRules: {},
       templateId: null, checklistTemplateId: null, guidelineKey: null,
       guidelineKeys: [],
       requirements:  { requireSources: true, requireTemplate: true, requirePurpose: true },
@@ -175,7 +175,7 @@ describe('PublicationTypePolicyService — version history + bump (migration 122
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ publicationTypePolicy: model })),
     }
     const svc = new PublicationTypePolicyService(client as never)
-    await svc.bumpVersion('manuscript', { smePrompt: 'y', changeReason: 'tweak' }, 'u-1')
+    await svc.bumpVersion('manuscript', { body: 'y', changeReason: 'tweak' }, 'u-1')
     expect(creates[0]!.data).toMatchObject({
       version:         4,
       buildPlan:       { sectionOrder: ['a', 'b'] },
@@ -188,7 +188,7 @@ describe('PublicationTypePolicyService — version history + bump (migration 122
     const { client } = fakePrisma(null)
     const svc = new PublicationTypePolicyService(client as never)
     await expect(
-      svc.bumpVersion('manuscript', { smePrompt: 'x', changeReason: 'first' }, 'u-1'),
+      svc.bumpVersion('manuscript', { body: 'x', changeReason: 'first' }, 'u-1'),
     ).rejects.toThrow(/No current policy/)
   })
 

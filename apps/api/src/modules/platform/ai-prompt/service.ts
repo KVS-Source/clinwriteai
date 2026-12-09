@@ -5,7 +5,7 @@
 //   - Exactly one `status='approved'` row per (docType) at any time. On
 //     approve of a new row, the currently-approved row flips to
 //     'retired' + supersededBy = new row id (atomic in a transaction).
-//   - 'draft' rows can be edited in place (smePrompt + sectionRules).
+//   - 'draft' rows can be edited in place (body + sectionRules).
 //     'approved' and 'retired' rows are immutable (the approve flow
 //     effectively snapshots them).
 //   - version is per-docType, auto-incremented on create.
@@ -24,13 +24,13 @@ export type CrossCuttingRules   = Array<{ severity: 'must' | 'should' | 'nice'; 
 
 export interface CreateInput {
   docType:            string
-  smePrompt:          string
+  body:               string
   sectionRules?:      SectionRulesMap
   crossCuttingRules?: CrossCuttingRules
 }
 
 export interface UpdateDraftInput {
-  smePrompt?:          string
+  body?:               string
   sectionRules?:       SectionRulesMap
   crossCuttingRules?:  CrossCuttingRules
 }
@@ -51,7 +51,7 @@ export class AiPromptService {
         docType:           String(r.docType),
         version:           Number(r.version),
         status:            String(r.status),
-        smePrompt:         String(r.smePrompt),
+        body:              String(r.body),
         sectionRules:      r.sectionRules ?? {},
         crossCuttingRules: r.crossCuttingRules ?? [],
         supersededBy:      (r.supersededBy as string | null) ?? null,
@@ -154,7 +154,7 @@ export class AiPromptService {
         docType,
         version:           nextVersion,
         status:            'draft',
-        smePrompt:         input.smePrompt,
+        body:              input.body,
         sectionRules:      (input.sectionRules ?? {}) as unknown as Prisma.InputJsonValue,
         crossCuttingRules: (input.crossCuttingRules ?? []) as unknown as Prisma.InputJsonValue,
         createdBy:         actorId,
@@ -179,7 +179,7 @@ export class AiPromptService {
     const updated = await this.prisma.aiPromptRecord.update({
       where: { id },
       data:  {
-        ...(input.smePrompt          !== undefined && { smePrompt:          input.smePrompt }),
+        ...(input.body               !== undefined && { body:               input.body }),
         ...(input.sectionRules       !== undefined && { sectionRules:       input.sectionRules as unknown as Prisma.InputJsonValue }),
         ...(input.crossCuttingRules  !== undefined && { crossCuttingRules:  input.crossCuttingRules as unknown as Prisma.InputJsonValue }),
         updatedBy: actorId,

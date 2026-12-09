@@ -127,7 +127,7 @@ const createSchema = z.object({
   // of every AI call for this doc (initial draft, validation re-drafts,
   // future per-section regenerate). Capped at 2000 chars to bound the
   // token spend per section + keep audit entries readable.
-  aiInstructions: z.string().max(2000).optional(),
+  smePrompt: z.string().max(2000).optional(),
   // AI drafting cost limit, in the install's currency (ai-cost.ts). Only taken when the policy's cost estimate is on.
   aiCostLimit: z.object({ amount: z.number().positive().max(1_000_000_000) }).optional(),
   // Batch-mode opt-in (migration 130, 2026-12-08). When true + the admin has
@@ -625,7 +625,7 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
     // AiPromptRecord for this docType at creation so AI assembly reads a
     // stable row even after admins approve newer prompt versions. Null
     // when no approved row exists yet — the resolver falls back to the
-    // policy row's smePrompt in that case.
+    // policy row's body in that case.
     const promptPin = await app.prisma.aiPromptRecord.findFirst({
       where:   { docType: policyDocType, status: 'approved' },
       orderBy: { version: 'desc' },
@@ -642,7 +642,7 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
       createdBy: request.user!.id,
       templateId: effectiveTemplateId,
       targetCompletionDate: parsed.data.targetCompletionDate ? new Date(parsed.data.targetCompletionDate) : undefined,
-      aiInstructions: parsed.data.aiInstructions?.trim() || undefined,
+      smePrompt: parsed.data.smePrompt?.trim() || undefined,
       policyVersionAtCreate: policy?.version,
       aiPromptRecordId:       promptPin?.id      ?? undefined,
       aiPromptVersionAtCreate: promptPin?.version ?? undefined,
@@ -885,7 +885,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
   //   - the DocumentTypePolicy row that applies (pinned-at-create first,
   //     else current) with version + SME prompt + separated
   //     whole-doc / section-digest / section-rules principle lists
-  //   - the author's aiInstructions from the Document
+  //   - the author's smePrompt from the Document
   //   - the rendered system-prompt block exactly as the worker + the
   //     /ai-suggest route will inject it (character-identical, so an
   //     author sees what AI sees — no interpretation layer)
@@ -896,7 +896,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const doc = await app.prisma.document.findUnique({
       where: { id: documentId },
       select: {
-        id: true, type: true, templateId: true, aiInstructions: true, policyVersionAtCreate: true,
+        id: true, type: true, templateId: true, smePrompt: true, policyVersionAtCreate: true,
         aiPromptRecordId: true, deletedAt: true,
         currentVersion: {
           select: {
@@ -986,7 +986,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
             sectionRules,
           }
         : null,
-      aiInstructions:      doc.aiInstructions ?? null,
+      smePrompt:           doc.smePrompt ?? null,
       renderedPromptBlock,
     }
   })
@@ -2152,7 +2152,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         projectId: true, assigneeId: true, createdBy: true,
         templateId: true,
         currentVersionId: true,
-        aiDraftState: true, aiInstructions: true,
+        aiDraftState: true, smePrompt: true,
         aiConfidenceOverall: true, aiLastPassAt: true, aiLastPassNumber: true,
         policyVersionAtCreate: true,
         aiPromptRecordId: true,
@@ -2489,7 +2489,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         templateId:           doc.templateId,
         currentVersionId:     doc.currentVersionId,
         aiDraftState:         doc.aiDraftState,
-        aiInstructions:       doc.aiInstructions,
+        smePrompt:            doc.smePrompt,
         aiConfidenceOverall:  doc.aiConfidenceOverall,
         aiLastPassNumber:     doc.aiLastPassNumber,
         aiLastPassAt:         doc.aiLastPassAt?.toISOString() ?? null,
@@ -2524,7 +2524,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
           templateId:         typePolicyRow.templateId,
           checklistTemplateId: typePolicyRow.checklistTemplateId,
           guidelineKey:       (typePolicyRow as { guidelineKey?: string | null }).guidelineKey ?? null,
-          smePromptChars:     typePolicyRow.smePrompt.length,
+          smePromptChars:     typePolicyRow.body.length,
           sectionRuleGroupCount: Object.keys(sectionRules).length,
           effectiveDate:      typePolicyRow.effectiveDate.toISOString(),
           retiredAt:          typePolicyRow.retiredAt?.toISOString() ?? null,
@@ -2536,7 +2536,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         docType:            aiPromptRow.docType,
         version:            aiPromptRow.version,
         status:             aiPromptRow.status,
-        smePromptChars:     aiPromptRow.smePrompt.length,
+        smePromptChars:     aiPromptRow.body.length,
         sectionRuleGroupCount: Object.keys((aiPromptRow.sectionRules ?? {}) as Record<string, unknown>).length,
         approvedAt:         aiPromptRow.approvedAt?.toISOString() ?? null,
         effectiveDate:      aiPromptRow.effectiveDate?.toISOString() ?? null,

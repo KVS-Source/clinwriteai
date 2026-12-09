@@ -258,7 +258,7 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
     where: { id: contentItemId },
     select: {
       id: true, type: true, currentVersionId: true, archivedAt: true,
-      aiInstructions: true,
+      smePrompt: true,
       medContentTypePolicyVersionAtCreate:   true,
       medContentAiPromptRecordId:            true,
     },
@@ -367,7 +367,7 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
         docType,
         model:          resolvedModel,
         apiKey,
-        aiInstructions: item.aiInstructions?.trim() || null,
+        aiInstructions: item.smePrompt?.trim() || null,
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,
         sectionTemplateGuidance:     sec.templateGuidance     ?? null,

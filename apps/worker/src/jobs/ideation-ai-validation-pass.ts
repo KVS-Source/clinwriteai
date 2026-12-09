@@ -279,7 +279,7 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
   const doc = await prisma.ideationArtefact.findUnique({
     where:  { id: ideationArtefactId },
     select: {
-      docType: true, aiInstructions: true, ideationProjectId: true, sourceCurrencyStatus: true,
+      docType: true, smePrompt: true, ideationProjectId: true, sourceCurrencyStatus: true,
       ideationTypePolicyVersionAtCreate: true,
       ideationAiPromptRecordId:          true,
     },
@@ -346,7 +346,7 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
         channelHint: policy?.channelHint ?? null,
         sections:        rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
         sourcePdfs,
-        aiInstructions:  doc.aiInstructions?.trim() || null,
+        aiInstructions:  doc.smePrompt?.trim() || null,
         tracker, ideationArtefactId,
       })
       for (const flag of aiFlagged) {

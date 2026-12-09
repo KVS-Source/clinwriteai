@@ -149,7 +149,7 @@ export async function resolvePubPolicyForPublication(
     id:                 String(promptRow?.id        ?? policyRow?.id        ?? bpRow!.id),
     docType:            String(promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType),
     version:            Number(promptRow?.version   ?? policyRow?.version   ?? bpRow!.version),
-    smePrompt:          String(promptRow?.smePrompt ?? policyRow?.smePrompt ?? ''),
+    smePrompt:          String(promptRow?.body ?? policyRow?.body ?? ''),
     bestPracticeDigest: digestSource                                     ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as PubPolicySectionRules) ?? {},
     guidelineKey,

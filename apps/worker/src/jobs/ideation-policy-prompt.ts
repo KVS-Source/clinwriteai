@@ -96,7 +96,7 @@ export async function resolveIdeationPolicyForArtefact(
     id:                 String(promptRow?.id        ?? policyRow?.id        ?? bpRow!.id),
     docType:            String(promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType),
     version:            Number(promptRow?.version   ?? policyRow?.version   ?? bpRow!.version),
-    smePrompt:          String(promptRow?.smePrompt ?? policyRow?.smePrompt ?? ''),
+    smePrompt:          String(promptRow?.body ?? policyRow?.body ?? ''),
     bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as IdeaPolicyDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as IdeaPolicySectionRules) ?? {},
     channelHint:    policyRow?.channelHint ? String(policyRow.channelHint) : null,

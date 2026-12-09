@@ -255,7 +255,7 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
     where: { id: regulatoryDocumentId },
     select: {
       id: true, docType: true, currentVersionId: true, archivedAt: true,
-      projectId: true, aiInstructions: true,
+      projectId: true, smePrompt: true,
       regTypePolicyVersionAtCreate:   true,
       regAiPromptRecordId:            true,
     },
@@ -364,7 +364,7 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
         docType,
         model:          resolvedModel,
         apiKey,
-        aiInstructions: doc.aiInstructions?.trim() || null,
+        aiInstructions: doc.smePrompt?.trim() || null,
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,
         sectionTemplateGuidance:     sec.templateGuidance     ?? null,

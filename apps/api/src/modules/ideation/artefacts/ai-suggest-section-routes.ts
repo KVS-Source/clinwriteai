@@ -72,7 +72,7 @@ export const ideationArtefactAiSuggestSectionRoutes: FastifyPluginAsync = async 
       where: { id },
       select: {
         id: true, ideationProjectId: true, docType: true,
-        aiInstructions: true, currentVersionId: true,
+        smePrompt: true, currentVersionId: true,
         ideationTypePolicyVersionAtCreate: true,
         ideationAiPromptRecordId:          true,
       },
@@ -213,8 +213,8 @@ export const ideationArtefactAiSuggestSectionRoutes: FastifyPluginAsync = async 
         break
     }
 
-    const authorBlock = doc.aiInstructions?.trim()
-      ? [``, `Author's instructions (follow in addition to the rules above):`, doc.aiInstructions.trim(), ``].join('\n')
+    const authorBlock = doc.smePrompt?.trim()
+      ? [``, `Author's instructions (follow in addition to the rules above):`, doc.smePrompt.trim(), ``].join('\n')
       : ''
 
     const scaffold = [

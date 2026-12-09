@@ -61,7 +61,7 @@ export const medSlideAiSuggestRoutes: FastifyPluginAsync = async (app) => {
     const item = await app.prisma.medContentItem.findUnique({
       where:  { id: contentId },
       select: {
-        id: true, projectId: true, type: true, aiInstructions: true, currentVersionId: true,
+        id: true, projectId: true, type: true, smePrompt: true, currentVersionId: true,
         medContentTypePolicyVersionAtCreate:   true,
         medContentAiPromptRecordId:            true,
       },

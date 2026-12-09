@@ -433,14 +433,14 @@ export interface CreateDocumentBody {
    * structure, or house-style directives (e.g. "draft in Japanese",
    * "plain English, no jargon", "include tables where helpful").
    *
-   * Persisted on Document.aiInstructions (migration 58) and injected
-   * into the system prompt of every AI call for this document (initial
-   * draft, validation re-drafts, and the future per-section
+   * Persisted on Document.smePrompt (migration 132 renamed from aiInstructions)
+   * and injected into the system prompt of every AI call for this document
+   * (initial draft, validation re-drafts, and the future per-section
    * regenerate). Capped at 2000 chars server-side.
    *
    * Only applied when `aiDraft` is true. Omitted / empty = no directive.
    */
-  aiInstructions?: string
+  smePrompt?: string
   /**
    * Opt-in to the Anthropic Message Batches API for the validation pass
    * (~50% off the critique call, delivered within 24h). Added 2026-12-08

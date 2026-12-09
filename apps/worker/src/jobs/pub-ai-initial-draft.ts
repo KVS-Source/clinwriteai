@@ -378,7 +378,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
     select: {
       id: true, type: true, subtype: true, sourceDocumentId: true,
       sourceDistillationIds: true, journal: true,
-      currentVersionId: true, aiInstructions: true,
+      currentVersionId: true, smePrompt: true,
       pubTypePolicyVersionAtCreate:           true,
       publicationAiPromptRecordId:            true,
       deletedAt: true,
@@ -574,7 +574,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         docType,
         model:          resolvedModel,
         apiKey,
-        aiInstructions: pub.aiInstructions?.trim() || null,
+        aiInstructions: pub.smePrompt?.trim() || null,
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,
         sectionTemplateGuidance:     sec.templateGuidance     ?? null,

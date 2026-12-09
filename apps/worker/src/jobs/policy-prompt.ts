@@ -112,7 +112,7 @@ export async function resolveForDocument(
     id:                 String(promptRow?.id        ?? policyRow!.id),
     docType:            String(promptRow?.docType   ?? policyRow!.docType),
     version:            Number(promptRow?.version   ?? policyRow!.version),
-    smePrompt:          String(promptRow?.smePrompt ?? policyRow?.smePrompt ?? ''),
+    smePrompt:          String(promptRow?.body ?? policyRow?.body ?? ''),
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as PolicySectionRules) ?? {},
     crossCuttingRules,
   }

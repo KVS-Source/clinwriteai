@@ -295,7 +295,7 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
   const item = await prisma.medContentItem.findUnique({
     where: { id: contentItemId },
     select: {
-      type: true, complianceTrack: true, aiInstructions: true,
+      type: true, complianceTrack: true, smePrompt: true,
       medContentTypePolicyVersionAtCreate:   true,
       medContentAiPromptRecordId:            true,
     },
@@ -378,7 +378,7 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
         complianceTrack: policy?.complianceTrack ?? item.complianceTrack ?? null,
         sections:      rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
         sourcePdfs,
-        aiInstructions: item.aiInstructions?.trim() || null,
+        aiInstructions: item.smePrompt?.trim() || null,
         tracker, contentItemId,
       })
       for (const flag of aiFlagged) {

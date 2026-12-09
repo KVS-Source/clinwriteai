@@ -102,7 +102,7 @@ export function RegulatoryDocumentLiveEditor() {
   })
 
   const sections = sectionsQ.data?.sections ?? []
-  const item = itemQ.data as { id: string; title: string; aiDraftState?: string; aiInstructions?: string | null } | undefined
+  const item = itemQ.data as { id: string; title: string; aiDraftState?: string; smePrompt?: string | null } | undefined
   const aiDraftState = item?.aiDraftState ?? 'idle'
   const locksBySection = useMemo(() => {
     const m = new Map<string, RegDocSectionLockHolder>()
@@ -111,11 +111,11 @@ export function RegulatoryDocumentLiveEditor() {
   }, [locksQ.data])
 
   const [aiInstructionsDraft, setAiInstructionsDraft] = useState('')
-  useEffect(() => { setAiInstructionsDraft(item?.aiInstructions ?? '') }, [item?.aiInstructions])
+  useEffect(() => { setAiInstructionsDraft(item?.smePrompt ?? '') }, [item?.smePrompt])
 
   const startDraft = useMutation({
     mutationFn: () => regulatoryWritingApi.startDocumentAiInitialDraft(regulatoryDocumentId!, {
-      aiInstructions: aiInstructionsDraft.trim() || undefined,
+      smePrompt: aiInstructionsDraft.trim() || undefined,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['regulatory-document', regulatoryDocumentId] })

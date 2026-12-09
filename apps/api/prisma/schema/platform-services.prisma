@@ -141,7 +141,7 @@ model DocumentTypePolicy {
   version             Int       @default(1)
   isCurrent           Boolean   @default(true)
 
-  smePrompt           String                                            // the SME-provided base prompt
+  body                String                                            // the admin-authored AI prompt body
   // bestPracticeDigest dropped by migration 131 (2026-12-09) — BPs are Library-only.
   sectionRules        Json      @default("{}")                          // { <sectionKey>: [{severity,text}] }
 
@@ -162,7 +162,7 @@ model DocumentTypePolicy {
   // Which inputs the document MUST have before the AI drafter can run.
   // Default: all three required — matches the hard-coded preflight
   // behaviour before this migration + treats the author's purpose
-  // (= ai_instructions in the Create wizard) as mandatory by default.
+  // (= sme_prompt in the Create wizard) as mandatory by default.
   // PMs can switch any flag off per doc type on the Policy admin
   // screen; the preflight reads this JSONB.
   //   { requireSources: bool, requireTemplate: bool, requirePurpose: bool }
@@ -209,7 +209,7 @@ model DocumentTypePolicy {
 //   time so later approvals don't rewrite history (Document columns
 //   added in the same migration).
 //
-// DocumentTypePolicy.smePrompt + .sectionRules stay in place for now as
+// DocumentTypePolicy.body + .sectionRules stay in place for now as
 // a backfill-safe read path; Phase 3 drops them once the AI assembly
 // has been fully migrated.
 // --------------------------------------------------------------------------
@@ -220,9 +220,9 @@ model AiPromptRecord {
   version        Int                                                   // 1-based, unique per docType
   status         String    @default("draft")                           // 'draft' | 'approved' | 'retired'
 
-  smePrompt      String
+  body           String
   sectionRules   Json      @default("{}")                              // { <sectionKey>: [{severity,text}] }
-  // Cross-cutting rules extracted from smePrompt at admin time
+  // Cross-cutting rules extracted from body at admin time
   // (migration 95). The resolver emits these as GENERAL RULES on every
   // AI call in place of the full SME prompt dump, cutting token
   // scaffolding ~5× per section. Shape: [{severity, text}].
@@ -936,7 +936,7 @@ model Policy {
   isCurrent            Boolean   @default(true)
   templateId           String?
   checklistTemplateId  String?
-  smePrompt            String    @default("")
+  body                 String    @default("")
   // bestPracticeDigest dropped by migration 131 (2026-12-09) — BPs are Library-only.
   sectionRules         Json      @default("{}")
   requirements         Json      @default("{\"requireSources\": true, \"requireTemplate\": true, \"requirePurpose\": true}")
@@ -964,7 +964,7 @@ model AiPrompt {
   docType           String
   version           Int
   status            String    @default("draft")                          // 'draft' | 'approved' | 'retired'
-  smePrompt         String
+  body              String
   sectionRules      Json      @default("{}")
   crossCuttingRules Json      @default("[]")
   supersededBy      String?

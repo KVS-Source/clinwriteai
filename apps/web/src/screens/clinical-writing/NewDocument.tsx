@@ -339,7 +339,7 @@ export function NewDocumentForm({
         // API treats it as "no directive" rather than "clear directive".
         // Only sent when AI is on — otherwise the directive would be stored
         // against a draft that never runs through AI.
-        aiInstructions: aiInstructions.trim().length > 0 ? aiInstructions.trim() : undefined,
+        smePrompt: aiInstructions.trim().length > 0 ? aiInstructions.trim() : undefined,
         // Batch mode (migration 130). Only sent when the admin allows it AND the
         // PM opted in — otherwise omit so the server uses the sync queue.
         useBatchValidation: batchAvailable && useBatchValidation ? true : undefined,
@@ -1158,7 +1158,7 @@ function PolicyPreviewCard({
   const sectionRuleCount = policy.sectionRules
     ? Object.keys(policy.sectionRules).length
     : 0
-  const smePromptLen = policy.smePrompt.length
+  const smePromptLen = policy.body.length
   return (
     <div className="rounded-md border border-slate-200 bg-blue-50/40 p-3" data-policy-preview>
       <div className="flex items-baseline justify-between">

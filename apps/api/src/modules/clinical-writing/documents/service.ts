@@ -152,7 +152,7 @@ export interface CreateDocumentArgs {
   sections?: SectionPayload[]
   /** Author's free-text prompt to the AI drafter. Flows into every AI
    *  call for this doc. Max 2000 chars (enforced at the route edge). */
-  aiInstructions?: string
+  smePrompt?: string
   /** DocumentTypePolicy.version that was current at creation time. Pinned
    *  on the Document row so later policy bumps don't rewrite history —
    *  AI assembly for this doc keeps resolving against the version it was
@@ -184,7 +184,7 @@ export class DocumentService {
           createdBy: args.createdBy,
           templateId: args.templateId ?? null,
           targetCompletionDate: args.targetCompletionDate ?? null,
-          aiInstructions: args.aiInstructions ?? null,
+          smePrompt: args.smePrompt ?? null,
           policyVersionAtCreate: args.policyVersionAtCreate ?? null,
           aiPromptRecordId:       args.aiPromptRecordId       ?? null,
           aiPromptVersionAtCreate: args.aiPromptVersionAtCreate ?? null,

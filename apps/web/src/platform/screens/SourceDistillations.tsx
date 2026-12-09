@@ -37,9 +37,15 @@ const STATUS_STYLE: Record<DistillationStatus, { bg: string; text: string; label
   approved:        { bg: 'bg-emerald-100', text: 'text-emerald-800', label: 'Approved' },
   rejected:        { bg: 'bg-rose-100',    text: 'text-rose-800',    label: 'Rejected' },
   superseded:      { bg: 'bg-slate-100',   text: 'text-slate-600',   label: 'Superseded' },
+  failed:          { bg: 'bg-rose-100',    text: 'text-rose-900',    label: 'Failed' },
 }
 
-const FILTERABLE_STATUSES: DistillationStatus[] = ['awaiting_review', 'approved', 'rejected', 'distilling', 'superseded']
+const KIND_STYLE: Record<'evidence' | 'example', { bg: string; text: string; label: string }> = {
+  evidence: { bg: 'bg-indigo-100', text: 'text-indigo-800', label: 'Evidence' },
+  example:  { bg: 'bg-violet-100', text: 'text-violet-800', label: 'Example' },
+}
+
+const FILTERABLE_STATUSES: DistillationStatus[] = ['awaiting_review', 'approved', 'rejected', 'failed', 'distilling', 'superseded']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 function formatDay(iso: string | null): string {
   if (!iso) return '—'
@@ -126,39 +132,50 @@ export function SourceDistillations() {
             <thead className="border-b border-slate-200 bg-slate-50 font-mono text-[10px] font-semibold text-slate-500">
               <tr>
                 <th className="px-4 py-3 text-left uppercase tracking-widest">File</th>
+                <th className="px-4 py-3 text-left uppercase tracking-widest">Kind</th>
                 <th className="px-4 py-3 text-left uppercase tracking-widest">Status</th>
                 <th className="px-4 py-3 text-left uppercase tracking-widest">Hash</th>
+                <th className="px-4 py-3 text-left uppercase tracking-widest">Retries</th>
                 <th className="px-4 py-3 text-left uppercase tracking-widest">Reviewed by</th>
                 <th className="px-4 py-3 text-left uppercase tracking-widest">Updated</th>
               </tr>
             </thead>
             <tbody>
               {listQ.isLoading && (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-[12px] text-slate-500" data-state="loading">Loading distillations…</td></tr>
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-[12px] text-slate-500" data-state="loading">Loading distillations…</td></tr>
               )}
               {!listQ.isLoading && !listQ.error && rows.length === 0 && (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-[12px] text-slate-500" data-state="empty">
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-[12px] text-slate-500" data-state="empty">
                   {status === 'awaiting_review' ? 'No distillations are awaiting review.' : 'No distillations match these filters.'}
                 </td></tr>
               )}
-              {rows.map(row => (
-                <tr key={row.id} onClick={() => setOpenId(row.id)} tabIndex={0}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenId(row.id) } }}
-                  data-distillation-id={row.id} data-distillation-active={row.id === openId || undefined} data-panel-trigger
-                  className="cursor-pointer border-b border-slate-100 last:border-b-0 hover:bg-slate-50"
-                  style={{ backgroundColor: row.id === openId ? '#EFF6FF' : undefined }}
-                >
-                  <td className="px-4 py-3 font-semibold text-slate-900">{row.originalFileName}</td>
-                  <td className="px-4 py-3">
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-widest ${STATUS_STYLE[row.status].bg} ${STATUS_STYLE[row.status].text}`}>
-                      {STATUS_STYLE[row.status].label}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-slate-700">{row.sourceContentHash.slice(0, 12)}…</td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-slate-700">{row.reviewedById ?? '—'}</td>
-                  <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] text-slate-700">{formatDay(row.updatedAt)}</td>
-                </tr>
-              ))}
+              {rows.map(row => {
+                const kindStyle = KIND_STYLE[row.kind] ?? KIND_STYLE.example
+                return (
+                  <tr key={row.id} onClick={() => setOpenId(row.id)} tabIndex={0}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenId(row.id) } }}
+                    data-distillation-id={row.id} data-distillation-active={row.id === openId || undefined} data-panel-trigger
+                    className="cursor-pointer border-b border-slate-100 last:border-b-0 hover:bg-slate-50"
+                    style={{ backgroundColor: row.id === openId ? '#EFF6FF' : undefined }}
+                  >
+                    <td className="px-4 py-3 font-semibold text-slate-900">{row.originalFileName}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-widest ${kindStyle.bg} ${kindStyle.text}`}>
+                        {kindStyle.label}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-widest ${STATUS_STYLE[row.status].bg} ${STATUS_STYLE[row.status].text}`}>
+                        {STATUS_STYLE[row.status].label}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-700">{row.sourceContentHash.slice(0, 12)}…</td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-700">{row.retryCount > 0 ? row.retryCount : '—'}</td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-700">{row.reviewedById ?? '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] text-slate-700">{formatDay(row.updatedAt)}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </section>

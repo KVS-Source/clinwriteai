@@ -1011,6 +1011,15 @@ export const platformApi = {
     api.post<SourceDistillationRow>(`/source-distillations/${encodeURIComponent(id)}/reject`, body),
   reDistillSource: (id: string) =>
     api.post<{ jobId: string; uploadId: string; supersededId: string }>(`/source-distillations/${encodeURIComponent(id)}/re-distill`, {}),
+  // Full re-parse pipeline for a specific upload (Commit 2c 2026-12-10):
+  // clears parsedContent + supersedes active distillation + re-enqueues both
+  // extract-upload-text and distill-source. Used by the "Retry parse" button
+  // on a failed row.
+  reparseSourceUpload: (uploadId: string) =>
+    api.post<{ uploadId: string; extractJobId: string; distillJobId: string | null; kind: DistillationKind | null }>(
+      `/source-distillations/sources/${encodeURIComponent(uploadId)}/reparse`,
+      {},
+    ),
   sourceDistillationPreflight: (projectId: string) =>
     api.get<SourceDistillationPreflight>(`/source-distillations/preflight?projectId=${encodeURIComponent(projectId)}`),
 
@@ -1101,11 +1110,15 @@ export interface PublisherProfileIngestResponse {
 // lifecycle are in memory `project-source-distillation`. See
 // apps/api/src/modules/clinical-writing/source-distillation/routes.ts for the
 // authoritative shapes; these interfaces mirror toApiShape.
-export type DistillationStatus = 'distilling' | 'awaiting_review' | 'approved' | 'rejected' | 'superseded'
+// 'failed' added Commit 2c 2026-12-10 — surfaces a parse/distill failure so
+// the UI can show a Retry button instead of a dead "awaiting_review" row.
+export type DistillationStatus = 'distilling' | 'awaiting_review' | 'approved' | 'rejected' | 'superseded' | 'failed'
+export type DistillationKind   = 'evidence' | 'example'
 
 export interface SourceDistillationRow {
   id:                  string
   sourceContentHash:   string
+  kind:                DistillationKind                  // Commit 2a 2026-12-10
   originalFileName:    string
   originalPageCount:   number | null
   status:              DistillationStatus
@@ -1115,6 +1128,8 @@ export interface SourceDistillationRow {
   layerBResults:       unknown | null
   layerCResults:       unknown | null
   distilledWith:       string | null
+  retryCount:          number                            // Commit 2a 2026-12-10
+  failureReason:       string | null                     // Commit 2a 2026-12-10
   supersededById:      string | null
   supersededAt:        string | null
   reviewedById:        string | null

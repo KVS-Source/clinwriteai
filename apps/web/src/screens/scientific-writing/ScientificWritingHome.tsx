@@ -321,7 +321,7 @@ export function ScientificWritingHome() {
       </div>
 
       {/* ============ Stage Tabs ============ */}
-      <div className="flex flex-none gap-6 overflow-x-auto whitespace-nowrap border-b border-slate-200 bg-white px-8">
+      <div className="scrollbar-hidden flex flex-none gap-6 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-slate-200 bg-white px-8">
         {TABS.map(tab => (
           <TabButton
             key={tab.id}

@@ -106,3 +106,7 @@
 .sidebar-scroll::-webkit-scrollbar { width: 6px; }
 .sidebar-scroll::-webkit-scrollbar-thumb { background: #475569; border-radius: 9999px; }
 .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+
+/* Tab bars that may scroll sideways on a narrow window, with no scrollbar shown */
+.scrollbar-hidden { scrollbar-width: none; -ms-overflow-style: none; }
+.scrollbar-hidden::-webkit-scrollbar { display: none; }

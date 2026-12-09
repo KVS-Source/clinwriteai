@@ -191,7 +191,10 @@ function ItemRow(p: ItemRowProps) {
     <div className="flex items-start gap-2.5 border-b px-4 py-2.5 transition-colors hover:bg-slate-50" style={{ borderColor: '#F1F5F9' }}>
       <StatusIcon status={item.status} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="text-[13px] font-semibold text-slate-900">{item.text}</p>
+        <p className="text-[13px] font-semibold text-slate-900">
+          {item.itemNumber && <span className="mr-1.5 font-mono text-[12px] font-medium text-slate-500" data-item-number>{item.itemNumber}</span>}
+          {item.text}
+        </p>
 
         {isWaived ? (
           <div>
@@ -705,6 +708,26 @@ export function ChecklistPanel({ documentId }: Props) {
     return { complete, pending, waived, mandatoryPending, total: stageItems.length }
   }
 
+  // SME checklists come in numbered groups ("1. Project initiation and configuration"). Within a stage, items that
+  // carry a group are shown under collapsible group headings, closed by default; a filter other than "All" opens
+  // every group so its matches are visible. Items without a group are listed as before.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set())
+  const toggleGroup = (key: string) => setOpenGroups(prev => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
+  const splitByGroup = (stageItems: ChecklistItem[]) => {
+    const ungrouped: ChecklistItem[] = []
+    const groups: Array<{ label: string; items: ChecklistItem[] }> = []
+    for (const i of stageItems) {
+      if (!i.groupLabel) { ungrouped.push(i); continue }
+      const g = groups.find(x => x.label === i.groupLabel)
+      if (g) g.items.push(i); else groups.push({ label: i.groupLabel, items: [i] })
+    }
+    return { ungrouped, groups }
+  }
+
   // --- Handlers ---
 
   const beginReopen = (id: string) => {
@@ -886,7 +909,45 @@ export function ChecklistPanel({ documentId }: Props) {
                   )}
                 </p>
               </div>
-              {group.items.map(item => <ItemRow key={item.id} item={item} {...rowProps} />)}
+              {(() => {
+                const { ungrouped, groups } = splitByGroup(group.items)
+                return (
+                  <>
+                    {ungrouped.map(item => <ItemRow key={item.id} item={item} {...rowProps} />)}
+                    {groups.map(g => {
+                      const key = `${group.stage}::${g.label}`
+                      const isOpen = filter !== 'all' || openGroups.has(key)
+                      const gs = stageSummary(g.items)
+                      return (
+                        <div key={key} data-checklist-group={g.label}>
+                          <button
+                            type="button"
+                            onClick={() => toggleGroup(key)}
+                            aria-expanded={isOpen}
+                            className="flex w-full items-center justify-between gap-2 border-b bg-slate-50 px-4 py-2 text-left hover:bg-slate-100"
+                            style={{ borderColor: '#E2E8F0' }}
+                            data-action="toggle-checklist-group"
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className="text-[10px] text-slate-400">{isOpen ? '▾' : '▸'}</span>
+                              <span className="truncate text-[12px] font-semibold text-slate-800">{g.label}</span>
+                            </span>
+                            <span className="flex-none text-[11px] text-slate-500">
+                              {gs.complete}/{gs.total}
+                              {gs.mandatoryPending > 0 && (
+                                <span className="ml-2 font-semibold" style={{ color: '#B45309' }}>
+                                  {t('page.checklist_panel.stage_mandatory_pending_suffix', { count: gs.mandatoryPending })}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                          {isOpen && g.items.map(item => <ItemRow key={item.id} item={item} {...rowProps} />)}
+                        </div>
+                      )
+                    })}
+                  </>
+                )
+              })()}
             </div>
           )
         })}

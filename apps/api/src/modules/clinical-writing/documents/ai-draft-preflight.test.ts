@@ -19,7 +19,7 @@ const USABLE_UPLOAD = {
 }
 
 function makePrisma(opts: {
-  doc?:          { type: string; projectId: string; deletedAt?: Date | null; aiInstructions?: string | null } | null
+  doc?:          { type: string; projectId: string; deletedAt?: Date | null; smePrompt?: string | null } | null
   policy?:       { templateId: string | null; checklistTemplateId: string | null; requirements?: unknown } | null
   checklistAuto?: { id: string; version: number } | null
   templateAuto?:  { id: string; label: string; version: number } | null
@@ -28,7 +28,7 @@ function makePrisma(opts: {
   anthropicKey?: string
 }) {
   const doc = opts.doc === undefined
-    ? { id: 'D1', type: 'csr_full', projectId: 'P1', aiInstructions: 'Draft this doc for the primary endpoint', deletedAt: null }
+    ? { id: 'D1', type: 'csr_full', projectId: 'P1', smePrompt: 'Draft this doc for the primary endpoint', deletedAt: null }
     : opts.doc
   const policy = opts.policy === undefined
     ? { id: 'pol1', docType: 'csr_full', templateId: null, checklistTemplateId: null, requirements: { requireSources: true, requireTemplate: true, requirePurpose: true } }
@@ -186,10 +186,10 @@ describe('computeDraftPreflight', () => {
     expect(result.issues.map(i => i.code)).not.toContain('no_template')
   })
 
-  it('flags no_purpose when policy.requirePurpose and aiInstructions is blank', async () => {
+  it('flags no_purpose when policy.requirePurpose and smePrompt is blank', async () => {
     const prisma = makePrisma({
       anthropicKey: 'sk-test',
-      doc: { id: 'D1', type: 'csr_full', projectId: 'P1', aiInstructions: null, deletedAt: null } as never,
+      doc: { id: 'D1', type: 'csr_full', projectId: 'P1', smePrompt: null, deletedAt: null } as never,
       checklistAuto: { id: 'cl1', version: 1 },
       templateAuto:  { id: 'tmpl1', label: 'CSR', version: 1 },
     })
@@ -201,7 +201,7 @@ describe('computeDraftPreflight', () => {
   it('does NOT flag no_purpose when policy switches it off', async () => {
     const prisma = makePrisma({
       anthropicKey: 'sk-test',
-      doc: { id: 'D1', type: 'csr_full', projectId: 'P1', aiInstructions: null, deletedAt: null } as never,
+      doc: { id: 'D1', type: 'csr_full', projectId: 'P1', smePrompt: null, deletedAt: null } as never,
       policy: {
         templateId: null, checklistTemplateId: null,
         requirements: { requireSources: true, requireTemplate: true, requirePurpose: false },

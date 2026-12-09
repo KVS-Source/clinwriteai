@@ -101,7 +101,7 @@ interface DebugData {
   document?: {
     id?: string; type?: string; title?: string; status?: string
     aiDraftState?: string | null
-    aiInstructions?: string | null
+    smePrompt?: string | null
     aiConfidenceOverall?: number | null
     aiLastPassNumber?: number | null
     aiLastPassAt?: string | null

@@ -524,7 +524,7 @@ export const platformApi = {
   // Prompts are now their own entity with a draft → approved → retired
   // workflow. The AI Prompts admin tab talks to these routes; the Doc
   // Type Policies screen still edits BP digest + section rules on the
-  // legacy `smePrompt` column until Phase 2 promotes BP too.
+  // legacy `body` column until Phase 2 promotes BP too.
   listAiPrompts: () =>
     api.get<{ prompts: AiPromptRecord[] }>(`/ai-prompts`),
   /** Latest approved row for a docType — 404 means no approved row exists. */
@@ -547,7 +547,7 @@ export const platformApi = {
     api.post<AiPromptRecord>(`/ai-prompts/${encodeURIComponent(id)}/approve`, {}),
   retireAiPrompt: (id: string, reason: string) =>
     api.post<AiPromptRecord>(`/ai-prompts/${encodeURIComponent(id)}/retire`, { reason }),
-  /** Run AI extraction on this prompt row's smePrompt. Returns BOTH the
+  /** Run AI extraction on this prompt row's body. Returns BOTH the
    *  per-section rules AND the cross-cutting rules (migration 95).
    *  Admin reviews + saves via `updateAiPromptDraft` to persist. */
   extractSectionRulesForPrompt: (id: string) =>
@@ -1237,7 +1237,7 @@ export interface PolicyRequirements {
   requireSources:  boolean
   requireTemplate: boolean
   /** Maps to the Create wizard's "Instructions for the AI drafter" field
-   *  (persisted on documents.aiInstructions). When true, the field is
+   *  (persisted on documents.body). When true, the field is
    *  required at Create time and the preflight re-checks it. */
   requirePurpose:  boolean
 }
@@ -1253,7 +1253,7 @@ export interface DocumentTypePolicy {
   docType:             string
   version:             number
   isCurrent:           boolean
-  smePrompt:           string
+  body:           string
   bestPracticeDigest:  BestPracticeDigest | null
   sectionRules:        Record<string, unknown> | null
   templateId:          string | null
@@ -1288,7 +1288,7 @@ export interface DocumentTypePolicy {
 // Shared body shape. `sectionRules` matches the API's Zod
 // `sectionRulesSchema`: keyed by stable section key.
 export interface DocumentTypePolicyEditableFields {
-  smePrompt?:           string
+  body?:           string
   bestPracticeDigest?:  BestPracticeDigest
   sectionRules?:        Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
   templateId?:          string | null
@@ -1311,13 +1311,13 @@ export interface DocumentTypePolicyCreateBody extends DocumentTypePolicyEditable
   // Optional on create — server defaults to a "configure in AI Prompts"
   // placeholder since the real SME text lives on AiPromptRecord, which
   // the policy auto-resolves per docType.
-  smePrompt?: string
+  body?: string
 }
 
 export type DocumentTypePolicyUpdateBody = DocumentTypePolicyEditableFields
 
 export interface DocumentTypePolicyBumpBody extends DocumentTypePolicyEditableFields {
-  smePrompt:    string        // required on bump (API Zod re-posts the whole body)
+  body:    string        // required on bump (API Zod re-posts the whole body)
   changeReason: string
 }
 
@@ -1330,7 +1330,7 @@ export type AiPromptStatus = 'draft' | 'approved' | 'retired'
 
 export type AiPromptSectionRules = Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
 
-/** Cross-cutting rules extracted from smePrompt (migration 95). Shipped
+/** Cross-cutting rules extracted from body (migration 95). Shipped
  *  as GENERAL RULES on every AI call in place of the full SME prompt
  *  dump — admins see them beside sectionRules on the AI Prompts editor. */
 export type CrossCuttingRule = { severity: 'must' | 'should' | 'nice'; text: string }
@@ -1340,7 +1340,7 @@ export interface AiPromptRecord {
   docType:            string
   version:            number
   status:             AiPromptStatus
-  smePrompt:          string
+  body:          string
   sectionRules:       unknown                // parsed structure — see AiPromptSectionRules
   crossCuttingRules?: CrossCuttingRule[]     // optional — empty on legacy rows that pre-date migration 95
   supersededBy:       string | null
@@ -1357,13 +1357,13 @@ export interface AiPromptRecord {
 
 export interface AiPromptCreateBody {
   docType:            string
-  smePrompt:          string
+  body:          string
   sectionRules?:      AiPromptSectionRules
   crossCuttingRules?: CrossCuttingRule[]
 }
 
 export interface AiPromptPatchBody {
-  smePrompt?:         string
+  body?:         string
   sectionRules?:      AiPromptSectionRules
   crossCuttingRules?: CrossCuttingRule[]
 }
@@ -1525,7 +1525,7 @@ export interface UnifiedPolicy {
   isCurrent:           boolean
   templateId:          string | null
   checklistTemplateId: string | null
-  smePrompt:           string
+  body:           string
   bestPracticeDigest:  unknown
   sectionRules:        unknown
   requirements:        PolicyRequirements
@@ -1547,7 +1547,7 @@ export interface UnifiedAiPrompt {
   docType:           string
   version:           number
   status:            AiPromptStatus
-  smePrompt:         string
+  body:         string
   sectionRules:      unknown
   crossCuttingRules: unknown
   supersededBy:      string | null
@@ -1625,7 +1625,7 @@ export interface PublicationTypePolicy {
   referenceStyle:       'numbered' | 'author_year'
   costEstimateEnabled:  boolean
   costLimitEnabled:     boolean
-  smePrompt:            string
+  body:            string
   bestPracticeDigest:   unknown
   sectionRules:         unknown
   requirements:         PolicyRequirements
@@ -1642,7 +1642,7 @@ export interface PublicationTypePolicy {
 
 export interface PublicationTypePolicyCreateBody {
   docType:              string
-  smePrompt:            string
+  body:            string
   bestPracticeDigest?:  unknown
   sectionRules?:        Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
   templateId?:          string | null
@@ -1658,8 +1658,8 @@ export interface PublicationTypePolicyCreateBody {
   costLimitEnabled?:    boolean
 }
 
-export type PublicationTypePolicyPatchBody = Omit<PublicationTypePolicyCreateBody, 'docType' | 'smePrompt'> & {
-  smePrompt?: string
+export type PublicationTypePolicyPatchBody = Omit<PublicationTypePolicyCreateBody, 'docType' | 'body'> & {
+  body?: string
 }
 
 /** Bump a new version — the admin re-posts the full policy body + a
@@ -1674,7 +1674,7 @@ export interface PublicationAiPromptRecord {
   docType:       string
   version:       number
   status:        AiPromptStatus
-  smePrompt:     string
+  body:     string
   sectionRules:  unknown
   supersededBy:  string | null
   effectiveDate: string | null
@@ -1690,12 +1690,12 @@ export interface PublicationAiPromptRecord {
 
 export interface PublicationAiPromptCreateBody {
   docType:       string
-  smePrompt:     string
+  body:     string
   sectionRules?: AiPromptSectionRules
 }
 
 export interface PublicationAiPromptPatchBody {
-  smePrompt?:    string
+  body?:    string
   sectionRules?: AiPromptSectionRules
 }
 
@@ -1739,7 +1739,7 @@ export interface MedContentTypePolicy {
   checklistTemplateId:  string | null
   complianceTrack:      MedContentComplianceTrack | null
   reviewTierFormula:    string | null
-  smePrompt:            string
+  body:            string
   bestPracticeDigest:   unknown
   sectionRules:         unknown
   requirements:         PolicyRequirements
@@ -1756,7 +1756,7 @@ export interface MedContentTypePolicy {
 
 export interface MedContentTypePolicyCreateBody {
   docType:              string
-  smePrompt:            string
+  body:            string
   bestPracticeDigest?:  unknown
   sectionRules?:        Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
   templateId?:          string | null
@@ -1766,8 +1766,8 @@ export interface MedContentTypePolicyCreateBody {
   requirements?:        PolicyRequirements
 }
 
-export type MedContentTypePolicyPatchBody = Omit<MedContentTypePolicyCreateBody, 'docType' | 'smePrompt'> & {
-  smePrompt?: string
+export type MedContentTypePolicyPatchBody = Omit<MedContentTypePolicyCreateBody, 'docType' | 'body'> & {
+  body?: string
 }
 
 export interface MedContentAiPromptRecord {
@@ -1775,7 +1775,7 @@ export interface MedContentAiPromptRecord {
   docType:       string
   version:       number
   status:        AiPromptStatus
-  smePrompt:     string
+  body:     string
   sectionRules:  unknown
   supersededBy:  string | null
   effectiveDate: string | null
@@ -1791,12 +1791,12 @@ export interface MedContentAiPromptRecord {
 
 export interface MedContentAiPromptCreateBody {
   docType:       string
-  smePrompt:     string
+  body:     string
   sectionRules?: AiPromptSectionRules
 }
 
 export interface MedContentAiPromptPatchBody {
-  smePrompt?:    string
+  body?:    string
   sectionRules?: AiPromptSectionRules
 }
 
@@ -1838,7 +1838,7 @@ export interface RegulatoryTypePolicy {
   checklistTemplateId:  string | null
   regulatoryTrack:      RegulatoryTrack | null
   reviewTierFormula:    string | null
-  smePrompt:            string
+  body:            string
   bestPracticeDigest:   unknown
   sectionRules:         unknown
   requirements:         PolicyRequirements
@@ -1855,7 +1855,7 @@ export interface RegulatoryTypePolicy {
 
 export interface RegulatoryTypePolicyCreateBody {
   docType:              string
-  smePrompt:            string
+  body:            string
   bestPracticeDigest?:  unknown
   sectionRules?:        Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
   templateId?:          string | null
@@ -1865,8 +1865,8 @@ export interface RegulatoryTypePolicyCreateBody {
   requirements?:        PolicyRequirements
 }
 
-export type RegulatoryTypePolicyPatchBody = Omit<RegulatoryTypePolicyCreateBody, 'docType' | 'smePrompt'> & {
-  smePrompt?: string
+export type RegulatoryTypePolicyPatchBody = Omit<RegulatoryTypePolicyCreateBody, 'docType' | 'body'> & {
+  body?: string
 }
 
 export interface RegulatoryAiPromptRecord {
@@ -1874,7 +1874,7 @@ export interface RegulatoryAiPromptRecord {
   docType:       string
   version:       number
   status:        AiPromptStatus
-  smePrompt:     string
+  body:     string
   sectionRules:  unknown
   supersededBy:  string | null
   effectiveDate: string | null
@@ -1890,12 +1890,12 @@ export interface RegulatoryAiPromptRecord {
 
 export interface RegulatoryAiPromptCreateBody {
   docType:       string
-  smePrompt:     string
+  body:     string
   sectionRules?: AiPromptSectionRules
 }
 
 export interface RegulatoryAiPromptPatchBody {
-  smePrompt?:    string
+  body?:    string
   sectionRules?: AiPromptSectionRules
 }
 
@@ -1937,7 +1937,7 @@ export interface IdeationTypePolicy {
   checklistTemplateId:  string | null
   channelHint:          IdeationChannelHint | null
   reviewTierFormula:    string | null
-  smePrompt:            string
+  body:            string
   bestPracticeDigest:   unknown
   sectionRules:         unknown
   requirements:         PolicyRequirements
@@ -1954,7 +1954,7 @@ export interface IdeationTypePolicy {
 
 export interface IdeationTypePolicyCreateBody {
   docType:              string
-  smePrompt:            string
+  body:            string
   bestPracticeDigest?:  unknown
   sectionRules?:        Record<string, Array<{ severity: 'must' | 'should' | 'nice'; text: string }>>
   templateId?:          string | null
@@ -1964,8 +1964,8 @@ export interface IdeationTypePolicyCreateBody {
   requirements?:        PolicyRequirements
 }
 
-export type IdeationTypePolicyPatchBody = Omit<IdeationTypePolicyCreateBody, 'docType' | 'smePrompt'> & {
-  smePrompt?: string
+export type IdeationTypePolicyPatchBody = Omit<IdeationTypePolicyCreateBody, 'docType' | 'body'> & {
+  body?: string
 }
 
 export interface IdeationAiPromptRecord {
@@ -1973,7 +1973,7 @@ export interface IdeationAiPromptRecord {
   docType:       string
   version:       number
   status:        AiPromptStatus
-  smePrompt:     string
+  body:     string
   sectionRules:  unknown
   supersededBy:  string | null
   effectiveDate: string | null
@@ -1989,12 +1989,12 @@ export interface IdeationAiPromptRecord {
 
 export interface IdeationAiPromptCreateBody {
   docType:       string
-  smePrompt:     string
+  body:     string
   sectionRules?: AiPromptSectionRules
 }
 
 export interface IdeationAiPromptPatchBody {
-  smePrompt?:    string
+  body?:    string
   sectionRules?: AiPromptSectionRules
 }
 

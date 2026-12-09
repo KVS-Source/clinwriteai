@@ -105,6 +105,8 @@ export interface TemplateItemLike {
   ownerRaci: string
   stage: string
   autoCompleteOn: string | null
+  groupLabel: string | null
+  itemNumber: string | null
   sortOrder: number
 }
 

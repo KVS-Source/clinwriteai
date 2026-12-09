@@ -294,7 +294,7 @@ function NewRegulatoryDocumentForm({
                     {p.regulatoryTrack && (
                       <span className="rounded bg-violet-100 px-1.5 py-0.5 font-mono text-[9px] uppercase text-violet-800">track: {p.regulatoryTrack}</span>
                     )}
-                    {p.smePrompt?.trim() && (
+                    {p.body?.trim() && (
                       <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] uppercase text-amber-800">SME prompt</span>
                     )}
                   </div>

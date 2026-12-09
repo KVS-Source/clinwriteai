@@ -54,7 +54,7 @@ export const medContentAiSuggestSectionRoutes: FastifyPluginAsync = async (app) 
       where: { id },
       select: {
         id: true, projectId: true, type: true, complianceTrack: true, archivedAt: true,
-        aiInstructions: true, currentVersionId: true,
+        smePrompt: true, currentVersionId: true,
         medContentTypePolicyVersionAtCreate:   true,
         medContentAiPromptRecordId:            true,
       },
@@ -183,8 +183,8 @@ export const medContentAiSuggestSectionRoutes: FastifyPluginAsync = async (app) 
         break
     }
 
-    const authorBlock = item.aiInstructions?.trim()
-      ? [``, `Author's instructions (follow in addition to the rules above):`, item.aiInstructions.trim(), ``].join('\n')
+    const authorBlock = item.smePrompt?.trim()
+      ? [``, `Author's instructions (follow in addition to the rules above):`, item.smePrompt.trim(), ``].join('\n')
       : ''
 
     const scaffold = [

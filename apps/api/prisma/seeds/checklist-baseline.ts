@@ -22,6 +22,7 @@
 // Called from prisma/seed.ts and from the standalone backfill script.
 
 import type { PrismaClient } from '@prisma/client'
+import { PROTOCOL_SME_CHECKLIST, PROTOCOL_SME_CHECKLIST_REASON } from './protocol-sme-checklist.js'
 
 export interface BaselineItem {
   text: string
@@ -170,4 +171,75 @@ export async function seedChecklistBaseline(
   }
 
   return report
+}
+
+// ---------------------------------------------------------------------------
+// The SME's Protocol authoring checklist (protocol-sme-checklist.ts)
+// ---------------------------------------------------------------------------
+
+export interface SeedSmeChecklistReport {
+  /** The template version created, or null when it was already loaded. */
+  createdVersion: number | null
+  itemsCreated: number
+}
+
+/**
+ * Load the SME's 147-check Protocol authoring checklist as the next platform version of the Protocol
+ * checklist, current and locked. Runs once: a platform Protocol template carrying
+ * PROTOCOL_SME_CHECKLIST_REASON means it is already loaded, even if an admin has since moved on to a
+ * newer version, so a later deploy never brings it back. Earlier versions stay, no longer current;
+ * documents keep their own checklist and are offered the new one through the existing template update.
+ */
+export async function seedProtocolSmeChecklist(
+  prisma: PrismaClient,
+  opts: SeedBaselineOptions,
+): Promise<SeedSmeChecklistReport> {
+  const deliverableType = 'protocol'
+  const loaded = await prisma.checklistTemplate.findFirst({
+    where:  { deliverableType, projectId: null, changeReason: PROTOCOL_SME_CHECKLIST_REASON },
+    select: { id: true },
+  })
+  if (loaded) return { createdVersion: null, itemsCreated: 0 }
+
+  return prisma.$transaction(async (tx) => {
+    const latest = await tx.checklistTemplate.aggregate({
+      where: { deliverableType, projectId: null },
+      _max:  { version: true },
+    })
+    const version = (latest._max.version ?? 0) + 1
+    const now = new Date()
+    await tx.checklistTemplate.updateMany({
+      where: { deliverableType, projectId: null, isCurrent: true },
+      data:  { isCurrent: false },
+    })
+    const template = await tx.checklistTemplate.create({
+      data: {
+        deliverableType,
+        projectId: null,
+        version,
+        effectiveDate: now,
+        changeReason: PROTOCOL_SME_CHECKLIST_REASON,
+        isCurrent: true,
+        templateStatus: 'locked',
+        approvedBy: opts.actorId,
+        approvedAt: now,
+        createdBy: opts.actorId,
+      },
+    })
+    await tx.checklistTemplateItem.createMany({
+      data: PROTOCOL_SME_CHECKLIST.map((item, i) => ({
+        templateId: template.id,
+        text: item.text,
+        framework: item.framework,
+        frameworkMandatory: item.mandatory,
+        ownerRaci: 'R',
+        stage: 'authoring',
+        autoCompleteOn: null,
+        groupLabel: item.group,
+        itemNumber: item.number,
+        sortOrder: (i + 1) * 10,
+      })),
+    })
+    return { createdVersion: version, itemsCreated: PROTOCOL_SME_CHECKLIST.length }
+  }, { timeout: 60_000 })
 }

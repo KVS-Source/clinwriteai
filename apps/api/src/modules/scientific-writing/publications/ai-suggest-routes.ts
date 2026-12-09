@@ -70,7 +70,7 @@ export const publicationAiSuggestRoutes: FastifyPluginAsync = async (app) => {
       where: { id },
       select: {
         id: true, projectId: true, type: true, subtype: true, deletedAt: true,
-        sourceDocumentId: true, aiInstructions: true,
+        sourceDocumentId: true, smePrompt: true,
         pubTypePolicyVersionAtCreate:           true,
         publicationAiPromptRecordId:            true,
         currentVersionId: true,
@@ -214,8 +214,8 @@ export const publicationAiSuggestRoutes: FastifyPluginAsync = async (app) => {
     }
 
     // Compose final prompt: scaffolding + grounding + author instructions + policy + ask.
-    const authorBlock = pub.aiInstructions?.trim()
-      ? [``, `Author's instructions (follow in addition to the rules above):`, pub.aiInstructions.trim(), ``].join('\n')
+    const authorBlock = pub.smePrompt?.trim()
+      ? [``, `Author's instructions (follow in addition to the rules above):`, pub.smePrompt.trim(), ``].join('\n')
       : ''
 
     const scaffold = [

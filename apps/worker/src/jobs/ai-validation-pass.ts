@@ -244,9 +244,9 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
       // Japanese prose as off-template).
       const docRow = await prisma.document.findUnique({
         where:  { id: documentId },
-        select: { aiInstructions: true, factSheet: true },
+        select: { smePrompt: true, factSheet: true },
       })
-      const aiInstructions = docRow?.aiInstructions?.trim() || null
+      const aiInstructions = docRow?.smePrompt?.trim() || null
       // Cost tracker (migration 117) — records the successful critique call into ai_call_records.
       // A failed call is recorded below with recordAiCall (the tracker only records answers).
       const tracker = createClaudeTracker({

@@ -103,7 +103,7 @@ export function MedContentLiveEditor() {
   })
 
   const sections = sectionsQ.data?.sections ?? []
-  const item = itemQ.data as { id: string; title: string; aiDraftState?: string; aiInstructions?: string | null } | undefined
+  const item = itemQ.data as { id: string; title: string; aiDraftState?: string; smePrompt?: string | null } | undefined
   const aiDraftState = item?.aiDraftState ?? 'idle'
   const locksBySection = useMemo(() => {
     const m = new Map<string, MedSectionLockHolder>()
@@ -112,11 +112,11 @@ export function MedContentLiveEditor() {
   }, [locksQ.data])
 
   const [aiInstructionsDraft, setAiInstructionsDraft] = useState('')
-  useEffect(() => { setAiInstructionsDraft(item?.aiInstructions ?? '') }, [item?.aiInstructions])
+  useEffect(() => { setAiInstructionsDraft(item?.smePrompt ?? '') }, [item?.smePrompt])
 
   const startDraft = useMutation({
     mutationFn: () => medContentApi.startAiInitialDraft(contentId!, {
-      aiInstructions: aiInstructionsDraft.trim() || undefined,
+      smePrompt: aiInstructionsDraft.trim() || undefined,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['med-content', contentId] })

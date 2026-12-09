@@ -141,6 +141,14 @@ async function main() {
   })
   if (!policy) { console.error('No current Protocol policy — import protocol-build-plan-v5.cwplan first'); process.exit(1) }
 
+  // Resolve the current approved AI Prompt pin (Part 11: documents stay nailed to the
+  // prompt version that was approved at create time, regardless of later approvals).
+  const aiPrompt = await prisma.aiPromptRecord.findFirst({
+    where:   { docType: 'protocol', status: 'approved' },
+    orderBy: { version: 'desc' },
+    select:  { id: true, version: true },
+  })
+
   // Resolve the current Protocol template (section skeleton source of truth).
   const template = await prisma.documentTemplate.findFirst({
     where:  { type: 'protocol', isCurrent: true, retiredAt: null },
@@ -151,17 +159,19 @@ async function main() {
   // --- 4. Create the Protocol document ---
   const document = await prisma.document.create({
     data: {
-      projectId:              projectId,
-      type:                   'protocol',
-      title:                  'Protocol M16-289 — Reverse-engineered from source documents',
-      therapeuticArea:        project.therapeuticArea,
-      assigneeId:             actorId,
-      templateId:             template.id,
-      createdBy:              actorId,
-      aiDraftState:           'pending',
-      useBatchValidation:     true,                                // BATCH MODE ON
-      policyVersionAtCreate:  policy.version,
-      aiInstructions:         'Draft a complete Phase 3 oncology protocol using the attached source documents. The study compares an investigational antibody-drug conjugate targeting DLL3 against topotecan in SCLC. Follow ICH E6(R3) GCP. Preserve exact numbers, dates, assay thresholds, and endpoint definitions from the sources — do not round or paraphrase quantitative facts.',
+      projectId:                projectId,
+      type:                     'protocol',
+      title:                    'Protocol M16-289 — Reverse-engineered from source documents',
+      therapeuticArea:          project.therapeuticArea,
+      assigneeId:               actorId,
+      templateId:               template.id,
+      createdBy:                actorId,
+      aiDraftState:             'pending',
+      useBatchValidation:       true,                                // BATCH MODE ON
+      policyVersionAtCreate:    policy.version,
+      aiPromptRecordId:         aiPrompt?.id ?? null,
+      aiPromptVersionAtCreate:  aiPrompt?.version ?? null,
+      smePrompt:                'Draft a complete Phase 3 oncology protocol using the attached source documents. The study compares an investigational antibody-drug conjugate targeting DLL3 against topotecan in SCLC. Follow ICH E6(R3) GCP. Preserve exact numbers, dates, assay thresholds, and endpoint definitions from the sources — do not round or paraphrase quantitative facts.',
     },
   })
   console.error(`✓ Document created: ${document.id} (batch validation ON)`)

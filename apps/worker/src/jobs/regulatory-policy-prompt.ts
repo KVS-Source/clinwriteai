@@ -96,7 +96,7 @@ export async function resolveRegPolicyForDocument(
     id:                 String(promptRow?.id        ?? policyRow?.id        ?? bpRow!.id),
     docType:            String(promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType),
     version:            Number(promptRow?.version   ?? policyRow?.version   ?? bpRow!.version),
-    smePrompt:          String(promptRow?.smePrompt ?? policyRow?.smePrompt ?? ''),
+    smePrompt:          String(promptRow?.body ?? policyRow?.body ?? ''),
     bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as RegPolicyDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as RegPolicySectionRules) ?? {},
     regulatoryTrack:    policyRow?.regulatoryTrack ? String(policyRow.regulatoryTrack) : null,

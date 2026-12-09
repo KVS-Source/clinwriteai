@@ -258,7 +258,7 @@ export const medContentApi = {
     ),
 
   // --- AI initial draft (Phase M-C.3) ------------------------------------
-  startAiInitialDraft: (contentId: string, body: { aiInstructions?: string } = {}) =>
+  startAiInitialDraft: (contentId: string, body: { smePrompt?: string } = {}) =>
     api.post<{ jobId: string; contentItemId: string; state: 'enqueued' }>(
       `/med-content/${contentId}/ai-initial-draft`, body,
     ),

@@ -370,7 +370,7 @@ model RegulatoryTypePolicy {
   regulatoryTrack     String?                                         // 'ind' | 'nda' | 'maa' | 'bla' | 'variation' | null
   reviewTierFormula   String?
   // bestPracticeDigest dropped by migration 131 (2026-12-09).
-  smePrompt           String    @default("")
+  body                String    @default("")
   sectionRules        Json      @default("{}")
   // Author-input requirements (migration 101) — see /platform/policy-requirements.ts.
   requirements        Json      @default("{\"requireSources\": true, \"requireTemplate\": true, \"requirePurpose\": true}")
@@ -394,7 +394,7 @@ model RegulatoryAiPromptRecord {
   docType       String
   version       Int
   status        String    @default("draft")                          // 'draft' | 'approved' | 'retired'
-  smePrompt     String
+  body          String
   sectionRules  Json      @default("{}")
   supersededBy  String?
   effectiveDate DateTime?
@@ -499,8 +499,12 @@ model RegulatoryDocument {
   regAiPromptVersionAtCreate      Int?      @map("reg_ai_prompt_version_at_create")
   // Best-Practice pin dropped by migration 131 (2026-12-09).
 
-  aiDraftState                    String    @default("idle") @map("ai_draft_state_d")   // idle | drafting | validating | complete | failed
-  aiInstructions                  String?   @map("ai_instructions_d")
+  // See Document.aiDraftState in moduleA.prisma for the full state vocabulary
+  // (this column is NOT NULL, 'idle' is the pre-start sentinel): 'idle' |
+  // 'pending' | 'drafting' | 'validating' | 'paused' | 'cancelled' | 'blocked' |
+  // 'not_configured' | 'failed' | 'complete'.
+  aiDraftState                    String    @default("idle") @map("ai_draft_state_d")
+  smePrompt                       String?   @map("sme_prompt")
 
   ownerId                         String
   createdBy                       String

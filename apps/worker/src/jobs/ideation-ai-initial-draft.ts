@@ -253,7 +253,7 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
     where: { id: ideationArtefactId },
     select: {
       id: true, docType: true, currentVersionId: true,
-      ideationProjectId: true, aiInstructions: true,
+      ideationProjectId: true, smePrompt: true,
       ideationTypePolicyVersionAtCreate:   true,
       ideationAiPromptRecordId:            true,
     },
@@ -371,7 +371,7 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
         docType,
         model:          resolvedModel,
         apiKey,
-        aiInstructions: doc.aiInstructions?.trim() || null,
+        aiInstructions: doc.smePrompt?.trim() || null,
         policy,
         tracker,
         ideationArtefactId,

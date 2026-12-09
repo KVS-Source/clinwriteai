@@ -11,7 +11,7 @@ interface Row {
   docType:             string
   version:             number
   isCurrent:           boolean
-  smePrompt:           string
+  body:           string
   bestPracticeDigest:  object
   sectionRules:        object
   templateId:          string | null
@@ -34,7 +34,7 @@ function mkRow(over: Partial<Row> = {}): Row {
     docType: 'protocol',
     version: 1,
     isCurrent: true,
-    smePrompt: 'SME prompt body',
+    body: 'SME prompt body',
     bestPracticeDigest: { principles: [] },
     sectionRules: {},
     templateId: null,
@@ -188,7 +188,7 @@ describe('POST /document-type-policies — create first version', () => {
       method: 'POST', url: '/document-type-policies',
       payload: {
         docType: 'protocol',
-        smePrompt: 'You are an SME...',
+        body: 'You are an SME...',
         bestPracticeDigest: { principles: [{ scope: 'whole-doc', severity: 'must', text: 'No fabrication.' }] },
       },
     })
@@ -204,7 +204,7 @@ describe('POST /document-type-policies — create first version', () => {
     const { app } = await build({ rows: [mkRow({ docType: 'protocol' })] })
     const res = await app.inject({
       method: 'POST', url: '/document-type-policies',
-      payload: { docType: 'protocol', smePrompt: 'another' },
+      payload: { docType: 'protocol', body: 'another' },
     })
     expect(res.statusCode).toBe(409)
     expect(res.json()).toMatchObject({ error: 'already_exists' })
@@ -214,7 +214,7 @@ describe('POST /document-type-policies — create first version', () => {
     const { app } = await build({ callerRole: 'contributor' })
     const res = await app.inject({
       method: 'POST', url: '/document-type-policies',
-      payload: { docType: 'protocol', smePrompt: 'x' },
+      payload: { docType: 'protocol', body: 'x' },
     })
     expect(res.statusCode).toBe(403)
   })
@@ -223,18 +223,18 @@ describe('POST /document-type-policies — create first version', () => {
     const { app } = await build({ aiConfigured: false })
     const res = await app.inject({
       method: 'POST', url: '/document-type-policies',
-      payload: { docType: 'protocol', smePrompt: 'anything' },
+      payload: { docType: 'protocol', body: 'anything' },
     })
     expect(res.statusCode).toBe(503)
     expect(res.json()).toMatchObject({ error: 'ai_not_configured', setupPath: '/admin' })
   })
 
-  it('defaults smePrompt to the "configure in AI Prompts" placeholder when omitted', async () => {
+  it('defaults body to the "configure in AI Prompts" placeholder when omitted', async () => {
     const { app } = await build()
     const res = await app.inject({ method: 'POST', url: '/document-type-policies', payload: { docType: 'protocol' } })
     expect(res.statusCode).toBe(201)
     const body = res.json()
-    expect(body.smePrompt).toBe('SME prompt for protocol — configure in AI Prompts.')
+    expect(body.body).toBe('SME prompt for protocol — configure in AI Prompts.')
   })
 
   it('400s when bestPracticeDigest has a bad scope', async () => {
@@ -242,7 +242,7 @@ describe('POST /document-type-policies — create first version', () => {
     const res = await app.inject({
       method: 'POST', url: '/document-type-policies',
       payload: {
-        docType: 'protocol', smePrompt: 'x',
+        docType: 'protocol', body: 'x',
         bestPracticeDigest: { principles: [{ scope: 'anywhere', severity: 'must', text: 'y' }] },
       },
     })
@@ -253,15 +253,15 @@ describe('POST /document-type-policies — create first version', () => {
 describe('PATCH /document-type-policies/:docType — edit current', () => {
   it('edits in place when no document has pinned this version', async () => {
     const { app, state } = await build({
-      rows: [mkRow({ docType: 'protocol', smePrompt: 'old' })],
+      rows: [mkRow({ docType: 'protocol', body: 'old' })],
       docCount: 0,
     })
     const res = await app.inject({
       method: 'PATCH', url: '/document-type-policies/protocol',
-      payload: { smePrompt: 'new' },
+      payload: { body: 'new' },
     })
     expect(res.statusCode).toBe(200)
-    expect(state.rows[0]?.smePrompt).toBe('new')
+    expect(state.rows[0]?.body).toBe('new')
   })
 
   it('409 version_in_use when a document has pinned this version', async () => {
@@ -271,7 +271,7 @@ describe('PATCH /document-type-policies/:docType — edit current', () => {
     })
     const res = await app.inject({
       method: 'PATCH', url: '/document-type-policies/protocol',
-      payload: { smePrompt: 'new' },
+      payload: { body: 'new' },
     })
     expect(res.statusCode).toBe(409)
     expect(res.json()).toMatchObject({ error: 'version_in_use' })
@@ -279,12 +279,12 @@ describe('PATCH /document-type-policies/:docType — edit current', () => {
 
   it('a setting changed on a version documents use is saved as the next version; those documents keep theirs', async () => {
     const { app, state } = await build({
-      rows: [mkRow({ docType: 'protocol', smePrompt: 'kept', referenceStyle: 'numbered', costLimitEnabled: false })],
+      rows: [mkRow({ docType: 'protocol', body: 'kept', referenceStyle: 'numbered', costLimitEnabled: false })],
       docCount: 1,
     })
     const res = await app.inject({ method: 'PATCH', url: '/document-type-policies/protocol', payload: { costLimitEnabled: true } })
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toMatchObject({ version: 2, isCurrent: true, costLimitEnabled: true, smePrompt: 'kept', referenceStyle: 'numbered' })
+    expect(res.json()).toMatchObject({ version: 2, isCurrent: true, costLimitEnabled: true, body: 'kept', referenceStyle: 'numbered' })
     expect(state.rows.find(r => r.version === 1)).toMatchObject({ isCurrent: false, costLimitEnabled: false })
   })
 })
@@ -296,7 +296,7 @@ describe('POST /document-type-policies/:docType/bump — new version', () => {
     })
     const res = await app.inject({
       method: 'POST', url: '/document-type-policies/protocol/bump',
-      payload: { smePrompt: 'v2 prompt', changeReason: 'incorporated 2026-11 SME feedback' },
+      payload: { body: 'v2 prompt', changeReason: 'incorporated 2026-11 SME feedback' },
     })
     expect(res.statusCode).toBe(201)
     const body = res.json() as { version: number; isCurrent: boolean }
@@ -313,7 +313,7 @@ describe('POST /document-type-policies/:docType/bump — new version', () => {
     const { app } = await build()
     const res = await app.inject({
       method: 'POST', url: '/document-type-policies/protocol/bump',
-      payload: { smePrompt: 'x', changeReason: 'first' },
+      payload: { body: 'x', changeReason: 'first' },
     })
     expect(res.statusCode).toBe(404)
   })
@@ -322,7 +322,7 @@ describe('POST /document-type-policies/:docType/bump — new version', () => {
     const { app } = await build({ rows: [mkRow({ docType: 'protocol' })] })
     const res = await app.inject({
       method: 'POST', url: '/document-type-policies/protocol/bump',
-      payload: { smePrompt: 'x' },
+      payload: { body: 'x' },
     })
     expect(res.statusCode).toBe(400)
   })

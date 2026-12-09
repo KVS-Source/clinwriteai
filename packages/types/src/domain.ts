@@ -243,6 +243,10 @@ export interface ChecklistItem {
   // 'signal:tlf-validated', 'ai-pass:consistency', etc.). The field stays
   // open-string so the UI reads whatever the server sends.
   autoCompleteOn?: string | null
+  // From an SME checklist with numbered groups: the group heading ("1. Project initiation and
+  // configuration") and the check's number ("1.1"). Null/absent on checklists without groups.
+  groupLabel?: string | null
+  itemNumber?: string | null
 }
 
 export interface AuditEntry {
@@ -429,14 +433,14 @@ export interface CreateDocumentBody {
    * structure, or house-style directives (e.g. "draft in Japanese",
    * "plain English, no jargon", "include tables where helpful").
    *
-   * Persisted on Document.aiInstructions (migration 58) and injected
-   * into the system prompt of every AI call for this document (initial
-   * draft, validation re-drafts, and the future per-section
+   * Persisted on Document.smePrompt (migration 132 renamed from aiInstructions)
+   * and injected into the system prompt of every AI call for this document
+   * (initial draft, validation re-drafts, and the future per-section
    * regenerate). Capped at 2000 chars server-side.
    *
    * Only applied when `aiDraft` is true. Omitted / empty = no directive.
    */
-  aiInstructions?: string
+  smePrompt?: string
   /**
    * Opt-in to the Anthropic Message Batches API for the validation pass
    * (~50% off the critique call, delivered within 24h). Added 2026-12-08

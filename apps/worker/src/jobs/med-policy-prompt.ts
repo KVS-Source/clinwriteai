@@ -96,7 +96,7 @@ export async function resolveMedPolicyForContent(
     id:                 String(promptRow?.id        ?? policyRow?.id        ?? bpRow!.id),
     docType:            String(promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType),
     version:            Number(promptRow?.version   ?? policyRow?.version   ?? bpRow!.version),
-    smePrompt:          String(promptRow?.smePrompt ?? policyRow?.smePrompt ?? ''),
+    smePrompt:          String(promptRow?.body ?? policyRow?.body ?? ''),
     bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as MedPolicyDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as MedPolicySectionRules) ?? {},
     complianceTrack:    policyRow?.complianceTrack ? String(policyRow.complianceTrack) : null,

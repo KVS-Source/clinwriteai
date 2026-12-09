@@ -68,12 +68,14 @@ model MedContentItem {
   medContentAiPromptVersionAtCreate   Int?      @map("med_content_ai_prompt_version_at_create")
   // Best-Practice pin dropped by migration 131 (2026-12-09).
 
-  // ---- AI drafter state (migration 81, Phase M-C.3) ----
-  // Mirror of Document.aiDraftState + Publication.aiDraftState.
-  // Lifecycle: idle → drafting → validating → complete. Worker reads
-  // aiInstructions on every section call (same shape as A/B).
+  // ---- AI drafter state (migration 81, Phase M-C.3; comment refreshed 2026-12-09) ----
+  // See Document.aiDraftState in moduleA.prisma for the full state vocabulary
+  // (this column is NOT NULL, so 'idle' is the pre-start sentinel instead of
+  // null): 'idle' | 'pending' | 'drafting' | 'validating' | 'paused' |
+  // 'cancelled' | 'blocked' | 'not_configured' | 'failed' | 'complete'.
+  // Worker reads smePrompt on every section call (same shape as A/B).
   aiDraftState         String    @default("idle")  @map("ai_draft_state_c")
-  aiInstructions       String?   @map("ai_instructions_c")
+  smePrompt            String?   @map("sme_prompt")
 
   // ---- Versioning pin (migration 80, Phase M-C.2) ----
   // Points to the MedContentVersion that is 'isCurrent=true'. Null
@@ -334,7 +336,7 @@ model ContentUpload {
 //   - Deck job holds generation metadata (model, status, aiFootprintPct)
 //   - One Slide row per slide (position, title, bodyHtml, speakerNotes)
 //   - Slide rows written by the worker `med_content.ai_slide_draft` from
-//     DocumentTypePolicy.smePrompt + bestPracticeDigest + existing slide
+//     DocumentTypePolicy.body + existing slide
 //     context (`policyVersionAtCreate` pinned on the deck).
 //
 // Added in migration 67 (2026-11-10).
@@ -442,7 +444,7 @@ model MedContentTypePolicy {
 
   // Legacy mirror fields — same role as DocumentTypePolicy's.
   // bestPracticeDigest dropped by migration 131 (2026-12-09).
-  smePrompt                String    @default("")
+  body                     String    @default("")
   sectionRules             Json      @default("{}")
 
   // Author-input requirements (migration 101) — see /platform/policy-requirements.ts.
@@ -470,7 +472,7 @@ model MedContentAiPromptRecord {
   version        Int
   status         String    @default("draft")                               // 'draft' | 'approved' | 'retired'
 
-  smePrompt      String
+  body           String
   sectionRules   Json      @default("{}")
 
   supersededBy   String?

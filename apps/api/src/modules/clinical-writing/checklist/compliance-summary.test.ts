@@ -13,7 +13,7 @@ const DOC = 'DOC-1'
 const item = (over: Record<string, unknown>) => ({
   id: 'i', instanceId: 'inst', templateItemId: null, text: 'Item', framework: 'ICH E3', frameworkMandatory: true,
   status: 'complete', isUserAdded: false, completedBy: null, completedAt: null, waivedBy: null, waivedAt: null,
-  waiverReason: null, sortOrder: 0, ...over,
+  waiverReason: null, sortOrder: 0, itemNumber: null, groupLabel: null, ...over,
 })
 
 async function build(items: Array<Record<string, unknown>> | null, opts: { type?: string; ichWaivers?: Array<Record<string, unknown>>; policyIch?: string[]; registry?: Array<Record<string, unknown>> } = {}) {
@@ -110,6 +110,18 @@ describe('GET /documents/:id/compliance-summary', () => {
     const body = (await app.inject({ method: 'GET', url: `/documents/${DOC}/compliance-summary` })).json()
     expect(body.frameworks).toHaveLength(1)
     expect(body.frameworks[0]).toMatchObject({ name: 'ICH E6(R3)', version: 'Step 5', sourceUrl: 'https://ich.org/e6r3', inRegistry: true })
+  })
+
+  it('puts an SME check’s number before its text and gives each rule its group (2026-12-09)', async () => {
+    const { app } = await build([
+      item({ text: 'Create the protocol authoring project in ClinWrite.', framework: 'ICH E3', status: 'complete', itemNumber: '1.1', groupLabel: '1. Project initiation and configuration' }),
+      item({ text: 'Synopsis present', framework: 'ICH E3', status: 'pending', itemNumber: null, groupLabel: null }),
+    ])
+    const body = (await app.inject({ method: 'GET', url: `/documents/${DOC}/compliance-summary` })).json()
+    expect(body.frameworks[0].rules).toEqual([
+      { text: '1.1 Create the protocol authoring project in ClinWrite.', mandatory: true, status: 'complete', group: '1. Project initiation and configuration' },
+      { text: 'Synopsis present', mandatory: true, status: 'pending', group: null },
+    ])
   })
 
   it("adds the ICH guidelines picked on the document type's policy, without repeating a checklist framework", async () => {

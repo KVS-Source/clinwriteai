@@ -75,9 +75,10 @@ export async function buildComplianceSummary(prisma: PrismaClient, doc: { id: st
       sourceUrl:     reg?.sourceUrl ?? null,
       inRegistry:    !!reg,
       rules: rules.map(i => ({
-        text:      i.text,
+        text:      withNumber(i),
         mandatory: i.frameworkMandatory,
         status:    i.status,
+        group:     i.groupLabel ?? null,
       })),
     }
   })
@@ -90,7 +91,7 @@ export async function buildComplianceSummary(prisma: PrismaClient, doc: { id: st
     ...items
       .filter(i => i.status === 'waived' && i.frameworkMandatory)
       .map(i => ({
-        text:      i.text,
+        text:      withNumber(i),
         framework: displayName(i.framework),
         waivedBy:  nameOf(i.waivedBy),
         waivedAt:  i.waivedAt?.toISOString() ?? null,
@@ -109,7 +110,7 @@ export async function buildComplianceSummary(prisma: PrismaClient, doc: { id: st
   const removedMandatory = allItems
     .filter(i => i.status === 'removed' && i.frameworkMandatory)
     .map(i => ({
-      text:      i.text,
+      text:      withNumber(i),
       framework: displayName(i.framework),
       removedBy: nameOf(i.waivedBy),
       removedAt: i.waivedAt?.toISOString() ?? null,
@@ -152,4 +153,9 @@ async function policyIchFrameworks(prisma: PrismaClient, documentId: string, typ
   if (!policy) return []
   const names = policy.ichFrameworkNames.length > 0 ? policy.ichFrameworkNames : (policy.ichFramework ? [policy.ichFramework] : [])
   return [...new Set(names.map(n => n.trim()).filter(Boolean))]
+}
+
+// A check with an SME number reads "1.1 Create the protocol authoring project…".
+function withNumber(i: { text: string; itemNumber: string | null }): string {
+  return i.itemNumber ? `${i.itemNumber} ${i.text}` : i.text
 }

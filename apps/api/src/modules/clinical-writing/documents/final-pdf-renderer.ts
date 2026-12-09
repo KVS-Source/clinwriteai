@@ -614,7 +614,17 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
       if (withRules.length > 0) heading('Rules applied', 12)
       for (const f of withRules) {
         heading(f.name, 10.5)
-        simpleTable(['Rule', 'Outcome'], f.rules.map(r => [`${r.text}${r.mandatory ? '' : ' (recommended)'}`, RULE_OUTCOME[r.status] ?? r.status]))
+        // Rules from an SME checklist come in numbered groups: one table per group, under its heading.
+        const runs: Array<{ group: string | null; rules: typeof f.rules }> = []
+        for (const r of f.rules) {
+          const last = runs[runs.length - 1]
+          if (last && last.group === (r.group ?? null)) last.rules.push(r)
+          else runs.push({ group: r.group ?? null, rules: [r] })
+        }
+        for (const run of runs) {
+          if (run.group) heading(run.group, 9.5)
+          simpleTable(['Rule', 'Outcome'], run.rules.map(r => [`${r.text}${r.mandatory ? '' : ' (recommended)'}`, RULE_OUTCOME[r.status] ?? r.status]))
+        }
       }
 
       heading('Waived Framework Mandatory items', 12)

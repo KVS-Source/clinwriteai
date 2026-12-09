@@ -57,7 +57,7 @@ function fakePrisma() {
   // Seed a canonical awaiting_review row + the upload that produced it.
   const now = new Date()
   distillations.push({
-    id: 'ed-1', sourceContentHash: 'hash-1', originalFileName: 'example-protocol.pdf',
+    id: 'ed-1', sourceContentHash: 'hash-1', kind: 'example', originalFileName: 'example-protocol.pdf',
     originalPageCount: 42, status: 'awaiting_review',
     distilledJson: { sections: [{ id: 's1', number: '1', title: 'Intro' }] },
     classifierDecision: null,
@@ -215,13 +215,13 @@ describe('/source-distillations — re-distill (FEATURE on)', () => {
   beforeEach(() => { flagBefore = process.env.FEATURE_SOURCE_DISTILLATION; process.env.FEATURE_SOURCE_DISTILLATION = '1' })
   afterEach(() => { if (flagBefore === undefined) delete process.env.FEATURE_SOURCE_DISTILLATION; else process.env.FEATURE_SOURCE_DISTILLATION = flagBefore })
 
-  it('supersede the existing row + enqueue distill_example for the owning upload', async () => {
+  it('supersede the existing row + enqueue distill_source for the owning upload', async () => {
     const t = build('pm'); await t.ready
     const res = await t.app.inject({ method: 'POST', url: '/ed-1/re-distill', payload: {} })
     expect(res.statusCode).toBe(202)
     expect(res.json()).toMatchObject({ uploadId: 'up-1', supersededId: 'ed-1' })
     expect(t.distillations[0]!.status).toBe('superseded')
-    expect(t.queueCalls[0]).toMatchObject({ name: 'clinical.distill_example', payload: { uploadId: 'up-1' } })
+    expect(t.queueCalls[0]).toMatchObject({ name: 'clinical.distill_source', payload: { uploadId: 'up-1' } })
     expect(t.audits[0]).toMatchObject({ action: 'source_distillation.re_distill_enqueued' })
   })
 

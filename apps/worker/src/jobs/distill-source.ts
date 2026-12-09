@@ -1,37 +1,39 @@
-// Distillation worker — ingests ONE example source PDF into a per-section
-// structural / style record, stripped of facts. Writes an ExampleDistillation
-// row the drafter (Phase 1.4) will consume in place of raw example pages.
+// Source distillation worker — handles BOTH evidence and example kinds
+// (user-agreed 2026-12-10, Commit 2b). Replaces distill-example.ts.
+//
+// Scope of this commit (2b): mechanical rename + Haiku 4.5 switch + kind
+// column plumbing. Evidence-kind SEMANTICS (preserve numbers, stricter
+// verifier thresholds) land in Commit 2c. Today every job still runs the
+// example pipeline — kind just flows through to the row's kind column.
 //
 // Pipeline:
-//   1. Load upload + validate it's a PDF tagged as 'example'.
+//   1. Load upload + validate it's a PDF.
 //   2. Compute content hash (if not already on upload) + stamp it back on the
 //      upload row — later uploads of the same file will reuse this hash.
-//   3. Hash dedup: if an active distillation already exists for this hash,
-//      stop. Caller just reuses that one (hash-shared design, memory
-//      `project-source-distillation`).
-//   4. Fetch blob, call Claude with the PDF (Claude parses PDFs natively).
+//   3. Hash dedup: if an active distillation already exists for this (hash, kind),
+//      stop. Caller just reuses that one (hash-shared design).
+//   4. Fetch blob, call Claude Haiku 4.5 with the PDF (Claude parses PDFs
+//      natively). Switched from Sonnet (distill-example default) because
+//      distillation is a structured extraction task, not creative — Haiku
+//      handles it well at ~1/5 the cost. ~$0.06 per 2 MB distill vs ~$0.30.
 //   5. Parse response → unknown JSON.
-//   6. Layer A — schema validate + numeric strip + TOC anchor (TOC empty for
-//      Phase 1.2; will fill in Phase 2 when we add deterministic PDF TOC
-//      extraction).
-//   7. Store the distillation row with status='distilling', then proceed to
-//      Layer B.
+//   6. Layer A — schema validate + numeric strip (example only in 2b; 2c keeps
+//      numbers for evidence) + TOC anchor.
+//   7. Store the distillation row with status='distilling' + kind, then Layer B.
 //   8. Layer B — second Claude call verifies each distilled claim against the
 //      source PDF; unsupported claims are dropped.
 //   9. Decide auto-approve vs hold-for-review: pass iff Layer A hard-pass AND
-//      Layer B supportRatio >= 0.9 AND unsupported count <= 2. Otherwise →
-//      status='awaiting_review' for Author spot-check.
+//      Layer B supportRatio >= 0.9 AND unsupported count <= 2. (2c tightens
+//      the thresholds for evidence kind.)
 //   10. completeDistillation with all layer reports.
 //
-// Idempotency: `jobId=distill-example-${uploadId}`. Retrying re-reads the
-// upload; if a distillation already exists for the hash, step 3 short-
-// circuits so retries are cheap.
+// Idempotency: `jobId=distill-source-${uploadId}` (new convention). Retrying
+// re-reads the upload; if a distillation already exists for the (hash, kind),
+// step 3 short-circuits so retries are cheap.
 
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
-import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolveApiKey } from './resolve-api-key.js'
-import { ensureClaudeModel } from './claude-model-fallback.js'
 import { sha256Hex } from './source-distillation/content-hash.js'
 import {
   applyVerifierDrops,
@@ -53,8 +55,18 @@ import { runLayerA } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker, type EntityType } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
-interface DistillExamplePayload {
+// Haiku 4.5 is the distillation workhorse (user-chosen 2026-12-10). Hardcoded
+// rather than DB-resolved because distillation is a specific task with a
+// specific cost/quality trade-off; leaving the drafter's DB-resolved model
+// for evidence + example distillations would cost 5x for no fidelity gain.
+const DISTILLATION_MODEL = 'claude-haiku-4-5-20251001'
+
+export interface DistillSourcePayload {
   uploadId: string
+  /** 'evidence' | 'example'. Default 'example' for backward compat with the
+   *  pre-2b queue payload shape. 2c starts enqueuing 'evidence' jobs for
+   *  sources tagged sourceKind='evidence'. */
+  kind?: 'evidence' | 'example'
 }
 
 interface Report {
@@ -62,6 +74,7 @@ interface Report {
   reason?:                string
   distillationId?:        string
   nextStatus?:            'approved' | 'awaiting_review'
+  kind?:                  'evidence' | 'example'
   layerASummary?:         { pass: boolean; dropped: number; numericsStripped: number }
   layerBSummary?:         { supported: number; unsupported: number; supportRatio: number }
 }
@@ -69,23 +82,32 @@ interface Report {
 const LAYER_B_AUTO_APPROVE_SUPPORT_RATIO = 0.9
 const LAYER_B_AUTO_APPROVE_MAX_UNSUPPORTED = 2
 
-export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = async (job, ctx) => {
+export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = async (job, ctx) => {
   const { uploadId } = job.data
+  const kind: 'evidence' | 'example' = job.data.kind ?? 'example'
   const { prisma, log } = ctx
-  log.info({ uploadId }, 'distill-example: start')
+  log.info({ uploadId, kind }, 'distill-source: start')
 
   const upload = await prisma.documentUpload.findUnique({ where: { id: uploadId } })
   if (!upload) {
-    log.warn({ uploadId }, 'distill-example: upload not found — abort')
+    log.warn({ uploadId }, 'distill-source: upload not found — abort')
     return { status: 'failed', reason: 'upload_not_found' }
   }
-  if (upload.sourceKind !== 'example') {
-    log.info({ uploadId, sourceKind: upload.sourceKind }, 'distill-example: not example-tagged — skip')
-    return { status: 'skipped', reason: 'not_example' }
+  // In 2b we still only accept kind='example' end-to-end because the Layer A
+  // numeric-strip is tuned for examples. 2c lands kind='evidence' with a
+  // separate Layer A path that preserves numbers. Any evidence job that
+  // arrives on this queue today skips with a clear reason.
+  if (kind !== upload.sourceKind) {
+    log.info({ uploadId, kind, sourceKind: upload.sourceKind }, 'distill-source: kind mismatch with upload.sourceKind — skip')
+    return { status: 'skipped', reason: 'kind_mismatch', kind }
+  }
+  if (kind !== 'example') {
+    log.info({ uploadId, kind }, 'distill-source: evidence distillation lands in Commit 2c — skip')
+    return { status: 'skipped', reason: 'evidence_kind_pending_2c', kind }
   }
   if ((upload.contentType ?? '').toLowerCase() !== 'application/pdf') {
-    log.info({ uploadId, contentType: upload.contentType }, 'distill-example: not a PDF — skip')
-    return { status: 'skipped', reason: 'not_pdf' }
+    log.info({ uploadId, contentType: upload.contentType }, 'distill-source: not a PDF — skip')
+    return { status: 'skipped', reason: 'not_pdf', kind }
   }
 
   // Fetch blob + compute/persist content hash.
@@ -95,37 +117,36 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
     const got = await reader.read('documents', upload.blobKey)
     pdfBytes = got.bytes
   } catch (err) {
-    log.warn({ err, uploadId }, 'distill-example: blob read failed')
-    return { status: 'failed', reason: 'blob_read_failed' }
+    log.warn({ err, uploadId }, 'distill-source: blob read failed')
+    return { status: 'failed', reason: 'blob_read_failed', kind }
   }
   const contentHash = upload.contentHash ?? sha256Hex(pdfBytes)
   if (!upload.contentHash) {
     await prisma.documentUpload.update({ where: { id: uploadId }, data: { contentHash } })
   }
 
-  // Hash dedup — same file already distilled (approved or awaiting_review)?
+  // Hash+kind dedup — same file already distilled for this kind (approved or awaiting_review)?
   const existing = await findActiveByHash(prisma, contentHash)
-  if (existing) {
-    log.info({ uploadId, contentHash, existingId: existing.id, existingStatus: existing.status }, 'distill-example: hash hit — reusing')
-    return { status: 'ok', distillationId: existing.id, nextStatus: existing.status as 'approved' | 'awaiting_review' }
+  if (existing && existing.kind === kind) {
+    log.info({ uploadId, contentHash, kind, existingId: existing.id, existingStatus: existing.status }, 'distill-source: hash+kind hit — reusing')
+    return { status: 'ok', distillationId: existing.id, kind, nextStatus: existing.status as 'approved' | 'awaiting_review' }
   }
 
-  // Need AI from here on. Key + default model come from the DB
-  // (Admin -> AI engine). Example distillation needs Claude's PDF
-  // support, so guard the model against non-Anthropic defaults.
+  // Need AI from here on. Key comes from DB (Admin -> AI engine); model is
+  // the hardcoded Haiku (DISTILLATION_MODEL above).
   const apiKey = await resolveApiKey(prisma, null, 'anthropic')
   if (!apiKey) {
-    log.info({ uploadId }, 'distill-example: AI not configured (no Anthropic key in AI engine settings) — skip')
-    return { status: 'skipped', reason: 'ai_not_configured' }
+    log.info({ uploadId }, 'distill-source: AI not configured (no Anthropic key in AI engine settings) — skip')
+    return { status: 'skipped', reason: 'ai_not_configured', kind }
   }
-  const savedModel = await resolveDraftModel(prisma, null)
-  const model = ensureClaudeModel(savedModel)
+  const model = DISTILLATION_MODEL
 
   // Open the "distilling" row early so retries + concurrent attempts short-circuit.
   let distillationId: string
   try {
     const row = await createDistillingRecord(prisma, {
       sourceContentHash: contentHash,
+      kind,
       originalFileName:  upload.fileName,
       originalPageCount: null,
       createdBy:         upload.uploadedBy,
@@ -133,13 +154,13 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
     distillationId = row.id
   } catch (err) {
     // Partial unique index may collide if a parallel enqueue opened one first.
-    log.info({ err, uploadId, contentHash }, 'distill-example: active row already exists, race — reusing')
+    log.info({ err, uploadId, contentHash, kind }, 'distill-source: active row already exists, race — reusing')
     const existing2 = await findActiveByHash(prisma, contentHash)
-    if (!existing2) {
-      log.warn({ err, uploadId }, 'distill-example: createDistilling failed and no fallback')
-      return { status: 'failed', reason: 'create_distilling_failed' }
+    if (!existing2 || existing2.kind !== kind) {
+      log.warn({ err, uploadId, kind }, 'distill-source: createDistilling failed and no matching fallback')
+      return { status: 'failed', reason: 'create_distilling_failed', kind }
     }
-    return { status: 'ok', distillationId: existing2.id, nextStatus: existing2.status as 'approved' | 'awaiting_review' }
+    return { status: 'ok', distillationId: existing2.id, kind, nextStatus: existing2.status as 'approved' | 'awaiting_review' }
   }
 
   // Cost tracker — records both the distillation + the Layer B verifier calls
@@ -148,7 +169,7 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
     prisma, log,
     actorId:   upload.uploadedBy,
     module:    'A',
-    intent:    'distill_example',
+    intent:    'distill_source',
     tenantId:  null,
     projectId: upload.projectId ?? null,
   })
@@ -161,31 +182,32 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
       tocEntries: [],                                                           // Phase 2: deterministic TOC extraction
       sampleText: '',                                                           // Claude reads the PDF directly
     }), 12_000, {
-      tracker, intent: 'distill_example',
+      tracker, intent: 'distill_source',
       entity: { type: 'example_distillation', id: distillationId },
     })
   } catch (err) {
-    log.warn({ err, uploadId, distillationId }, 'distill-example: Claude distillation call failed')
+    log.warn({ err, uploadId, distillationId }, 'distill-source: Claude distillation call failed')
     await markRejected(prisma, { id: distillationId, reason: 'distillation_call_failed' })
-    return { status: 'failed', reason: 'distillation_call_failed' }
+    return { status: 'failed', reason: 'distillation_call_failed', kind }
   }
 
   const parsed = parseDistillationResponse(distillationRaw)
   if ('fail' in parsed) {
-    log.warn({ uploadId, distillationId, fail: parsed.fail }, 'distill-example: distillation response unparseable')
+    log.warn({ uploadId, distillationId, fail: parsed.fail }, 'distill-source: distillation response unparseable')
     await markRejected(prisma, { id: distillationId, reason: `parse_${parsed.fail}` })
-    return { status: 'failed', reason: `parse_${parsed.fail}` }
+    return { status: 'failed', reason: `parse_${parsed.fail}`, kind }
   }
 
   // --- Layer A ---
   const layerA = runLayerA(parsed.ok, [])
   if (!layerA.results.pass) {
-    log.info({ uploadId, distillationId, schemaErrors: layerA.results.schema.errors.length }, 'distill-example: Layer A hard-fail — mark rejected')
+    log.info({ uploadId, distillationId, schemaErrors: layerA.results.schema.errors.length }, 'distill-source: Layer A hard-fail — mark rejected')
     await markRejected(prisma, { id: distillationId, reason: `layer_a_failed: ${layerA.results.schema.errors.join('; ')}` })
     return {
       status:         'failed',
       reason:         'layer_a_failed',
       distillationId,
+      kind,
       layerASummary:  { pass: false, dropped: layerA.results.schema.errors.length, numericsStripped: layerA.results.strip.totalMatches },
     }
   }
@@ -198,7 +220,7 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
       layerBReport = await runLayerB({ apiKey, model, pdfBytes, distilled: layerA.value, claims, tracker, distillationId })
     } catch (err) {
       // Non-fatal — route to hold-for-review with Layer B skipped recorded.
-      log.warn({ err, uploadId, distillationId }, 'distill-example: Layer B call failed (non-fatal, route to review)')
+      log.warn({ err, uploadId, distillationId }, 'distill-source: Layer B call failed (non-fatal, route to review)')
     }
   }
 
@@ -224,14 +246,15 @@ export const handleDistillExample: JobHandler<DistillExamplePayload, Report> = a
   await supersedeActive(prisma, { sourceContentHash: contentHash, supersededById: distillationId })
 
   log.info({
-    uploadId, distillationId: stored.id, nextStatus,
+    uploadId, distillationId: stored.id, nextStatus, kind,
     supportRatio: layerBReport?.supportRatio,
-  }, 'distill-example: done')
+  }, 'distill-source: done')
 
   return {
     status:         'ok',
     distillationId: stored.id,
     nextStatus,
+    kind,
     layerASummary:  { pass: true, dropped: layerA.results.schema.errors.length, numericsStripped: layerA.results.strip.totalMatches },
     layerBSummary:  layerBReport
       ? { supported: layerBReport.supportedCount, unsupported: layerBReport.unsupportedClaims.length, supportRatio: layerBReport.supportRatio }
@@ -265,7 +288,7 @@ async function runLayerB(args: {
     distilled:  args.distilled,
     sourceText: '',           // Claude reads the PDF directly
   }), 4_000, {
-    tracker: args.tracker, intent: 'distill_example_verifier',
+    tracker: args.tracker, intent: 'distill_source_verifier',
     entity: { type: 'example_distillation', id: args.distillationId },
   })
   const parsed = parseVerifierResponse(raw, args.claims)

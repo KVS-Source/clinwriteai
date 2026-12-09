@@ -58,6 +58,10 @@ export async function findApprovedByHash(prisma: DbClient, sourceContentHash: st
 
 export interface CreateDistillingArgs {
   sourceContentHash: string
+  /** 'evidence' | 'example'. Defaults to 'example' when omitted so the
+   *  legacy distill-example call sites keep working without change.
+   *  Required to be passed explicitly from distill-source.ts (Commit 2b). */
+  kind?:             'evidence' | 'example'
   originalFileName:  string
   originalPageCount?: number | null
   createdBy:         string
@@ -66,11 +70,12 @@ export interface CreateDistillingArgs {
 
 /** Open a new distillation row in state 'distilling'. Caller is the worker
  *  picking the job up. Throws if an active distillation already exists for
- *  this hash — caller should have resolved that via findActiveByHash first. */
+ *  this (hash, kind) — caller should have resolved that via findActiveByHash first. */
 export async function createDistillingRecord(prisma: DbClient, args: CreateDistillingArgs) {
   return prisma.sourceDistillation.create({
     data: {
       sourceContentHash:  args.sourceContentHash,
+      kind:               args.kind ?? 'example',
       originalFileName:   args.originalFileName,
       originalPageCount:  args.originalPageCount ?? null,
       status:             'distilling',

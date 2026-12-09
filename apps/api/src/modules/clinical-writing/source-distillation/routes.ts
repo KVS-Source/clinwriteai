@@ -258,7 +258,7 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
 
   // POST /:id/re-distill — admin / pm / contributor action. Finds one upload
   // tagged with this contentHash, sets the current row's status to superseded,
-  // and enqueues clinical.distill_example for that upload so a fresh row opens.
+  // and enqueues clinical.distill_source for that upload so a fresh row opens.
   // No-op if no upload carries this hash anymore (the source was deleted).
   app.post('/:id/re-distill', { preHandler: writePreHandler }, async (request, reply) => {
     const { id } = request.params as { id: string }
@@ -266,22 +266,23 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
     if (!existing) return reply.code(404).send({ error: 'not_found' })
 
     const upload = await app.prisma.documentUpload.findFirst({
-      where:   { contentHash: existing.sourceContentHash, sourceKind: 'example' },
+      where:   { contentHash: existing.sourceContentHash, sourceKind: existing.kind },
       orderBy: { createdAt: 'desc' },
     })
     if (!upload) {
-      return reply.code(409).send({ error: 'no_source_upload', message: 'No example upload carries this content hash anymore. Upload the file again to re-distill.' })
+      return reply.code(409).send({ error: 'no_source_upload', message: `No ${existing.kind} upload carries this content hash anymore. Upload the file again to re-distill.` })
     }
 
     // Supersede the current row so the unique index lets the worker open a
-    // fresh distilling row for the same hash.
+    // fresh distilling row for the same (hash, kind).
     await app.prisma.sourceDistillation.update({
       where: { id },
       data:  { status: 'superseded', supersededAt: new Date() },
     })
 
-    const { jobId } = await app.queue.enqueue('clinical.distill_example', { uploadId: upload.id }, {
-      jobId: `distill-example-${upload.id}-${Date.now()}`,
+    const kind = existing.kind as 'evidence' | 'example'
+    const { jobId } = await app.queue.enqueue('clinical.distill_source', { uploadId: upload.id, kind }, {
+      jobId: `distill-source-${upload.id}-${Date.now()}`,
     })
 
     await app.audit.append({

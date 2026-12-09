@@ -72,16 +72,17 @@ export type QueueJobName =
   // Module E — ideation-publishing initial draft + 85% loop (M-E.3).
   | 'ideation.ai_initial_draft'
   | 'ideation.ai_validation_pass'
-  // Source distillation (migration 114, X-9). classify_source runs on every
-  // new PDF upload to cross-check the PM's evidence/example tag; distill_example
-  // runs on every example-tagged upload the first time its content hash is
-  // seen on the platform.
+  // Source distillation (migration 114, X-9; renamed in Commit 2b 2026-12-10).
+  // classify_source runs on every new PDF upload to cross-check the PM's
+  // evidence/example tag; distill_source runs on every tagged upload the
+  // first time its (content hash, kind) is seen on the platform — the
+  // handler branches on job.data.kind ('evidence' | 'example').
   | 'clinical.classify_source'
-  | 'clinical.distill_example'
+  | 'clinical.distill_source'
   // Master Library distillation (cost-optimisation Commit M, 2026-12-03).
   // Enqueued from POST /library/upload for PDF uploads so Master Documents
-  // also populate an ExampleDistillation row keyed by content hash. Shares
-  // the hash namespace with clinical.distill_example — same file uploaded
+  // also populate a SourceDistillation row keyed by content hash. Shares
+  // the hash namespace with clinical.distill_source — same file uploaded
   // via either path distills once.
   | 'platform.distill_master_doc'
   // Upload text extraction (cost-optimisation Commit C, migration 118).

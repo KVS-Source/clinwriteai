@@ -283,7 +283,7 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
       try {
         await app.queue.enqueue('clinical.classify_source', { uploadId: saved.id }, { jobId: `classify-source-${saved.id}` })
         if (parsed.data.sourceKind === 'example') {
-          await app.queue.enqueue('clinical.distill_example', { uploadId: saved.id }, { jobId: `distill-example-${saved.id}` })
+          await app.queue.enqueue('clinical.distill_source', { uploadId: saved.id, kind: 'example' }, { jobId: `distill-source-${saved.id}` })
         }
       } catch (err) {
         // Non-fatal — the save succeeded; only the follow-up enqueue failed. The backfill

@@ -46,7 +46,7 @@ import { handleAccessReviewCron } from './jobs/access-review-cron.js'
 // record stripped of facts. The drafter (Phase 1.4) consumes approved
 // distillations instead of raw example pages.
 import { handleClassifySource } from './jobs/classify-source.js'
-import { handleDistillExample } from './jobs/distill-example.js'
+import { handleDistillSource } from './jobs/distill-source.js'
 import { handleDistillMasterDoc } from './jobs/distill-master-doc.js'
 import { handleExtractUploadText } from './jobs/extract-upload-text.js'
 import { handleAiValidationPassBatch } from './jobs/ai-validation-pass-batch.js'
@@ -182,7 +182,10 @@ const handlers = {
   // one distillation call per unique example source (hash-shared across
   // every project that uploads the same file).
   'clinical.classify_source':   handleClassifySource,
-  'clinical.distill_example':   handleDistillExample,
+  // Source distillation (user-agreed 2026-12-10, Commit 2b). Replaces the
+  // kind-specific 'clinical.distill_example' queue — the handler branches
+  // on job.data.kind ('evidence' | 'example', default 'example').
+  'clinical.distill_source':    handleDistillSource,
   // Master Library distillation (Commit M, 2026-12-03). Mirror of
   // distill_example scoped to LibrarySection uploads so Master Documents
   // feed the drafter via the same ExampleDistillation table.
@@ -261,11 +264,11 @@ const concurrency: Record<JobName, number> = {
   'compliance.access_review': 1,
   // Source distillation (X-9):
   //   classify_source — one short Claude call per upload; parallelise modestly.
-  //   distill_example — one or two Claude calls per unique source file; serial
-  //                     to keep provider pressure predictable + avoid parallel
-  //                     races on the hash-dedup unique index.
+  //   distill_source — one or two Haiku calls per unique source file; serial
+  //                    to keep provider pressure predictable + avoid parallel
+  //                    races on the (hash, kind) unique index.
   'clinical.classify_source':   3,
-  'clinical.distill_example':   1,
+  'clinical.distill_source':    1,
   // Same reasoning as distill_example — one or two Claude calls per
   // unique Master Library file; serial to avoid parallel races on the
   // hash-dedup unique index.

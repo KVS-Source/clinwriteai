@@ -400,24 +400,45 @@ async function main() {
   // that isn't in our User table (e.g. 'user-MW'). The second writer
   // from users.json works as a safe default.
   const fallbackAssignee = upsertedUsers['user-cl'] ?? upsertedUsers['user-admin']
+
+  // Resolve the currently-approved AiPromptRecord per docType once, cached.
+  // Fixtures created here pin to whatever is approved at seed time — matches
+  // the normal create path so later admin approvals don't retroactively flip
+  // the pin on seeded documents (Part 11 audit).
+  const aiPromptPinCache = new Map<string, { id: string; version: number } | null>()
+  async function resolveAiPromptPin(docType: string): Promise<{ id: string; version: number } | null> {
+    if (aiPromptPinCache.has(docType)) return aiPromptPinCache.get(docType)!
+    const row = await prisma.aiPromptRecord.findFirst({
+      where:   { docType, status: 'approved' },
+      orderBy: { version: 'desc' },
+      select:  { id: true, version: true },
+    })
+    aiPromptPinCache.set(docType, row)
+    return row
+  }
+
   for (const d of allDocs) {
     const assignee = upsertedUsers[d.assigneeId] ?? fallbackAssignee
     if (!assignee) {
       console.warn(`  skipping ${d.id} — no assignee available`)
       continue
     }
+    const dbType = underscored(d.type)
+    const aiPromptPin = await resolveAiPromptPin(dbType)
     const doc = await prisma.document.upsert({
       where: { id: d.id },
       create: {
         id: d.id,
         projectId: d.projectId,
-        type: underscored(d.type),
+        type: dbType,
         title: d.title,
         status: underscored(d.status),
         stage: mapStage(d.stage),
         therapeuticArea: d.therapeuticArea,
         assigneeId: assignee.id,
         createdBy: assignee.id,
+        aiPromptRecordId:        aiPromptPin?.id ?? null,
+        aiPromptVersionAtCreate: aiPromptPin?.version ?? null,
       },
       update: {
         status: underscored(d.status),
@@ -730,6 +751,21 @@ async function seedModuleC() {
     return null
   }
 
+  // Pin the latest-approved MedContentAiPromptRecord per docType (same pattern
+  // as Module A — docs pin at create time so later admin approvals don't
+  // retroactively flip the pin on in-flight content, Part 11 audit).
+  const medAiPromptPinCache = new Map<string, { id: string; version: number } | null>()
+  async function resolveMedAiPromptPin(docType: string): Promise<{ id: string; version: number } | null> {
+    if (medAiPromptPinCache.has(docType)) return medAiPromptPinCache.get(docType)!
+    const row = await prisma.medContentAiPromptRecord.findFirst({
+      where:   { docType, status: 'approved' },
+      orderBy: { version: 'desc' },
+      select:  { id: true, version: true },
+    })
+    medAiPromptPinCache.set(docType, row)
+    return row
+  }
+
   let contentSeeded = 0
   for (const mc of medContent) {
     if (!knownProjectIds.has(mc.projectId)) continue
@@ -737,6 +773,8 @@ async function seedModuleC() {
     const ownerId   = resolveUserId(mc.ownerId) ?? createdBy
     if (!createdBy || !ownerId) continue                                  // skip unassignable rows
 
+    const dbType = underscored(mc.type)
+    const medAiPromptPin = await resolveMedAiPromptPin(dbType)
     await prisma.medContentItem.upsert({
       where: { id: mc.id },
       create: {
@@ -744,7 +782,7 @@ async function seedModuleC() {
         projectId: mc.projectId,
         sourceModuleAProjectId: mc.sourceModuleAProjectId,
         sourceModuleBPubId: mc.sourceModuleBPublicationId,
-        type: underscored(mc.type),
+        type: dbType,
         title: mc.title,
         status: underscored(mc.status),
         stage: mc.stage,
@@ -764,6 +802,8 @@ async function seedModuleC() {
         publicationPlanId: mc.publicationPlanId,
         ownerId,
         createdBy,
+        medContentAiPromptRecordId:        medAiPromptPin?.id ?? null,
+        medContentAiPromptVersionAtCreate: medAiPromptPin?.version ?? null,
         createdAt: new Date(mc.createdAt),
         updatedAt: new Date(mc.updatedAt),
       },
@@ -1023,6 +1063,20 @@ async function seedModuleB() {
     return null
   }
 
+  // Pin the latest-approved PublicationAiPromptRecord per docType (same pattern
+  // as Module A — Part 11 audit).
+  const pubAiPromptPinCache = new Map<string, { id: string; version: number } | null>()
+  async function resolvePubAiPromptPin(docType: string): Promise<{ id: string; version: number } | null> {
+    if (pubAiPromptPinCache.has(docType)) return pubAiPromptPinCache.get(docType)!
+    const row = await prisma.publicationAiPromptRecord.findFirst({
+      where:   { docType, status: 'approved' },
+      orderBy: { version: 'desc' },
+      select:  { id: true, version: true },
+    })
+    pubAiPromptPinCache.set(docType, row)
+    return row
+  }
+
   let pubCount = 0
   for (const p of pubs) {
     if (!knownProjectIds.has(p.projectId)) continue
@@ -1030,6 +1084,7 @@ async function seedModuleB() {
     const createdBy = resolveUserId(p.createdBy) ?? ownerId
     if (!ownerId || !createdBy) continue
 
+    const pubAiPromptPin = await resolvePubAiPromptPin(p.type)
     await prisma.publication.upsert({
       where: { id: p.id },
       create: {
@@ -1050,6 +1105,8 @@ async function seedModuleB() {
         sourceDocumentLabel:  p.sourceDocumentLabel,
         ownerId,
         createdBy,
+        publicationAiPromptRecordId:        pubAiPromptPin?.id ?? null,
+        publicationAiPromptVersionAtCreate: pubAiPromptPin?.version ?? null,
         createdAt:            new Date(p.createdAt),
         updatedAt:            new Date(p.updatedAt),
       },
@@ -1294,6 +1351,7 @@ interface FixtureIdeationArtefact {
   sourceCurrencyStatus:  string
   approvalStatusCheck:   string
   masterLibraryPushDate: string | null
+  docType?:              string
 }
 
 interface FixtureIdeationCard {
@@ -1462,6 +1520,16 @@ async function seedModuleE() {
     // today when fixture leaves it null (blocked artefacts).
     const approvalDate = a.originalApprovalDate ? new Date(a.originalApprovalDate) : new Date()
 
+    // Pin latest-approved IdeationAiPromptRecord matching docType (fixtures
+    // omit docType — the pin lookup returns null for those, which matches
+    // the UI's behaviour of only resolving a pin when a docType is set).
+    const ideationAiPromptPin = a.docType
+      ? await prisma.ideationAiPromptRecord.findFirst({
+          where:   { docType: a.docType, status: 'approved' },
+          orderBy: { version: 'desc' },
+          select:  { id: true, version: true },
+        })
+      : null
     await prisma.ideationArtefact.upsert({
       where:  { id: a.id },
       create: {
@@ -1476,6 +1544,8 @@ async function seedModuleE() {
         sourceCurrencyStatus:  dbCurrency,
         approvalStatusCheck:   dbApproval,
         masterLibraryPushDate: a.masterLibraryPushDate ? new Date(a.masterLibraryPushDate) : null,
+        ideationAiPromptRecordId:        ideationAiPromptPin?.id ?? null,
+        ideationAiPromptVersionAtCreate: ideationAiPromptPin?.version ?? null,
       },
       update: {
         title:                 a.title,

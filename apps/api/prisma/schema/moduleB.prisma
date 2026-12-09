@@ -80,6 +80,11 @@ model Publication {
   //   'complete'   — chain finished. Either confidence hit 85 % or the
   //                  iteration cap triggered; residual failing sections
   //                  are surfaced via aiFlags on PublicationSectionContent.
+  // See Document.aiDraftState in moduleA.prisma for the full state vocabulary
+  // (null — represented here as 'idle' since this column is NOT NULL — then
+  // 'pending' | 'drafting' | 'validating' | 'paused' | 'cancelled' | 'blocked' |
+  // 'not_configured' | 'failed' | 'complete'). 'idle' is the pre-start sentinel
+  // for publications never submitted to the AI drafter.
   aiDraftState         String    @default("idle")  @map("ai_draft_state")
   // Author-provided directives that flow into every AI call for this
   // publication (tone, language, structure hints). Mirrors

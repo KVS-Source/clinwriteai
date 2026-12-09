@@ -52,11 +52,29 @@ model Document {
   // and preflight re-checks before drafting runs.
   smePrompt              String?   @map("sme_prompt")
 
-  // ---- AI drafting state (migration 56, 2026-11-02) ----
-  // aiDraftState tracks the ai_initial_draft → ai_validation_pass chain:
-  //   null | 'pending' | 'drafting' | 'validating' | 'complete' | 'failed'
-  // Null for documents not drafted with AI. The other states let the SPA
-  // poll /documents/:id/ai-draft-status instead of staring at empty sections.
+  // ---- AI drafting state (migration 56, 2026-11-02; comment refreshed 2026-12-09) ----
+  // aiDraftState tracks the ai_initial_draft → ai_validation_pass chain.
+  // Full lifecycle (CW uses null as the pre-start sentinel; B/C/D/E use 'idle'):
+  //   null             — never asked for AI (author didn't opt in at create time).
+  //   'pending'        — queued, worker hasn't picked it up yet.
+  //   'drafting'       — worker is calling AI for sections (initial draft job).
+  //   'validating'     — worker is running a validation pass over the draft.
+  //   'paused'         — user hit "Pause" mid-run; worker exits at the next
+  //                      checkpoint. Resume continues from where it stopped.
+  //   'cancelled'      — user hit "Stop" mid-run; worker exits at the next
+  //                      checkpoint and does not auto-resume.
+  //   'blocked'        — preflight check failed (missing sources, missing
+  //                      policy requirements). Debug panel opens for the user.
+  //   'not_configured' — no approved AI prompt or policy exists for this
+  //                      docType yet. Admin must configure in Platform.
+  //   'failed'         — worker crashed, stalled >60min (reaper flips), or
+  //                      hit an unrecoverable error. User can retry.
+  //   'complete'       — initial draft + at least one validation pass finished.
+  //                      The doc has AI-generated content; still subject to
+  //                      author review and [Information Required] resolution.
+  // The SPA polls /documents/:id/ai-draft-status to render the right banner +
+  // button for each state. The failStalledDraft reaper flips 'pending'>20min
+  // or 'drafting'/'validating'>60min to 'failed'.
   aiDraftState           String?   @map("ai_draft_state")
   // Study fact sheet (migration 109): facts extracted from the evidence with file, page and quote, checked by code.
   factSheet              Json?     @map("fact_sheet")

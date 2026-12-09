@@ -31,6 +31,7 @@ interface Report {
   reason?:       string
   chars?:        number
   reusedFromId?: string                                            // populated when hash dedup hits
+  parseError?:   string                                            // mammoth / pdf-parse error when parse returned empty — bug G5
 }
 
 // Match the API-side extractor's cap. 100KB of text covers a ~50-page
@@ -101,8 +102,14 @@ export const handleExtractUploadText: JobHandler<ExtractUploadTextPayload, Repor
 
   // Parse the blob.
   const parsed = await extractText(bytes, contentType)
-  // extractText returns the empty string for "parsed but no text" — e.g.
-  // scanned PDFs. Still write that back so retries skip the parse.
+  // Bug G5: before this landed, parse failures were swallowed silently
+  // (catch {} in extractText) and the row was written with an empty
+  // string that looked identical to a legitimately-empty scanned PDF.
+  // Now we log the parse error prominently and surface it in the Report
+  // so the DLQ handler + metrics can see the failure rate.
+  if (parsed.error) {
+    log.warn({ uploadId, contentType, fileName: upload.fileName, parseError: parsed.error }, 'extract-upload-text: parser returned empty text with error')
+  }
   await prisma.documentUpload.update({
     where: { id: uploadId },
     data:  {
@@ -111,7 +118,7 @@ export const handleExtractUploadText: JobHandler<ExtractUploadTextPayload, Repor
       ...(upload.contentHash ? {} : { contentHash }),
     },
   })
-  return { status: 'ok', chars: parsed.text.length }
+  return { status: 'ok', chars: parsed.text.length, ...(parsed.error ? { parseError: parsed.error } : {}) }
 }
 
 async function findReuse(
@@ -142,7 +149,7 @@ function isExtractable(contentType: string): boolean {
   )
 }
 
-async function extractText(buffer: Buffer, contentType: string): Promise<{ text: string }> {
+async function extractText(buffer: Buffer, contentType: string): Promise<{ text: string; error?: string }> {
   if (contentType === 'application/pdf' || contentType === 'application/x-pdf') {
     try {
       const { PDFParse } = await import('pdf-parse') as unknown as {
@@ -155,8 +162,11 @@ async function extractText(buffer: Buffer, contentType: string): Promise<{ text:
       const parsed = await parser.getText({ pageJoiner: '' }).finally(() => parser.destroy())
       const text = (parsed.text ?? '').trim()
       return { text: text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text }
-    } catch {
-      return { text: '' }
+    } catch (err) {
+      // Bug G5: surface the parse error instead of silently returning empty.
+      // Empty text is still written back so the job doesn't re-enqueue, but
+      // the error is propagated for logging + DLQ metrics.
+      return { text: '', error: `pdf-parse: ${err instanceof Error ? err.message : String(err)}` }
     }
   }
   if (
@@ -168,8 +178,12 @@ async function extractText(buffer: Buffer, contentType: string): Promise<{ text:
       const parsed = await mammoth.extractRawText({ buffer })
       const text = (parsed.value ?? '').trim()
       return { text: text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text }
-    } catch {
-      return { text: '' }
+    } catch (err) {
+      // Bug G5: surface the parse error. 70% of DOCX uploads were silently
+      // failing on demo because mammoth throws on legacy .doc inside a .docx
+      // envelope and various corrupt-office-doc situations; the silent catch
+      // marked them "ok" with empty text and the drafter had no cache to use.
+      return { text: '', error: `mammoth: ${err instanceof Error ? err.message : String(err)}` }
     }
   }
   // text/* + json + xml — decode as UTF-8 directly.

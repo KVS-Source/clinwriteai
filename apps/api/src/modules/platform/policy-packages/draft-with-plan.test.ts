@@ -83,6 +83,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
     projectMember: { findMany: async () => [{ userId: 'pm-1' }, { userId: 'pm-2' }] },
     notification: { create: async ({ data }: { data: Record<string, unknown> }) => { notifications.push(data); return {} } },
     aiSectionDraftTrace: { create: async () => ({}) },
+    provenanceRecord: { create: async () => ({}) },
     aiCallRecord: { create: async ({ data }: { data: Record<string, unknown> }) => { aiCalls.push(data); return {} } },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prisma),
   }

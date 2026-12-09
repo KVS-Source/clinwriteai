@@ -82,6 +82,11 @@ export const FLAG_WEIGHTS: Readonly<Record<string, number>> = {
   // Soft — some channels drop elements legitimately (web-first,
   // internal draft).
   'press_release_structure_invalid': 10,
+  // Per-section redraft cap (bug G9). Signals the critique kept firing
+  // after MAX_REDRAFTS_PER_SECTION rewrites; the validator stops enqueuing
+  // the section for re-draft so the author steps in. 0 penalty because the
+  // underlying flag(s) already scored the section — the cap is informational.
+  'ai:regen_cap_reached':          0,
 }
 
 const AI_UNKNOWN_WEIGHT = 15

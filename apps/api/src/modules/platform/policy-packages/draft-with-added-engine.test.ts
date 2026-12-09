@@ -106,6 +106,7 @@ function run(opts: { engines?: Array<typeof MISTRAL> } = {}) {
     projectMember: { findMany: async () => [{ userId: 'pm-1' }] },
     notification: { create: async () => ({}) },
     aiSectionDraftTrace: { create: async () => ({}) },
+    provenanceRecord: { create: async () => ({}) },
     aiCallRecord: { create: async ({ data }: { data: Record<string, unknown> }) => { aiCalls.push(data); return {} } },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prisma),
   }

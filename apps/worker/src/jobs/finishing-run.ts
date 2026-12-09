@@ -62,6 +62,11 @@ export async function runFinishing(
 
   const changed = new Set([...result.html.keys(), ...result.flags.keys()])
   if (changed.size > 0) {
+    // Business-critical writes (sectionContent.update) in the transaction; the
+    // audit-only editHistory inserts happen outside so one failing row (bug
+    // G2/G3/G4 root cause: this used to fail on GSK and roll back EVERY
+    // section's References + XRef updates) can't take the whole finishing
+    // run with it.
     await prisma.$transaction(async (tx) => {
       for (const sectionId of changed) {
         const row = rowBySection.get(sectionId)!
@@ -82,16 +87,32 @@ export async function runFinishing(
             } : {}),
           },
         })
-        if (html !== undefined) {
-          await tx.editHistory.create({
-            data: {
-              entityType: 'clinical_section', entityId: args.documentId, subUnitId: sectionId, actorId: args.actorId, origin: 'ai',
-              beforeHtml: null, afterHtml: html, documentId: args.documentId, sectionId, documentVersionId: args.versionId,
-            },
-          })
-        }
       }
     })
+    // Audit log — outside the business transaction so a Prisma validation
+    // issue on one row doesn't roll back every section's References+XRef work.
+    for (const sectionId of changed) {
+      const html = result.html.get(sectionId)
+      if (html === undefined) continue
+      try {
+        await prisma.editHistory.create({
+          data: {
+            entityType:        'clinical_section',
+            entityId:          args.documentId,
+            subUnitId:         sectionId,
+            actorId:           args.actorId,
+            origin:            'ai',
+            beforeHtml:        null,
+            afterHtml:         html,
+            documentId:        args.documentId,
+            sectionId,
+            documentVersionId: args.versionId,
+          },
+        })
+      } catch (err) {
+        log.warn({ err: err instanceof Error ? err.message : String(err), documentId: args.documentId, sectionId }, 'finishing: editHistory.create failed (non-fatal, finishing already persisted)')
+      }
+    }
   }
 
   const r = result.report
@@ -204,9 +225,15 @@ export async function finishSafely(ctx: Pick<Ctx, 'prisma' | 'log'>, args: Param
   try {
     await runFinishing(ctx, args)
   } catch (err) {
+    // Log the full error (bug G2/G3/G4 debugging): a 200-char UI message cuts
+    // off Prisma validation details before the field name the user needs.
     const message = err instanceof Error ? err.message : String(err)
-    ctx.log.warn({ documentId: args.documentId, err: message }, 'finishing failed — document left as drafted')
-    await args.steps.emit('warning', `Finishing by code failed (${message.slice(0, 200)}). Cross-references and references are left as markers.`).catch(() => undefined)
+    const stack = err instanceof Error ? err.stack : undefined
+    ctx.log.error({ documentId: args.documentId, versionId: args.versionId, err: message, stack }, 'finishing failed — cross-references + references + abbreviations left as markers')
+    await args.steps.emit('warning',
+      `Finishing by code failed (${message.slice(0, 500)}). Cross-references and references are left as markers.`, {
+        details: { fullError: message, docType: args.docType },
+      }).catch(() => undefined)
   }
   await buildListOfTables(ctx, args)
 }

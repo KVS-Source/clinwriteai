@@ -582,16 +582,35 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         tracker,
         publicationId,
       })
-      await prisma.publicationSectionContent.update({
-        where: { id: sec.id },
-        data:  {
-          contentHtml,
-          wordCount:    contentHtml.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
-          aiSpanCount:  1,
-          lastEditedBy: job.data.actorId,
-          lastEditedAt: new Date(),
-        },
-      })
+      const spanText = contentHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+      await prisma.$transaction([
+        prisma.publicationSectionContent.update({
+          where: { id: sec.id },
+          data:  {
+            contentHtml,
+            wordCount:    contentHtml.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
+            aiSpanCount:  1,
+            lastEditedBy: job.data.actorId,
+            lastEditedAt: new Date(),
+          },
+        }),
+        // Part 11 AI footprint (FR-B-009). One row per AI-authored commit.
+        // startOffset/endOffset mark the full section as the AI span; the
+        // manuscript editor updates these to narrower ranges when the author
+        // keeps only part of an AI draft. acceptedBy is the user who
+        // triggered the draft — matches the Document.ProvenanceRecord path.
+        prisma.aiFootprintSpan.create({
+          data: {
+            publicationId,
+            sectionId:   sec.sectionId,
+            startOffset: 0,
+            endOffset:   spanText.length,
+            model:       engine === 'stub' ? 'stub' : resolvedModel,
+            generatedAt: new Date(),
+            acceptedBy:  job.data.actorId,
+          },
+        }),
+      ])
       report.drafted++
       log.info({ publicationId, sectionId: sec.sectionId, engine, length: contentHtml.length }, 'pub_ai_initial_draft: section drafted')
     } catch (err) {

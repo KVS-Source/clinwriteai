@@ -778,6 +778,17 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           })
         continue
       }
+      // Self-healing re-enqueue for silently-failed extractions (bug G5).
+      // A row with extractedText=null means the extract-upload-text worker
+      // never completed for this upload — most commonly from an enqueue
+      // race at upload time or a transient Redis outage. The drafter heals
+      // it by re-enqueuing here: THIS draft still falls through to the
+      // blob+pdf path below, but the next draft will see the cache.
+      // Fire-and-forget; the queue dedupes on jobId.
+      if (src.extractedText === null) {
+        enqueue('clinical.extract_upload_text', { uploadId: src.id }, { jobId: `extract-upload-text-${src.id}` })
+          .catch(err => log.warn({ err, uploadId: src.id }, 'ai_initial_draft: healing re-enqueue of extract_upload_text failed (non-fatal)'))
+      }
       // Cache hit: extract-upload-text worker already parsed this file.
       // Use the cached text, skip the blob read entirely.
       if (src.extractedText && (src.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
@@ -1284,6 +1295,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // failure must never block the actual section write.
       const tracedSources = (usedSources ?? sourcePdfs).map(pdf => ({ id: pdf.id, title: pdf.title }))
 
+      const aiModelForProvenance = engine === 'stub' ? 'stub' : resolvedModel
+      const spanText = contentHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
       await prisma.$transaction(async (tx) => {
         await tx.sectionContent.update({
           where: { id: row.id },
@@ -1316,6 +1329,24 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
             documentId,
             sectionId:          sec.id,
             documentVersionId:  versionId,
+          },
+        })
+        // Part 11 AI provenance (FR-A-021). One row per AI-authored commit.
+        // acceptedBy/acceptedAt stay null — the author hasn't reviewed or
+        // kept this span yet; those flip when a human save happens via the
+        // section-edit path (service.ts). sourceRef holds the titles of the
+        // sources the drafter said it used (or all attached when it didn't
+        // say), matching what the AI Debug panel surfaces.
+        await tx.provenanceRecord.create({
+          data: {
+            documentVersionId: versionId,
+            sectionId:         sec.id,
+            spanId:            `${sec.id}#${Date.now()}`,
+            spanText,
+            sourceType:        'ai_draft',
+            sourceRef:         tracedSources.length > 0 ? tracedSources.map(s => s.title).join('; ').slice(0, 2000) : null,
+            aiModel:           aiModelForProvenance,
+            aiGeneratedAt:     new Date(),
           },
         })
       })

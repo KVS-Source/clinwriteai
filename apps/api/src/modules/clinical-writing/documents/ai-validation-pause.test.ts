@@ -17,8 +17,8 @@ function harness(...states: string[]) {
   const tx = { sectionContent: { update: vi.fn(async () => ({})) } }
   const prisma = {
     sectionContent: { findMany: vi.fn(async () => [
-      { id: 'r1', sectionId: 's1', sectionNumber: '1.1', contentHtml: '<p>short</p>' },
-      { id: 'r2', sectionId: 's2', sectionNumber: '1.2', contentHtml: `<p>${'Long enough text. '.repeat(40)}</p>` },
+      { id: 'r1', sectionId: 's1', sectionNumber: '1.1', contentHtml: '<p>short</p>', aiSpanCount: 1 },
+      { id: 'r2', sectionId: 's2', sectionNumber: '1.2', contentHtml: `<p>${'Long enough text. '.repeat(40)}</p>`, aiSpanCount: 1 },
     ]) },
     document: {
       findUnique: vi.fn(async () => ({ aiDraftState: states[Math.min(reads++, states.length - 1)], policyVersionAtCreate: null })),
@@ -26,6 +26,7 @@ function harness(...states: string[]) {
     },
     aiDraftingPass: { upsert: vi.fn(async () => ({})) },
     aiDraftStep: { create: vi.fn(async (a: { data: { kind: string; details: Record<string, unknown> } }) => { stepRows.push(a.data); return {} }) },
+    aiSectionDraftTrace: { groupBy: vi.fn(async () => []) },
     $transaction: vi.fn(async (arg: unknown) => (typeof arg === 'function' ? (arg as (t: typeof tx) => unknown)(tx) : Promise.all(arg as unknown[]))),
   }
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }

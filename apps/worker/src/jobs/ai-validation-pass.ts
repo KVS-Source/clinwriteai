@@ -101,6 +101,11 @@ const FLAG_WEIGHTS: Readonly<Record<string, number>> = {
   'consent_disclosure_missing':    20,
   'disclaimer_missing':            15,
   'press_release_structure_invalid': 10,
+  // Per-section redraft cap (bug G9). Signals the critique kept firing after N
+  // rewrite attempts; the author must step in. 0 penalty on top of whatever
+  // underlying flag(s) already brought the confidence down — the cap itself
+  // doesn't make the section worse, only non-remediable by this loop.
+  'ai:regen_cap_reached':          0,
 }
 const AI_UNKNOWN_WEIGHT = 15
 
@@ -119,6 +124,12 @@ function overallConfidence(scores: ReadonlyArray<number>): number {
 const CONFIDENCE_TARGET = 85
 const MIN_ITERATIONS = 3
 const MAX_ITERATIONS = 5
+// Per-section redraft cap (bug G9). A stubbornly flagged section costs a Claude call
+// every pass with no measurable quality lift — we have seen three rewrites of the same
+// section where the critique held. After this many attempts, the validator stops
+// enqueuing the section for re-draft and surfaces ai:regen_cap_reached so the author
+// knows to address it manually. Separate from MAX_ITERATIONS, which caps overall passes.
+const MAX_REDRAFTS_PER_SECTION = 3
 
 // Stops at the cap, when nothing is flagged, or — after the minimum passes — once the overall score is on
 // target AND no single section is still below it. A high average alone doesn't stop the loop: a few weak
@@ -176,11 +187,16 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 
   const allRows = await prisma.sectionContent.findMany({
     where: { documentVersionId: versionId },
-    select: { id: true, sectionId: true, sectionNumber: true, contentHtml: true },
+    select: { id: true, sectionId: true, sectionNumber: true, contentHtml: true, aiSpanCount: true },
   })
   // With a build plan, main headings and code-built sections are left empty on purpose: never flag or re-draft them.
   const notDrafted = await sectionsNotDraftedByAi(prisma, documentId, job.data.type, allRows.map(r => r.sectionNumber))
-  const rows = allRows.filter(r => !notDrafted.has(r.sectionNumber.trim()))
+  // Also skip sections with aiSpanCount=0 (bug G8): those carry structural content
+  // the code-builder wrote (TOC, List of Tables, etc.). Validating AI critique on
+  // non-AI content produced false-positive flags + meaningless confidence scores.
+  const rows = allRows
+    .filter(r => !notDrafted.has(r.sectionNumber.trim()))
+    .filter(r => (r.aiSpanCount ?? 0) > 0)
   if (rows.length === 0) {
     log.warn({ documentId, versionId }, 'ai_validation_pass: no section_content rows — nothing to validate')
     await prisma.document.update({
@@ -337,6 +353,23 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
     }
   }
 
+  // Per-section redraft counts (bug G9). Count the drafter's trace rows per section
+  // — one row per draft_section call, including the initial draft. A section with
+  // >= MAX_REDRAFTS_PER_SECTION traces has already been rewritten the capped number
+  // of times; the current pass's flags on it get an ai:regen_cap_reached code and
+  // the section is removed from the next re-draft enqueue.
+  const traceCounts = new Map<string, number>()
+  try {
+    const traceGroups = await prisma.aiSectionDraftTrace.groupBy({
+      by:     ['sectionId'],
+      where:  { documentId },
+      _count: { _all: true },
+    })
+    for (const g of traceGroups) traceCounts.set(g.sectionId, g._count._all)
+  } catch (err) {
+    log.warn({ err, documentId }, 'ai_validation_pass: redraft-cap trace count failed (non-fatal) — cap will not apply this pass')
+  }
+
   // --- Compute scores + persist per-section + build report snapshot -----
   const perSectionScores: number[] = []
   const reportSnapshot: Array<{
@@ -347,11 +380,17 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
     reasons: string[]
   }> = []
   const failingIds: string[] = []
+  const cappedIds: string[] = []
 
   await prisma.$transaction(async (tx) => {
     for (const row of rows) {
       const flags = flagsBySection.get(row.sectionId) ?? []
       const reasons = reasonsBySection.get(row.sectionId) ?? []
+      if (flags.length > 0 && (traceCounts.get(row.sectionId) ?? 0) >= MAX_REDRAFTS_PER_SECTION) {
+        flags.push('ai:regen_cap_reached')
+        reasons.push(`${traceCounts.get(row.sectionId)} draft attempts — critique kept firing; not enqueued for another re-draft`)
+        cappedIds.push(row.sectionId)
+      }
       const confidence = scoreSection(flags)
       perSectionScores.push(confidence)
       reportSnapshot.push({
@@ -460,6 +499,34 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 
   // Still below target + under the cap. Enqueue a targeted re-draft of the failing sections; it queues the next
   // validation pass when it ends (nextIteration), so that pass checks the new text and finishing runs after it.
+  // Sections at the per-section redraft cap (bug G9) are excluded from the enqueue — their ai:regen_cap_reached
+  // flag now surfaces in the SPA, telling the author to address them manually.
+  const toRedraft = failingIds.filter(id => !cappedIds.includes(id))
+  if (cappedIds.length > 0) {
+    log.info({ documentId, iteration, cappedCount: cappedIds.length, cappedIds }, 'ai_validation_pass: redraft-cap excluded sections')
+    await steps.emit('redraft_cap_reached',
+      `${cappedIds.length} section${cappedIds.length === 1 ? '' : 's'} hit the ${MAX_REDRAFTS_PER_SECTION}-rewrite cap — author will address manually.`, {
+        details: { iteration, cappedSectionIds: cappedIds, cap: MAX_REDRAFTS_PER_SECTION },
+      })
+  }
+  if (toRedraft.length === 0) {
+    log.info({ documentId, iteration }, 'ai_validation_pass: all failing sections at cap — skipping redraft, finishing run instead')
+    await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, steps })
+    await prisma.document.update({
+      where: { id: documentId },
+      data:  { aiDraftState: 'complete' },
+    }).catch(() => undefined)
+    return {
+      documentId,
+      iteration,
+      passing:            rows.length - failingIds.length,
+      failing:            failingIds.length,
+      failingIds,
+      cappedIds,
+      confidenceOverall,
+      status:             'complete_with_residuals',
+    }
+  }
   try {
     await enqueue('clinical.ai_initial_draft', {
       documentId,
@@ -469,7 +536,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
       sourceUploadIds:  job.data.sourceUploadIds,
       assigneeId:       job.data.assigneeId,
       actorId:          job.data.actorId,
-      targetSectionIds: failingIds,
+      targetSectionIds: toRedraft,
       nextIteration:    iteration + 1,
       run,
     }, { delayMs: 1_000, jobId: `ai-redraft-${documentId}-${run}-${iteration}` })
@@ -666,6 +733,11 @@ async function runLlmChecks(args: {
   const params = {
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
+    // No temperature: see the note at the top of the drafter's call site
+    // (ai-initial-draft.ts §building-the-call) — the SDK's API version
+    // rejects temperature / top_p / top_k with 400. Non-convergence across
+    // passes (bug G7) is inherent to the stochastic critique; the per-section
+    // redraft cap (MAX_REDRAFTS_PER_SECTION, bug G9) bounds the cost impact.
     system,
     messages: [
       {

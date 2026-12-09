@@ -1094,16 +1094,27 @@ model DocumentBriefOpenFlag {
 
 // --------------------------------------------------------------------------
 // AiDraftingPass — iteration log for the AI drafter + validator pipeline
-// (migration 56, 2026-11-02).
+// (migration 56, 2026-11-02; comment refreshed 2026-12-09 for bug G6).
 //
 // One row per validation pass per document. Written by
 // apps/worker/src/jobs/ai-validation-pass.ts at the end of each pass.
 // Powers the "AI Drafting Report" panel in the editor (iteration history,
 // per-pass confidence delta, flag counts).
 //
-// flagsJson is a JSON array of { sectionId, sectionNumber, flags, confidence,
-// reason? } snapshots AT THIS PASS — not the current state. The current
-// per-section state lives on section_contents.ai_* columns.
+// The two flag-count surfaces mean different things — do not mix them:
+//   sectionsFlagged : Int   — count of sections with AT LEAST ONE non-empty
+//                             flag code (i.e. the ones the validator would
+//                             re-draft on the next iteration). UI headlines
+//                             ("8 sections need rework") should read this.
+//   flagsJson       : Json  — array of per-section snapshots for EVERY
+//                             evaluated section, including clean ones
+//                             (flags: [], confidence: 100). Lets the UI
+//                             render a full per-pass heatmap. Do NOT
+//                             show flagsJson.length as the "flagged
+//                             count" — that would include clean sections.
+//
+// The per-section snapshot shape:
+//   { sectionId, sectionNumber, flags: string[], confidence: number, reasons: string[] }
 // --------------------------------------------------------------------------
 model AiDraftingPass {
   id               String    @id @default(cuid())
@@ -1112,11 +1123,14 @@ model AiDraftingPass {
   passNumber       Int       @map("pass_number")
   startedAt        DateTime  @default(now()) @map("started_at")
   finishedAt       DateTime? @map("finished_at")
+  // Count of sections with at least one flag code (the ones the validator
+  // would re-draft). See model-level comment for the semantic split vs
+  // flagsJson.length.
   sectionsFlagged  Int       @default(0)       @map("sections_flagged")
   confidenceAfter  Int?      @map("confidence_after")
   modelUsed        String?   @map("model_used")
-  // Snapshot of per-section flags + confidence at this pass. See the
-  // model-level doc comment above for the shape.
+  // Snapshot of every evaluated section at this pass (clean + flagged).
+  // Shape per element documented in the model-level comment above.
   flagsJson        Json      @default("[]")    @map("flags_json")
 
   document         Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)

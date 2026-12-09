@@ -25,7 +25,7 @@ function harness() {
   const tx = { sectionContent: { update: vi.fn(async () => ({})) } }
   const prisma = {
     sectionContent: { findMany: vi.fn(async () => [
-      { id: 'r1', sectionId: 's1', sectionNumber: '1.1', contentHtml: `<p>${'Drafted section text. '.repeat(40)}</p>` },
+      { id: 'r1', sectionId: 's1', sectionNumber: '1.1', contentHtml: `<p>${'Drafted section text. '.repeat(40)}</p>`, aiSpanCount: 1 },
     ]) },
     document: {
       findUnique: vi.fn(async () => ({ aiDraftState: 'validating', policyVersionAtCreate: null, aiInstructions: null, factSheet: null, aiCostLimit: null })),
@@ -38,6 +38,7 @@ function harness() {
     aiCallRecord: { create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { aiCalls.push(data); return {} }) },
     aiDraftingPass: { upsert: vi.fn(async () => ({})) },
     aiDraftStep: { create: vi.fn(async () => ({})) },
+    aiSectionDraftTrace: { groupBy: vi.fn(async () => []) },
     $transaction: vi.fn(async (arg: unknown) => (typeof arg === 'function' ? (arg as (t: typeof tx) => unknown)(tx) : Promise.all(arg as unknown[]))),
   }
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }

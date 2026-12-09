@@ -295,6 +295,8 @@ async function runLlmChecks(args: {
   const params = {
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
+    // No temperature — API rejects it (see note in ai-initial-draft.ts).
+    // Non-convergence bounded by MAX_REDRAFTS_PER_SECTION (bug G9).
     system,
     messages: [
       {
@@ -361,10 +363,15 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
     return { skipped: 'iteration_cap_reached', iteration }
   }
 
-  const rows = await prisma.publicationSectionContent.findMany({
+  const rowsRaw = await prisma.publicationSectionContent.findMany({
     where: { publicationVersionId: versionId },
-    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true },
+    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true, aiSpanCount: true },
   })
+  // Skip non-AI structural sections (bug G8): if the drafter never wrote the
+  // section (aiSpanCount=0), validating AI critique over it produces false
+  // positives + meaningless confidence scores. Only AI-authored content is
+  // evaluated for AI quality.
+  const rows = rowsRaw.filter(r => (r.aiSpanCount ?? 0) > 0)
   if (rows.length === 0) {
     log.warn({ publicationId, versionId }, 'pub_ai_validation_pass: no section rows — nothing to validate')
     await prisma.publication.update({

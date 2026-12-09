@@ -202,6 +202,7 @@ async function runLlmChecks(args: {
   const message = await client.messages.create({
     model:      args.model,
     max_tokens: MAX_CRITIQUE_OUTPUT_TOKENS,
+    // No temperature — API rejects it (see note in ai-initial-draft.ts).
     system,
     messages: [{ role: 'user', content: [...pdfBlocks, ...textBlocks, { type: 'text', text: userPrompt }] }],
   })
@@ -250,10 +251,12 @@ export const handleAiValidationPassRegulatoryDocument: JobHandler<RegAiValidatio
     return { skipped: 'iteration_cap_reached', iteration }
   }
 
-  const rows = await prisma.regulatoryDocumentSection.findMany({
+  const rowsRaw = await prisma.regulatoryDocumentSection.findMany({
     where:  { regulatoryDocumentVersionId: versionId },
-    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true },
+    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true, aiSpanCount: true },
   })
+  // Skip non-AI structural sections (bug G8): validator runs only on AI-authored content.
+  const rows = rowsRaw.filter(r => (r.aiSpanCount ?? 0) > 0)
   if (rows.length === 0) {
     log.warn({ regulatoryDocumentId, versionId }, 'reg_ai_validation_pass: no section rows')
     await prisma.regulatoryDocument.update({

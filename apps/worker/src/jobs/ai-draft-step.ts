@@ -45,6 +45,10 @@ export type AiDraftStepKind =
   // FEATURE_SOURCE_DISTILLATION is on AND at least one example source had an approved
   // ExampleDistillation for its contentHash. Carries the swap provenance.
   | 'source_distillation_swapped'
+  // Per-section redraft cap (bug G9) — one or more sections hit the N-rewrite
+  // cap in the validation pass and were excluded from the next re-draft enqueue.
+  // Carries cappedSectionIds + the cap value.
+  | 'redraft_cap_reached'
 
 export interface StepEmitOptions {
   sectionId?: string | null

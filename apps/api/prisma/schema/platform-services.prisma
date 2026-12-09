@@ -142,7 +142,7 @@ model DocumentTypePolicy {
   isCurrent           Boolean   @default(true)
 
   smePrompt           String                                            // the SME-provided base prompt
-  bestPracticeDigest  Json      @default("{}")                          // see shape above
+  // bestPracticeDigest dropped by migration 131 (2026-12-09) — BPs are Library-only.
   sectionRules        Json      @default("{}")                          // { <sectionKey>: [{severity,text}] }
 
   templateId          String?                                           // → document_templates.id
@@ -937,7 +937,7 @@ model Policy {
   templateId           String?
   checklistTemplateId  String?
   smePrompt            String    @default("")
-  bestPracticeDigest   Json      @default("{\"principles\":[]}")
+  // bestPracticeDigest dropped by migration 131 (2026-12-09) — BPs are Library-only.
   sectionRules         Json      @default("{}")
   requirements         Json      @default("{\"requireSources\": true, \"requireTemplate\": true, \"requirePurpose\": true}")
   // Module-specific payload, see migration 126 header for per-module shape.

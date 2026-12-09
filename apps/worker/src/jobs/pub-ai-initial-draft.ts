@@ -381,7 +381,6 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
       currentVersionId: true, aiInstructions: true,
       pubTypePolicyVersionAtCreate:           true,
       publicationAiPromptRecordId:            true,
-      publicationBestPracticeRecordId:        true,
       deletedAt: true,
     },
   })
@@ -421,7 +420,6 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
     docType,
     pubTypePolicyVersionAtCreate:     pub.pubTypePolicyVersionAtCreate,
     publicationAiPromptRecordId:      pub.publicationAiPromptRecordId,
-    publicationBestPracticeRecordId:  pub.publicationBestPracticeRecordId,
   })
   if (policy) {
     log.info({

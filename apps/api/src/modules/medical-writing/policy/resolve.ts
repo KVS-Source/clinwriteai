@@ -76,7 +76,7 @@ export async function resolveForMedContent(
     docType:            promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType,
     version:            promptRow?.version   ?? policyRow?.version   ?? bpRow!.version,
     smePrompt:          promptRow?.smePrompt ?? policyRow?.smePrompt ?? '',
-    bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as unknown as MedBestPracticeDigest) ?? { principles: [] },
+    bestPracticeDigest: ((bpRow?.digest) as unknown as MedBestPracticeDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as unknown as MedPolicySectionRules) ?? {},
     complianceTrack:    policyRow?.complianceTrack ?? null,
     reviewTierFormula:  policyRow?.reviewTierFormula ?? null,

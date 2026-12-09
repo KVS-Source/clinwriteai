@@ -632,14 +632,6 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
       select:  { id: true, version: true },
     })
 
-    // Phase-2 pointer refactor (migration 74): mirror of the AiPrompt
-    // pin — latest approved BestPracticeRecord for this docType.
-    const bpPin = await app.prisma.bestPracticeRecord.findFirst({
-      where:   { docType: policyDocType, status: 'approved' },
-      orderBy: { version: 'desc' },
-      select:  { id: true, version: true },
-    })
-
     const { document, version } = await svc.create({
       projectId,
       type: parsed.data.type,
@@ -654,8 +646,6 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
       policyVersionAtCreate: policy?.version,
       aiPromptRecordId:       promptPin?.id      ?? undefined,
       aiPromptVersionAtCreate: promptPin?.version ?? undefined,
-      bestPracticeRecordId:        bpPin?.id      ?? undefined,
-      bestPracticeVersionAtCreate: bpPin?.version ?? undefined,
     })
 
     // Persist the PM's per-document batch-mode choice (migration 130, 2026-12-08).
@@ -907,7 +897,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       where: { id: documentId },
       select: {
         id: true, type: true, templateId: true, aiInstructions: true, policyVersionAtCreate: true,
-        aiPromptRecordId: true, bestPracticeRecordId: true, deletedAt: true,
+        aiPromptRecordId: true, deletedAt: true,
         currentVersion: {
           select: {
             sections: {
@@ -930,7 +920,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       docType:               doc.type,
       policyVersionAtCreate: doc.policyVersionAtCreate ?? null,
       aiPromptRecordId:      doc.aiPromptRecordId ?? null,
-      bestPracticeRecordId:  doc.bestPracticeRecordId ?? null,
     }).catch((err) => {
       app.log.warn({ err, documentId }, 'section-context: policy resolve failed — returning no-policy shape')
       return null
@@ -2167,7 +2156,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         aiConfidenceOverall: true, aiLastPassAt: true, aiLastPassNumber: true,
         policyVersionAtCreate: true,
         aiPromptRecordId: true,
-        bestPracticeRecordId: true,
         factSheet: true,
         aiCostLimit: true,
         createdAt: true, updatedAt: true,
@@ -2186,10 +2174,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
 
     const aiPromptRow = doc.aiPromptRecordId
       ? await app.prisma.aiPromptRecord.findUnique({ where: { id: doc.aiPromptRecordId } })
-      : null
-
-    const bestPracticeRow = doc.bestPracticeRecordId
-      ? await app.prisma.bestPracticeRecord.findUnique({ where: { id: doc.bestPracticeRecordId } })
       : null
 
     const templateRow = doc.templateId
@@ -2478,9 +2462,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     ).catch(() => [])
 
     const sectionRules = (typePolicyRow?.sectionRules ?? aiPromptRow?.sectionRules ?? {}) as Record<string, unknown>
-    const bpDigest     = ((bestPracticeRow?.digest) ?? typePolicyRow?.bestPracticeDigest ?? {}) as {
-      principles?: Array<{ scope?: string; severity?: string; text?: string }>
-    }
 
     const templateSections = Array.isArray(templateRow?.sections)
       ? (templateRow!.sections as Array<Record<string, unknown>>).length
@@ -2559,18 +2540,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         sectionRuleGroupCount: Object.keys((aiPromptRow.sectionRules ?? {}) as Record<string, unknown>).length,
         approvedAt:         aiPromptRow.approvedAt?.toISOString() ?? null,
         effectiveDate:      aiPromptRow.effectiveDate?.toISOString() ?? null,
-      } : null,
-
-      bestPracticeRecord: bestPracticeRow ? {
-        id:              bestPracticeRow.id,
-        docType:         bestPracticeRow.docType,
-        version:         bestPracticeRow.version,
-        status:          bestPracticeRow.status,
-        principleCount:  bpDigest.principles?.length ?? 0,
-        sourcePdfId:     bestPracticeRow.sourcePdfId,
-        distilledAt:     bestPracticeRow.distilledAt?.toISOString() ?? null,
-        distilledModel:  bestPracticeRow.distilledModel,
-        approvedAt:      bestPracticeRow.approvedAt?.toISOString() ?? null,
       } : null,
 
       template: templateRow ? {
@@ -3726,7 +3695,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       docType:               doc.type,
       policyVersionAtCreate: doc.policyVersionAtCreate ?? null,
       aiPromptRecordId:      doc.aiPromptRecordId ?? null,
-      bestPracticeRecordId:  doc.bestPracticeRecordId ?? null,
     }).catch((err) => {
       app.log.warn({ err, documentId }, 'policy resolve failed — falling back to no-policy prompt')
       return null

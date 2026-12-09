@@ -85,7 +85,7 @@ describe('RACI changes while a signature chain is in progress', () => {
     for (const [chainStatus, chainActive] of [['in_progress', true], ['initiated', true], ['complete', false], [null, false]] as const) {
       const { app } = await buildApp({ chainStatus })
       const res = await app.inject({ method: 'GET', url: `/documents/${DOC_ID}/raci/can-edit` })
-      expect(res.json(), String(chainStatus)).toEqual({ canEdit: true, chainActive })
+      expect(res.json(), String(chainStatus)).toEqual({ canEdit: true, canAddAuthors: true, chainActive })
       await app.close()
     }
   })

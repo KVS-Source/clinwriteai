@@ -202,11 +202,6 @@ export const medContentProjectScopedRoutes: FastifyPluginAsync = async (app) => 
       orderBy: { version: 'desc' },
       select:  { id: true, version: true },
     })
-    const bpPin = await app.prisma.medContentBestPracticeRecord.findFirst({
-      where:   { docType: policyDocType, status: 'approved' },
-      orderBy: { version: 'desc' },
-      select:  { id: true, version: true },
-    })
 
     // Phase M-C.2 — resolve section template. For the 2 single-body
     // types (mi_letter, eu_ctr_pls) we seed a synthetic 'body' section
@@ -284,8 +279,6 @@ export const medContentProjectScopedRoutes: FastifyPluginAsync = async (app) => 
           medContentTypePolicyVersionAtCreate:    policy?.version ?? null,
           medContentAiPromptRecordId:             promptPin?.id      ?? null,
           medContentAiPromptVersionAtCreate:      promptPin?.version ?? null,
-          medContentBestPracticeRecordId:         bpPin?.id      ?? null,
-          medContentBestPracticeVersionAtCreate:  bpPin?.version ?? null,
         },
       })
       // Phase M-C.2 — seed v0.1 + sections.
@@ -319,7 +312,6 @@ export const medContentProjectScopedRoutes: FastifyPluginAsync = async (app) => 
         taTag: created.taTag,
         policyVersion: policy?.version ?? null,
         aiPromptVersion: promptPin?.version ?? null,
-        bpVersion:       bpPin?.version    ?? null,
         sectionCount: sectionPayload.length,
       },
       ipAddress: request.ip ?? null,

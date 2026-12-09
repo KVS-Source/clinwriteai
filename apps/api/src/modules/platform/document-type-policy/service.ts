@@ -17,7 +17,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { defaultPlaceholderSmePrompt, DEFAULT_POLICY_REQUIREMENTS } from './schema.js'
 import type {
-  BestPracticeDigest, CreatePolicyInput, SectionRules, UpdatePolicyInput, BumpVersionInput,
+  CreatePolicyInput, SectionRules, UpdatePolicyInput, BumpVersionInput,
 } from './schema.js'
 import { mirrorPolicyRow, safeMirror } from '../policy-sync/mirror.js'
 
@@ -72,7 +72,6 @@ export class DocumentTypePolicyService {
         templateId:           (r.templateId as string | null) ?? null,
         checklistTemplateId:  (r.checklistTemplateId as string | null) ?? null,
         smePrompt:            String(r.smePrompt ?? ''),
-        bestPracticeDigest:   r.bestPracticeDigest ?? { principles: [] },
         sectionRules:         r.sectionRules ?? {},
         requirements:         r.requirements ?? DEFAULT_POLICY_REQUIREMENTS,
         effectiveDate:        r.effectiveDate as Date,
@@ -145,7 +144,6 @@ export class DocumentTypePolicyService {
         version:             1,
         isCurrent:           true,
         smePrompt,
-        bestPracticeDigest:  (input.bestPracticeDigest ?? { principles: [] }) as unknown as object,
         sectionRules:        (input.sectionRules ?? {})                        as unknown as object,
         templateId:          input.templateId          ?? null,
         checklistTemplateId: input.checklistTemplateId ?? null,
@@ -176,7 +174,6 @@ export class DocumentTypePolicyService {
           version:             current.version + 1,
           isCurrent:           true,
           smePrompt:           input.smePrompt,
-          bestPracticeDigest:  (input.bestPracticeDigest ?? { principles: [] }) as unknown as object,
           sectionRules:        (input.sectionRules ?? {})                        as unknown as object,
           templateId:          input.templateId          ?? null,
           checklistTemplateId: input.checklistTemplateId ?? null,
@@ -232,7 +229,6 @@ export class DocumentTypePolicyService {
           version:             current.version + 1,
           isCurrent:           true,
           smePrompt:           current.smePrompt,
-          bestPracticeDigest:  current.bestPracticeDigest as object,
           sectionRules:        current.sectionRules as object,
           templateId:          current.templateId,
           checklistTemplateId: current.checklistTemplateId,
@@ -280,7 +276,6 @@ export class DocumentTypePolicyService {
       where: { id: current.id },
       data: {
         ...(input.smePrompt           !== undefined && { smePrompt: input.smePrompt }),
-        ...(input.bestPracticeDigest  !== undefined && { bestPracticeDigest:  input.bestPracticeDigest  as unknown as object }),
         ...(input.sectionRules        !== undefined && { sectionRules:        input.sectionRules        as unknown as object }),
         ...(input.templateId          !== undefined && { templateId:          input.templateId }),
         ...(input.checklistTemplateId !== undefined && { checklistTemplateId: input.checklistTemplateId }),
@@ -309,7 +304,6 @@ export class DocumentTypePolicyService {
           version:             current.version + 1,
           isCurrent:           true,
           smePrompt:           current.smePrompt,
-          bestPracticeDigest:  current.bestPracticeDigest as object,
           sectionRules:        current.sectionRules as object,
           templateId:          current.templateId,
           checklistTemplateId: current.checklistTemplateId,
@@ -372,12 +366,6 @@ export class PolicyServiceError extends Error {
     super(message)
     this.name = 'PolicyServiceError'
   }
-}
-
-// Shape helper for bestPracticeDigest reads. Prisma returns Json as
-// Prisma's JsonValue; routes + consumers want the structured type.
-export function digestOf(row: { bestPracticeDigest: unknown }): BestPracticeDigest {
-  return row.bestPracticeDigest as BestPracticeDigest
 }
 
 export function sectionRulesOf(row: { sectionRules: unknown }): SectionRules {

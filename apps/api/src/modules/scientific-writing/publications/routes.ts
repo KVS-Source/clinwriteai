@@ -221,11 +221,6 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
       orderBy: { version: 'desc' },
       select:  { id: true, version: true },
     })
-    const bpPin = await app.prisma.publicationBestPracticeRecord.findFirst({
-      where:   { docType: policyDocType, status: 'approved' },
-      orderBy: { version: 'desc' },
-      select:  { id: true, version: true },
-    })
 
     let sections: PublicationSectionPayload[] = FALLBACK_IMRAD_SECTIONS
     if (policy?.templateId) {
@@ -284,8 +279,6 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
           pubTypePolicyVersionAtCreate:           policy?.version ?? null,
           publicationAiPromptRecordId:            promptPin?.id      ?? null,
           publicationAiPromptVersionAtCreate:     promptPin?.version ?? null,
-          publicationBestPracticeRecordId:        bpPin?.id      ?? null,
-          publicationBestPracticeVersionAtCreate: bpPin?.version ?? null,
         },
       })
 

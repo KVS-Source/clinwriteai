@@ -22,7 +22,6 @@ import {
 import {
   DocumentTypePolicyService,
   PolicyServiceError,
-  digestOf,
   sectionRulesOf,
 } from './service.js'
 import { resolvePolicyAssets } from './resolve-assets.js'
@@ -52,7 +51,6 @@ interface PolicyRow {
   version:             number
   isCurrent:           boolean
   smePrompt:           string
-  bestPracticeDigest:  unknown
   sectionRules:        unknown
   templateId:          string | null
   checklistTemplateId: string | null
@@ -81,7 +79,6 @@ function shape(row: PolicyRow) {
     version:             row.version,
     isCurrent:           row.isCurrent,
     smePrompt:           row.smePrompt,
-    bestPracticeDigest:  digestOf(row),
     sectionRules:        sectionRulesOf(row),
     templateId:          row.templateId,
     checklistTemplateId: row.checklistTemplateId,

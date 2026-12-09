@@ -651,7 +651,6 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       policyVersionAtCreate: true,
       factSheet:            true,
       aiPromptRecordId:     true,
-      bestPracticeRecordId: true,
     },
   })
   const aiInstructions = docRow?.aiInstructions?.trim() || null
@@ -659,7 +658,6 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     docType:               type,
     policyVersionAtCreate: docRow?.policyVersionAtCreate ?? null,
     aiPromptRecordId:      docRow?.aiPromptRecordId      ?? null,
-    bestPracticeRecordId:  docRow?.bestPracticeRecordId  ?? null,
   })
   if (policy) {
     log.info({ documentId, policyId: policy.id, policyVersion: policy.version }, 'ai_initial_draft: policy resolved')
@@ -669,7 +667,6 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           policyId:          policy.id,
           policyVersion:     policy.version,
           promptRecordId:    docRow?.aiPromptRecordId,
-          bestPracticeId:    docRow?.bestPracticeRecordId,
           hasAiInstructions: aiInstructions !== null,
           smePromptChars:    policy.smePrompt?.length ?? 0,
         },

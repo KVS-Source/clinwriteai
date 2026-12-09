@@ -64,7 +64,6 @@ export const medSlideAiSuggestRoutes: FastifyPluginAsync = async (app) => {
         id: true, projectId: true, type: true, aiInstructions: true, currentVersionId: true,
         medContentTypePolicyVersionAtCreate:   true,
         medContentAiPromptRecordId:            true,
-        medContentBestPracticeRecordId:        true,
       },
     })
     if (!item) return reply.code(404).send({ error: 'not_found' })
@@ -90,7 +89,6 @@ export const medSlideAiSuggestRoutes: FastifyPluginAsync = async (app) => {
       docType:                              item.type,
       medContentTypePolicyVersionAtCreate:  item.medContentTypePolicyVersionAtCreate,
       medContentAiPromptRecordId:           item.medContentAiPromptRecordId,
-      medContentBestPracticeRecordId:       item.medContentBestPracticeRecordId,
     }).catch((err: unknown) => {
       request.log.warn({ err, contentId, slideId }, 'med slide ai-suggest: policy resolve failed — continuing with no-policy block')
       return null

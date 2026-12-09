@@ -261,7 +261,6 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
       aiInstructions: true,
       medContentTypePolicyVersionAtCreate:   true,
       medContentAiPromptRecordId:            true,
-      medContentBestPracticeRecordId:        true,
     },
   })
   if (!item || item.archivedAt) {
@@ -298,7 +297,6 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
     docType,
     medContentTypePolicyVersionAtCreate:  item.medContentTypePolicyVersionAtCreate,
     medContentAiPromptRecordId:           item.medContentAiPromptRecordId,
-    medContentBestPracticeRecordId:       item.medContentBestPracticeRecordId,
   })
   if (policy) {
     log.info({ contentItemId, policyId: policy.id, policyVersion: policy.version, complianceTrack: policy.complianceTrack }, 'med_ai_initial_draft: policy resolved')

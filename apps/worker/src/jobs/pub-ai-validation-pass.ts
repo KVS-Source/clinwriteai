@@ -469,7 +469,6 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           aiInstructions: true, useBatchValidation: true,
           pubTypePolicyVersionAtCreate:    true,
           publicationAiPromptRecordId:     true,
-          publicationBestPracticeRecordId: true,
         },
       })
       if (pub) {
@@ -478,7 +477,6 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           docType,
           pubTypePolicyVersionAtCreate:     pub.pubTypePolicyVersionAtCreate,
           publicationAiPromptRecordId:      pub.publicationAiPromptRecordId,
-          publicationBestPracticeRecordId:  pub.publicationBestPracticeRecordId,
         })
         const sourcePdfs = await loadSourcesForPublication(prisma, pub, log)
 

@@ -125,13 +125,12 @@ describe('GET /documents/:id/sections/:sectionId/context', () => {
       id: 'pol-1', version: 3, isPinned: true,
       smePrompt: 'You are a Clinical Protocol subject-matter expert.',
     })
-    expect(body.policy.wholeDocPrinciples).toEqual([
-      { severity: 'must',   text: 'Follow ICH M11 structural register throughout.' },
-      { severity: 'should', text: 'Prefer active voice.' },
-    ])
-    expect(body.policy.sectionPrinciples).toEqual([
-      { severity: 'must', text: 'Numbered list, one inclusion criterion per line.' },
-    ])
+    // BP digest is no longer an AI-steering input (migration 131 dropped
+    // bestPracticeDigest from policy rows). The resolver only reads BP
+    // from BestPracticeRecord.digest — mocked to null here — so the
+    // principle lists are empty by design. Section rules still flow.
+    expect(body.policy.wholeDocPrinciples).toEqual([])
+    expect(body.policy.sectionPrinciples).toEqual([])
     expect(body.policy.sectionRules).toEqual([
       { severity: 'should', text: 'Describe the washout period.' },
     ])

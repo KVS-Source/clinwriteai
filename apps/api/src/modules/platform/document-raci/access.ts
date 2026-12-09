@@ -16,7 +16,7 @@ import { hasAnyRole, onlyRolesIn, type AuthenticatedUser } from '../../../auth/r
 import { canonicalRole } from '../../../auth/role-combos.js'
 // Multiple roles: a grant applies if any role grants it (hasAnyRole); a role restriction only if
 // every role the actor holds is restricted (onlyRolesIn). See auth/rbac.ts.
-import { visibleProjectIdsForUser } from '../../projects/visibility.js'
+import { PM_PROJECT_ROLE, visibleProjectIdsForUser } from '../../projects/visibility.js'
 
 // A fixed chain (docs/roles-and-permissions.md §4): while a signature chain is in progress
 // (initiated / in_progress) the people signing and the checklist the chain was opened against
@@ -82,6 +82,29 @@ export async function actorCanEditRaciAssignments(
 ): Promise<boolean> {
   if (onlyRolesIn(actor, RACI_LOCKED_ROLES)) return false
   return actorCanEditDocumentRaci(prisma, actor, documentId)
+}
+
+// Who may add an author (R) to a document: whoever may edit its RACI, and also a PM listed on the
+// document's project as its Project Manager (its creator, or a PM added to it), so the PM who named the
+// first author can add more later. A PM of another project may not. Only adding authors: removing people
+// and assigning the other letters stay with the document's authors.
+export async function actorCanAddAuthors(
+  prisma: PrismaClient,
+  actor: AuthenticatedUser,
+  documentId: string,
+): Promise<boolean> {
+  if (hasAnyRole(actor, 'pm') && (await actorIsDocumentProjectPm(prisma, actor.id, documentId))) return true
+  return actorCanEditRaciAssignments(prisma, actor, documentId)
+}
+
+async function actorIsDocumentProjectPm(prisma: PrismaClient, userId: string, documentId: string): Promise<boolean> {
+  const doc = await prisma.document.findUnique({ where: { id: documentId }, select: { projectId: true } })
+  if (!doc) return false
+  const member = await prisma.projectMember.findFirst({
+    where: { projectId: doc.projectId, userId, removedAt: null, projectRole: PM_PROJECT_ROLE },
+    select: { id: true },
+  })
+  return member !== null
 }
 
 // Who may change a document's content (sections, section locks, versions,

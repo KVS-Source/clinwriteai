@@ -28,7 +28,6 @@ export type ModuleKey = 'A' | 'B' | 'C' | 'D' | 'E'
 
 export interface PolicyEditableFields {
   smePrompt?:           string
-  bestPracticeDigest?:  unknown
   sectionRules?:        unknown
   templateId?:          string | null
   checklistTemplateId?: string | null
@@ -118,7 +117,6 @@ export class PolicyService {
         version:            1,
         isCurrent:          true,
         smePrompt:          input.smePrompt,
-        bestPracticeDigest: (input.bestPracticeDigest ?? { principles: [] }) as unknown as Prisma.InputJsonValue,
         sectionRules:       (input.sectionRules       ?? {})                  as unknown as Prisma.InputJsonValue,
         templateId:          input.templateId          ?? null,
         checklistTemplateId: input.checklistTemplateId ?? null,
@@ -145,7 +143,6 @@ export class PolicyService {
       where: { id: current.id },
       data: {
         ...(input.smePrompt           !== undefined && { smePrompt:           input.smePrompt }),
-        ...(input.bestPracticeDigest  !== undefined && { bestPracticeDigest:  input.bestPracticeDigest  as unknown as Prisma.InputJsonValue }),
         ...(input.sectionRules        !== undefined && { sectionRules:        input.sectionRules        as unknown as Prisma.InputJsonValue }),
         ...(input.templateId          !== undefined && { templateId:          input.templateId }),
         ...(input.checklistTemplateId !== undefined && { checklistTemplateId: input.checklistTemplateId }),
@@ -178,7 +175,6 @@ export class PolicyService {
           version:             current.version + 1,
           isCurrent:           true,
           smePrompt:           input.smePrompt,
-          bestPracticeDigest:  (input.bestPracticeDigest ?? current.bestPracticeDigest) as unknown as Prisma.InputJsonValue,
           sectionRules:        (input.sectionRules       ?? current.sectionRules)        as unknown as Prisma.InputJsonValue,
           templateId:          input.templateId          ?? current.templateId,
           checklistTemplateId: input.checklistTemplateId ?? current.checklistTemplateId,

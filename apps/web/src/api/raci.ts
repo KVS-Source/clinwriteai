@@ -52,7 +52,8 @@ export const raciApi = {
 
   canEdit: (documentId: string) =>
     // chainActive: a signature chain is in progress, so assignments are fixed (removing yourself aside).
-    api.get<{ canEdit: boolean; chainActive?: boolean }>(`/documents/${documentId}/raci/can-edit`),
+    // canAddAuthors: may add authors (R) though not change the rest — a PM.
+    api.get<{ canEdit: boolean; canAddAuthors?: boolean; chainActive?: boolean }>(`/documents/${documentId}/raci/can-edit`),
 
   /** Who the document is waiting on, and who was reminded in the last 24 hours. Authors (R) only: others get 403. */
   pending: (documentId: string) =>

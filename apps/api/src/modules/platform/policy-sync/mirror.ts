@@ -35,8 +35,7 @@ export interface LegacyPolicyRow {
   isCurrent:            boolean
   templateId:           string | null
   checklistTemplateId:  string | null
-  smePrompt:            string
-  bestPracticeDigest:   unknown
+  body:                 string
   sectionRules:         unknown
   requirements:         unknown
   effectiveDate:        Date
@@ -63,8 +62,7 @@ export async function mirrorPolicyRow(
     isCurrent:           row.isCurrent,
     templateId:          row.templateId,
     checklistTemplateId: row.checklistTemplateId,
-    smePrompt:           row.smePrompt,
-    bestPracticeDigest:  (row.bestPracticeDigest ?? { principles: [] }) as unknown as Prisma.InputJsonValue,
+    body:                row.body,
     sectionRules:        (row.sectionRules       ?? {})                  as unknown as Prisma.InputJsonValue,
     requirements:        row.requirements as unknown as Prisma.InputJsonValue,
     moduleSpecific:      (row.moduleSpecific ?? {}) as unknown as Prisma.InputJsonValue,
@@ -92,7 +90,7 @@ export interface LegacyAiPromptRow {
   docType:            string
   version:            number
   status:             string
-  smePrompt:          string
+  body:               string
   sectionRules:       unknown
   crossCuttingRules?: unknown                                            // only Module A legacy has this column
   supersededBy:       string | null
@@ -117,7 +115,7 @@ export async function mirrorAiPromptRow(
     docType:           row.docType,
     version:           row.version,
     status:            row.status,
-    smePrompt:         row.smePrompt,
+    body:              row.body,
     sectionRules:      (row.sectionRules ?? {}) as unknown as Prisma.InputJsonValue,
     crossCuttingRules: (row.crossCuttingRules ?? []) as unknown as Prisma.InputJsonValue,
     supersededBy:      row.supersededBy,

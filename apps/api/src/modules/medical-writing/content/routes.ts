@@ -202,11 +202,6 @@ export const medContentProjectScopedRoutes: FastifyPluginAsync = async (app) => 
       orderBy: { version: 'desc' },
       select:  { id: true, version: true },
     })
-    const bpPin = await app.prisma.medContentBestPracticeRecord.findFirst({
-      where:   { docType: policyDocType, status: 'approved' },
-      orderBy: { version: 'desc' },
-      select:  { id: true, version: true },
-    })
 
     // Phase M-C.2 — resolve section template. For the 2 single-body
     // types (mi_letter, eu_ctr_pls) we seed a synthetic 'body' section
@@ -284,8 +279,6 @@ export const medContentProjectScopedRoutes: FastifyPluginAsync = async (app) => 
           medContentTypePolicyVersionAtCreate:    policy?.version ?? null,
           medContentAiPromptRecordId:             promptPin?.id      ?? null,
           medContentAiPromptVersionAtCreate:      promptPin?.version ?? null,
-          medContentBestPracticeRecordId:         bpPin?.id      ?? null,
-          medContentBestPracticeVersionAtCreate:  bpPin?.version ?? null,
         },
       })
       // Phase M-C.2 — seed v0.1 + sections.
@@ -319,7 +312,6 @@ export const medContentProjectScopedRoutes: FastifyPluginAsync = async (app) => 
         taTag: created.taTag,
         policyVersion: policy?.version ?? null,
         aiPromptVersion: promptPin?.version ?? null,
-        bpVersion:       bpPin?.version    ?? null,
         sectionCount: sectionPayload.length,
       },
       ipAddress: request.ip ?? null,
@@ -491,10 +483,10 @@ export const medContentRoutes: FastifyPluginAsync = async (app) => {
 
   // Phase M-C.3 — kick off the AI initial-draft worker. Mirror of
   // publications /ai-initial-draft. Idempotent on jobId; 409 when a
-  // chain is already in flight. aiInstructions (if sent) persists on
+  // chain is already in flight. smePrompt (if sent) persists on
   // the content item.
   const draftRequestSchema = z.object({
-    aiInstructions: z.string().max(2000).optional(),
+    smePrompt: z.string().max(2000).optional(),
   })
   app.post('/:contentId/ai-initial-draft', { preHandler: requireAuth({ modules: ['C'] }) }, async (request, reply) => {
     const { contentId } = request.params as { contentId: string }
@@ -530,12 +522,12 @@ export const medContentRoutes: FastifyPluginAsync = async (app) => {
       })
     }
 
-    if (parsed.data.aiInstructions !== undefined) {
+    if (parsed.data.smePrompt !== undefined) {
       await app.prisma.medContentItem.update({
         where: { id: contentId },
         data:  {
-          aiInstructions: parsed.data.aiInstructions.trim() || null,
-          aiDraftState:   'idle',
+          smePrompt:    parsed.data.smePrompt.trim() || null,
+          aiDraftState: 'idle',
         },
       })
     }
@@ -558,7 +550,7 @@ export const medContentRoutes: FastifyPluginAsync = async (app) => {
       action:     'med_content_ai_initial_draft_enqueued',
       entityType: 'med_content_item',
       entityId:   contentId,
-      details:    { jobId, hasAiInstructions: parsed.data.aiInstructions !== undefined },
+      details:    { jobId, hasSmePrompt: parsed.data.smePrompt !== undefined },
       ipAddress:  request.ip ?? null,
     })
 

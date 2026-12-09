@@ -38,8 +38,7 @@ const moduleSpecificSchema = z.record(z.string(), z.unknown()).refine(
 const createSchema = z.object({
   moduleKey:           moduleKeySchema,
   docType:             z.string().min(1).max(80),
-  smePrompt:           z.string().min(1).max(100_000),
-  bestPracticeDigest:  z.unknown().optional(),
+  body:                z.string().min(1).max(100_000),
   sectionRules:        sectionRulesSchema.optional(),
   templateId:          z.string().nullable().optional(),
   checklistTemplateId: z.string().nullable().optional(),
@@ -48,8 +47,7 @@ const createSchema = z.object({
 })
 
 const patchSchema = z.object({
-  smePrompt:           z.string().min(1).max(100_000).optional(),
-  bestPracticeDigest:  z.unknown().optional(),
+  body:                z.string().min(1).max(100_000).optional(),
   sectionRules:        sectionRulesSchema.optional(),
   templateId:          z.string().nullable().optional(),
   checklistTemplateId: z.string().nullable().optional(),
@@ -58,7 +56,7 @@ const patchSchema = z.object({
 })
 
 const bumpSchema = patchSchema.extend({
-  smePrompt:    z.string().min(1).max(100_000),
+  body:         z.string().min(1).max(100_000),
   changeReason: z.string().min(1).max(500),
 })
 
@@ -69,7 +67,7 @@ const retireSchema = z.object({ reason: z.string().min(1).max(500) })
 function shapePolicy(row: {
   id: string; moduleKey: string; docType: string; version: number; isCurrent: boolean
   templateId: string | null; checklistTemplateId: string | null
-  smePrompt: string; bestPracticeDigest: unknown; sectionRules: unknown
+  body: string; sectionRules: unknown
   requirements: unknown; moduleSpecific: unknown
   effectiveDate: Date
   retiredAt: Date | null; retiredBy: string | null; retireReason: string | null
@@ -85,8 +83,7 @@ function shapePolicy(row: {
     isCurrent:           row.isCurrent,
     templateId:          row.templateId,
     checklistTemplateId: row.checklistTemplateId,
-    smePrompt:           row.smePrompt,
-    bestPracticeDigest:  row.bestPracticeDigest,
+    body:                row.body,
     sectionRules:        row.sectionRules,
     requirements:        requirementsOf(row),
     moduleSpecific:      row.moduleSpecific ?? {},

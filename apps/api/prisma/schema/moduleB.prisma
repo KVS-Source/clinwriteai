@@ -65,8 +65,7 @@ model Publication {
   pubTypePolicyVersionAtCreate Int?      @map("pub_type_policy_version_at_create")
   publicationAiPromptRecordId  String?   @map("publication_ai_prompt_record_id")
   publicationAiPromptVersionAtCreate Int? @map("publication_ai_prompt_version_at_create")
-  publicationBestPracticeRecordId        String?  @map("publication_best_practice_record_id")
-  publicationBestPracticeVersionAtCreate Int?     @map("publication_best_practice_version_at_create")
+  // Best-Practice pin dropped by migration 131 (2026-12-09).
 
   // ---- AI drafter state (migration 77, Phase M-B.3) ----
   // Mirror of Document.aiDraftState. Lifecycle:
@@ -84,8 +83,8 @@ model Publication {
   aiDraftState         String    @default("idle")  @map("ai_draft_state")
   // Author-provided directives that flow into every AI call for this
   // publication (tone, language, structure hints). Mirrors
-  // Document.aiInstructions. Max 2000 chars enforced at the route edge.
-  aiInstructions       String?   @map("ai_instructions")
+  // Document.smePrompt. Max 2000 chars enforced at the route edge.
+  smePrompt            String?   @map("sme_prompt")
 
   aiFootprintSpans     AiFootprintSpan[]
   citations            Citation[]
@@ -523,13 +522,10 @@ model PublicationTypePolicy {
   // (e.g. CONSORT + ICMJE for an RCT manuscript) list them here.
   guidelineKeys            String[]  @default([]) @map("guideline_keys")
 
-  // Legacy mirror fields — same role as DocumentTypePolicy.smePrompt /
-  // bestPracticeDigest / sectionRules: fallback for documents created
-  // before any approved AiPromptRecord / BestPracticeRecord for this
-  // docType exists. Dropped in Phase 3 of the pointer refactor once
-  // readers have migrated.
-  smePrompt                String    @default("")
-  bestPracticeDigest       Json      @default("{\"principles\":[]}")
+  // Legacy mirror fields — fallback for documents created before any
+  // approved AiPromptRecord for this docType exists. bestPracticeDigest
+  // dropped by migration 131 (2026-12-09) — Best Practices are Library-only.
+  body                     String    @default("")
   sectionRules             Json      @default("{}")
 
   // Author-input requirements (migration 101) — see /platform/policy-requirements.ts.
@@ -576,7 +572,7 @@ model PublicationAiPromptRecord {
   version        Int                                                       // 1-based, unique per docType
   status         String    @default("draft")                               // 'draft' | 'approved' | 'retired'
 
-  smePrompt      String
+  body           String
   sectionRules   Json      @default("{}")                                  // { <sectionKey>: [{severity, text}] }
 
   supersededBy   String?

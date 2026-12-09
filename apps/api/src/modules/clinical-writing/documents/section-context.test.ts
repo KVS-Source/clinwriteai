@@ -12,7 +12,7 @@ import { documentsRoutes } from './routes.js'
 
 type PolicyRow = {
   id: string; docType: string; version: number
-  smePrompt: string
+  body: string
   bestPracticeDigest: unknown
   sectionRules: unknown
 }
@@ -38,7 +38,7 @@ async function build(opts: {
     sectionId: string; sectionNumber: string; sectionTitle: string
     templateFormatRules?:     string | null
   }>
-  aiInstructions?: string | null
+  smePrompt?: string | null
   /** Live-template fallback for sections without a pinned snapshot
    *  (migration 94: formatRules live inside DocumentTemplate.sections[]). */
   templateSectionsForFallback?: Array<{ id: string; formatRules?: string }> | null
@@ -56,7 +56,7 @@ async function build(opts: {
         policyVersionAtCreate: opts.policyVersionAtCreate ?? null,
         aiPromptRecordId:      null,
         bestPracticeRecordId:  null,
-        aiInstructions:        opts.aiInstructions        ?? null,
+        smePrompt:             opts.smePrompt             ?? null,
         deletedAt:             null,
         currentVersion: { sections },
       })),
@@ -111,7 +111,7 @@ describe('GET /documents/:id/sections/:sectionId/context', () => {
   it('returns the pinned policy + split principle / rule lists + rendered block', async () => {
     const policy: PolicyRow = {
       id: 'pol-1', docType: 'protocol', version: 3,
-      smePrompt: 'You are a Clinical Protocol subject-matter expert.',
+      body: 'You are a Clinical Protocol subject-matter expert.',
       bestPracticeDigest: SAMPLE_DIGEST,
       sectionRules:       SAMPLE_RULES,
     }
@@ -125,13 +125,12 @@ describe('GET /documents/:id/sections/:sectionId/context', () => {
       id: 'pol-1', version: 3, isPinned: true,
       smePrompt: 'You are a Clinical Protocol subject-matter expert.',
     })
-    expect(body.policy.wholeDocPrinciples).toEqual([
-      { severity: 'must',   text: 'Follow ICH M11 structural register throughout.' },
-      { severity: 'should', text: 'Prefer active voice.' },
-    ])
-    expect(body.policy.sectionPrinciples).toEqual([
-      { severity: 'must', text: 'Numbered list, one inclusion criterion per line.' },
-    ])
+    // BP digest is no longer an AI-steering input (migration 131 dropped
+    // bestPracticeDigest from policy rows). The resolver only reads BP
+    // from BestPracticeRecord.digest — mocked to null here — so the
+    // principle lists are empty by design. Section rules still flow.
+    expect(body.policy.wholeDocPrinciples).toEqual([])
+    expect(body.policy.sectionPrinciples).toEqual([])
     expect(body.policy.sectionRules).toEqual([
       { severity: 'should', text: 'Describe the washout period.' },
     ])
@@ -149,7 +148,7 @@ describe('GET /documents/:id/sections/:sectionId/context', () => {
   it('falls back to the current policy when the document was never pinned', async () => {
     const current: PolicyRow = {
       id: 'pol-2', docType: 'protocol', version: 5,
-      smePrompt: 'Latest SME prompt.',
+      body: 'Latest SME prompt.',
       bestPracticeDigest: { principles: [] },
       sectionRules:       {},
     }
@@ -166,10 +165,10 @@ describe('GET /documents/:id/sections/:sectionId/context', () => {
     expect(body.renderedPromptBlock).toBe('')
   })
 
-  it('surfaces document.aiInstructions when the author set them', async () => {
-    const { app } = await build({ aiInstructions: 'Write in plain English, no jargon.' })
+  it('surfaces document.smePrompt when the author set them', async () => {
+    const { app } = await build({ smePrompt: 'Write in plain English, no jargon.' })
     const body = (await get(app, 's6_2')).json()
-    expect(body.aiInstructions).toBe('Write in plain English, no jargon.')
+    expect(body.smePrompt).toBe('Write in plain English, no jargon.')
   })
 
   it('404s when the section key does not match any section on the current version', async () => {
@@ -180,7 +179,7 @@ describe('GET /documents/:id/sections/:sectionId/context', () => {
   it('injects SECTION TEMPLATE block when the section has a snapshotted template', async () => {
     const policy: PolicyRow = {
       id: 'pol-1', docType: 'protocol', version: 3,
-      smePrompt: 'You are a Clinical Protocol subject-matter expert.',
+      body: 'You are a Clinical Protocol subject-matter expert.',
       bestPracticeDigest: SAMPLE_DIGEST,
       sectionRules:       SAMPLE_RULES,
     }
@@ -202,7 +201,7 @@ describe('GET /documents/:id/sections/:sectionId/context', () => {
   it('falls back to the live template\'s matching section when no snapshot is pinned', async () => {
     const policy: PolicyRow = {
       id: 'pol-1', docType: 'protocol', version: 3,
-      smePrompt: 'You are a Clinical Protocol subject-matter expert.',
+      body: 'You are a Clinical Protocol subject-matter expert.',
       bestPracticeDigest: SAMPLE_DIGEST,
       sectionRules:       SAMPLE_RULES,
     }
@@ -221,7 +220,7 @@ describe('GET /documents/:id/sections/:sectionId/context', () => {
   it('omits SECTION TEMPLATE block when neither snapshot nor approved template exists', async () => {
     const policy: PolicyRow = {
       id: 'pol-1', docType: 'protocol', version: 3,
-      smePrompt: 'You are a Clinical Protocol subject-matter expert.',
+      body: 'You are a Clinical Protocol subject-matter expert.',
       bestPracticeDigest: SAMPLE_DIGEST,
       sectionRules:       SAMPLE_RULES,
     }

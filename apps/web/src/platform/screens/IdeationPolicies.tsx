@@ -282,7 +282,7 @@ function AssociationsTable({
                       <span className="font-mono text-[10px] text-slate-500">policy v{p.version}</span>
                     </div>
                   </td>
-                  <td className="px-3 py-2 align-top"><ChipAiPrompt row={p.aiPrompt} legacy={p.smePrompt} /></td>
+                  <td className="px-3 py-2 align-top"><ChipAiPrompt row={p.aiPrompt} legacy={p.body} /></td>
                   <td className="px-3 py-2 align-top"><ChipPin value={p.templateId} /></td>
                   <td className="px-3 py-2 align-top"><ChipPin value={p.checklistTemplateId} /></td>
                   <td className="px-3 py-2 align-top"><ChipRegulatory value={p.channelHint} /></td>
@@ -313,10 +313,10 @@ function Chip({ state, label, hint }: { state: ChipState; label: string; hint?: 
 function ChipAiPrompt({ row, legacy }: { row: IdeationAiPromptRecord | null; legacy: string }) {
   if (row) {
     const rules = (row.sectionRules as Record<string, unknown> | null) ?? {}
-    return <Chip state="approved" label={`v${row.version}`} hint={`Approved · ${row.smePrompt.length} chars · ${Object.keys(rules).length} section rule groups`} />
+    return <Chip state="approved" label={`v${row.version}`} hint={`Approved · ${row.body.length} chars · ${Object.keys(rules).length} section rule groups`} />
   }
   if (legacy?.trim().length) {
-    return <Chip state="legacy" label="legacy" hint="Falling back to policy.smePrompt — approve a IdeationAiPromptRecord to migrate." />
+    return <Chip state="legacy" label="legacy" hint="Falling back to policy.body — approve a IdeationAiPromptRecord to migrate." />
   }
   return <Chip state="missing" label="none" hint="No SME prompt." />
 }
@@ -390,7 +390,7 @@ function AssociationsPanel({ policy, aiReady, onChanged }: { policy: PolicyEnric
       {actionError && <p className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">{actionError}</p>}
       {actionInfo  && <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] text-emerald-800">{actionInfo}</p>}
 
-      <AiPromptSection docType={policy.docType} approved={policy.aiPrompt} legacySme={policy.smePrompt} aiReady={aiReady} onChanged={onChanged} />
+      <AiPromptSection docType={policy.docType} approved={policy.aiPrompt} legacySme={policy.body} aiReady={aiReady} onChanged={onChanged} />
       {/* BP removed per product decision — BP is author guidance, not AI steering. */}
 
       <section className="rounded-md border border-slate-200 bg-slate-50 p-3" data-pins>
@@ -470,13 +470,13 @@ function AiPromptSection({ docType, approved, legacySme, aiReady, onChanged }: {
 
   const startDraft = useMutation({
     mutationFn: () => platformApi.createIdeationAiPromptDraft({
-      docType, smePrompt: promptText.trim() || (approved?.smePrompt ?? legacySme ?? ''),
+      docType, body: promptText.trim() || (approved?.body ?? legacySme ?? ''),
     }),
     onSuccess: () => { setEditing(false); setLocalInfo('Draft created.'); setLocalError(null); invalidate() },
     onError:   (err: unknown) => { setLocalError(errMessage(err, 'Draft create failed')); setLocalInfo(null) },
   })
   const saveDraft = useMutation({
-    mutationFn: () => platformApi.updateIdeationAiPromptDraft(draft!.id, { smePrompt: promptText }),
+    mutationFn: () => platformApi.updateIdeationAiPromptDraft(draft!.id, { body: promptText }),
     onSuccess: () => { setEditing(false); setLocalInfo('Draft saved.'); setLocalError(null); invalidate() },
     onError:   (err: unknown) => { setLocalError(errMessage(err, 'Save failed')); setLocalInfo(null) },
   })
@@ -493,7 +493,7 @@ function AiPromptSection({ docType, approved, legacySme, aiReady, onChanged }: {
 
   const state: ChipState = approved ? 'approved' : (legacySme?.trim() ? 'legacy' : 'missing')
   const summary = approved
-    ? `Approved v${approved.version} · ${approved.smePrompt.length.toLocaleString()} chars`
+    ? `Approved v${approved.version} · ${approved.body.length.toLocaleString()} chars`
     : legacySme?.trim() ? `Legacy prompt in use · ${legacySme.length.toLocaleString()} chars` : 'No prompt yet'
 
   const palette: Record<ChipState, string> = {
@@ -516,7 +516,7 @@ function AiPromptSection({ docType, approved, legacySme, aiReady, onChanged }: {
       {approved && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[11px] font-semibold text-slate-700">Show approved SME prompt</summary>
-          <pre className="mt-1 max-h-40 overflow-auto rounded border border-slate-200 bg-white p-2 font-mono text-[11px] leading-relaxed text-slate-800">{approved.smePrompt}</pre>
+          <pre className="mt-1 max-h-40 overflow-auto rounded border border-slate-200 bg-white p-2 font-mono text-[11px] leading-relaxed text-slate-800">{approved.body}</pre>
         </details>
       )}
 
@@ -525,7 +525,7 @@ function AiPromptSection({ docType, approved, legacySme, aiReady, onChanged }: {
           <div className="flex items-center justify-between">
             <span className="font-mono text-[10px] font-semibold uppercase text-amber-900">Pending draft v{draft.version}</span>
             <div className="flex gap-2">
-              <button type="button" onClick={() => { setPromptText(draft.smePrompt); setEditing(true) }}
+              <button type="button" onClick={() => { setPromptText(draft.body); setEditing(true) }}
                 className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                 data-action="edit-regulatory-ai-prompt-draft">Edit</button>
               <button type="button" onClick={() => { if (confirm('Discard draft?')) discard.mutate() }} disabled={discard.isPending}
@@ -537,7 +537,7 @@ function AiPromptSection({ docType, approved, legacySme, aiReady, onChanged }: {
                 data-action="approve-regulatory-ai-prompt-draft">{approve.isPending ? 'Approving…' : (approved ? `Approve (retires v${approved.version})` : 'Approve')}</button>
             </div>
           </div>
-          <pre className="max-h-40 overflow-auto rounded border border-amber-200 bg-white p-2 font-mono text-[11px] text-slate-800">{draft.smePrompt}</pre>
+          <pre className="max-h-40 overflow-auto rounded border border-amber-200 bg-white p-2 font-mono text-[11px] text-slate-800">{draft.body}</pre>
         </div>
       )}
 
@@ -562,7 +562,7 @@ function AiPromptSection({ docType, approved, legacySme, aiReady, onChanged }: {
 
       {!draft && !editing && (
         <div className="mt-2 flex justify-end">
-          <button type="button" onClick={() => { setPromptText(approved?.smePrompt ?? legacySme ?? ''); setEditing(true) }}
+          <button type="button" onClick={() => { setPromptText(approved?.body ?? legacySme ?? ''); setEditing(true) }}
             disabled={!aiReady} title={!aiReady ? 'AI is not set up.' : undefined}
             className="rounded-md border border-blue-600 bg-white px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
             data-action="start-regulatory-ai-prompt-draft">{approved ? 'Start new version' : 'Author prompt'}</button>
@@ -677,7 +677,7 @@ function CreatePolicyForm({ aiReady, taken, onCreated, onCancel }: {
   onCreated: (docType: string) => void; onCancel?: () => void
 }) {
   const [docType, setDocType] = useState('')
-  const [smePrompt, setSmePrompt] = useState('')
+  const [body, setSmePrompt] = useState('')
   const [channelHint, setComplianceTrack] = useState<IdeationChannelHint | ''>('')
   const [error, setError] = useState<string | null>(null)
   const duplicate = taken.includes(docType)
@@ -685,7 +685,7 @@ function CreatePolicyForm({ aiReady, taken, onCreated, onCancel }: {
   const create = useMutation({
     mutationFn: () => platformApi.createIdeationTypePolicy({
       docType,
-      smePrompt: smePrompt.trim() || `SME prompt for ${docTypeLabel(docType)} — configure in Regulatory AI Prompts.`,
+      body: body.trim() || `SME prompt for ${docTypeLabel(docType)} — configure in Regulatory AI Prompts.`,
       channelHint: (channelHint as IdeationChannelHint) || null,
     }),
     onSuccess: (row) => { setError(null); onCreated(row.docType) },
@@ -721,7 +721,7 @@ function CreatePolicyForm({ aiReady, taken, onCreated, onCancel }: {
       </label>
       <label className="flex flex-col gap-1">
         <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">Starter SME prompt (optional)</span>
-        <textarea value={smePrompt} onChange={e => setSmePrompt(e.currentTarget.value)} rows={8}
+        <textarea value={body} onChange={e => setSmePrompt(e.currentTarget.value)} rows={8}
           placeholder="Leave blank to ship a placeholder."
           className="resize-y rounded-md border border-slate-300 px-3 py-2 font-mono text-[12px] leading-relaxed"
           data-field="create-regulatory-sme-prompt" />

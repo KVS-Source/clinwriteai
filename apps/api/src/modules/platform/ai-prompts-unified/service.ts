@@ -31,13 +31,13 @@ export type AiPromptCrossCuttingRules = Array<{
 export interface AiPromptCreateInput {
   moduleKey:          ModuleKey
   docType:            string
-  smePrompt:          string
+  body:               string
   sectionRules?:      AiPromptSectionRulesMap
   crossCuttingRules?: AiPromptCrossCuttingRules
 }
 
 export interface AiPromptUpdateDraftInput {
-  smePrompt?:         string
+  body?:              string
   sectionRules?:      AiPromptSectionRulesMap
   crossCuttingRules?: AiPromptCrossCuttingRules
 }
@@ -110,7 +110,7 @@ export class AiPromptService {
         docType,
         version:           nextVersion,
         status:            'draft',
-        smePrompt:         input.smePrompt,
+        body:              input.body,
         sectionRules:      (input.sectionRules      ?? {}) as unknown as Prisma.InputJsonValue,
         crossCuttingRules: (input.crossCuttingRules ?? []) as unknown as Prisma.InputJsonValue,
         createdBy:         actorId,
@@ -128,7 +128,7 @@ export class AiPromptService {
     return this.prisma.aiPrompt.update({
       where: { id },
       data:  {
-        ...(input.smePrompt         !== undefined && { smePrompt:         input.smePrompt }),
+        ...(input.body              !== undefined && { body:              input.body }),
         ...(input.sectionRules      !== undefined && { sectionRules:      input.sectionRules      as unknown as Prisma.InputJsonValue }),
         ...(input.crossCuttingRules !== undefined && { crossCuttingRules: input.crossCuttingRules as unknown as Prisma.InputJsonValue }),
         updatedBy: actorId,

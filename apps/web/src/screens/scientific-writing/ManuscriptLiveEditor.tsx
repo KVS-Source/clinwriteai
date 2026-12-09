@@ -106,7 +106,7 @@ export function ManuscriptLiveEditor() {
   })
 
   const sections = sectionsQ.data?.sections ?? []
-  const publication = pubQ.data as { id: string; title: string; aiDraftState?: string; aiInstructions?: string | null } | undefined
+  const publication = pubQ.data as { id: string; title: string; aiDraftState?: string; smePrompt?: string | null } | undefined
   const aiDraftState = publication?.aiDraftState ?? 'idle'
   const locksBySection = useMemo(() => {
     const m = new Map<string, SectionLockHolder>()
@@ -115,11 +115,11 @@ export function ManuscriptLiveEditor() {
   }, [locksQ.data])
 
   const [aiInstructionsDraft, setAiInstructionsDraft] = useState('')
-  useEffect(() => { setAiInstructionsDraft(publication?.aiInstructions ?? '') }, [publication?.aiInstructions])
+  useEffect(() => { setAiInstructionsDraft(publication?.smePrompt ?? '') }, [publication?.smePrompt])
 
   const startDraft = useMutation({
     mutationFn: () => publicationsApi.startAiInitialDraft(publicationId!, {
-      aiInstructions: aiInstructionsDraft.trim() || undefined,
+      smePrompt: aiInstructionsDraft.trim() || undefined,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['publication', publicationId] })

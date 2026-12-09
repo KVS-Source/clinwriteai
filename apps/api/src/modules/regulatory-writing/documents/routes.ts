@@ -32,7 +32,7 @@ const createSchema = z.object({
   title:           z.string().min(1).max(500),
   regulatoryTrack: z.enum(TRACK_ENUM).optional(),
   ownerId:         z.string().optional(),
-  aiInstructions:  z.string().max(2000).optional(),
+  smePrompt:       z.string().max(2000).optional(),
 })
 
 // Per-docType fallback section skeletons. Template pins (policy.templateId)
@@ -94,8 +94,7 @@ function documentShape(row: {
   status: string; stage: number; regulatoryTrack: string | null; version: string
   regTypePolicyVersionAtCreate: number | null
   regAiPromptRecordId: string | null; regAiPromptVersionAtCreate: number | null
-  regBestPracticeRecordId: string | null; regBestPracticeVersionAtCreate: number | null
-  aiDraftState: string; aiInstructions: string | null
+  aiDraftState: string; smePrompt: string | null
   ownerId: string; createdBy: string; createdAt: Date; updatedAt: Date
   archivedAt: Date | null; archiveReason: string | null
   currentVersionId: string | null
@@ -113,10 +112,8 @@ function documentShape(row: {
     regTypePolicyVersionAtCreate:   row.regTypePolicyVersionAtCreate,
     regAiPromptRecordId:            row.regAiPromptRecordId,
     regAiPromptVersionAtCreate:     row.regAiPromptVersionAtCreate,
-    regBestPracticeRecordId:        row.regBestPracticeRecordId,
-    regBestPracticeVersionAtCreate: row.regBestPracticeVersionAtCreate,
     aiDraftState:                   row.aiDraftState,
-    aiInstructions:                 row.aiInstructions,
+    smePrompt:                      row.smePrompt,
     ownerId:                        row.ownerId,
     createdBy:                      row.createdBy,
     createdAt:                      row.createdAt.toISOString(),
@@ -164,11 +161,6 @@ export const regulatorySubmissionDocumentRoutes: FastifyPluginAsync = async (app
       orderBy: { version: 'desc' },
       select:  { id: true, version: true },
     })
-    const bpPin = await app.prisma.regulatoryBestPracticeRecord.findFirst({
-      where:   { docType, status: 'approved' },
-      orderBy: { version: 'desc' },
-      select:  { id: true, version: true },
-    })
 
     // Resolve section template. Policy templateId overrides; fallback
     // skeleton otherwise.
@@ -199,12 +191,10 @@ export const regulatorySubmissionDocumentRoutes: FastifyPluginAsync = async (app
           regulatoryTrack:  parsed.data.regulatoryTrack ?? policy?.regulatoryTrack ?? null,
           ownerId:          parsed.data.ownerId ?? request.user!.id,
           createdBy:        request.user!.id,
-          aiInstructions:   parsed.data.aiInstructions?.trim() || null,
+          smePrompt:        parsed.data.smePrompt?.trim() || null,
           regTypePolicyVersionAtCreate:   policy?.version       ?? null,
           regAiPromptRecordId:            promptPin?.id         ?? null,
           regAiPromptVersionAtCreate:     promptPin?.version    ?? null,
-          regBestPracticeRecordId:        bpPin?.id             ?? null,
-          regBestPracticeVersionAtCreate: bpPin?.version        ?? null,
         },
       })
       await initialiseRegulatoryDocumentVersion(tx, {
@@ -234,7 +224,6 @@ export const regulatorySubmissionDocumentRoutes: FastifyPluginAsync = async (app
         sectionCount: sectionPayload.length,
         regulatoryTypePolicyVersionAtCreate: policy?.version ?? null,
         regulatoryAiPromptRecordId:          promptPin?.id ?? null,
-        regulatoryBestPracticeRecordId:      bpPin?.id ?? null,
       },
       ipAddress: request.ip ?? null,
     })
@@ -255,10 +244,10 @@ export const regulatoryDocumentRoutes: FastifyPluginAsync = async (app) => {
 
   // Phase M-D.3 — kick off the AI initial-draft worker. Mirror of
   // med_content /ai-initial-draft. Idempotent on jobId; 409 when a
-  // chain is already in flight. aiInstructions (if sent) persists on
+  // chain is already in flight. smePrompt (if sent) persists on
   // the document.
   const draftRequestSchema = z.object({
-    aiInstructions: z.string().max(2000).optional(),
+    smePrompt: z.string().max(2000).optional(),
   })
   app.post('/:regulatoryDocumentId/ai-initial-draft', { preHandler: writeGate }, async (request, reply) => {
     const { regulatoryDocumentId } = request.params as { regulatoryDocumentId: string }
@@ -294,12 +283,12 @@ export const regulatoryDocumentRoutes: FastifyPluginAsync = async (app) => {
       })
     }
 
-    if (parsed.data.aiInstructions !== undefined) {
+    if (parsed.data.smePrompt !== undefined) {
       await app.prisma.regulatoryDocument.update({
         where: { id: regulatoryDocumentId },
         data:  {
-          aiInstructions: parsed.data.aiInstructions.trim() || null,
-          aiDraftState:   'idle',
+          smePrompt:    parsed.data.smePrompt.trim() || null,
+          aiDraftState: 'idle',
         },
       })
     }
@@ -322,7 +311,7 @@ export const regulatoryDocumentRoutes: FastifyPluginAsync = async (app) => {
       action:     'regulatory_document_ai_initial_draft_enqueued',
       entityType: 'regulatory_document',
       entityId:   regulatoryDocumentId,
-      details:    { jobId, hasAiInstructions: parsed.data.aiInstructions !== undefined },
+      details:    { jobId, hasSmePrompt: parsed.data.smePrompt !== undefined },
       ipAddress:  request.ip ?? null,
     })
 

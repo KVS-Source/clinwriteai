@@ -33,7 +33,7 @@ export interface PolicyRowForAi {
   id:                 string
   docType:            string
   version:            number
-  smePrompt:          string                              // kept for audit + preview + fallback render
+  smePrompt:          string                              // kept for audit + preview + fallback render (text is the AI-prompt body)
   bestPracticeDigest: BestPracticeDigest
   sectionRules:       SectionRules
   // Cross-cutting rules extracted from smePrompt (migration 95). When
@@ -127,8 +127,8 @@ export async function resolveForDocument(
     id:                 promptRow?.id        ?? policyRow?.id        ?? bpRow!.id,
     docType:            promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType,
     version:            promptRow?.version   ?? policyRow?.version   ?? bpRow!.version,
-    smePrompt:          promptRow?.smePrompt ?? policyRow?.smePrompt ?? '',
-    bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as unknown as BestPracticeDigest) ?? { principles: [] },
+    smePrompt:          promptRow?.body ?? policyRow?.body ?? '',
+    bestPracticeDigest: ((bpRow?.digest) as unknown as BestPracticeDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as unknown as SectionRules) ?? {},
     crossCuttingRules,
   }

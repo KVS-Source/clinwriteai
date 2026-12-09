@@ -212,7 +212,7 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
         ...(keyMessage.trim() ? { keyMessage: keyMessage.trim() } : {}),
         baaStatus: 'not_applicable',
         sourceDistillationIds: selectedDistillationIds,
-        ...(aiInstructions.trim() ? { aiInstructions: aiInstructions.trim() } : {}),
+        ...(aiInstructions.trim() ? { smePrompt: aiInstructions.trim() } : {}),
         aiDraft,
         ...(useBatchValidation !== null ? { useBatchValidation } : {}),
         teamRoles: authors.map(a => ({ userId: a.userId, raci: a.raci })),

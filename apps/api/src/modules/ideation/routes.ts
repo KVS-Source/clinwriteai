@@ -36,7 +36,7 @@ const createArtefactSchema = z.object({
   originalApprovalDate: z.string().datetime(),
   version: z.string().min(1),
   masterLibraryPushDate: z.string().datetime().optional(),
-  // Phase M-E.1/2 — optional docType + aiInstructions so the create flow
+  // Phase M-E.1/2 — optional docType + smePrompt so the create flow
   // can pin the current IdeationTypePolicy + latest-approved AI prompt +
   // BP record and seed v0.1 sections.
   docType: z.enum([
@@ -49,7 +49,7 @@ const createArtefactSchema = z.object({
     'scientific_exchange_note',
     'congress_summary',
   ]).optional(),
-  aiInstructions: z.string().max(2000).optional(),
+  smePrompt: z.string().max(2000).optional(),
 })
 
 // Per-docType fallback section skeletons used when no policy template
@@ -368,18 +368,12 @@ export const ideationRoutes: FastifyPluginAsync = async (app) => {
     const docType = parsed.data.docType ?? null
     let policyPin: { id: string; version: number } | null = null
     let promptPin: { id: string; version: number } | null = null
-    let bpPin:     { id: string; version: number } | null = null
     if (docType) {
       const policy = await app.prisma.ideationTypePolicy.findFirst({
         where: { docType, isCurrent: true, retiredAt: null },
       })
       policyPin = policy ? { id: policy.id, version: policy.version } : null
       promptPin = await app.prisma.ideationAiPromptRecord.findFirst({
-        where:   { docType, status: 'approved' },
-        orderBy: { version: 'desc' },
-        select:  { id: true, version: true },
-      })
-      bpPin = await app.prisma.ideationBestPracticeRecord.findFirst({
         where:   { docType, status: 'approved' },
         orderBy: { version: 'desc' },
         select:  { id: true, version: true },
@@ -428,10 +422,8 @@ export const ideationRoutes: FastifyPluginAsync = async (app) => {
           ideationTypePolicyVersionAtCreate:   policyPin?.version ?? null,
           ideationAiPromptRecordId:            promptPin?.id      ?? null,
           ideationAiPromptVersionAtCreate:     promptPin?.version ?? null,
-          ideationBestPracticeRecordId:        bpPin?.id          ?? null,
-          ideationBestPracticeVersionAtCreate: bpPin?.version     ?? null,
           ownerId:                             request.user!.id,
-          aiInstructions:                      parsed.data.aiInstructions?.trim() || null,
+          smePrompt:                           parsed.data.smePrompt?.trim() || null,
         },
       })
       if (sectionPayload.length > 0) {
@@ -464,7 +456,6 @@ export const ideationRoutes: FastifyPluginAsync = async (app) => {
         sectionCount: sectionPayload.length,
         ideationTypePolicyVersionAtCreate: policyPin?.version ?? null,
         ideationAiPromptRecordId:          promptPin?.id      ?? null,
-        ideationBestPracticeRecordId:      bpPin?.id          ?? null,
       },
       ipAddress: request.ip ?? null,
     })

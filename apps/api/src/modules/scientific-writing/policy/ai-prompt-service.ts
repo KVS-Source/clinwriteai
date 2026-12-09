@@ -25,12 +25,12 @@ export type PublicationAiSectionRulesMap = Record<
 
 export interface PublicationAiCreateInput {
   docType:       string
-  smePrompt:     string
+  body:          string
   sectionRules?: PublicationAiSectionRulesMap
 }
 
 export interface PublicationAiUpdateDraftInput {
-  smePrompt?:    string
+  body?:         string
   sectionRules?: PublicationAiSectionRulesMap
 }
 
@@ -50,7 +50,7 @@ export class PublicationAiPromptService {
         docType:        String(r.docType),
         version:        Number(r.version),
         status:         String(r.status),
-        smePrompt:      String(r.smePrompt),
+        body:           String(r.body),
         sectionRules:   r.sectionRules ?? {},
         supersededBy:   (r.supersededBy as string | null) ?? null,
         effectiveDate:  (r.effectiveDate as Date | null) ?? null,
@@ -115,7 +115,7 @@ export class PublicationAiPromptService {
         docType,
         version:      nextVersion,
         status:       'draft',
-        smePrompt:    input.smePrompt,
+        body:         input.body,
         sectionRules: (input.sectionRules ?? {}) as unknown as Prisma.InputJsonValue,
         createdBy:    actorId,
         updatedBy:    actorId,
@@ -137,7 +137,7 @@ export class PublicationAiPromptService {
     const updated = await this.prisma.publicationAiPromptRecord.update({
       where: { id },
       data:  {
-        ...(input.smePrompt    !== undefined && { smePrompt:    input.smePrompt }),
+        ...(input.body         !== undefined && { body:         input.body }),
         ...(input.sectionRules !== undefined && { sectionRules: input.sectionRules as unknown as Prisma.InputJsonValue }),
         updatedBy: actorId,
       },

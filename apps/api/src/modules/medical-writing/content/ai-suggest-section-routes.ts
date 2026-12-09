@@ -54,10 +54,9 @@ export const medContentAiSuggestSectionRoutes: FastifyPluginAsync = async (app) 
       where: { id },
       select: {
         id: true, projectId: true, type: true, complianceTrack: true, archivedAt: true,
-        aiInstructions: true, currentVersionId: true,
+        smePrompt: true, currentVersionId: true,
         medContentTypePolicyVersionAtCreate:   true,
         medContentAiPromptRecordId:            true,
-        medContentBestPracticeRecordId:        true,
       },
     })
     if (!item || item.archivedAt) return reply.code(404).send({ error: 'not_found' })
@@ -82,7 +81,6 @@ export const medContentAiSuggestSectionRoutes: FastifyPluginAsync = async (app) 
       docType,
       medContentTypePolicyVersionAtCreate:  item.medContentTypePolicyVersionAtCreate,
       medContentAiPromptRecordId:           item.medContentAiPromptRecordId,
-      medContentBestPracticeRecordId:       item.medContentBestPracticeRecordId,
     }).catch(err => {
       request.log.warn({ err, contentId: id }, 'med ai-suggest: policy resolve failed — continuing with no-policy block')
       return null
@@ -185,8 +183,8 @@ export const medContentAiSuggestSectionRoutes: FastifyPluginAsync = async (app) 
         break
     }
 
-    const authorBlock = item.aiInstructions?.trim()
-      ? [``, `Author's instructions (follow in addition to the rules above):`, item.aiInstructions.trim(), ``].join('\n')
+    const authorBlock = item.smePrompt?.trim()
+      ? [``, `Author's instructions (follow in addition to the rules above):`, item.smePrompt.trim(), ``].join('\n')
       : ''
 
     const scaffold = [

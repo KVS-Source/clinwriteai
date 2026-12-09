@@ -16,12 +16,12 @@ export type IdeationAiSectionRulesMap = Record<
 
 export interface IdeationAiCreateInput {
   docType:       string
-  smePrompt:     string
+  body:          string
   sectionRules?: IdeationAiSectionRulesMap
 }
 
 export interface IdeationAiUpdateDraftInput {
-  smePrompt?:    string
+  body?:         string
   sectionRules?: IdeationAiSectionRulesMap
 }
 
@@ -41,7 +41,7 @@ export class IdeationAiPromptService {
         docType:       String(r.docType),
         version:       Number(r.version),
         status:        String(r.status),
-        smePrompt:     String(r.smePrompt),
+        body:          String(r.body),
         sectionRules:  r.sectionRules ?? {},
         supersededBy:  (r.supersededBy as string | null) ?? null,
         effectiveDate: (r.effectiveDate as Date | null) ?? null,
@@ -106,7 +106,7 @@ export class IdeationAiPromptService {
         docType,
         version:      nextVersion,
         status:       'draft',
-        smePrompt:    input.smePrompt,
+        body:         input.body,
         sectionRules: (input.sectionRules ?? {}) as unknown as Prisma.InputJsonValue,
         createdBy:    actorId,
         updatedBy:    actorId,
@@ -128,7 +128,7 @@ export class IdeationAiPromptService {
     const updated = await this.prisma.ideationAiPromptRecord.update({
       where: { id },
       data:  {
-        ...(input.smePrompt    !== undefined && { smePrompt:    input.smePrompt }),
+        ...(input.body         !== undefined && { body:         input.body }),
         ...(input.sectionRules !== undefined && { sectionRules: input.sectionRules as unknown as Prisma.InputJsonValue }),
         updatedBy: actorId,
       },

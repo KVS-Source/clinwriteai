@@ -74,6 +74,9 @@ Arcs. Arcs 1-9 + 11 landed; Arc 10 (DPDPA finalisation) + Arc 12
   are gitignored and contain real production values. Never paste
   secrets into chat.
 
+Local run fails quietly in a few ways (Redis, stale Prisma client, staging ahead of your checkout):
+see [docs/local-dev-setup.md](docs/local-dev-setup.md).
+
 ## Testing
 
 ```bash

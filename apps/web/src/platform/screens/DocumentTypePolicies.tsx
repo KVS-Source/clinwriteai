@@ -284,7 +284,7 @@ function AssociationsTable({
                       <span className="font-mono text-[10px] text-slate-500">policy v{p.version}</span>
                     </div>
                   </td>
-                  <td className="px-3 py-2 align-top"><ChipAiPrompt row={p.aiPrompt} legacy={p.smePrompt} /></td>
+                  <td className="px-3 py-2 align-top"><ChipAiPrompt row={p.aiPrompt} legacy={p.body} /></td>
                   <td className="px-3 py-2 align-top"><ChipTemplate policy={p} /></td>
                   <td className="px-3 py-2 align-top"><ChipChecklist policy={p} /></td>
                   <td className="px-3 py-2 align-top"><ChipFramework policy={p} /></td>
@@ -329,10 +329,10 @@ function ChipAiPrompt({ row, legacy }: { row: AiPromptRecord | null; legacy: str
   if (row) {
     const rules = (row.sectionRules as Record<string, unknown> | null) ?? {}
     const sections = Object.keys(rules).length
-    return <Chip state="approved" label={`v${row.version}`} hint={`Approved · ${row.smePrompt.length} chars · ${sections} section rule groups`} />
+    return <Chip state="approved" label={`v${row.version}`} hint={`Approved · ${row.body.length} chars · ${sections} section rule groups`} />
   }
   if (legacy && legacy.trim().length > 0) {
-    return <Chip state="legacy" label="legacy" hint="Falling back to policy.smePrompt — approve an AiPromptRecord to migrate." />
+    return <Chip state="legacy" label="legacy" hint="Falling back to policy.body — approve an AiPromptRecord to migrate." />
   }
   return <Chip state="missing" label="none" hint="No SME prompt. AI drafter uses built-in defaults for this doc type." />
 }
@@ -448,13 +448,13 @@ function AssociationsPanel({
 
       <AssociationRow
         label="AI prompt"
-        state={policy.aiPrompt ? 'approved' : (policy.smePrompt?.trim() ? 'legacy' : 'missing')}
+        state={policy.aiPrompt ? 'approved' : (policy.body?.trim() ? 'legacy' : 'missing')}
         summary={policy.aiPrompt
-          ? `Approved v${policy.aiPrompt.version} · ${policy.aiPrompt.smePrompt.length.toLocaleString()} chars`
-          : policy.smePrompt?.trim()
-            ? `Legacy prompt still in use · ${policy.smePrompt.length.toLocaleString()} chars`
+          ? `Approved v${policy.aiPrompt.version} · ${policy.aiPrompt.body.length.toLocaleString()} chars`
+          : policy.body?.trim()
+            ? `Legacy prompt still in use · ${policy.body.length.toLocaleString()} chars`
             : 'No prompt'}
-        detail={policy.aiPrompt?.smePrompt ?? policy.smePrompt ?? ''}
+        detail={policy.aiPrompt?.body ?? policy.body ?? ''}
         manageTo="/master-library/ai-prompts"
         manageLabel="Manage in AI Prompts"
       />

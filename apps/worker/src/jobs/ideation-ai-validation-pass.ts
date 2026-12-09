@@ -279,10 +279,9 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
   const doc = await prisma.ideationArtefact.findUnique({
     where:  { id: ideationArtefactId },
     select: {
-      docType: true, aiInstructions: true, ideationProjectId: true, sourceCurrencyStatus: true,
+      docType: true, smePrompt: true, ideationProjectId: true, sourceCurrencyStatus: true,
       ideationTypePolicyVersionAtCreate: true,
       ideationAiPromptRecordId:          true,
-      ideationBestPracticeRecordId:      true,
     },
   })
   const project = doc ? await prisma.ideationProject.findUnique({
@@ -327,7 +326,6 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
         docType,
         ideationTypePolicyVersionAtCreate: doc.ideationTypePolicyVersionAtCreate,
         ideationAiPromptRecordId:          doc.ideationAiPromptRecordId,
-        ideationBestPracticeRecordId:      doc.ideationBestPracticeRecordId,
       })
       const sourcePdfs = project ? await loadSourcePdfs(prisma, project.projectId, log) : []
 
@@ -348,7 +346,7 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
         channelHint: policy?.channelHint ?? null,
         sections:        rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
         sourcePdfs,
-        aiInstructions:  doc.aiInstructions?.trim() || null,
+        aiInstructions:  doc.smePrompt?.trim() || null,
         tracker, ideationArtefactId,
       })
       for (const flag of aiFlagged) {

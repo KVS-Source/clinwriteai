@@ -70,10 +70,9 @@ export const publicationAiSuggestRoutes: FastifyPluginAsync = async (app) => {
       where: { id },
       select: {
         id: true, projectId: true, type: true, subtype: true, deletedAt: true,
-        sourceDocumentId: true, aiInstructions: true,
+        sourceDocumentId: true, smePrompt: true,
         pubTypePolicyVersionAtCreate:           true,
         publicationAiPromptRecordId:            true,
-        publicationBestPracticeRecordId:        true,
         currentVersionId: true,
       },
     })
@@ -105,7 +104,6 @@ export const publicationAiSuggestRoutes: FastifyPluginAsync = async (app) => {
       docType,
       pubTypePolicyVersionAtCreate:     pub.pubTypePolicyVersionAtCreate,
       publicationAiPromptRecordId:      pub.publicationAiPromptRecordId,
-      publicationBestPracticeRecordId:  pub.publicationBestPracticeRecordId,
     }).catch(err => {
       request.log.warn({ err, publicationId: id }, 'pub ai-suggest: policy resolve failed — continuing with no-policy block')
       return null
@@ -216,8 +214,8 @@ export const publicationAiSuggestRoutes: FastifyPluginAsync = async (app) => {
     }
 
     // Compose final prompt: scaffolding + grounding + author instructions + policy + ask.
-    const authorBlock = pub.aiInstructions?.trim()
-      ? [``, `Author's instructions (follow in addition to the rules above):`, pub.aiInstructions.trim(), ``].join('\n')
+    const authorBlock = pub.smePrompt?.trim()
+      ? [``, `Author's instructions (follow in addition to the rules above):`, pub.smePrompt.trim(), ``].join('\n')
       : ''
 
     const scaffold = [

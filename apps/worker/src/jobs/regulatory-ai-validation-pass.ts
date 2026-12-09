@@ -279,10 +279,9 @@ export const handleAiValidationPassRegulatoryDocument: JobHandler<RegAiValidatio
   const doc = await prisma.regulatoryDocument.findUnique({
     where:  { id: regulatoryDocumentId },
     select: {
-      docType: true, regulatoryTrack: true, aiInstructions: true, submissionId: true, projectId: true,
+      docType: true, regulatoryTrack: true, smePrompt: true, submissionId: true, projectId: true,
       regTypePolicyVersionAtCreate: true,
       regAiPromptRecordId:          true,
-      regBestPracticeRecordId:      true,
     },
   })
 
@@ -321,7 +320,6 @@ export const handleAiValidationPassRegulatoryDocument: JobHandler<RegAiValidatio
         docType,
         regTypePolicyVersionAtCreate: doc.regTypePolicyVersionAtCreate,
         regAiPromptRecordId:          doc.regAiPromptRecordId,
-        regBestPracticeRecordId:      doc.regBestPracticeRecordId,
       })
       const sourcePdfs = await loadSourcePdfs(prisma, doc.projectId, log)
 
@@ -342,7 +340,7 @@ export const handleAiValidationPassRegulatoryDocument: JobHandler<RegAiValidatio
         regulatoryTrack: policy?.regulatoryTrack ?? doc.regulatoryTrack ?? null,
         sections:        rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
         sourcePdfs,
-        aiInstructions:  doc.aiInstructions?.trim() || null,
+        aiInstructions:  doc.smePrompt?.trim() || null,
         tracker, regulatoryDocumentId,
       })
       for (const flag of aiFlagged) {

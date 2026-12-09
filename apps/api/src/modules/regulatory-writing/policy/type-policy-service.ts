@@ -18,8 +18,7 @@ function mkModuleSpecificD(row: Record<string, unknown>): Record<string, unknown
 }
 
 export interface RegulatoryTypePolicyEditableFields {
-  smePrompt?:           string
-  bestPracticeDigest?:  unknown
+  body?:                string
   sectionRules?:        unknown
   templateId?:          string | null
   checklistTemplateId?: string | null
@@ -29,8 +28,8 @@ export interface RegulatoryTypePolicyEditableFields {
 }
 
 export interface RegulatoryTypePolicyCreateBody extends RegulatoryTypePolicyEditableFields {
-  docType:   string
-  smePrompt: string
+  docType: string
+  body:    string
 }
 
 export class RegulatoryTypePolicyService {
@@ -51,8 +50,7 @@ export class RegulatoryTypePolicyService {
         isCurrent:           Boolean(r.isCurrent),
         templateId:          (r.templateId as string | null) ?? null,
         checklistTemplateId: (r.checklistTemplateId as string | null) ?? null,
-        smePrompt:           String(r.smePrompt ?? ''),
-        bestPracticeDigest:  r.bestPracticeDigest ?? { principles: [] },
+        body:                String(r.body ?? ''),
         sectionRules:        r.sectionRules ?? {},
         requirements:        r.requirements ?? DEFAULT_POLICY_REQUIREMENTS,
         effectiveDate:       r.effectiveDate as Date,
@@ -102,8 +100,7 @@ export class RegulatoryTypePolicyService {
         docType,
         version:             1,
         isCurrent:           true,
-        smePrompt:           input.smePrompt,
-        bestPracticeDigest:  (input.bestPracticeDigest ?? { principles: [] }) as unknown as Prisma.InputJsonValue,
+        body:                input.body,
         sectionRules:        (input.sectionRules       ?? {})                 as unknown as Prisma.InputJsonValue,
         templateId:          input.templateId          ?? null,
         checklistTemplateId: input.checklistTemplateId ?? null,
@@ -125,8 +122,7 @@ export class RegulatoryTypePolicyService {
     const row = await this.prisma.regulatoryTypePolicy.update({
       where: { id: current.id },
       data: {
-        ...(input.smePrompt           !== undefined && { smePrompt:           input.smePrompt }),
-        ...(input.bestPracticeDigest  !== undefined && { bestPracticeDigest:  input.bestPracticeDigest  as unknown as Prisma.InputJsonValue }),
+        ...(input.body                !== undefined && { body:                input.body }),
         ...(input.sectionRules        !== undefined && { sectionRules:        input.sectionRules        as unknown as Prisma.InputJsonValue }),
         ...(input.templateId          !== undefined && { templateId:          input.templateId }),
         ...(input.checklistTemplateId !== undefined && { checklistTemplateId: input.checklistTemplateId }),

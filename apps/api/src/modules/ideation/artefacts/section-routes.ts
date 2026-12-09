@@ -60,7 +60,7 @@ export const ideationArtefactSectionRoutes: FastifyPluginAsync = async (app) => 
       version:              row.version,
       docType:              row.docType,
       aiDraftState:         row.aiDraftState,
-      aiInstructions:       row.aiInstructions,
+      smePrompt:            row.smePrompt,
       currentVersionId:     row.currentVersionId,
       ownerId:              row.ownerId,
       sourceCurrencyStatus: row.sourceCurrencyStatus,
@@ -268,7 +268,7 @@ export const ideationArtefactSectionRoutes: FastifyPluginAsync = async (app) => 
 
   // Phase M-E.3 — kick off the AI initial-draft worker.
   const draftRequestSchema = z.object({
-    aiInstructions: z.string().max(2000).optional(),
+    smePrompt: z.string().max(2000).optional(),
   })
   app.post('/:ideationArtefactId/ai-initial-draft', { preHandler: writeGate }, async (request, reply) => {
     const { ideationArtefactId } = request.params as { ideationArtefactId: string }
@@ -300,10 +300,10 @@ export const ideationArtefactSectionRoutes: FastifyPluginAsync = async (app) => 
       })
     }
 
-    if (parsed.data.aiInstructions !== undefined) {
+    if (parsed.data.smePrompt !== undefined) {
       await app.prisma.ideationArtefact.update({
         where: { id: ideationArtefactId },
-        data:  { aiInstructions: parsed.data.aiInstructions.trim() || null, aiDraftState: 'idle' },
+        data:  { smePrompt: parsed.data.smePrompt.trim() || null, aiDraftState: 'idle' },
       })
     }
 
@@ -329,7 +329,7 @@ export const ideationArtefactSectionRoutes: FastifyPluginAsync = async (app) => 
       action:     'ideation_artefact_ai_initial_draft_enqueued',
       entityType: 'ideation_artefact',
       entityId:   ideationArtefactId,
-      details:    { jobId, hasAiInstructions: parsed.data.aiInstructions !== undefined },
+      details:    { jobId, hasSmePrompt: parsed.data.smePrompt !== undefined },
       ipAddress:  request.ip ?? null,
     })
 

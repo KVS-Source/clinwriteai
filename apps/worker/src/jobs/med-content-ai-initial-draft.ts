@@ -258,10 +258,9 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
     where: { id: contentItemId },
     select: {
       id: true, type: true, currentVersionId: true, archivedAt: true,
-      aiInstructions: true,
+      smePrompt: true,
       medContentTypePolicyVersionAtCreate:   true,
       medContentAiPromptRecordId:            true,
-      medContentBestPracticeRecordId:        true,
     },
   })
   if (!item || item.archivedAt) {
@@ -298,7 +297,6 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
     docType,
     medContentTypePolicyVersionAtCreate:  item.medContentTypePolicyVersionAtCreate,
     medContentAiPromptRecordId:           item.medContentAiPromptRecordId,
-    medContentBestPracticeRecordId:       item.medContentBestPracticeRecordId,
   })
   if (policy) {
     log.info({ contentItemId, policyId: policy.id, policyVersion: policy.version, complianceTrack: policy.complianceTrack }, 'med_ai_initial_draft: policy resolved')
@@ -369,7 +367,7 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
         docType,
         model:          resolvedModel,
         apiKey,
-        aiInstructions: item.aiInstructions?.trim() || null,
+        aiInstructions: item.smePrompt?.trim() || null,
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,
         sectionTemplateGuidance:     sec.templateGuidance     ?? null,

@@ -65,10 +65,10 @@ const createSchema = z.object({
   //   sourceDistillationIds — the author's source picks from the unified
   //     distilled pool; validated against ExampleDistillation by the
   //     source-check preflight. Must all be status='approved' at submit.
-  //   aiInstructions         — free-text directives for the drafter.
+  //   smePrompt              — free-text directives for the drafter.
   //   aiDraft                — kick off the drafter chain on create? (CW parallels)
   sourceDistillationIds: z.array(z.string()).default([]),
-  aiInstructions: z.string().max(2000).optional(),
+  smePrompt: z.string().max(2000).optional(),
   aiDraft: z.boolean().default(true),
   // Deferred #3 (2026-12-04): per-publication override of
   // FEATURE_BATCH_VALIDATION. Null / omitted = defer to env flag.
@@ -221,11 +221,6 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
       orderBy: { version: 'desc' },
       select:  { id: true, version: true },
     })
-    const bpPin = await app.prisma.publicationBestPracticeRecord.findFirst({
-      where:   { docType: policyDocType, status: 'approved' },
-      orderBy: { version: 'desc' },
-      select:  { id: true, version: true },
-    })
 
     let sections: PublicationSectionPayload[] = FALLBACK_IMRAD_SECTIONS
     if (policy?.templateId) {
@@ -276,7 +271,7 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
           sourceDocumentLabel: sourceLabel,
           // New wizard fields (2026-12-04)
           sourceDistillationIds: parsed.data.sourceDistillationIds,
-          aiInstructions:        parsed.data.aiInstructions?.trim() || null,
+          smePrompt:             parsed.data.smePrompt?.trim() || null,
           useBatchValidation:    parsed.data.useBatchValidation ?? null,
           ownerId,
           createdBy: request.user!.id,
@@ -284,8 +279,6 @@ export const publicationsProjectScopedRoutes: FastifyPluginAsync = async (app) =
           pubTypePolicyVersionAtCreate:           policy?.version ?? null,
           publicationAiPromptRecordId:            promptPin?.id      ?? null,
           publicationAiPromptVersionAtCreate:     promptPin?.version ?? null,
-          publicationBestPracticeRecordId:        bpPin?.id      ?? null,
-          publicationBestPracticeVersionAtCreate: bpPin?.version ?? null,
         },
       })
 
@@ -660,10 +653,10 @@ export const publicationsRoutes: FastifyPluginAsync = async (app) => {
   // jobId=`pub-ai-initial-draft-<publicationId>` dedupes retries in
   // BullMQ. Returns 202 with jobId so the SPA can poll aiDraftState
   // for progress. Only allowed when state is 'idle' or 'complete' —
-  // re-running on an in-flight draft is a 409. aiInstructions (if
+  // re-running on an in-flight draft is a 409. smePrompt (if
   // supplied) is persisted on the Publication so the worker reads it.
   const draftRequestSchema = z.object({
-    aiInstructions: z.string().max(2000).optional(),
+    smePrompt: z.string().max(2000).optional(),
   })
   app.post('/:publicationId/ai-initial-draft', { preHandler: requireAuth({ modules: ['B'] }) }, async (request, reply) => {
     const { publicationId } = request.params as { publicationId: string }
@@ -695,16 +688,16 @@ export const publicationsRoutes: FastifyPluginAsync = async (app) => {
       })
     }
 
-    // Persist aiInstructions on the publication (if sent) so the worker
+    // Persist smePrompt on the publication (if sent) so the worker
     // picks it up. Updates are idempotent — same text re-written is a
     // no-op. Reset aiDraftState to 'idle' so the worker's state machine
     // walks cleanly from 'idle' → 'drafting' → 'validating' → 'complete'.
-    if (parsed.data.aiInstructions !== undefined) {
+    if (parsed.data.smePrompt !== undefined) {
       await app.prisma.publication.update({
         where: { id: publicationId },
         data:  {
-          aiInstructions: parsed.data.aiInstructions.trim() || null,
-          aiDraftState:   'idle',
+          smePrompt:    parsed.data.smePrompt.trim() || null,
+          aiDraftState: 'idle',
         },
       })
     }
@@ -727,7 +720,7 @@ export const publicationsRoutes: FastifyPluginAsync = async (app) => {
       action:     'publication_ai_initial_draft_enqueued',
       entityType: 'publication',
       entityId:   publicationId,
-      details:    { jobId, hasAiInstructions: parsed.data.aiInstructions !== undefined },
+      details:    { jobId, hasSmePrompt: parsed.data.smePrompt !== undefined },
       ipAddress:  request.ip ?? null,
     })
 

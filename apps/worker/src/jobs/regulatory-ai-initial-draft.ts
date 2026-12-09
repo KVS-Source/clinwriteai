@@ -255,10 +255,9 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
     where: { id: regulatoryDocumentId },
     select: {
       id: true, docType: true, currentVersionId: true, archivedAt: true,
-      projectId: true, aiInstructions: true,
+      projectId: true, smePrompt: true,
       regTypePolicyVersionAtCreate:   true,
       regAiPromptRecordId:            true,
-      regBestPracticeRecordId:        true,
     },
   })
   if (!doc || doc.archivedAt) {
@@ -293,7 +292,6 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
     docType,
     regTypePolicyVersionAtCreate: doc.regTypePolicyVersionAtCreate,
     regAiPromptRecordId:          doc.regAiPromptRecordId,
-    regBestPracticeRecordId:      doc.regBestPracticeRecordId,
   })
   if (policy) {
     log.info({ regulatoryDocumentId, policyId: policy.id, policyVersion: policy.version, regulatoryTrack: policy.regulatoryTrack }, 'reg_ai_initial_draft: policy resolved')
@@ -366,7 +364,7 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
         docType,
         model:          resolvedModel,
         apiKey,
-        aiInstructions: doc.aiInstructions?.trim() || null,
+        aiInstructions: doc.smePrompt?.trim() || null,
         policy,
         sectionTemplateInstructions: sec.templateInstructions ?? null,
         sectionTemplateGuidance:     sec.templateGuidance     ?? null,

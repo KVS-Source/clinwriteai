@@ -253,10 +253,9 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
     where: { id: ideationArtefactId },
     select: {
       id: true, docType: true, currentVersionId: true,
-      ideationProjectId: true, aiInstructions: true,
+      ideationProjectId: true, smePrompt: true,
       ideationTypePolicyVersionAtCreate:   true,
       ideationAiPromptRecordId:            true,
-      ideationBestPracticeRecordId:        true,
     },
   })
   if (!doc) {
@@ -296,7 +295,6 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
     docType,
     ideationTypePolicyVersionAtCreate: doc.ideationTypePolicyVersionAtCreate,
     ideationAiPromptRecordId:          doc.ideationAiPromptRecordId,
-    ideationBestPracticeRecordId:      doc.ideationBestPracticeRecordId,
   })
   if (policy) {
     log.info({ ideationArtefactId, policyId: policy.id, policyVersion: policy.version, channelHint: policy.channelHint }, 'idea_ai_initial_draft: policy resolved')
@@ -373,7 +371,7 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
         docType,
         model:          resolvedModel,
         apiKey,
-        aiInstructions: doc.aiInstructions?.trim() || null,
+        aiInstructions: doc.smePrompt?.trim() || null,
         policy,
         tracker,
         ideationArtefactId,

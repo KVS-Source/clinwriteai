@@ -33,7 +33,6 @@ export interface PolicyRowForAi {
   docType:            string
   version:            number
   smePrompt:          string                              // fallback when crossCuttingRules empty (legacy row)
-  bestPracticeDigest: PolicyDigest
   sectionRules:       PolicySectionRules
   // Cross-cutting rules extracted from smePrompt (migration 95). When
   // non-empty, the renderer emits GENERAL RULES in place of the full
@@ -52,10 +51,6 @@ interface PrismaLike {
     findUnique(args: { where: { id: string } }): Promise<unknown>
     findFirst(args: { where: { docType: string; status: 'approved' }; orderBy: { version: 'desc' } }): Promise<unknown>
   }
-  bestPracticeRecord: {
-    findUnique(args: { where: { id: string } }): Promise<unknown>
-    findFirst(args: { where: { docType: string; status: 'approved' }; orderBy: { version: 'desc' } }): Promise<unknown>
-  }
 }
 
 /** Mirror of apps/api resolveForDocument.
@@ -67,17 +62,16 @@ interface PrismaLike {
  *    2. Latest approved AiPromptRecord for this docType.
  *    3. Legacy fallback → DocumentTypePolicy.smePrompt + .sectionRules.
  *
- *  BP digest (BestPracticeRecord — Phase 2):
- *    1. Document has bestPracticeRecordId pinned → load THAT exact row's digest.
- *    2. Latest approved BestPracticeRecord for this docType → its digest.
- *    3. Legacy fallback → DocumentTypePolicy.bestPracticeDigest. */
+ *  Best Practice DIGEST removed by migration 131 (2026-12-09) — BPs are
+ *  Library-only author guidance, never AI steering. See
+ *  docs/architecture/drafter-inputs.md for the complete list of drafter
+ *  inputs. */
 export async function resolveForDocument(
   prisma: PrismaLike,
   args:   {
     docType:                string
     policyVersionAtCreate:  number | null
     aiPromptRecordId?:      string | null
-    bestPracticeRecordId?:  string | null
   },
 ): Promise<PolicyRowForAi | null> {
   const docType = args.docType.replace(/-/g, '_')
@@ -90,14 +84,6 @@ export async function resolveForDocument(
       })
   const promptRow = promptRaw ? (promptRaw as Record<string, unknown>) : null
 
-  const bpRaw = args.bestPracticeRecordId
-    ? await prisma.bestPracticeRecord.findUnique({ where: { id: args.bestPracticeRecordId } })
-    : await prisma.bestPracticeRecord.findFirst({
-        where:   { docType, status: 'approved' },
-        orderBy: { version: 'desc' },
-      })
-  const bpRow = bpRaw ? (bpRaw as Record<string, unknown>) : null
-
   const policyRaw = args.policyVersionAtCreate !== null
     ? await prisma.documentTypePolicy.findUnique({
         where: { docType_version: { docType, version: args.policyVersionAtCreate } },
@@ -107,7 +93,7 @@ export async function resolveForDocument(
       })
   const policyRow = policyRaw ? (policyRaw as Record<string, unknown>) : null
 
-  if (!promptRow && !bpRow && !policyRow) return null
+  if (!promptRow && !policyRow) return null
 
   const crossCuttingRaw = promptRow?.crossCuttingRules
   const crossCuttingRules: PolicySectionRule[] = Array.isArray(crossCuttingRaw)
@@ -123,12 +109,11 @@ export async function resolveForDocument(
     : []
 
   return {
-    id:                 String(promptRow?.id        ?? policyRow?.id        ?? bpRow!.id),
-    docType:            String(promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType),
-    version:            Number(promptRow?.version   ?? policyRow?.version   ?? bpRow!.version),
-    smePrompt:          String(promptRow?.smePrompt ?? policyRow?.smePrompt ?? ''),
-    bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as PolicyDigest)                     ?? { principles: [] },
-    sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as PolicySectionRules)           ?? {},
+    id:                 String(promptRow?.id        ?? policyRow!.id),
+    docType:            String(promptRow?.docType   ?? policyRow!.docType),
+    version:            Number(promptRow?.version   ?? policyRow!.version),
+    smePrompt:          String(promptRow?.body ?? policyRow?.body ?? ''),
+    sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as PolicySectionRules) ?? {},
     crossCuttingRules,
   }
 }
@@ -139,26 +124,16 @@ function sevOrder(s: 'must' | 'should' | 'nice'): number {
   return s === 'must' ? 0 : s === 'should' ? 1 : 2
 }
 
-export function renderWholeDocPrinciples(digest: PolicyDigest): string {
-  const whole = digest.principles.filter(p => p.scope === 'whole-doc')
-  if (whole.length === 0) return ''
-  const ordered = [...whole].sort((a, b) => sevOrder(a.severity) - sevOrder(b.severity))
-  return ordered.map(p => `[${p.severity.toUpperCase()}] ${p.text}`).join('\n')
-}
+// renderWholeDocPrinciples removed by migration 131 (2026-12-09) — BPs are
+// Library-only now. The caller (renderPolicyPromptBlock) emits "" in its place.
 
 export function renderSectionRules(
   sectionKey: string,
-  digest:     PolicyDigest,
   rules:      PolicySectionRules,
 ): string {
-  const fromDigest = digest.principles.filter(p => p.scope === `section:${sectionKey}`)
-  const fromRules  = rules[sectionKey] ?? []
-  const all = [
-    ...fromDigest.map(p => ({ severity: p.severity, text: p.text })),
-    ...fromRules,
-  ]
-  if (all.length === 0) return ''
-  const ordered = [...all].sort((a, b) => sevOrder(a.severity) - sevOrder(b.severity))
+  const fromRules = rules[sectionKey] ?? []
+  if (fromRules.length === 0) return ''
+  const ordered = [...fromRules].sort((a, b) => sevOrder(a.severity) - sevOrder(b.severity))
   return ordered.map(r => `[${r.severity.toUpperCase()}] ${r.text}`).join('\n')
 }
 
@@ -189,11 +164,8 @@ export function renderPolicyPromptBlock(
       parts.push(`SME PROMPT (policy v${policy.version})`, policy.smePrompt.trim())
     }
   }
-  // BP removed per product decision — BP is author guidance, not AI steering. (M-F.1)
-  const whole = "" // was: renderWholeDocPrinciples(policy.bestPracticeDigest)
-  if (whole) parts.push('', 'DOCUMENT-WIDE PRINCIPLES', whole)
   if (policy && sectionKey) {
-    const sec = renderSectionRules(sectionKey, { principles: [] }, policy.sectionRules)
+    const sec = renderSectionRules(sectionKey, policy.sectionRules)
     if (sec) parts.push('', `SECTION RULES (${sectionKey})`, sec)
   }
   if (sectionKey && sectionTemplateFormatRules) {

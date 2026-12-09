@@ -258,7 +258,7 @@ export const regulatoryWritingApi = {
       `/regulatory-documents/${id}/versions/bump`, body,
     ),
 
-  startDocumentAiInitialDraft: (id: string, body: { aiInstructions?: string } = {}) =>
+  startDocumentAiInitialDraft: (id: string, body: { smePrompt?: string } = {}) =>
     api.post<{ jobId: string; regulatoryDocumentId: string; state: 'enqueued' }>(
       `/regulatory-documents/${id}/ai-initial-draft`, body,
     ),
@@ -335,7 +335,7 @@ export interface CreateRegulatoryDocumentBody {
   title:           string
   regulatoryTrack?: 'ind' | 'nda' | 'maa' | 'bla' | 'variation' | 'other'
   ownerId?:        string
-  aiInstructions?: string
+  smePrompt?:      string
 }
 
 export interface RegulatoryDocumentRow {
@@ -354,7 +354,7 @@ export interface RegulatoryDocumentRow {
   regBestPracticeRecordId:         string | null
   regBestPracticeVersionAtCreate:  number | null
   aiDraftState:                    'idle' | 'drafting' | 'validating' | 'complete' | 'failed'
-  aiInstructions:                  string | null
+  smePrompt:                       string | null
   ownerId:                         string
   createdBy:                       string
   createdAt:                       string

@@ -48,7 +48,7 @@ export interface CreateArtefactWithPolicyBody {
   version:               string
   masterLibraryPushDate?: string
   docType?:              IdeationArtefactDocType
-  aiInstructions?:       string
+  smePrompt?:            string
 }
 
 export interface SourceGateResponse {
@@ -214,7 +214,7 @@ export const ideationPublishingApi = {
     api.get<{
       id: string; ideationProjectId: string; title: string; version: string
       docType: string | null; aiDraftState: 'idle' | 'drafting' | 'validating' | 'complete' | 'failed'
-      aiInstructions: string | null; currentVersionId: string | null; ownerId: string | null
+      smePrompt: string | null; currentVersionId: string | null; ownerId: string | null
       sourceCurrencyStatus: string; approvalStatusCheck: string; createdAt: string; updatedAt?: string
     }>(`/ideation-artefacts/${id}`),
 
@@ -252,7 +252,7 @@ export const ideationPublishingApi = {
     ),
 
   // --- Phase M-E.3 — AI initial draft ------------------------------------
-  startArtefactAiInitialDraft: (id: string, body: { aiInstructions?: string } = {}) =>
+  startArtefactAiInitialDraft: (id: string, body: { smePrompt?: string } = {}) =>
     api.post<{ jobId: string; ideationArtefactId: string; state: 'enqueued' }>(
       `/ideation-artefacts/${id}/ai-initial-draft`, body,
     ),

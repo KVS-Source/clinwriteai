@@ -466,10 +466,9 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
         select: {
           type: true, subtype: true, sourceDocumentId: true,
           sourceDistillationIds: true,
-          aiInstructions: true, useBatchValidation: true,
+          smePrompt: true, useBatchValidation: true,
           pubTypePolicyVersionAtCreate:    true,
           publicationAiPromptRecordId:     true,
-          publicationBestPracticeRecordId: true,
         },
       })
       if (pub) {
@@ -478,7 +477,6 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           docType,
           pubTypePolicyVersionAtCreate:     pub.pubTypePolicyVersionAtCreate,
           publicationAiPromptRecordId:      pub.publicationAiPromptRecordId,
-          publicationBestPracticeRecordId:  pub.publicationBestPracticeRecordId,
         })
         const sourcePdfs = await loadSourcesForPublication(prisma, pub, log)
 
@@ -503,7 +501,7 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           guidelineKeys: policy?.guidelineKeys ?? [],
           sections:      rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
           sourcePdfs,
-          aiInstructions: pub.aiInstructions?.trim() || null,
+          aiInstructions: pub.smePrompt?.trim() || null,
           tracker, publicationId,
           log,
           // Per-publication override (deferred #3, 2026-12-04). Null =

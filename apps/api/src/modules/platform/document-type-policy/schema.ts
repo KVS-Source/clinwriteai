@@ -69,15 +69,15 @@ export type SectionRules = z.infer<typeof sectionRulesSchema>
 
 /** Create the first version of a policy for a doc type.
  *
- *  `smePrompt` is optional: the real SME prompt lives on the AiPromptRecord
+ *  `body` is optional: the real SME prompt lives on the AiPromptRecord
  *  entity (its own tab) and is auto-resolved per docType, so the legacy
- *  policy.smePrompt field is just a placeholder on fresh policies. When
+ *  policy.body field is just a placeholder on fresh policies. When
  *  omitted, the service defaults to a "configure in AI Prompts" marker so
  *  the column satisfies NOT NULL and the policy list renders a clear
  *  "legacy" fallback until the admin publishes an AiPromptRecord. */
 export const createPolicySchema = z.object({
   docType:             z.string().min(1).max(80),
-  smePrompt:           z.string().max(100_000).optional(),
+  body:                z.string().max(100_000).optional(),
   bestPracticeDigest:  bestPracticeDigestSchema.optional(),
   sectionRules:        sectionRulesSchema.optional(),
   templateId:          z.string().optional().nullable(),
@@ -109,11 +109,11 @@ export const updatePolicySchema = createPolicySchema.partial().omit({ docType: t
  *  with an empty body — the whole policy document re-posts.
  *  `changeReason` is persisted in the audit chain, not the row.
  *
- *  Note: `smePrompt` is deliberately re-required here (overrides the
+ *  Note: `body` is deliberately re-required here (overrides the
  *  optional-on-create behaviour) — a version bump is a conscious edit
  *  of the policy's contents, not a fresh anchor like `create`. */
 export const bumpVersionSchema = createPolicySchema.omit({ docType: true }).extend({
-  smePrompt:    z.string().min(1).max(100_000),
+  body:         z.string().min(1).max(100_000),
   changeReason: z.string().min(1).max(500),
 })
 

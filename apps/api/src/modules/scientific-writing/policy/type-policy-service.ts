@@ -30,8 +30,7 @@ function mkModuleSpecificB(row: Record<string, unknown>): Record<string, unknown
 }
 
 export interface PublicationTypePolicyEditableFields {
-  smePrompt?:           string
-  bestPracticeDigest?:  unknown
+  body?:                string
   sectionRules?:        unknown
   templateId?:          string | null
   checklistTemplateId?: string | null
@@ -48,15 +47,15 @@ export interface PublicationTypePolicyEditableFields {
 }
 
 export interface PublicationTypePolicyCreateBody extends PublicationTypePolicyEditableFields {
-  docType:    string
-  smePrompt:  string          // required on create
+  docType: string
+  body:    string          // required on create
 }
 
 /** Full re-post of the policy body + a change reason. Mirror of Module A's
  *  bumpVersionSchema — the admin posts the whole shape so a new version is
  *  a conscious edit, not a drive-by mutation of a single field. */
 export interface PublicationTypePolicyBumpBody extends PublicationTypePolicyEditableFields {
-  smePrompt:    string
+  body:         string
   changeReason: string
 }
 
@@ -79,8 +78,7 @@ export class PublicationTypePolicyService {
         isCurrent:            Boolean(r.isCurrent),
         templateId:           (r.templateId as string | null) ?? null,
         checklistTemplateId:  (r.checklistTemplateId as string | null) ?? null,
-        smePrompt:            String(r.smePrompt ?? ''),
-        bestPracticeDigest:   r.bestPracticeDigest ?? { principles: [] },
+        body:                 String(r.body ?? ''),
         sectionRules:         r.sectionRules ?? {},
         requirements:         r.requirements ?? DEFAULT_POLICY_REQUIREMENTS,
         effectiveDate:        r.effectiveDate as Date,
@@ -147,8 +145,7 @@ export class PublicationTypePolicyService {
         docType,
         version:            1,
         isCurrent:          true,
-        smePrompt:          input.smePrompt,
-        bestPracticeDigest: (input.bestPracticeDigest ?? { principles: [] }) as unknown as Prisma.InputJsonValue,
+        body:               input.body,
         sectionRules:       (input.sectionRules       ?? {})                  as unknown as Prisma.InputJsonValue,
         templateId:          input.templateId          ?? null,
         checklistTemplateId: input.checklistTemplateId ?? null,
@@ -175,8 +172,7 @@ export class PublicationTypePolicyService {
     const row = await this.prisma.publicationTypePolicy.update({
       where: { id: current.id },
       data: {
-        ...(input.smePrompt           !== undefined && { smePrompt:           input.smePrompt }),
-        ...(input.bestPracticeDigest  !== undefined && { bestPracticeDigest:  input.bestPracticeDigest  as unknown as Prisma.InputJsonValue }),
+        ...(input.body                !== undefined && { body:                input.body }),
         ...(input.sectionRules        !== undefined && { sectionRules:        input.sectionRules        as unknown as Prisma.InputJsonValue }),
         ...(input.templateId          !== undefined && { templateId:          input.templateId }),
         ...(input.checklistTemplateId !== undefined && { checklistTemplateId: input.checklistTemplateId }),
@@ -216,8 +212,7 @@ export class PublicationTypePolicyService {
           docType:             normalised,
           version:             current.version + 1,
           isCurrent:           true,
-          smePrompt:           input.smePrompt,
-          bestPracticeDigest:  (input.bestPracticeDigest ?? { principles: [] }) as unknown as Prisma.InputJsonValue,
+          body:                input.body,
           sectionRules:        (input.sectionRules       ?? {})                  as unknown as Prisma.InputJsonValue,
           templateId:          input.templateId          ?? null,
           checklistTemplateId: input.checklistTemplateId ?? null,

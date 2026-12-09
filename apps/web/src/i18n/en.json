@@ -4750,6 +4750,7 @@
       "sub_editable": "You own this document — pick who authors, approves, reviews, releases QC, and should be kept informed.",
       "sub_read_only_no_permission": "Read-only — only the document's authors (Responsible, R) can change assignments. Admins and project managers can view but not edit RACI.",
       "sub_read_only": "Read-only view of the current assignments.",
+      "sub_add_authors_only": "As project manager you can add authors (R). Only the document's authors can remove people or change the other roles.",
       "chain_locked": "A signature chain is in progress, so assignments can't be changed: no one can be added or removed, except that people can remove themselves. Cancel the chain on the E-Signature screen to make changes.",
       "loading": "Loading…",
       "assigned_count": "{{count}} assigned",

@@ -8,8 +8,8 @@
 //
 // Design: docs/roles-and-permissions.md §5a "The R owns the document".
 // Every letter is multi-select; multiple users can hold the same letter.
-// The lead R is the audience; a PM gets a read-only view (parent should
-// pass editable=false).
+// The lead R is the audience. A PM may only add authors (R): the Author picker
+// opens for them and everything else stays read-only (can-edit's canAddAuthors).
 //
 // This is deliberately a flat panel component (not a Dialog) so the
 // parent can decide where to render it: inside a dialog, a drawer, or
@@ -93,6 +93,9 @@ export function RaciEditor({ projectId, documentId, documentStatus, editable: ed
   })
   const noPermission = permission?.canEdit === false
   const editable = editableProp && !noPermission
+  // A PM may add authors (R) without being able to change anything else: only the Author picker opens for them.
+  const addAuthorsOnly = editableProp && noPermission && permission?.canAddAuthors === true
+  const canAdd = (letter: RaciLetter) => editable || (addAuthorsOnly && letter === 'R')
   // While a signature chain is in progress the RACI is fixed (server rule): no one can be added and
   // only your own assignment can be removed. Said up front rather than as a refusal per click.
   const chainActive = permission?.chainActive === true
@@ -151,6 +154,8 @@ export function RaciEditor({ projectId, documentId, documentStatus, editable: ed
           <p className="text-xs text-slate-500 mt-1">
             {editable
               ? t('component.raci_editor.sub_editable')
+              : addAuthorsOnly
+                ? t('component.raci_editor.sub_add_authors_only')
               : noPermission
                 ? t('component.raci_editor.sub_read_only_no_permission')
                 : t('component.raci_editor.sub_read_only')}
@@ -269,7 +274,7 @@ export function RaciEditor({ projectId, documentId, documentStatus, editable: ed
               letter={letter}
               value={selectedIds}
               onAdd={user => addUser(letter, user)}
-              disabled={!editable || chainActive || busyLetter === letter}
+              disabled={!canAdd(letter) || chainActive || busyLetter === letter}
               heldElsewhere={heldElsewhere(letter)}
             />
           </section>

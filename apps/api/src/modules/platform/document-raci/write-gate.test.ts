@@ -26,11 +26,16 @@ interface AppOpts {
   existingR?: { id: string; userId: string }
   /** Who Document.assigneeId points to. */
   assigneeId?: string
+  /** Users listed as the document's project's Project Manager (ProjectMember.projectRole). */
+  projectPms?: string[]
 }
 
 async function buildApp(opts: AppOpts) {
   const createdRow = { id: 'raci-new', documentId: DOC_ID }
-  const documentFindUnique = vi.fn(async () => ({ id: DOC_ID, assigneeId: opts.assigneeId ?? 'u-nobody', status: 'in_authoring' }))
+  const documentFindUnique = vi.fn(async () => ({ id: DOC_ID, projectId: 'P-1', assigneeId: opts.assigneeId ?? 'u-nobody', status: 'in_authoring' }))
+  const projectMemberFindFirst = vi.fn(async ({ where }: { where: { projectId: string; userId: string; removedAt: null; projectRole: string } }) =>
+    where.projectId === 'P-1' && where.removedAt === null && where.projectRole === 'Project Manager' && (opts.projectPms ?? []).includes(where.userId)
+      ? { id: 'pm-row' } : null)
   const userFindUnique = vi.fn(async ({ where }: { where: { id: string } }) => ({
     id: where.id, capabilities: ['can-review'], role: 'contributor',
   }))
@@ -42,12 +47,15 @@ async function buildApp(opts: AppOpts) {
   })
   const raciFindMany = vi.fn(async () => [] as unknown[])
   const raciCreate = vi.fn(async () => createdRow)
+  const userUpdate = vi.fn(async () => ({ capabilities: ['can-review', 'can-author'] }))
 
   const app = Fastify()
   app.decorate('prisma', {
     signatureChain: { findFirst: vi.fn(async () => null) },   // no signature chain in progress
     document: { findUnique: documentFindUnique },
-    user: { findUnique: userFindUnique },
+    projectMember: { findFirst: projectMemberFindFirst },
+    project: { findUnique: vi.fn(async () => ({ id: 'P-1', status: 'ongoing' })) },   // open, not closed
+    user: { findUnique: userFindUnique, update: userUpdate },
     documentRaci: {
       findFirst: raciFindFirst,
       findMany: raciFindMany,
@@ -87,13 +95,61 @@ describe('POST /documents/:id/raci — write gate (§5a)', () => {
     expect(raciCreate).not.toHaveBeenCalled()
   })
 
-  it('a PM is refused even as an existing R — PMs never edit RACI', async () => {
+  it('a PM is refused any letter but R, even as an existing R', async () => {
     const pm: AuthenticatedUser = { ...USER_LEAD_R, id: 'u-pm', role: 'pm' }
-    const { app, raciCreate } = await buildApp({ actor: pm, existingR: { id: 'raci-pm', userId: pm.id } })
+    const { app, raciCreate } = await buildApp({ actor: pm, existingR: { id: 'raci-pm', userId: pm.id }, projectPms: [pm.id] })
     current = app
-    const res = await app.inject({ method: 'POST', url: `/documents/${DOC_ID}/raci`, payload: validBody as never })
+    for (const letter of ['A', 'C', 'Q', 'I'] as const) {
+      const body = letter === 'A' ? { ...validBody, letter, signatureRequired: true, signatureMeaning: 'Medical approval' } : { ...validBody, letter }
+      const res = await app.inject({ method: 'POST', url: `/documents/${DOC_ID}/raci`, payload: body as never })
+      expect(res.statusCode, letter).toBe(403)
+      expect(JSON.parse(res.body).message, letter).toMatch(/Project Manager listed on this project can add authors/)
+    }
+    expect(raciCreate).not.toHaveBeenCalled()
+  })
+
+  it("the project's listed PM may add an author (R) though not an author on the document", async () => {
+    const pm: AuthenticatedUser = { ...USER_OUTSIDER, id: 'u-pm', role: 'pm' }
+    const { app, raciCreate } = await buildApp({ actor: pm, assigneeId: 'someone-else', projectPms: [pm.id] })
+    current = app
+    const res = await app.inject({ method: 'POST', url: `/documents/${DOC_ID}/raci`, payload: { ...validBody, letter: 'R' } as never })
+    expect(res.statusCode).toBe(201)
+    expect(raciCreate).toHaveBeenCalledOnce()
+  })
+
+  it('a PM not listed on this project may not add an author', async () => {
+    const pm: AuthenticatedUser = { ...USER_OUTSIDER, id: 'u-pm-other', role: 'pm' }
+    const { app, raciCreate } = await buildApp({ actor: pm, assigneeId: 'someone-else', projectPms: ['u-pm'] })
+    current = app
+    const res = await app.inject({ method: 'POST', url: `/documents/${DOC_ID}/raci`, payload: { ...validBody, letter: 'R' } as never })
     expect(res.statusCode).toBe(403)
     expect(raciCreate).not.toHaveBeenCalled()
+    const probe = await app.inject({ method: 'GET', url: `/documents/${DOC_ID}/raci/can-edit` })
+    expect(probe.json()).toEqual({ canEdit: false, canAddAuthors: false, chainActive: false })
+  })
+
+  it('a contributor who is not an author still cannot add an author', async () => {
+    const { app, raciCreate } = await buildApp({ actor: USER_OUTSIDER, assigneeId: 'someone-else' })
+    current = app
+    const res = await app.inject({ method: 'POST', url: `/documents/${DOC_ID}/raci`, payload: { ...validBody, letter: 'R' } as never })
+    expect(res.statusCode).toBe(403)
+    expect(raciCreate).not.toHaveBeenCalled()
+  })
+
+  it('tenant-admin still cannot add an author', async () => {
+    const { app, raciCreate } = await buildApp({ actor: USER_ADMIN })
+    current = app
+    const res = await app.inject({ method: 'POST', url: `/documents/${DOC_ID}/raci`, payload: { ...validBody, letter: 'R' } as never })
+    expect(res.statusCode).toBe(403)
+    expect(raciCreate).not.toHaveBeenCalled()
+  })
+
+  it("can-edit tells the project's PM they may add authors but not edit the rest", async () => {
+    const pm: AuthenticatedUser = { ...USER_OUTSIDER, id: 'u-pm', role: 'pm' }
+    const { app } = await buildApp({ actor: pm, assigneeId: 'someone-else', projectPms: [pm.id] })
+    current = app
+    const res = await app.inject({ method: 'GET', url: `/documents/${DOC_ID}/raci/can-edit` })
+    expect(res.json()).toEqual({ canEdit: false, canAddAuthors: true, chainActive: false })
   })
 
   it('an existing R on the doc is allowed', async () => {

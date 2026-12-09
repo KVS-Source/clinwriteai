@@ -21,7 +21,7 @@ import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { approvalRoundState,bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
 import { advanceReviewStage, recheckRoundAfterRaciChange } from './round-recheck.js'
 import { canTransitionDocument, type DocumentStatus } from '../../clinical-writing/document-status.js'
-import { actorCanEditRaciAssignments, actorIsDocumentAuthor, commentsUnresolved, countUnresolvedComments, NUDGE_FORBIDDEN, RACI_LOCKED_ROLES, RACI_CHAIN_ACTIVE, signatureChainActive } from './access.js'
+import { actorCanAddAuthors, actorCanEditRaciAssignments, actorIsDocumentAuthor, commentsUnresolved, countUnresolvedComments, NUDGE_FORBIDDEN, RACI_LOCKED_ROLES, RACI_CHAIN_ACTIVE, signatureChainActive } from './access.js'
 import { DocumentService } from '../../clinical-writing/documents/service.js'
 import { listPendingCohort, nudgePendingCohort } from './nudge.js'
 import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.js'
@@ -136,11 +136,13 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
   app.get('/:documentId/raci/can-edit', { preHandler: requireAuth() }, async (request) => {
     const { documentId } = request.params as { documentId: string }
     // chainActive: a signature chain is in progress, so assignments are fixed for now (the panel says why).
-    const [canEdit, chainActive] = await Promise.all([
+    // canAddAuthors: may add authors (R) even without canEdit — a PM (actorCanAddAuthors).
+    const [canEdit, canAddAuthors, chainActive] = await Promise.all([
       actorCanEditRaciAssignments(app.prisma, request.user!, documentId),
+      actorCanAddAuthors(app.prisma, request.user!, documentId),
       signatureChainActive(app.prisma, documentId),
     ])
-    return { canEdit, chainActive }
+    return { canEdit, canAddAuthors, chainActive }
   })
 
   app.post('/:documentId/raci', { preHandler: requireAuth({ clinicalWriting: true }) }, async (request, reply) => {
@@ -154,11 +156,16 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     const actor = request.user!
     const isActorTenantAdmin = hasAnyRole(actor, 'tenant-admin', 'admin')
 
-    // §5a: only R-on-this-doc can edit RACI on the doc (never admins / PMs).
-    if (!(await actorCanEditRaciAssignments(app.prisma, actor, documentId))) {
+    // §5a: only R-on-this-doc can edit RACI on the doc (never admins). A PM may add authors (R) only.
+    const mayAssign = parsed.data.letter === 'R'
+      ? await actorCanAddAuthors(app.prisma, actor, documentId)
+      : await actorCanEditRaciAssignments(app.prisma, actor, documentId)
+    if (!mayAssign) {
       return reply.code(403).send({
         error: 'raci_edit_forbidden',
-        message: 'Only an author (R) on this document can assign RACI. Ask the lead writer.',
+        message: hasAnyRole(actor, 'pm')
+          ? 'Only the Project Manager listed on this project can add authors (R), and only an author on this document can assign the other roles.'
+          : 'Only an author (R) on this document can assign RACI. Ask the lead writer.',
       })
     }
     if (await activeChainBlocks(documentId)) return reply.code(409).send(CHAIN_ACTIVE)

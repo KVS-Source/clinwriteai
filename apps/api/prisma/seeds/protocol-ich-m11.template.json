@@ -748,7 +748,8 @@
       "templateText": "[Information Required] Study design, population, sample size, treatment, duration, endpoints, analysis.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Study design, population, sample size, treatment, duration, endpoints, analysis.</p>",
-      "formatRules": "Heading: \"1.1 Protocol Synopsis\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Study design, population, sample size, treatment, duration, endpoints, analysis.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"1.1 Protocol Synopsis\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Study design, population, sample size, treatment, duration, endpoints, analysis.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Produce a one- to two-page synopsis of the study covering title, phase, sponsor, indication, objectives, design, population, intervention, endpoints, sample size, duration, and main statistical methods. Use the Protocol Synopsis table layout from the sponsor template; keep every row consistent with the detailed sections that follow."
     },
     {
       "id": "m11-1-2",
@@ -761,7 +762,8 @@
       "templateText": "[Information Required] Insert a study design schematic with arms, allocation and follow-up.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Insert a study design schematic with arms, allocation and follow-up.</p>",
-      "formatRules": "Heading: \"1.2 Schema\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Insert a study design schematic with arms, allocation and follow-up.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"1.2 Schema\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Insert a study design schematic with arms, allocation and follow-up.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Insert the study schema diagram showing screening, randomisation/assignment, intervention periods, assessment timepoints, and end-of-study. Narrate the timeline in a short caption so the schema is readable without the figure. If no schema is available in source documents, state [Information Required: study schema from sponsor]."
     },
     {
       "id": "m11-1-3",
@@ -865,7 +867,8 @@
         }
       ],
       "defaultContentHtml": "<p>[Information Required] Populate the visit and assessment matrix below.</p>",
-      "formatRules": "Heading: \"1.3 Schedule of Activities\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Populate the visit and assessment matrix below.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.\nTable \"Table 1\": use a table with the columns Assessment, Screening, Baseline, Visit 2, End of Treatment, Follow-up. Format it with table style \"Light Shading Accent 1\": centred, header row and first column in bold, banded rows (fill #D3DFEE), 1 pt top and bottom borders in #4F81BD, text colour #365F91.\nTable \"Table 1\": the rows start with Consent, Eligibility, Study intervention, Efficacy assessment, Safety assessments; add rows as needed and fill the other cells (use \"X\" to mark an assessment at a visit, \"[As applicable]\" where it depends on the study).\nTable footnotes: use alphabetic superscript markers (a, b, c…) with the notes under the table, and a caption such as \"Table 1\". These markers are separate from numeric citation superscripts.\nStandard: Table footnotes use real alphabetic superscripts; replace the example markers."
+      "formatRules": "Heading: \"1.3 Schedule of Activities\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Populate the visit and assessment matrix below.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.\nTable \"Table 1\": use a table with the columns Assessment, Screening, Baseline, Visit 2, End of Treatment, Follow-up. Format it with table style \"Light Shading Accent 1\": centred, header row and first column in bold, banded rows (fill #D3DFEE), 1 pt top and bottom borders in #4F81BD, text colour #365F91.\nTable \"Table 1\": the rows start with Consent, Eligibility, Study intervention, Efficacy assessment, Safety assessments; add rows as needed and fill the other cells (use \"X\" to mark an assessment at a visit, \"[As applicable]\" where it depends on the study).\nTable footnotes: use alphabetic superscript markers (a, b, c…) with the notes under the table, and a caption such as \"Table 1\". These markers are separate from numeric citation superscripts.\nStandard: Table footnotes use real alphabetic superscripts; replace the example markers.",
+      "instructions": "Reproduce the Schedule of Activities (SoA) as a table listing every visit/assessment timepoint across screening, treatment, and follow-up, with a column per visit and a row per assessment. Footnote any procedure that is conditional (e.g. \"only if …\"), repeat-visit, or sponsor-specific. The SoA must be internally consistent with §7 (Assessments) and the schema in §1.2."
     },
     {
       "id": "m11-2",
@@ -890,7 +893,8 @@
       "templateText": "[Information Required] Disease context, unmet need and prior evidence; add verified citations.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Disease context, unmet need and prior evidence; add verified citations.</p>",
-      "formatRules": "Heading: \"2.1 Background\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Disease context, unmet need and prior evidence; add verified citations.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"2.1 Background\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Disease context, unmet need and prior evidence; add verified citations.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Summarise the disease epidemiology, unmet medical need, current standard of care, and prior clinical experience with the investigational product. Cite every claim to the Investigator's Brochure (IB), published literature, or regulatory correspondence; flag unsourced claims as [Information Required]."
     },
     {
       "id": "m11-2-2",
@@ -903,7 +907,8 @@
       "templateText": "[Information Required] Mechanism, nonclinical and clinical experience; reference IB.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Mechanism, nonclinical and clinical experience; reference IB.</p>",
-      "formatRules": "Heading: \"2.2 Investigational Product Overview\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Mechanism, nonclinical and clinical experience; reference IB.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"2.2 Investigational Product Overview\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Mechanism, nonclinical and clinical experience; reference IB.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the investigational product's mechanism of action, formulation, dose rationale, non-clinical pharmacology/toxicology summary, and prior-use clinical experience (phase, population, main efficacy and safety findings). Keep references to the IB; do not restate IB content verbatim."
     },
     {
       "id": "m11-2-3",
@@ -916,7 +921,8 @@
       "templateText": "[Information Required] Known and potential risks and anticipated benefits.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Known and potential risks and anticipated benefits.</p>",
-      "formatRules": "Heading: \"2.3 Benefit–Risk Assessment\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Known and potential risks and anticipated benefits.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"2.3 Benefit–Risk Assessment\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Known and potential risks and anticipated benefits.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Present the sponsor's benefit–risk rationale: anticipated benefits to subjects and to society, known and potential risks, mitigation measures in this protocol, and an overall conclusion that the study is justified. Mirror the IB Benefit–Risk section; flag divergences for review."
     },
     {
       "id": "m11-2-4",
@@ -929,7 +935,8 @@
       "templateText": "[Information Required] Choice of comparator, dose, endpoints and duration.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Choice of comparator, dose, endpoints and duration.</p>",
-      "formatRules": "Heading: \"2.4 Rationale for Study Design\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Choice of comparator, dose, endpoints and duration.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"2.4 Rationale for Study Design\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Choice of comparator, dose, endpoints and duration.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Explain the choice of population, control group (if any), blinding, randomisation ratio, treatment duration, and primary endpoint relative to the study objectives and the regulatory question. Reference ICH E8(R1) quality-by-design considerations where relevant."
     },
     {
       "id": "m11-3",
@@ -954,7 +961,8 @@
       "templateText": "[Information Required] Define objective, variable, assessment method and timepoint.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Define objective, variable, assessment method and timepoint.</p>",
-      "formatRules": "Heading: \"3.1 Primary Objective and Endpoint\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Define objective, variable, assessment method and timepoint.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"3.1 Primary Objective and Endpoint\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Define objective, variable, assessment method and timepoint.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "State the single primary objective and its associated primary endpoint as an Objective–Endpoint table (per ICH M11). The endpoint definition must name the measurement, population, timepoint(s), and summary measure."
     },
     {
       "id": "m11-3-2",
@@ -967,7 +975,8 @@
       "templateText": "[Information Required] List each objective and its corresponding endpoint.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] List each objective and its corresponding endpoint.</p>",
-      "formatRules": "Heading: \"3.2 Secondary and Exploratory Objectives\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: List each objective and its corresponding endpoint.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"3.2 Secondary and Exploratory Objectives\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: List each objective and its corresponding endpoint.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "List secondary and exploratory objectives, each paired with its endpoint(s). Keep each endpoint fully specified (what is measured, how, when, in whom, and the summary measure). Flag exploratory endpoints clearly so SAP and analysis sets stay aligned."
     },
     {
       "id": "m11-3-3",
@@ -1023,7 +1032,8 @@
         }
       ],
       "defaultContentHtml": "<p>[Information Required] Specify population, treatment condition, variable, intercurrent events strategy and summary measure.</p>",
-      "formatRules": "Heading: \"3.3 Estimands\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Specify population, treatment condition, variable, intercurrent events strategy and summary measure.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.\nTable \"Table\": use a table with the columns Objective, Endpoint, Time point, Estimand / analysis link. Format it with table style \"Light Shading Accent 1\": centred, header row and first column in bold, banded rows (fill #D3DFEE), 1 pt top and bottom borders in #4F81BD, text colour #365F91.\nTable \"Table\": the rows start with [Primary], [Secondary]; add rows as needed and fill the other cells."
+      "formatRules": "Heading: \"3.3 Estimands\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Specify population, treatment condition, variable, intercurrent events strategy and summary measure.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.\nTable \"Table\": use a table with the columns Objective, Endpoint, Time point, Estimand / analysis link. Format it with table style \"Light Shading Accent 1\": centred, header row and first column in bold, banded rows (fill #D3DFEE), 1 pt top and bottom borders in #4F81BD, text colour #365F91.\nTable \"Table\": the rows start with [Primary], [Secondary]; add rows as needed and fill the other cells.",
+      "instructions": "For the primary endpoint (and each key secondary where the sponsor requires one), state the five estimand attributes per ICH E9(R1): treatment, population, variable, intercurrent event strategies, and population-level summary. If an estimand framework is not defined in source documents, insert [Information Required: estimand framework]."
     },
     {
       "id": "m11-4",
@@ -1048,7 +1058,8 @@
       "templateText": "[Information Required] Randomization, blinding, control, setting and duration.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Randomization, blinding, control, setting and duration.</p>",
-      "formatRules": "Heading: \"4.1 Overall Design\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Randomization, blinding, control, setting and duration.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"4.1 Overall Design\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Randomization, blinding, control, setting and duration.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the design in structured form: trial type (interventional), allocation (randomised / single-arm / etc.), control (placebo / active / none), masking, assignment model (parallel / crossover / …), and purpose (treatment / prevention / …). Mirror the ClinicalTrials.gov design taxonomy for cross-registration consistency."
     },
     {
       "id": "m11-4-2",
@@ -1061,7 +1072,8 @@
       "templateText": "[Information Required] Rationale for dose, comparator and assessments.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Rationale for dose, comparator and assessments.</p>",
-      "formatRules": "Heading: \"4.2 Scientific Rationale\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Rationale for dose, comparator and assessments.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"4.2 Scientific Rationale\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Rationale for dose, comparator and assessments.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Justify the scientific choices that distinguish this design from alternatives (dose, schedule, duration, population enrichment, comparator). Reference the prior clinical experience summarised in §2.2 and the regulatory interactions that informed the design."
     },
     {
       "id": "m11-4-3",
@@ -1074,7 +1086,8 @@
       "templateText": "[Information Required] Define study end and individual participant completion.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Define study end and individual participant completion.</p>",
-      "formatRules": "Heading: \"4.3 End of Study Definition\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Define study end and individual participant completion.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"4.3 End of Study Definition\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Define study end and individual participant completion.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Define \"End of Study\" (the date the last subject completes the last protocol-specified assessment, or an equivalent sponsor definition). Distinguish primary completion, study completion, and any long-term follow-up periods."
     },
     {
       "id": "m11-4-4",
@@ -1087,7 +1100,8 @@
       "templateText": "[Information Required] Identify critical-to-quality factors and proportionate mitigation.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Identify critical-to-quality factors and proportionate mitigation.</p>",
-      "formatRules": "Heading: \"4.4 Quality by Design\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Identify critical-to-quality factors and proportionate mitigation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"4.4 Quality by Design\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Identify critical-to-quality factors and proportionate mitigation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Document the critical-to-quality (CTQ) factors per ICH E8(R1): the design choices, procedures, and data points whose integrity is essential to a reliable result. Describe the risk-based approach the sponsor will use to monitor each CTQ."
     },
     {
       "id": "m11-5",
@@ -1112,7 +1126,8 @@
       "templateText": "[Information Required] Numbered, objective, verifiable criteria.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Numbered, objective, verifiable criteria.</p>",
-      "formatRules": "Heading: \"5.1 Inclusion Criteria\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Numbered, objective, verifiable criteria.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"5.1 Inclusion Criteria\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Numbered, objective, verifiable criteria.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "List inclusion criteria as a numbered list. Each criterion must be objectively verifiable at screening (age, diagnosis, prior therapy, measurable disease where applicable, performance status, labs within specified windows, contraception, informed consent). Keep each item on one line unless a sub-bullet is unavoidable."
     },
     {
       "id": "m11-5-2",
@@ -1125,7 +1140,8 @@
       "templateText": "[Information Required] Numbered, non-overlapping criteria.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Numbered, non-overlapping criteria.</p>",
-      "formatRules": "Heading: \"5.2 Exclusion Criteria\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Numbered, non-overlapping criteria.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"5.2 Exclusion Criteria\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Numbered, non-overlapping criteria.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "List exclusion criteria as a numbered list, mirroring the structure of §5.1. Cover prior/concomitant therapies that exclude, comorbidities, laboratory thresholds, pregnancy/lactation, and any contraindication to the investigational product. Do not duplicate criteria that are the logical inverse of inclusion."
     },
     {
       "id": "m11-5-3",
@@ -1138,7 +1154,8 @@
       "templateText": "[Information Required] Screening, rescreening and recruitment processes.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Screening, rescreening and recruitment processes.</p>",
-      "formatRules": "Heading: \"5.3 Screening and Recruitment\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Screening, rescreening and recruitment processes.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"5.3 Screening and Recruitment\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Screening, rescreening and recruitment processes.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the screening window (days permitted between screening and first dose), the screening procedures (cross-referencing §7), the handling of screen failures (re-screening policy), and the subject identification/numbering convention."
     },
     {
       "id": "m11-5-4",
@@ -1151,7 +1168,8 @@
       "templateText": "[Information Required] Withdrawal, follow-up, discontinuation and replacement rules.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Withdrawal, follow-up, discontinuation and replacement rules.</p>",
-      "formatRules": "Heading: \"5.4 Withdrawal and Replacement\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Withdrawal, follow-up, discontinuation and replacement rules.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"5.4 Withdrawal and Replacement\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Withdrawal, follow-up, discontinuation and replacement rules.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Define reasons a subject may be withdrawn (consent withdrawn, lost to follow-up, protocol deviation, safety, investigator discretion, sponsor decision) and the data collection required at and after withdrawal. State whether withdrawn subjects are replaced, with the replacement rule."
     },
     {
       "id": "m11-6",
@@ -1176,7 +1194,8 @@
       "templateText": "[Information Required] Formulation, route, regimen, dosing and duration.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Formulation, route, regimen, dosing and duration.</p>",
-      "formatRules": "Heading: \"6.1 Trial Intervention\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Formulation, route, regimen, dosing and duration.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"6.1 Trial Intervention\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Formulation, route, regimen, dosing and duration.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe each study intervention: product name/identifier, dose, route, schedule, cycle length (where applicable), duration of treatment, and any run-in/wash-out periods. Include the comparator (placebo or active) with the same level of detail."
     },
     {
       "id": "m11-6-2",
@@ -1189,7 +1208,8 @@
       "templateText": "[Information Required] Allocation concealment, randomization and emergency unblinding.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Allocation concealment, randomization and emergency unblinding.</p>",
-      "formatRules": "Heading: \"6.2 Assignment and Blinding\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Allocation concealment, randomization and emergency unblinding.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"6.2 Assignment and Blinding\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Allocation concealment, randomization and emergency unblinding.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe randomisation (ratio, stratification factors, block size if disclosed), the Interactive Response Technology (IRT) used, and the blinding strategy (who is blinded, how unblinding occurs in an emergency, the unblinding log). For open-label designs, state \"open-label\" and skip blinding operational text."
     },
     {
       "id": "m11-6-3",
@@ -1202,7 +1222,8 @@
       "templateText": "[Information Required] Storage, dispensing, returns and accountability.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Storage, dispensing, returns and accountability.</p>",
-      "formatRules": "Heading: \"6.3 Preparation, Handling and Accountability\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Storage, dispensing, returns and accountability.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"6.3 Preparation, Handling and Accountability\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Storage, dispensing, returns and accountability.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe shipment, storage, labelling, preparation/reconstitution (if any), stability, administration mechanics, accountability logs, and destruction/return policy. Reference the Pharmacy Manual for operational detail; do not duplicate its content."
     },
     {
       "id": "m11-6-4",
@@ -1215,7 +1236,8 @@
       "templateText": "[Information Required] Interruption, adjustment and stopping criteria.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Interruption, adjustment and stopping criteria.</p>",
-      "formatRules": "Heading: \"6.4 Dose Modification and Discontinuation\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Interruption, adjustment and stopping criteria.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"6.4 Dose Modification and Discontinuation\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Interruption, adjustment and stopping criteria.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Provide the dose-modification table (reductions, delays, re-escalation rules) for each relevant AE/lab toxicity. State the discontinuation criteria (criteria to permanently stop study intervention, distinct from study withdrawal in §5.4)."
     },
     {
       "id": "m11-6-5",
@@ -1228,7 +1250,8 @@
       "templateText": "[Information Required] Permitted and prohibited treatments; rescue medication.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Permitted and prohibited treatments; rescue medication.</p>",
-      "formatRules": "Heading: \"6.5 Concomitant Therapy\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Permitted and prohibited treatments; rescue medication.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"6.5 Concomitant Therapy\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Permitted and prohibited treatments; rescue medication.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "List prohibited medications, medications requiring caution, and medications that are permitted. Specify wash-out periods for prior therapy. If supportive care is standardised, describe it; otherwise state that supportive care follows institutional standards."
     },
     {
       "id": "m11-6-6",
@@ -1241,7 +1264,8 @@
       "templateText": "[Information Required] Compliance assessment and documentation.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Compliance assessment and documentation.</p>",
-      "formatRules": "Heading: \"6.6 Adherence\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Compliance assessment and documentation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"6.6 Adherence\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Compliance assessment and documentation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe how adherence to study intervention is measured (dosing diary, returned-drug count, biomarker, IRT dispensing records) and the threshold below which non-adherence is flagged for review."
     },
     {
       "id": "m11-7",
@@ -1266,7 +1290,8 @@
       "templateText": "[Information Required] Instruments, schedule, methods and central review.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Instruments, schedule, methods and central review.</p>",
-      "formatRules": "Heading: \"7.1 Efficacy Assessments\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Instruments, schedule, methods and central review.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"7.1 Efficacy Assessments\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Instruments, schedule, methods and central review.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe each efficacy assessment named in the SoA using the measurement scale/criterion for the therapeutic area (e.g. RECIST 1.1 in oncology, PASI in dermatology, HbA1c in diabetes). Specify the modality, timepoints, central vs local review, and the tool/scale used."
     },
     {
       "id": "m11-7-2",
@@ -1279,7 +1304,8 @@
       "templateText": "[Information Required] Vitals, ECG, labs, examinations and other monitoring.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Vitals, ECG, labs, examinations and other monitoring.</p>",
-      "formatRules": "Heading: \"7.2 Safety Assessments\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Vitals, ECG, labs, examinations and other monitoring.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"7.2 Safety Assessments\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Vitals, ECG, labs, examinations and other monitoring.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe clinical safety assessments (physical exam, vital signs, ECGs, labs with the panel, pregnancy tests, performance status) with their modality and timepoints. Reference §8 for AE/SAE collection; do not duplicate AE definitions here."
     },
     {
       "id": "m11-7-3",
@@ -1292,7 +1318,8 @@
       "templateText": "[Information Required] Sample collection and analysis, if applicable.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Sample collection and analysis, if applicable.</p>",
-      "formatRules": "Heading: \"7.3 Pharmacokinetic / Pharmacodynamic Assessments\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Sample collection and analysis, if applicable.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"7.3 Pharmacokinetic / Pharmacodynamic Assessments\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Sample collection and analysis, if applicable.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe PK sampling (matrices, timepoints relative to dose, analytes, assay type) and PD markers if collected. Tie each sample to the SoA; flag [Information Required] if the PK sampling scheme is not finalised."
     },
     {
       "id": "m11-7-4",
@@ -1305,7 +1332,8 @@
       "templateText": "[Information Required] Instruments, language and administration, if applicable.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Instruments, language and administration, if applicable.</p>",
-      "formatRules": "Heading: \"7.4 Patient-Reported Outcomes\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Instruments, language and administration, if applicable.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"7.4 Patient-Reported Outcomes\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Instruments, language and administration, if applicable.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "List PRO instruments (e.g. EORTC QLQ-C30, EQ-5D-5L, disease-specific), the administration mode (ePRO device, paper, interview), and the timepoints. State licence/translation status if known."
     },
     {
       "id": "m11-7-5",
@@ -1318,7 +1346,8 @@
       "templateText": "[Information Required] Collection, storage, future use, consent and disposition.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Collection, storage, future use, consent and disposition.</p>",
-      "formatRules": "Heading: \"7.5 Biological Samples\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Collection, storage, future use, consent and disposition.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"7.5 Biological Samples\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Collection, storage, future use, consent and disposition.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe optional/mandatory biobanking samples: matrix, volume, storage, retention period, and consented uses. Keep this consistent with the informed-consent language in §11.2."
     },
     {
       "id": "m11-8",
@@ -1343,7 +1372,8 @@
       "templateText": "[Information Required] Use applicable regulatory definitions.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Use applicable regulatory definitions.</p>",
-      "formatRules": "Heading: \"8.1 AE and SAE Definitions\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Use applicable regulatory definitions.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"8.1 AE and SAE Definitions\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Use applicable regulatory definitions.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "State the ICH E2A definitions of AE, SAE, suspected unexpected serious adverse reactions (SUSARs), causality, and severity. Name the severity grading scale explicitly (CTCAE version for oncology; therapeutic-area-specific scales or MedDRA-coded severity for other indications)."
     },
     {
       "id": "m11-8-2",
@@ -1356,7 +1386,8 @@
       "templateText": "[Information Required] Observation period, severity, causality and outcomes.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Observation period, severity, causality and outcomes.</p>",
-      "formatRules": "Heading: \"8.2 AE/SAE Collection and Follow-up\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Observation period, severity, causality and outcomes.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"8.2 AE/SAE Collection and Follow-up\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Observation period, severity, causality and outcomes.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the AE collection window (typically from informed consent through 30 days after last dose, or to a disease-specific follow-up). Describe the SAE follow-up expectations (follow all SAEs to resolution or stable baseline)."
     },
     {
       "id": "m11-8-3",
@@ -1369,7 +1400,8 @@
       "templateText": "[Information Required] Sponsor, investigator and regulatory reporting; per region/SOP.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Sponsor, investigator and regulatory reporting; per region/SOP.</p>",
-      "formatRules": "Heading: \"8.3 Reporting Timelines and Procedures\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Sponsor, investigator and regulatory reporting; per region/SOP.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"8.3 Reporting Timelines and Procedures\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Sponsor, investigator and regulatory reporting; per region/SOP.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "State SAE reporting timelines to the sponsor (typically ≤24 hours) and the sponsor's regulatory reporting obligations: IND safety reports per 21 CFR 312.32 (FDA — 7-day fatal/life-threatening, 15-day other serious unexpected), EudraVigilance SUSARs per EU-CTR Art. 42 (EMA — same 7/15-day cadence), DSURs, and CIOMS form conventions. Reference the sponsor Safety Management Plan for operational detail."
     },
     {
       "id": "m11-8-4",
@@ -1382,7 +1414,8 @@
       "templateText": "[Information Required] Specify study-specific procedures, where relevant.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Specify study-specific procedures, where relevant.</p>",
-      "formatRules": "Heading: \"8.4 AESIs, Pregnancy and Overdose\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Specify study-specific procedures, where relevant.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"8.4 AESIs, Pregnancy and Overdose\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Specify study-specific procedures, where relevant.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "List Adverse Events of Special Interest (AESIs) with their definitions and specific reporting procedures. Describe pregnancy reporting (partner pregnancies if applicable) and overdose reporting. For products with a REMS/RMP, flag [Information Required: AESIs per RMP] if the list is not supplied."
     },
     {
       "id": "m11-8-5",
@@ -1395,7 +1428,8 @@
       "templateText": "[Information Required] DMC/DSMB and escalation, if applicable.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] DMC/DSMB and escalation, if applicable.</p>",
-      "formatRules": "Heading: \"8.5 Safety Oversight and Stopping Rules\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: DMC/DSMB and escalation, if applicable.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"8.5 Safety Oversight and Stopping Rules\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: DMC/DSMB and escalation, if applicable.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the safety oversight structure: Medical Monitor, Data Safety Monitoring Board (if any) composition and remit, pre-specified stopping rules, dose-escalation committee (early-phase), and the sponsor's internal safety review cadence."
     },
     {
       "id": "m11-9",
@@ -1420,7 +1454,8 @@
       "templateText": "[Information Required] EDC/eCRF, EHR use, direct transfer and provenance.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] EDC/eCRF, EHR use, direct transfer and provenance.</p>",
-      "formatRules": "Heading: \"9.1 Data Capture and Source Records\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: EDC/eCRF, EHR use, direct transfer and provenance.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"9.1 Data Capture and Source Records\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: EDC/eCRF, EHR use, direct transfer and provenance.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the eCRF system, data entry workflow, source-document definition, and the sponsor's ALCOA+ expectations (Attributable, Legible, Contemporaneous, Original, Accurate, plus Complete, Consistent, Enduring, Available). Name the EDC vendor only if the sponsor template requires it; otherwise reference [Sponsor's EDC vendor]."
     },
     {
       "id": "m11-9-2",
@@ -1433,7 +1468,8 @@
       "templateText": "[Information Required] Edit checks, reconciliation, audit trail and corrections.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Edit checks, reconciliation, audit trail and corrections.</p>",
-      "formatRules": "Heading: \"9.2 Data Quality and Validation\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Edit checks, reconciliation, audit trail and corrections.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"9.2 Data Quality and Validation\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Edit checks, reconciliation, audit trail and corrections.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe edit checks, source-data verification (SDV) scope (100% / risk-based), query management turnaround, database lock criteria, and the Data Management Plan reference."
     },
     {
       "id": "m11-9-3",
@@ -1446,7 +1482,8 @@
       "templateText": "[Information Required] Risk-based monitoring and deviations.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Risk-based monitoring and deviations.</p>",
-      "formatRules": "Heading: \"9.3 Monitoring and Oversight\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Risk-based monitoring and deviations.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"9.3 Monitoring and Oversight\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Risk-based monitoring and deviations.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the monitoring strategy: on-site visits, remote/central monitoring, risk-based monitoring plan, monitoring visit cadence, and co-monitoring / QA audits by sponsor and regulators."
     },
     {
       "id": "m11-9-4",
@@ -1459,7 +1496,8 @@
       "templateText": "[Information Required] Access controls, confidentiality and record retention.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Access controls, confidentiality and record retention.</p>",
-      "formatRules": "Heading: \"9.4 Privacy and Retention\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Access controls, confidentiality and record retention.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"9.4 Privacy and Retention\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Access controls, confidentiality and record retention.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "State the privacy safeguards (de-identification, coded samples, GDPR / DPDPA 2023 / HIPAA posture as applicable to the jurisdictions in §1), the retention period (per ICH GCP E6(R3) or longer per local rule), and the destruction policy at end of retention."
     },
     {
       "id": "m11-10",
@@ -1484,7 +1522,8 @@
       "templateText": "[Information Required] Assumptions, effect size, power, type I error and attrition.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Assumptions, effect size, power, type I error and attrition.</p>",
-      "formatRules": "Heading: \"10.1 Hypotheses and Sample Size\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Assumptions, effect size, power, type I error and attrition.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"10.1 Hypotheses and Sample Size\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Assumptions, effect size, power, type I error and attrition.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "State the null and alternative hypotheses for the primary endpoint. Provide the sample-size calculation (effect size, variance assumption, power, alpha, dropout rate, software/package used). Reference the Statistical Analysis Plan (SAP) and keep the calculation reproducible from the stated inputs."
     },
     {
       "id": "m11-10-2",
@@ -1497,7 +1536,8 @@
       "templateText": "[Information Required] Specify analysis populations.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Specify analysis populations.</p>",
-      "formatRules": "Heading: \"10.2 Analysis Sets\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Specify analysis populations.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"10.2 Analysis Sets\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Specify analysis populations.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Define the analysis sets: Intent-to-Treat (ITT), Per-Protocol (PP), Safety, PK (and any disease-specific set such as Response-Evaluable in oncology). State inclusion/exclusion rules for each."
     },
     {
       "id": "m11-10-3",
@@ -1510,7 +1550,8 @@
       "templateText": "[Information Required] Endpoint, model, estimand, covariates and significance.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Endpoint, model, estimand, covariates and significance.</p>",
-      "formatRules": "Heading: \"10.3 Primary Analysis\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Endpoint, model, estimand, covariates and significance.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"10.3 Primary Analysis\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Endpoint, model, estimand, covariates and significance.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the primary analysis method consistent with the estimand strategy in §3.3: statistical test, model, covariates, handling of stratification factors, confidence-interval level, and two-sided/one-sided framing."
     },
     {
       "id": "m11-10-4",
@@ -1523,7 +1564,8 @@
       "templateText": "[Information Required] Multiplicity and interpretation.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Multiplicity and interpretation.</p>",
-      "formatRules": "Heading: \"10.4 Secondary and Exploratory Analyses\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Multiplicity and interpretation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"10.4 Secondary and Exploratory Analyses\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Multiplicity and interpretation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe analyses for each secondary and exploratory endpoint, grouped by endpoint. State the multiplicity-control strategy for secondary endpoints that will support labelling claims (hierarchical testing, gatekeeping, Hochberg, etc.)."
     },
     {
       "id": "m11-10-5",
@@ -1536,7 +1578,8 @@
       "templateText": "[Information Required] Methods, assumptions and intercurrent events.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Methods, assumptions and intercurrent events.</p>",
-      "formatRules": "Heading: \"10.5 Missing Data and Sensitivity Analyses\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Methods, assumptions and intercurrent events.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"10.5 Missing Data and Sensitivity Analyses\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Methods, assumptions and intercurrent events.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "State the primary strategy for handling missing data (tipping-point, multiple imputation, reference-based, etc.) aligned with the intercurrent-event strategies in §3.3. List the sensitivity analyses that stress-test the primary conclusion."
     },
     {
       "id": "m11-10-6",
@@ -1549,7 +1592,8 @@
       "templateText": "[Information Required] Timing, oversight and alpha control, if applicable.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Timing, oversight and alpha control, if applicable.</p>",
-      "formatRules": "Heading: \"10.6 Interim Analyses\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Timing, oversight and alpha control, if applicable.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"10.6 Interim Analyses\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Timing, oversight and alpha control, if applicable.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe any interim analyses (purpose: efficacy / futility / safety), timing (information fraction), alpha-spending function, and the DSMB's charter for recommending continue/modify/stop. If no interim analyses, state so."
     },
     {
       "id": "m11-11",
@@ -1574,7 +1618,8 @@
       "templateText": "[Information Required] Approvals before initiation.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Approvals before initiation.</p>",
-      "formatRules": "Heading: \"11.1 Ethics Committee and Regulatory Approval\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Approvals before initiation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"11.1 Ethics Committee and Regulatory Approval\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Approvals before initiation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "State that the study will be conducted per the Declaration of Helsinki, ICH GCP E6(R3), and applicable local regulation. Name the regulatory authorities (FDA / EMA / CDSCO / etc. — follow §1 jurisdictions) and confirm IRB/EC approval is obtained prior to site activation."
     },
     {
       "id": "m11-11-2",
@@ -1587,7 +1632,8 @@
       "templateText": "[Information Required] Process, reconsent and vulnerable participants.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Process, reconsent and vulnerable participants.</p>",
-      "formatRules": "Heading: \"11.2 Informed Consent\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Process, reconsent and vulnerable participants.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"11.2 Informed Consent\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Process, reconsent and vulnerable participants.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the informed-consent process: written consent before any study procedure, reconsent on protocol amendment with substantive changes, retention of the signed form, and translations into local languages. Reference the Model ICF for the specific consented uses (including samples and PRO data)."
     },
     {
       "id": "m11-11-3",
@@ -1600,7 +1646,8 @@
       "templateText": "[Information Required] Privacy and participant identifiers.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Privacy and participant identifiers.</p>",
-      "formatRules": "Heading: \"11.3 Confidentiality\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Privacy and participant identifiers.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"11.3 Confidentiality\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Privacy and participant identifiers.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe subject confidentiality safeguards (coded subject identifier, restricted access to source, controlled publication of results). Mirror the privacy posture declared in §9.4 and the jurisdictions' applicable data-protection laws."
     },
     {
       "id": "m11-11-4",
@@ -1613,7 +1660,8 @@
       "templateText": "[Information Required] Approval, communication and documentation.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Approval, communication and documentation.</p>",
-      "formatRules": "Heading: \"11.4 Protocol Amendments and Deviations\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Approval, communication and documentation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"11.4 Protocol Amendments and Deviations\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Approval, communication and documentation.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "Describe the change-control process for protocol amendments (substantial vs non-substantial per EU-CTR Regulation 536/2014; IND amendments per 21 CFR 312.30) and the deviation handling workflow (recording, categorisation, reporting to the EC/regulator where required)."
     },
     {
       "id": "m11-11-5",
@@ -1626,7 +1674,8 @@
       "templateText": "[Information Required] Sponsor policy and registration commitments.",
       "placeholder": "[Information Required]",
       "defaultContentHtml": "<p>[Information Required] Sponsor policy and registration commitments.</p>",
-      "formatRules": "Heading: \"11.5 Publication and Data Sharing\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Sponsor policy and registration commitments.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available."
+      "formatRules": "Heading: \"11.5 Publication and Data Sharing\" in Heading 2 (Aptos Display 10 pt, bold, colour #1C5A80, 10 pt space before, kept with the text that follows). The number is typed as part of the heading text, not automatic list numbering.\nWhat to write: Sponsor policy and registration commitments.\nBody text: Aptos 9 pt, line spacing 1.15, 10 pt space after each paragraph.\nWhere a fact is not yet known, keep the marker \"[Information Required]\" (or \"[As applicable]\" in a table) instead of guessing; never invent study details. Replace the marker once the real content is available.",
+      "instructions": "State the sponsor's commitment to register the trial (ClinicalTrials.gov / EU-CTIS / CTRI as applicable), to publish primary results per ICMJE guidance, and the data-sharing policy (e.g. Vivli, Yale Open Data Access, sponsor portal). Name a results-disclosure target window (typically 12 months post-primary-completion)."
     },
     {
       "id": "m11-12",

@@ -102,6 +102,8 @@ export async function ensureChecklistInstance(
               ownerRaci: ti.ownerRaci,
               stage: ti.stage,
               autoCompleteOn: ti.autoCompleteOn,
+              groupLabel: ti.groupLabel,
+              itemNumber: ti.itemNumber,
               sortOrder: ti.sortOrder,
             })),
           }

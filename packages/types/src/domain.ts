@@ -243,6 +243,10 @@ export interface ChecklistItem {
   // 'signal:tlf-validated', 'ai-pass:consistency', etc.). The field stays
   // open-string so the UI reads whatever the server sends.
   autoCompleteOn?: string | null
+  // From an SME checklist with numbered groups: the group heading ("1. Project initiation and
+  // configuration") and the check's number ("1.1"). Null/absent on checklists without groups.
+  groupLabel?: string | null
+  itemNumber?: string | null
 }
 
 export interface AuditEntry {

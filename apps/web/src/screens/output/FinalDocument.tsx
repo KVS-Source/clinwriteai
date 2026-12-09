@@ -579,10 +579,15 @@ export function FinalDocument() {
                         <ul className="mt-1 flex flex-col gap-1">
                           {f.rules.map((r, i) => {
                             const outcome = RULE_OUTCOME[r.status]
+                            // Rules from an SME checklist come in numbered groups: a heading where a group starts.
+                            const groupStarts = !!r.group && (i === 0 || f.rules[i - 1]!.group !== r.group)
                             return (
-                              <li key={i} className="flex items-start gap-3 text-[12px]">
+                              <li key={i} className="flex flex-col">
+                              {groupStarts && <p className="mt-2 text-[12px] font-semibold text-slate-600">{r.group}</p>}
+                              <div className="flex items-start gap-3 text-[12px]">
                                 <span className="min-w-0 flex-1 text-slate-800">{r.text}{r.mandatory ? '' : t('page.final_document.recommended_suffix')}</span>
                                 <span className="flex-none font-semibold" style={{ color: outcome?.colour ?? '#475569' }}>{outcome ? t(outcome.labelKey) : r.status}</span>
+                              </div>
                               </li>
                             )
                           })}

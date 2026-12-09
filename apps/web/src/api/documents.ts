@@ -549,7 +549,7 @@ export const documentsApi = {
         description: string | null
         sourceUrl: string | null
         inRegistry: boolean
-        rules: Array<{ text: string; mandatory: boolean; status: string }>
+        rules: Array<{ text: string; mandatory: boolean; status: string; group?: string | null }>
       }>
       waivedMandatory: Array<{ text: string; framework: string; waivedBy: string | null; waivedAt: string | null; reason: string | null }>
       removedMandatory?: Array<{ text: string; framework: string; removedBy: string | null; removedAt: string | null; reason: string | null }>

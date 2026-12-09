@@ -210,7 +210,7 @@ export const checklistRoutes: FastifyPluginAsync = async (app) => {
           data: {
             instanceId: instance.id, templateItemId: next.id, text: next.text, framework: next.framework,
             frameworkMandatory: next.frameworkMandatory, ownerRaci: next.ownerRaci, stage: next.stage,
-            autoCompleteOn: next.autoCompleteOn, sortOrder: next.sortOrder,
+            autoCompleteOn: next.autoCompleteOn, groupLabel: next.groupLabel, itemNumber: next.itemNumber, sortOrder: next.sortOrder,
           },
         })
       }
@@ -220,7 +220,7 @@ export const checklistRoutes: FastifyPluginAsync = async (app) => {
           where: { id: item.id },
           data: {
             templateItemId: next.id, frameworkMandatory: next.frameworkMandatory, ownerRaci: next.ownerRaci,
-            stage: next.stage, autoCompleteOn: next.autoCompleteOn, sortOrder: next.sortOrder,
+            stage: next.stage, autoCompleteOn: next.autoCompleteOn, groupLabel: next.groupLabel, itemNumber: next.itemNumber, sortOrder: next.sortOrder,
           },
         })
       }
@@ -676,6 +676,8 @@ export const checklistTemplateAdminRoutes: FastifyPluginAsync = async (app) => {
         ownerRaci: it.ownerRaci,
         stage: it.stage,
         autoCompleteOn: it.autoCompleteOn,
+        groupLabel: it.groupLabel,
+        itemNumber: it.itemNumber,
         sortOrder: it.sortOrder,
       })),
     }
@@ -942,6 +944,8 @@ export const checklistTemplateAdminRoutes: FastifyPluginAsync = async (app) => {
             ownerRaci: it.ownerRaci,
             stage: it.stage,
             autoCompleteOn: it.autoCompleteOn,
+            groupLabel: it.groupLabel,
+            itemNumber: it.itemNumber,
             sortOrder: it.sortOrder,
           })),
         })
@@ -1039,6 +1043,8 @@ export const checklistTemplateAdminRoutes: FastifyPluginAsync = async (app) => {
             ownerRaci: it.ownerRaci,
             stage: it.stage,
             autoCompleteOn: it.autoCompleteOn,
+            groupLabel: it.groupLabel,
+            itemNumber: it.itemNumber,
             sortOrder: it.sortOrder,
           })),
         })

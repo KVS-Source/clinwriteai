@@ -23,7 +23,7 @@ import { PrismaClient } from '@prisma/client'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { seedChecklistBaseline } from './seeds/checklist-baseline.js'
+import { seedChecklistBaseline, seedProtocolSmeChecklist } from './seeds/checklist-baseline.js'
 import { seedDocumentTemplates } from './seeds/document-templates.js'
 
 const prisma = new PrismaClient()
@@ -1715,6 +1715,10 @@ async function seedSlideDeck() {
     `   ${baselineReport.templatesTouched} templates (${baselineReport.templatesCreated} new) · `
     + `${baselineReport.itemsCreated} items created, ${baselineReport.itemsPreserved} preserved`,
   )
+  const smeReport = await seedProtocolSmeChecklist(prisma, { actorId: baselineActor?.id ?? 'system' })
+  console.log(smeReport.createdVersion != null
+    ? `   Protocol SME checklist loaded as v${smeReport.createdVersion} (${smeReport.itemsCreated} checks)`
+    : '   Protocol SME checklist already loaded')
 
   // --------------------------------------------------------------
   // Document templates — section skeleton + source-category rules

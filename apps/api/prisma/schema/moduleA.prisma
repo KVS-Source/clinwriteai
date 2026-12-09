@@ -693,6 +693,10 @@ model ChecklistTemplateItem {
   // 'document_signed'. Auto-complete writes the same audit event as a
   // manual tick, with actorId = the user who triggered the event.
   autoCompleteOn     String?
+  // Optional grouping from an SME checklist: the group heading ("1. Project initiation and configuration")
+  // and the check's own number ("1.1"). Null on checklists without groups.
+  groupLabel         String?
+  itemNumber         String?
   sortOrder          Int      @default(0)
   createdAt          DateTime @default(now())
 
@@ -735,6 +739,8 @@ model ChecklistInstanceItem {
   ownerRaci          String    @default("R")                    // 'R' | 'A' | 'C' | 'I'
   stage              String    @default("study_start_up")       // mirrors DbStage
   autoCompleteOn     String?                                    // mirrors ChecklistTemplateItem.autoCompleteOn
+  groupLabel         String?                                    // snapshotted from ChecklistTemplateItem.groupLabel
+  itemNumber         String?                                    // snapshotted from ChecklistTemplateItem.itemNumber
   status             String    @default("pending")              // checklist_item_status
   isUserAdded        Boolean   @default(false)
   completedBy        String?

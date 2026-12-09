@@ -282,7 +282,6 @@ export const handleAiValidationPassRegulatoryDocument: JobHandler<RegAiValidatio
       docType: true, regulatoryTrack: true, aiInstructions: true, submissionId: true, projectId: true,
       regTypePolicyVersionAtCreate: true,
       regAiPromptRecordId:          true,
-      regBestPracticeRecordId:      true,
     },
   })
 
@@ -321,7 +320,6 @@ export const handleAiValidationPassRegulatoryDocument: JobHandler<RegAiValidatio
         docType,
         regTypePolicyVersionAtCreate: doc.regTypePolicyVersionAtCreate,
         regAiPromptRecordId:          doc.regAiPromptRecordId,
-        regBestPracticeRecordId:      doc.regBestPracticeRecordId,
       })
       const sourcePdfs = await loadSourcePdfs(prisma, doc.projectId, log)
 

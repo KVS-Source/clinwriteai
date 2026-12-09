@@ -19,7 +19,6 @@ function mkModuleSpecificD(row: Record<string, unknown>): Record<string, unknown
 
 export interface RegulatoryTypePolicyEditableFields {
   smePrompt?:           string
-  bestPracticeDigest?:  unknown
   sectionRules?:        unknown
   templateId?:          string | null
   checklistTemplateId?: string | null
@@ -52,7 +51,6 @@ export class RegulatoryTypePolicyService {
         templateId:          (r.templateId as string | null) ?? null,
         checklistTemplateId: (r.checklistTemplateId as string | null) ?? null,
         smePrompt:           String(r.smePrompt ?? ''),
-        bestPracticeDigest:  r.bestPracticeDigest ?? { principles: [] },
         sectionRules:        r.sectionRules ?? {},
         requirements:        r.requirements ?? DEFAULT_POLICY_REQUIREMENTS,
         effectiveDate:       r.effectiveDate as Date,
@@ -103,7 +101,6 @@ export class RegulatoryTypePolicyService {
         version:             1,
         isCurrent:           true,
         smePrompt:           input.smePrompt,
-        bestPracticeDigest:  (input.bestPracticeDigest ?? { principles: [] }) as unknown as Prisma.InputJsonValue,
         sectionRules:        (input.sectionRules       ?? {})                 as unknown as Prisma.InputJsonValue,
         templateId:          input.templateId          ?? null,
         checklistTemplateId: input.checklistTemplateId ?? null,
@@ -126,7 +123,6 @@ export class RegulatoryTypePolicyService {
       where: { id: current.id },
       data: {
         ...(input.smePrompt           !== undefined && { smePrompt:           input.smePrompt }),
-        ...(input.bestPracticeDigest  !== undefined && { bestPracticeDigest:  input.bestPracticeDigest  as unknown as Prisma.InputJsonValue }),
         ...(input.sectionRules        !== undefined && { sectionRules:        input.sectionRules        as unknown as Prisma.InputJsonValue }),
         ...(input.templateId          !== undefined && { templateId:          input.templateId }),
         ...(input.checklistTemplateId !== undefined && { checklistTemplateId: input.checklistTemplateId }),

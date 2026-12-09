@@ -298,7 +298,6 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
       type: true, complianceTrack: true, aiInstructions: true,
       medContentTypePolicyVersionAtCreate:   true,
       medContentAiPromptRecordId:            true,
-      medContentBestPracticeRecordId:        true,
     },
   })
 
@@ -358,7 +357,6 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
         docType,
         medContentTypePolicyVersionAtCreate:  item.medContentTypePolicyVersionAtCreate,
         medContentAiPromptRecordId:           item.medContentAiPromptRecordId,
-        medContentBestPracticeRecordId:       item.medContentBestPracticeRecordId,
       })
       const sourcePdfs = await loadSourcePdfs(prisma, contentItemId, log)
 

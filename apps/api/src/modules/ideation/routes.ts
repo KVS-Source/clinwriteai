@@ -368,18 +368,12 @@ export const ideationRoutes: FastifyPluginAsync = async (app) => {
     const docType = parsed.data.docType ?? null
     let policyPin: { id: string; version: number } | null = null
     let promptPin: { id: string; version: number } | null = null
-    let bpPin:     { id: string; version: number } | null = null
     if (docType) {
       const policy = await app.prisma.ideationTypePolicy.findFirst({
         where: { docType, isCurrent: true, retiredAt: null },
       })
       policyPin = policy ? { id: policy.id, version: policy.version } : null
       promptPin = await app.prisma.ideationAiPromptRecord.findFirst({
-        where:   { docType, status: 'approved' },
-        orderBy: { version: 'desc' },
-        select:  { id: true, version: true },
-      })
-      bpPin = await app.prisma.ideationBestPracticeRecord.findFirst({
         where:   { docType, status: 'approved' },
         orderBy: { version: 'desc' },
         select:  { id: true, version: true },
@@ -428,8 +422,6 @@ export const ideationRoutes: FastifyPluginAsync = async (app) => {
           ideationTypePolicyVersionAtCreate:   policyPin?.version ?? null,
           ideationAiPromptRecordId:            promptPin?.id      ?? null,
           ideationAiPromptVersionAtCreate:     promptPin?.version ?? null,
-          ideationBestPracticeRecordId:        bpPin?.id          ?? null,
-          ideationBestPracticeVersionAtCreate: bpPin?.version     ?? null,
           ownerId:                             request.user!.id,
           aiInstructions:                      parsed.data.aiInstructions?.trim() || null,
         },
@@ -464,7 +456,6 @@ export const ideationRoutes: FastifyPluginAsync = async (app) => {
         sectionCount: sectionPayload.length,
         ideationTypePolicyVersionAtCreate: policyPin?.version ?? null,
         ideationAiPromptRecordId:          promptPin?.id      ?? null,
-        ideationBestPracticeRecordId:      bpPin?.id          ?? null,
       },
       ipAddress: request.ip ?? null,
     })

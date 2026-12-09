@@ -73,7 +73,6 @@ export const publicationAiSuggestRoutes: FastifyPluginAsync = async (app) => {
         sourceDocumentId: true, aiInstructions: true,
         pubTypePolicyVersionAtCreate:           true,
         publicationAiPromptRecordId:            true,
-        publicationBestPracticeRecordId:        true,
         currentVersionId: true,
       },
     })
@@ -105,7 +104,6 @@ export const publicationAiSuggestRoutes: FastifyPluginAsync = async (app) => {
       docType,
       pubTypePolicyVersionAtCreate:     pub.pubTypePolicyVersionAtCreate,
       publicationAiPromptRecordId:      pub.publicationAiPromptRecordId,
-      publicationBestPracticeRecordId:  pub.publicationBestPracticeRecordId,
     }).catch(err => {
       request.log.warn({ err, publicationId: id }, 'pub ai-suggest: policy resolve failed — continuing with no-policy block')
       return null

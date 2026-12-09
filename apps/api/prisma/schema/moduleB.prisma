@@ -65,8 +65,7 @@ model Publication {
   pubTypePolicyVersionAtCreate Int?      @map("pub_type_policy_version_at_create")
   publicationAiPromptRecordId  String?   @map("publication_ai_prompt_record_id")
   publicationAiPromptVersionAtCreate Int? @map("publication_ai_prompt_version_at_create")
-  publicationBestPracticeRecordId        String?  @map("publication_best_practice_record_id")
-  publicationBestPracticeVersionAtCreate Int?     @map("publication_best_practice_version_at_create")
+  // Best-Practice pin dropped by migration 131 (2026-12-09).
 
   // ---- AI drafter state (migration 77, Phase M-B.3) ----
   // Mirror of Document.aiDraftState. Lifecycle:
@@ -523,13 +522,10 @@ model PublicationTypePolicy {
   // (e.g. CONSORT + ICMJE for an RCT manuscript) list them here.
   guidelineKeys            String[]  @default([]) @map("guideline_keys")
 
-  // Legacy mirror fields — same role as DocumentTypePolicy.smePrompt /
-  // bestPracticeDigest / sectionRules: fallback for documents created
-  // before any approved AiPromptRecord / BestPracticeRecord for this
-  // docType exists. Dropped in Phase 3 of the pointer refactor once
-  // readers have migrated.
+  // Legacy mirror fields — fallback for documents created before any
+  // approved AiPromptRecord for this docType exists. bestPracticeDigest
+  // dropped by migration 131 (2026-12-09) — Best Practices are Library-only.
   smePrompt                String    @default("")
-  bestPracticeDigest       Json      @default("{\"principles\":[]}")
   sectionRules             Json      @default("{}")
 
   // Author-input requirements (migration 101) — see /platform/policy-requirements.ts.

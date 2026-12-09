@@ -75,7 +75,6 @@ export const ideationArtefactAiSuggestSectionRoutes: FastifyPluginAsync = async 
         aiInstructions: true, currentVersionId: true,
         ideationTypePolicyVersionAtCreate: true,
         ideationAiPromptRecordId:          true,
-        ideationBestPracticeRecordId:      true,
       },
     })
     if (!doc) return reply.code(404).send({ error: 'not_found' })
@@ -110,7 +109,6 @@ export const ideationArtefactAiSuggestSectionRoutes: FastifyPluginAsync = async 
       docType,
       ideationTypePolicyVersionAtCreate: doc.ideationTypePolicyVersionAtCreate,
       ideationAiPromptRecordId:          doc.ideationAiPromptRecordId,
-      ideationBestPracticeRecordId:      doc.ideationBestPracticeRecordId,
     }).catch(err => {
       request.log.warn({ err, ideationArtefactId: id }, 'reg ai-suggest: policy resolve failed — continuing with no-policy block')
       return null

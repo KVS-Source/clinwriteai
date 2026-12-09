@@ -282,7 +282,6 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
       docType: true, aiInstructions: true, ideationProjectId: true, sourceCurrencyStatus: true,
       ideationTypePolicyVersionAtCreate: true,
       ideationAiPromptRecordId:          true,
-      ideationBestPracticeRecordId:      true,
     },
   })
   const project = doc ? await prisma.ideationProject.findUnique({
@@ -327,7 +326,6 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
         docType,
         ideationTypePolicyVersionAtCreate: doc.ideationTypePolicyVersionAtCreate,
         ideationAiPromptRecordId:          doc.ideationAiPromptRecordId,
-        ideationBestPracticeRecordId:      doc.ideationBestPracticeRecordId,
       })
       const sourcePdfs = project ? await loadSourcePdfs(prisma, project.projectId, log) : []
 

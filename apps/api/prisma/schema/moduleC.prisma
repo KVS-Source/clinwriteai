@@ -66,8 +66,7 @@ model MedContentItem {
   medContentTypePolicyVersionAtCreate Int?      @map("med_content_type_policy_version_at_create")
   medContentAiPromptRecordId          String?   @map("med_content_ai_prompt_record_id")
   medContentAiPromptVersionAtCreate   Int?      @map("med_content_ai_prompt_version_at_create")
-  medContentBestPracticeRecordId      String?   @map("med_content_best_practice_record_id")
-  medContentBestPracticeVersionAtCreate Int?    @map("med_content_best_practice_version_at_create")
+  // Best-Practice pin dropped by migration 131 (2026-12-09).
 
   // ---- AI drafter state (migration 81, Phase M-C.3) ----
   // Mirror of Document.aiDraftState + Publication.aiDraftState.
@@ -442,8 +441,8 @@ model MedContentTypePolicy {
   reviewTierFormula        String?                                          // pinned formula id when customised (default: '≥70→A,40-69→B,<40→C')
 
   // Legacy mirror fields — same role as DocumentTypePolicy's.
+  // bestPracticeDigest dropped by migration 131 (2026-12-09).
   smePrompt                String    @default("")
-  bestPracticeDigest       Json      @default("{\"principles\":[]}")
   sectionRules             Json      @default("{}")
 
   // Author-input requirements (migration 101) — see /platform/policy-requirements.ts.

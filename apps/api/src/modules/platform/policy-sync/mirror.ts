@@ -36,7 +36,6 @@ export interface LegacyPolicyRow {
   templateId:           string | null
   checklistTemplateId:  string | null
   smePrompt:            string
-  bestPracticeDigest:   unknown
   sectionRules:         unknown
   requirements:         unknown
   effectiveDate:        Date
@@ -64,7 +63,6 @@ export async function mirrorPolicyRow(
     templateId:          row.templateId,
     checklistTemplateId: row.checklistTemplateId,
     smePrompt:           row.smePrompt,
-    bestPracticeDigest:  (row.bestPracticeDigest ?? { principles: [] }) as unknown as Prisma.InputJsonValue,
     sectionRules:        (row.sectionRules       ?? {})                  as unknown as Prisma.InputJsonValue,
     requirements:        row.requirements as unknown as Prisma.InputJsonValue,
     moduleSpecific:      (row.moduleSpecific ?? {}) as unknown as Prisma.InputJsonValue,

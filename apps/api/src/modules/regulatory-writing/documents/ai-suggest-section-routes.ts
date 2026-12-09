@@ -66,7 +66,6 @@ export const regulatoryDocumentAiSuggestSectionRoutes: FastifyPluginAsync = asyn
         aiInstructions: true, currentVersionId: true,
         regTypePolicyVersionAtCreate: true,
         regAiPromptRecordId:          true,
-        regBestPracticeRecordId:      true,
       },
     })
     if (!doc || doc.archivedAt) return reply.code(404).send({ error: 'not_found' })
@@ -104,7 +103,6 @@ export const regulatoryDocumentAiSuggestSectionRoutes: FastifyPluginAsync = asyn
       docType,
       regTypePolicyVersionAtCreate: doc.regTypePolicyVersionAtCreate,
       regAiPromptRecordId:          doc.regAiPromptRecordId,
-      regBestPracticeRecordId:      doc.regBestPracticeRecordId,
     }).catch(err => {
       request.log.warn({ err, regulatoryDocumentId: id }, 'reg ai-suggest: policy resolve failed — continuing with no-policy block')
       return null

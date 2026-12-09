@@ -104,7 +104,7 @@ export async function resolveForPublication(
     docType:            promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType,
     version:            promptRow?.version   ?? policyRow?.version   ?? bpRow!.version,
     smePrompt:          promptRow?.smePrompt ?? policyRow?.smePrompt ?? '',
-    bestPracticeDigest: ((bpRow?.digest ?? policyRow?.bestPracticeDigest) as unknown as PubBestPracticeDigest) ?? { principles: [] },
+    bestPracticeDigest: ((bpRow?.digest) as unknown as PubBestPracticeDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as unknown as PubPolicySectionRules) ?? {},
     guidelineKey,
     guidelineKeys,

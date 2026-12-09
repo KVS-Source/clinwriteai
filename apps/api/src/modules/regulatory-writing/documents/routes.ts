@@ -94,7 +94,6 @@ function documentShape(row: {
   status: string; stage: number; regulatoryTrack: string | null; version: string
   regTypePolicyVersionAtCreate: number | null
   regAiPromptRecordId: string | null; regAiPromptVersionAtCreate: number | null
-  regBestPracticeRecordId: string | null; regBestPracticeVersionAtCreate: number | null
   aiDraftState: string; aiInstructions: string | null
   ownerId: string; createdBy: string; createdAt: Date; updatedAt: Date
   archivedAt: Date | null; archiveReason: string | null
@@ -113,8 +112,6 @@ function documentShape(row: {
     regTypePolicyVersionAtCreate:   row.regTypePolicyVersionAtCreate,
     regAiPromptRecordId:            row.regAiPromptRecordId,
     regAiPromptVersionAtCreate:     row.regAiPromptVersionAtCreate,
-    regBestPracticeRecordId:        row.regBestPracticeRecordId,
-    regBestPracticeVersionAtCreate: row.regBestPracticeVersionAtCreate,
     aiDraftState:                   row.aiDraftState,
     aiInstructions:                 row.aiInstructions,
     ownerId:                        row.ownerId,
@@ -164,11 +161,6 @@ export const regulatorySubmissionDocumentRoutes: FastifyPluginAsync = async (app
       orderBy: { version: 'desc' },
       select:  { id: true, version: true },
     })
-    const bpPin = await app.prisma.regulatoryBestPracticeRecord.findFirst({
-      where:   { docType, status: 'approved' },
-      orderBy: { version: 'desc' },
-      select:  { id: true, version: true },
-    })
 
     // Resolve section template. Policy templateId overrides; fallback
     // skeleton otherwise.
@@ -203,8 +195,6 @@ export const regulatorySubmissionDocumentRoutes: FastifyPluginAsync = async (app
           regTypePolicyVersionAtCreate:   policy?.version       ?? null,
           regAiPromptRecordId:            promptPin?.id         ?? null,
           regAiPromptVersionAtCreate:     promptPin?.version    ?? null,
-          regBestPracticeRecordId:        bpPin?.id             ?? null,
-          regBestPracticeVersionAtCreate: bpPin?.version        ?? null,
         },
       })
       await initialiseRegulatoryDocumentVersion(tx, {
@@ -234,7 +224,6 @@ export const regulatorySubmissionDocumentRoutes: FastifyPluginAsync = async (app
         sectionCount: sectionPayload.length,
         regulatoryTypePolicyVersionAtCreate: policy?.version ?? null,
         regulatoryAiPromptRecordId:          promptPin?.id ?? null,
-        regulatoryBestPracticeRecordId:      bpPin?.id ?? null,
       },
       ipAddress: request.ip ?? null,
     })

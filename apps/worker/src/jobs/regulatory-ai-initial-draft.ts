@@ -258,7 +258,6 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
       projectId: true, aiInstructions: true,
       regTypePolicyVersionAtCreate:   true,
       regAiPromptRecordId:            true,
-      regBestPracticeRecordId:        true,
     },
   })
   if (!doc || doc.archivedAt) {
@@ -293,7 +292,6 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
     docType,
     regTypePolicyVersionAtCreate: doc.regTypePolicyVersionAtCreate,
     regAiPromptRecordId:          doc.regAiPromptRecordId,
-    regBestPracticeRecordId:      doc.regBestPracticeRecordId,
   })
   if (policy) {
     log.info({ regulatoryDocumentId, policyId: policy.id, policyVersion: policy.version, regulatoryTrack: policy.regulatoryTrack }, 'reg_ai_initial_draft: policy resolved')

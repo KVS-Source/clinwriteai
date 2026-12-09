@@ -50,7 +50,7 @@ interface PolicyRow {
   docType:             string
   version:             number
   isCurrent:           boolean
-  smePrompt:           string
+  body:                string
   sectionRules:        unknown
   templateId:          string | null
   checklistTemplateId: string | null
@@ -78,7 +78,7 @@ function shape(row: PolicyRow) {
     docType:             row.docType,
     version:             row.version,
     isCurrent:           row.isCurrent,
-    smePrompt:           row.smePrompt,
+    body:                row.body,
     sectionRules:        sectionRulesOf(row),
     templateId:          row.templateId,
     checklistTemplateId: row.checklistTemplateId,
@@ -274,7 +274,7 @@ export const documentTypePolicyRoutes: FastifyPluginAsync = async (app) => {
 
     const policy = await svc.getCurrent(docType)
     if (!policy) return reply.code(404).send({ error: 'no_current_policy' })
-    if (!policy.smePrompt.trim()) {
+    if (!policy.body.trim()) {
       return reply.code(422).send({
         error:   'empty_sme_prompt',
         message: 'Nothing to extract from — this policy has no SME prompt yet. Save a prompt first, then try again.',
@@ -292,7 +292,7 @@ export const documentTypePolicyRoutes: FastifyPluginAsync = async (app) => {
         ? await extractSectionRulesWithClaude({
             prisma:    app.prisma,
             docType:   policy.docType,
-            smePrompt: policy.smePrompt,
+            smePrompt: policy.body,
             model:     engine.default,
             apiKey,
           })

@@ -647,13 +647,13 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   const docRow = await prisma.document.findUnique({
     where:  { id: documentId },
     select: {
-      aiInstructions:       true,
+      smePrompt:            true,
       policyVersionAtCreate: true,
       factSheet:            true,
       aiPromptRecordId:     true,
     },
   })
-  const aiInstructions = docRow?.aiInstructions?.trim() || null
+  const aiInstructions = docRow?.smePrompt?.trim() || null
   const policy = await resolveForDocument(prisma, {
     docType:               type,
     policyVersionAtCreate: docRow?.policyVersionAtCreate ?? null,

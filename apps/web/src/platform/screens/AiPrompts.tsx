@@ -424,7 +424,7 @@ function PromptList({
                     )}
                   </td>
                   <td className="px-3 py-2 text-right font-mono text-[12px] text-slate-700">
-                    {p.smePrompt.length.toLocaleString()}<span className="ml-1 text-slate-400">ch</span>
+                    {p.body.length.toLocaleString()}<span className="ml-1 text-slate-400">ch</span>
                   </td>
                   <td className="px-3 py-2 text-slate-700" title={(p.approvedAt ?? p.updatedAt) ? new Date(p.approvedAt ?? p.updatedAt).toLocaleString() : ''}>
                     {p.status === 'approved' && p.approvedAt && formatRelativeShort(p.approvedAt)}
@@ -476,7 +476,7 @@ function PromptPanel({
       ) : (
         <div className="rounded-md border border-dashed border-amber-300 bg-amber-50 p-3 text-[12px] text-amber-900" data-no-approved>
           No approved prompt for this doc type yet. The AI drafter falls back to the policy's
-          legacy <code className="rounded bg-amber-100 px-1 font-mono text-[10px]">smePrompt</code> until a draft here is approved.
+          legacy <code className="rounded bg-amber-100 px-1 font-mono text-[10px]">body</code> until a draft here is approved.
         </div>
       )}
 
@@ -517,13 +517,13 @@ function ApprovedSummary({ row }: { row: AiPromptRow }) {
           </span>
         </div>
         <span className="font-mono text-[10px] text-slate-500">
-          {row.smePrompt.length.toLocaleString()} chars · {ruleSections} section{ruleSections === 1 ? '' : 's'} / {ruleTotal} rule{ruleTotal === 1 ? '' : 's'}
+          {row.body.length.toLocaleString()} chars · {ruleSections} section{ruleSections === 1 ? '' : 's'} / {ruleTotal} rule{ruleTotal === 1 ? '' : 's'}
         </span>
       </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-[11px] font-semibold text-emerald-900">Show approved SME prompt (read-only)</summary>
         <pre className="mt-2 max-h-56 overflow-auto rounded border border-emerald-200 bg-white p-2 font-mono text-[11px] leading-relaxed text-slate-800">
-          {row.smePrompt}
+          {row.body}
         </pre>
       </details>
       <details className="mt-2" open={ruleTotal > 0 && ruleTotal <= 10}>
@@ -602,7 +602,7 @@ function StartDraftFromApproved({
   const start = useMutation({
     mutationFn: () => platformApi.createAiPromptDraft({
       docType,
-      smePrompt:    approved?.smePrompt ?? '(write the SME prompt here)',
+      body:    approved?.body ?? '(write the SME prompt here)',
       sectionRules: approved?.rules    ?? {},
     }),
     onSuccess: () => { setError(null); onStarted() },
@@ -644,7 +644,7 @@ function DraftEditor({
   aiReady:   boolean
   onChanged: () => void
 }) {
-  const [smePrompt, setSmePrompt]    = useState(draft.smePrompt)
+  const [body, setSmePrompt]    = useState(draft.body)
   const [rules,     setRules]        = useState<AiPromptSectionRules>(draft.rules)
   // Cross-cutting rules (migration 95). When non-empty, the server
   // emits GENERAL RULES in place of the verbatim SME prompt on every
@@ -659,10 +659,10 @@ function DraftEditor({
   const [rulesJsonError, setRulesJsonError] = useState<string | null>(null)
 
   const dirty =
-    smePrompt !== draft.smePrompt
+    body !== draft.body
     || JSON.stringify(rules) !== JSON.stringify(draft.rules)
     || JSON.stringify(crossCuttingRules) !== JSON.stringify(draft.crossCuttingRules ?? [])
-  const trimmed = smePrompt.trim()
+  const trimmed = body.trim()
 
   // BP digest still rides on the policy row (Phase 1). Preview renders
   // the composed prompt: scaffolding + (SME + BP digest + sectionRules).
@@ -671,7 +671,7 @@ function DraftEditor({
   const preview = useMemo(() => {
     const scaffolding = renderDrafterScaffolding(draft.docType)
     const policyBlock = renderPolicyBlock({
-      draft:   smePrompt,
+      draft:   body,
       version: draft.version,
       digest:  policy?.bestPracticeDigest ?? null,
       rules,
@@ -679,11 +679,11 @@ function DraftEditor({
     const userTurn = renderUserTurnExample()
     const composed = [scaffolding, policyBlock, userTurn].filter(Boolean).join('\n\n')
     return { scaffolding, policyBlock, userTurn, composed }
-  }, [smePrompt, rules, draft.docType, draft.version, policy?.bestPracticeDigest])
+  }, [body, rules, draft.docType, draft.version, policy?.bestPracticeDigest])
 
   const save = useMutation({
     mutationFn: () => platformApi.updateAiPromptDraft(draft.id, {
-      smePrompt,
+      body,
       sectionRules:      rules,
       crossCuttingRules,
     }),
@@ -758,14 +758,14 @@ function DraftEditor({
             Draft v{draft.version}
           </span>
           <span className="font-mono text-[10px] text-slate-500">
-            {smePrompt.length.toLocaleString()} chars
+            {body.length.toLocaleString()} chars
           </span>
           {dirty && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">unsaved</span>}
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => { setSmePrompt(draft.smePrompt); setRules(draft.rules); setActionInfo(null); setActionError(null) }}
+            onClick={() => { setSmePrompt(draft.body); setRules(draft.rules); setActionInfo(null); setActionError(null) }}
             disabled={!dirty || save.isPending}
             className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             data-action="reset"
@@ -804,7 +804,7 @@ function DraftEditor({
       {actionInfo  && <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] text-emerald-800">{actionInfo}</p>}
 
       <textarea
-        value={smePrompt}
+        value={body}
         onChange={e => { setSmePrompt(e.currentTarget.value); setActionInfo(null) }}
         rows={20}
         className="w-full resize-y rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-[12px] leading-relaxed"
@@ -1083,12 +1083,12 @@ function NewPromptForm({
   onCancel?: () => void
 }) {
   const [docType,   setDocType]   = useState('')
-  const [smePrompt, setSmePrompt] = useState('')
+  const [body, setSmePrompt] = useState('')
   const [error,     setError]     = useState<string | null>(null)
   const create = useMutation({
     mutationFn: () => platformApi.createAiPromptDraft({
       docType:   docType.trim().replace(/-/g, '_'),
-      smePrompt: smePrompt.trim(),
+      body: body.trim(),
     }),
     onSuccess: (row) => { setError(null); onCreated(row.docType) },
     onError:   (err: unknown) => setError(errMessage(err, 'Create failed')),
@@ -1121,7 +1121,7 @@ function NewPromptForm({
         })}
       </select>
       <textarea
-        value={smePrompt}
+        value={body}
         onChange={e => setSmePrompt(e.currentTarget.value)}
         rows={16}
         placeholder="SME prompt — the role-specific preamble the AI reads on every call."
@@ -1143,7 +1143,7 @@ function NewPromptForm({
         <button
           type="button"
           onClick={() => create.mutate()}
-          disabled={create.isPending || !docType.trim() || !smePrompt.trim() || !aiReady}
+          disabled={create.isPending || !docType.trim() || !body.trim() || !aiReady}
           title={!aiReady ? 'AI is not set up — configure an AI engine first.' : undefined}
           className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           data-action="create-prompt"

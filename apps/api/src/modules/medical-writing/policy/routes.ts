@@ -50,7 +50,7 @@ interface PolicyRow {
   id: string; docType: string; version: number; isCurrent: boolean
   templateId: string | null; checklistTemplateId: string | null
   complianceTrack: string | null; reviewTierFormula: string | null
-  smePrompt: string; bestPracticeDigest: unknown; sectionRules: unknown
+  body: string; sectionRules: unknown
   requirements: unknown
   effectiveDate: Date; retiredAt: Date | null; retiredBy: string | null
   retireReason: string | null; supersededBy: string | null
@@ -68,8 +68,7 @@ function shapePolicy(row: PolicyRow) {
     checklistTemplateId: row.checklistTemplateId,
     complianceTrack:     row.complianceTrack,
     reviewTierFormula:   row.reviewTierFormula,
-    smePrompt:           row.smePrompt,
-    bestPracticeDigest:  row.bestPracticeDigest,
+    body:                row.body,
     sectionRules:        row.sectionRules,
     requirements:        requirementsOf(row),
     effectiveDate:       row.effectiveDate.toISOString(),
@@ -86,7 +85,7 @@ function shapePolicy(row: PolicyRow) {
 
 interface AiPromptRow {
   id: string; docType: string; version: number; status: string
-  smePrompt: string; sectionRules: unknown
+  body: string; sectionRules: unknown
   supersededBy: string | null; effectiveDate: Date | null
   retiredAt: Date | null; retireReason: string | null
   approvedBy: string | null; approvedAt: Date | null
@@ -100,7 +99,7 @@ function shapeAiPrompt(row: AiPromptRow) {
     docType:       row.docType,
     version:       row.version,
     status:        row.status,
-    smePrompt:     row.smePrompt,
+    body:          row.body,
     sectionRules:  row.sectionRules,
     supersededBy:  row.supersededBy,
     effectiveDate: row.effectiveDate?.toISOString() ?? null,
@@ -155,8 +154,7 @@ export const medContentTypePolicyRoutes: FastifyPluginAsync = async (app) => {
 
   const createSchema = z.object({
     docType:             z.string().min(1).max(80),
-    smePrompt:           z.string().min(1).max(100_000),
-    bestPracticeDigest:  z.unknown().optional(),
+    body:                z.string().min(1).max(100_000),
     sectionRules:        sectionRulesSchema.optional(),
     templateId:          z.string().nullable().optional(),
     checklistTemplateId: z.string().nullable().optional(),
@@ -166,8 +164,7 @@ export const medContentTypePolicyRoutes: FastifyPluginAsync = async (app) => {
   })
 
   const patchSchema = z.object({
-    smePrompt:           z.string().min(1).max(100_000).optional(),
-    bestPracticeDigest:  z.unknown().optional(),
+    body:                z.string().min(1).max(100_000).optional(),
     sectionRules:        sectionRulesSchema.optional(),
     templateId:          z.string().nullable().optional(),
     checklistTemplateId: z.string().nullable().optional(),
@@ -280,11 +277,11 @@ export const medContentAiPromptRoutes: FastifyPluginAsync = async (app) => {
 
   const createSchema = z.object({
     docType:      z.string().min(1).max(80),
-    smePrompt:    z.string().min(1).max(100_000),
+    body:         z.string().min(1).max(100_000),
     sectionRules: sectionRulesSchema.optional(),
   })
   const patchSchema = z.object({
-    smePrompt:    z.string().min(1).max(100_000).optional(),
+    body:         z.string().min(1).max(100_000).optional(),
     sectionRules: sectionRulesSchema.optional(),
   })
 
@@ -333,7 +330,7 @@ export const medContentAiPromptRoutes: FastifyPluginAsync = async (app) => {
         action:     'med_content_ai_prompt.draft_created',
         entityType: 'med_content_ai_prompt_record',
         entityId:   row.id,
-        details:    { docType: row.docType, version: row.version, promptChars: row.smePrompt.length },
+        details:    { docType: row.docType, version: row.version, promptChars: row.body.length },
         ipAddress:  request.ip ?? null,
       })
       return reply.code(201).send(shapeAiPrompt(row as AiPromptRow))

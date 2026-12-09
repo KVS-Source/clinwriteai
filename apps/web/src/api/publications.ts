@@ -209,7 +209,7 @@ export const publicationsApi = {
     ),
 
   // --- AI initial draft (Phase M-B.3) -------------------------------------
-  startAiInitialDraft: (publicationId: string, body: { aiInstructions?: string } = {}) =>
+  startAiInitialDraft: (publicationId: string, body: { smePrompt?: string } = {}) =>
     api.post<{ jobId: string; publicationId: string; state: 'enqueued' }>(
       `/publications/${publicationId}/ai-initial-draft`, body,
     ),

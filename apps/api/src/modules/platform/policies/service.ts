@@ -27,7 +27,7 @@ import { DEFAULT_POLICY_REQUIREMENTS } from '../policy-requirements.js'
 export type ModuleKey = 'A' | 'B' | 'C' | 'D' | 'E'
 
 export interface PolicyEditableFields {
-  smePrompt?:           string
+  body?:                string
   sectionRules?:        unknown
   templateId?:          string | null
   checklistTemplateId?: string | null
@@ -38,11 +38,11 @@ export interface PolicyEditableFields {
 export interface PolicyCreateBody extends PolicyEditableFields {
   moduleKey:  ModuleKey
   docType:    string
-  smePrompt:  string                          // required on create
+  body:       string                           // required on create
 }
 
 export interface PolicyBumpBody extends PolicyEditableFields {
-  smePrompt:    string
+  body:         string
   changeReason: string
 }
 
@@ -116,7 +116,7 @@ export class PolicyService {
         docType,
         version:            1,
         isCurrent:          true,
-        smePrompt:          input.smePrompt,
+        body:               input.body,
         sectionRules:       (input.sectionRules       ?? {})                  as unknown as Prisma.InputJsonValue,
         templateId:          input.templateId          ?? null,
         checklistTemplateId: input.checklistTemplateId ?? null,
@@ -142,7 +142,7 @@ export class PolicyService {
     return this.prisma.policy.update({
       where: { id: current.id },
       data: {
-        ...(input.smePrompt           !== undefined && { smePrompt:           input.smePrompt }),
+        ...(input.body                !== undefined && { body:                input.body }),
         ...(input.sectionRules        !== undefined && { sectionRules:        input.sectionRules        as unknown as Prisma.InputJsonValue }),
         ...(input.templateId          !== undefined && { templateId:          input.templateId }),
         ...(input.checklistTemplateId !== undefined && { checklistTemplateId: input.checklistTemplateId }),
@@ -174,7 +174,7 @@ export class PolicyService {
           docType:             normalised,
           version:             current.version + 1,
           isCurrent:           true,
-          smePrompt:           input.smePrompt,
+          body:                input.body,
           sectionRules:        (input.sectionRules       ?? current.sectionRules)        as unknown as Prisma.InputJsonValue,
           templateId:          input.templateId          ?? current.templateId,
           checklistTemplateId: input.checklistTemplateId ?? current.checklistTemplateId,

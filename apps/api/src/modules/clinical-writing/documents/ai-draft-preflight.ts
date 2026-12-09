@@ -62,7 +62,7 @@ export async function computeDraftPreflight(
 ): Promise<PreflightResult> {
   const doc = await prisma.document.findUnique({
     where:  { id: documentId },
-    select: { id: true, type: true, projectId: true, aiInstructions: true, deletedAt: true },
+    select: { id: true, type: true, projectId: true, smePrompt: true, deletedAt: true },
   })
   if (!doc || doc.deletedAt) {
     return { ok: false, issues: [] }
@@ -179,8 +179,8 @@ export async function computeDraftPreflight(
 
   // 6. Purpose (= Create wizard's "Instructions for the AI drafter"
   //    field) — only when the policy requires it. Stored on
-  //    document.aiInstructions.
-  if (requirements.requirePurpose && !doc.aiInstructions?.trim()) {
+  //    document.smePrompt.
+  if (requirements.requirePurpose && !doc.smePrompt?.trim()) {
     issues.push({
       code:     'no_purpose',
       severity: 'block',

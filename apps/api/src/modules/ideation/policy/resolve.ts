@@ -75,7 +75,7 @@ export async function resolveForIdeationArtefact(
     id:                 promptRow?.id        ?? policyRow?.id        ?? bpRow!.id,
     docType:            promptRow?.docType   ?? policyRow?.docType   ?? bpRow!.docType,
     version:            promptRow?.version   ?? policyRow?.version   ?? bpRow!.version,
-    smePrompt:          promptRow?.smePrompt ?? policyRow?.smePrompt ?? '',
+    smePrompt:          promptRow?.body ?? policyRow?.body ?? '',
     bestPracticeDigest: ((bpRow?.digest) as unknown as IdeaBestPracticeDigest) ?? { principles: [] },
     sectionRules:       ((promptRow?.sectionRules ?? policyRow?.sectionRules) as unknown as IdeaPolicySectionRules) ?? {},
     channelHint:    policyRow?.channelHint ?? null,

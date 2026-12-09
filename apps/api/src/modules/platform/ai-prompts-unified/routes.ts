@@ -39,13 +39,13 @@ const crossCuttingRulesSchema = z.array(sectionRuleSchema).max(30)
 const createSchema = z.object({
   moduleKey:         z.string().regex(MODULE_KEY_RE),
   docType:           z.string().min(1).max(80),
-  smePrompt:         z.string().min(1).max(100_000),
+  body:              z.string().min(1).max(100_000),
   sectionRules:      sectionRulesSchema.optional(),
   crossCuttingRules: crossCuttingRulesSchema.optional(),
 })
 
 const patchSchema = z.object({
-  smePrompt:         z.string().min(1).max(100_000).optional(),
+  body:              z.string().min(1).max(100_000).optional(),
   sectionRules:      sectionRulesSchema.optional(),
   crossCuttingRules: crossCuttingRulesSchema.optional(),
 })
@@ -54,7 +54,7 @@ const retireSchema = z.object({ reason: z.string().min(1).max(500) })
 
 function shapeAiPrompt(row: {
   id: string; moduleKey: string; docType: string; version: number; status: string
-  smePrompt: string; sectionRules: unknown; crossCuttingRules: unknown
+  body: string; sectionRules: unknown; crossCuttingRules: unknown
   supersededBy: string | null; effectiveDate: Date | null
   retiredAt: Date | null; retireReason: string | null
   approvedBy: string | null; approvedAt: Date | null
@@ -67,7 +67,7 @@ function shapeAiPrompt(row: {
     docType:           row.docType,
     version:           row.version,
     status:            row.status,
-    smePrompt:         row.smePrompt,
+    body:              row.body,
     sectionRules:      row.sectionRules,
     crossCuttingRules: row.crossCuttingRules,
     supersededBy:      row.supersededBy,
@@ -141,7 +141,7 @@ export const unifiedAiPromptsRoutes: FastifyPluginAsync = async (app) => {
         action:     'ai_prompt.draft_created',
         entityType: 'ai_prompt',
         entityId:   row.id,
-        details:    { moduleKey: row.moduleKey, docType: row.docType, version: row.version, promptChars: row.smePrompt.length },
+        details:    { moduleKey: row.moduleKey, docType: row.docType, version: row.version, promptChars: row.body.length },
         ipAddress:  request.ip ?? null,
       })
       return reply.code(201).send(shapeAiPrompt(row as Parameters<typeof shapeAiPrompt>[0]))
@@ -226,7 +226,7 @@ export const unifiedAiPromptsRoutes: FastifyPluginAsync = async (app) => {
 
   // POST /platform/ai-prompts/:id/extract-section-rules — same AI inference
   // step the per-module routes exposed, keyed off the AiPrompt row's
-  // smePrompt. Returns the parsed JSON for admin review; admin saves via
+  // body. Returns the parsed JSON for admin review; admin saves via
   // PATCH to persist. 422 when the row isn't a draft (approved rows are
   // immutable snapshots) or carries no SME text.
   app.post('/:id/extract-section-rules', { preHandler: writeGate }, async (request, reply) => {
@@ -237,7 +237,7 @@ export const unifiedAiPromptsRoutes: FastifyPluginAsync = async (app) => {
     if (row.status !== 'draft') {
       return reply.code(422).send({ error: 'not_a_draft', message: 'Only drafts can be re-extracted. Start a new draft first.' })
     }
-    if (!row.smePrompt.trim()) {
+    if (!row.body.trim()) {
       return reply.code(422).send({ error: 'empty_sme_prompt', message: 'Nothing to extract from — this prompt row has no SME text.' })
     }
     const engine = await resolveAiEngineSettings(app.prisma)
@@ -249,7 +249,7 @@ export const unifiedAiPromptsRoutes: FastifyPluginAsync = async (app) => {
         ? await extractSectionRulesWithClaude({
             prisma:    app.prisma,
             docType:   row.docType,
-            smePrompt: row.smePrompt,
+            smePrompt: row.body,
             model:     engine.default,
             apiKey,
           })

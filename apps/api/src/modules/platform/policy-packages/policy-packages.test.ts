@@ -131,7 +131,7 @@ function fakePrisma(policies: PolicyRow[], template: { id: string; label: string
 }
 
 const PROTOCOL_V1: PolicyRow = {
-  id: 'pol-1', docType: 'protocol', version: 1, isCurrent: true, retiredAt: null, smePrompt: 'SME prompt', bestPracticeDigest: { principles: [] },
+  id: 'pol-1', docType: 'protocol', version: 1, isCurrent: true, retiredAt: null, body: 'SME prompt', bestPracticeDigest: { principles: [] },
   sectionRules: { s1: [] }, templateId: null, checklistTemplateId: 'cl-1', ichFramework: null, ichFrameworkNames: ['ICH M11'],
   requirements: { requireSources: true, requireTemplate: true, requirePurpose: false }, buildPlan: null, buildPlanSource: null,
 }
@@ -156,7 +156,7 @@ describe('previewing and importing', () => {
     expect(r.ok && r.value.applied).toEqual([{ docType: 'protocol', version: 2, policyId: 'pol-2' }])
     expect(policies[0]).toMatchObject({ isCurrent: false, supersededBy: 'pol-2' })
     expect(policies[1]).toMatchObject({
-      version: 2, isCurrent: true, smePrompt: 'SME prompt', checklistTemplateId: 'cl-1', ichFrameworkNames: ['ICH M11'],
+      version: 2, isCurrent: true, body: 'SME prompt', checklistTemplateId: 'cl-1', ichFrameworkNames: ['ICH M11'],
       requirements: { requirePurpose: false }, buildPlan: { label: PLAN.label },
       buildPlanSource: { packageId: 'protocol-build-plan', packageVersion: VERSION, importedBy: 'admin-1', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
     })

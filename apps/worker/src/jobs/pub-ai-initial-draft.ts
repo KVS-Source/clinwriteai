@@ -442,11 +442,13 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
   //     publications leave sourceDocumentId null.
   const sourcePdfs: SourcePdfPayload[] = []
 
-  // Distilled sources (the primary path for new publications).
+  // Distilled sources (the primary path for new publications). Commit 5
+  // 2026-12-10: also reads the distillation's kind so renderDistilledAsText
+  // picks the right banner (EVIDENCE DIGEST vs STYLE REFERENCE ONLY).
   if (pub.sourceDistillationIds.length > 0) {
     const dists = await prisma.sourceDistillation.findMany({
       where:  { id: { in: pub.sourceDistillationIds }, status: 'approved' },
-      select: { id: true, originalFileName: true, distilledJson: true },
+      select: { id: true, kind: true, originalFileName: true, distilledJson: true },
     })
     for (const d of dists) {
       const record = d.distilledJson as unknown as DistilledRecord | null
@@ -454,7 +456,8 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         log.warn({ publicationId, distillationId: d.id }, 'pub_ai_initial_draft: approved distillation has no distilledJson — skipped')
         continue
       }
-      const text = renderDistilledAsText(record, { fileName: d.originalFileName })
+      const kind = (d.kind === 'evidence' || d.kind === 'example') ? d.kind : 'example'
+      const text = renderDistilledAsText(record, { fileName: d.originalFileName, kind })
       sourcePdfs.push({ title: d.originalFileName, bytes: Buffer.alloc(0), text })
     }
     log.info({ publicationId, distillationCount: dists.length, requested: pub.sourceDistillationIds.length }, 'pub_ai_initial_draft: loaded distilled sources')

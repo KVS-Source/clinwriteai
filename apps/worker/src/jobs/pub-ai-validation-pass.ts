@@ -145,15 +145,16 @@ async function loadSourcesForPublication(
   if (pub.sourceDistillationIds.length > 0) {
     const dists = await prisma.sourceDistillation.findMany({
       where:  { id: { in: pub.sourceDistillationIds }, status: 'approved' },
-      select: { id: true, originalFileName: true, distilledJson: true },
+      select: { id: true, kind: true, originalFileName: true, distilledJson: true },
     })
     for (const d of dists) {
       const record = d.distilledJson as unknown as DistilledRecord | null
       if (!record) continue
+      const kind = (d.kind === 'evidence' || d.kind === 'example') ? d.kind : 'example'
       out.push({
         title: d.originalFileName,
         bytes: Buffer.alloc(0),
-        text:  renderDistilledAsText(record, { fileName: d.originalFileName }),
+        text:  renderDistilledAsText(record, { fileName: d.originalFileName, kind }),
       })
     }
   }

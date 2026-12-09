@@ -97,6 +97,7 @@ const SECTION_GROUNDING_RULES_WEB = [
   '- When the attached sources genuinely do not contain information the section needs, insert a bracketed placeholder — [TBD: what is needed] — rather than fabricating. Never invent numbers, patient counts, dates, trial identifiers, or citations.',
   '- You are rewriting a single section only. Do not rewrite other sections or expand this one beyond its scope. Any "Additional context" below is reference material, not an edit target.',
   '- Preserve existing reference markers (superscripts, [1], §9.4 Table 3, etc.) unless the instruction says otherwise. A new claim that cites an attached source needs a visible reference.',
+  '- This document\'s version history, current version and version date record only THIS document\'s own versions. A new document starts at v0.1, dated the day it is drafted. Never copy an Original / Amendment N list, or amendment numbers, dates or summaries, from a source as this document\'s versions, and do not add [TBD] rows for them. If a source describes a prior protocol\'s amendments, leave them out of the version history, the title page version line and any amendment table.',
 ].join('\n')
 
 function renderDrafterScaffolding(docType: string): string {

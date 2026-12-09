@@ -86,6 +86,7 @@ describe('renderPolicyPromptBlock — API ↔ worker parity', () => {
     expect(API_GROUNDING).toMatch(/\[TBD: what is needed\]/)
     expect(API_GROUNDING).toMatch(/single section only/)
     expect(API_GROUNDING).toMatch(/reference markers/)
+    expect(API_GROUNDING).toMatch(/version history[^\n]*only THIS document/)
   })
 
   it('surfaces explicit section_rules only (no BP-scoped section principles)', () => {

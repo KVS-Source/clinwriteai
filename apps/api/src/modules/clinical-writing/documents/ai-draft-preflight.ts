@@ -40,6 +40,16 @@ export type PreflightIssueCode =
   | 'all_sources_dropped'
   | 'no_evidence_sources'
   | 'no_purpose'
+  // Distillation gate (user-agreed 2026-12-10, Commit 3a). Every attached
+  // source must have an approved SourceDistillation + a populated parsedContent
+  // before the drafter runs. A blocker here opens the Distillations UI so the
+  // user can see the status + hit the Retry button.
+  | 'source_parse_pending'
+  | 'source_parse_failed'
+  | 'source_distillation_pending'
+  | 'source_distillation_awaiting_review'
+  | 'source_distillation_failed'
+  | 'source_distillation_rejected'
 
 export interface PreflightIssue {
   code:     PreflightIssueCode
@@ -189,5 +199,102 @@ export async function computeDraftPreflight(
     })
   }
 
+  // 7. Distillation gate (Commit 3a, 2026-12-10). Per user's design: the
+  //    drafter MUST consume approved SourceDistillation + parsedContent,
+  //    never the raw PDF. Any attached source that hasn't completed both
+  //    pipelines blocks the draft. The Distillations tab in Master Library
+  //    is the resolution surface; we link straight to it.
+  if (requirements.requireSources) {
+    await addDistillationBlockers(prisma, documentId, doc.projectId ?? '', issues)
+  }
+
   return { ok: issues.length === 0, issues }
+}
+
+async function addDistillationBlockers(
+  prisma:     PrismaClient,
+  documentId: string,
+  projectId:  string,
+  issues:     PreflightIssue[],
+): Promise<void> {
+  const links = await prisma.documentSource.findMany({
+    where:  { documentId },
+    select: { uploadId: true },
+  })
+  if (links.length === 0) return
+  const uploads = await prisma.documentUpload.findMany({
+    where:  { id: { in: links.map(l => l.uploadId) } },
+    select: {
+      id: true, fileName: true, sourceKind: true, contentType: true, contentHash: true,
+      parsedContent: true, status: true,
+    },
+  })
+  const distillationsFix = `/master-library/documents#distillations`
+  for (const u of uploads) {
+    if (u.status !== 'confirmed') continue
+    if ((u.contentType ?? '').toLowerCase() !== 'application/pdf') continue   // non-PDFs don't distill
+
+    // Parse status (Commit 1 — parsedContent JSONB cache).
+    const parsed = u.parsedContent as unknown as { parseError?: string | null; pages?: unknown[] } | null
+    if (parsed === null) {
+      issues.push({
+        code:     'source_parse_pending',
+        severity: 'block',
+        message:  `Source "${u.fileName}" is still being parsed. Try again in a few seconds.`,
+        fixPath:  distillationsFix,
+      })
+      continue
+    }
+    if (parsed && parsed.parseError) {
+      issues.push({
+        code:     'source_parse_failed',
+        severity: 'block',
+        message:  `Source "${u.fileName}" could not be parsed (${parsed.parseError}). Re-parse from the Distillations tab.`,
+        fixPath:  distillationsFix,
+      })
+      continue
+    }
+
+    // Distillation status (Commit 2a/2b/2c — SourceDistillation). Only
+    // required when the source has a kind (evidence/example).
+    if (u.sourceKind !== 'evidence' && u.sourceKind !== 'example') continue
+    if (!u.contentHash) continue
+
+    const dist = await prisma.sourceDistillation.findFirst({
+      where:   { sourceContentHash: u.contentHash, kind: u.sourceKind },
+      orderBy: { updatedAt: 'desc' },
+    })
+    if (!dist || dist.status === 'distilling') {
+      issues.push({
+        code:     'source_distillation_pending',
+        severity: 'block',
+        message:  `Source "${u.fileName}" is still being distilled. Try again in ~30 seconds.`,
+        fixPath:  distillationsFix,
+      })
+    } else if (dist.status === 'awaiting_review') {
+      issues.push({
+        code:     'source_distillation_awaiting_review',
+        severity: 'block',
+        message:  `Source "${u.fileName}" distillation needs review. Approve or re-parse from the Distillations tab.`,
+        fixPath:  distillationsFix,
+      })
+    } else if (dist.status === 'failed') {
+      issues.push({
+        code:     'source_distillation_failed',
+        severity: 'block',
+        message:  `Source "${u.fileName}" distillation failed (${dist.failureReason ?? 'unknown'}). Re-parse from the Distillations tab.`,
+        fixPath:  distillationsFix,
+      })
+    } else if (dist.status === 'rejected') {
+      issues.push({
+        code:     'source_distillation_rejected',
+        severity: 'block',
+        message:  `Source "${u.fileName}" distillation was rejected. Re-parse from the Distillations tab or detach the source.`,
+        fixPath:  distillationsFix,
+      })
+    }
+    // status='approved' or 'superseded' → no blocker (approved rows are usable;
+    // superseded means a newer row replaced it, which the drafter picks up).
+  }
+  void projectId  // kept for future fixPath variants that need the project route
 }

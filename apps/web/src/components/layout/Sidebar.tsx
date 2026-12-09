@@ -264,7 +264,7 @@ function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null 
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => { setOpen(false); setActiveProject(p); navigate(`/projects/${p.id}`) }}
+                    onClick={() => { setOpen(false); setActiveProject(p); navigate(`/projects/${p.id}/clinical-writing`) }}
                     data-project-id={p.id}
                     data-current={isCurrent || undefined}
                     className={`block w-full border-b border-slate-800 px-2.5 py-2 text-left text-[12px] last:border-b-0 ${

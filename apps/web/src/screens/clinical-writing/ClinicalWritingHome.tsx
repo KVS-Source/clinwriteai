@@ -78,14 +78,6 @@ function computeStageProgress(
   return out
 }
 
-const STAGE_STEPPER_WIDTHS: Record<DocumentLifecycleStage, string> = {
-  'authoring':         '88px',
-  'review':            '88px',
-  'approval':          '88px',
-  'pending-signature': '100px',
-  'final-document':    '100px',
-}
-
 // Checklist status box is hidden for now; the right-hand column only renders when this is true.
 const SHOW_CHECKLIST_STATUS = false
 
@@ -309,17 +301,17 @@ export function ClinicalWritingHome() {
 
         <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
           {/* Left: title + meta + buttons */}
-          <div className="flex flex-none flex-col gap-2">
+          <div className="flex min-w-[320px] flex-1 basis-0 flex-col gap-2">
             <div className="flex items-center gap-2.5">
               <span className="h-2 w-2 flex-none rounded-full" style={{ backgroundColor: '#2563EB' }} />
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t('page.clinical_writing_home.title')}</h1>
             </div>
-            <p className="text-sm text-slate-500">
+            {/* Short like Scientific Writing's: the indication is left out (shown on hover) so the line fits beside the stepper. */}
+            <p className="text-sm text-slate-500" title={project?.indication ?? undefined}>
               {[
                 project?.shortTitle ?? '—',
                 project?.therapeuticArea ?? '—',
                 project ? phaseLabel(project.phase) : '—',
-                project?.indication,
                 t('page.clinical_writing_home.documents_count', { count: documents.length }),
                 t('page.clinical_writing_home.open_comments_count', { count: openCommentCount, display: openCommentLabel }),
               ].filter(Boolean).join(' · ')}
@@ -346,7 +338,6 @@ export function ClinicalWritingHome() {
             <div className="flex items-start">
               {STAGES_ORDERED.map((stage, i) => {
                 const state = stageProgress[stage]
-                const width = STAGE_STEPPER_WIDTHS[stage]
                 const count = stageCounts.get(stage) ?? 0
                 const isLast = i === STAGES_ORDERED.length - 1
                 const nextComplete = !isLast && stageProgress[STAGES_ORDERED[i+1]] === 'complete'
@@ -355,8 +346,7 @@ export function ClinicalWritingHome() {
                     <button
                       type="button"
                       onClick={() => showStage(stage)}
-                      className="flex flex-none flex-col items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50"
-                      style={{ width }}
+                      className="flex flex-none flex-1 flex-col items-center gap-2 rounded-md px-1 py-1 hover:bg-slate-50"
                       aria-label={t('page.clinical_writing_home.stage_count_aria', { stage: lifecycleStageLabel(stage), count })}
                       data-stage-step={stage}
                       data-stage-state={state}

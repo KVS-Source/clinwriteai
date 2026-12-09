@@ -247,7 +247,7 @@ export function ScientificWritingHome() {
       <div className="flex flex-col gap-4 border-b border-slate-200 bg-white px-8 pt-5 pb-[22px]">
         <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
           {/* Left: title + meta + buttons */}
-          <div className="flex flex-none flex-col gap-2">
+          <div className="flex min-w-[320px] flex-1 basis-0 flex-col gap-2">
             <div className="flex items-center gap-2.5">
               <span className="h-2 w-2 flex-none rounded-full" style={{ backgroundColor: SW_PRIMARY }} />
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">Scientific Writing</h1>

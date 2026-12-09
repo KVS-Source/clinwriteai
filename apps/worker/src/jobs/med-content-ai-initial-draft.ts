@@ -321,6 +321,11 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
     const reader = createBlobReaderFromEnv()
     for (const u of uploads) {
       if ((u.contentType ?? '').toLowerCase() !== 'application/pdf') continue
+      // Self-healing re-enqueue (bug G5).
+      if (u.extractedText === null) {
+        Promise.resolve(enqueue('clinical.extract_upload_text', { uploadId: u.id }, { jobId: `extract-upload-text-${u.id}` }))
+          .catch(err => log.warn({ err, uploadId: u.id }, 'med_ai_initial_draft: healing re-enqueue of extract_upload_text failed (non-fatal)'))
+      }
       // Cache hit: skip blob read + pdf-parse.
       if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
         sourcePdfs.push({ title: u.fileName, bytes: Buffer.alloc(0), text: u.extractedText })

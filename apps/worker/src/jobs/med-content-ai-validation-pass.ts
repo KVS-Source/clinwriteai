@@ -67,6 +67,8 @@ function overallConfidence(scores: ReadonlyArray<number>): number {
 const CONFIDENCE_TARGET = 85
 const MIN_ITERATIONS    = 3
 const MAX_ITERATIONS    = 5
+// Per-section redraft cap (bug G9). See CW ai-validation-pass.ts for the full rationale.
+const MAX_REDRAFTS_PER_SECTION = 3
 
 function shouldStopLoop(a: { iteration: number; confidenceOverall: number; failingCount: number }): boolean {
   if (a.iteration >= MAX_ITERATIONS) return true
@@ -397,12 +399,30 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
     }
   }
 
+  // Per-section redraft counts (bug G9). Count via aiCallRecord where documentId = contentItemId.
+  const traceCounts = new Map<string, number>()
+  try {
+    const traceGroups = await prisma.aiCallRecord.groupBy({
+      by:     ['sectionId'],
+      where:  { documentId: contentItemId, intent: 'draft_section', sectionId: { not: null } },
+      _count: { _all: true },
+    })
+    for (const g of traceGroups) if (g.sectionId) traceCounts.set(g.sectionId, g._count._all)
+  } catch (err) {
+    log.warn({ err, contentItemId }, 'med_ai_validation_pass: redraft-cap trace count failed (non-fatal)')
+  }
+
   // --- Persist scores + roll up ------------------------------------------
   const perSectionScores: number[] = []
   const failingIds: string[] = []
+  const cappedIds: string[] = []
   await prisma.$transaction(async (tx) => {
     for (const row of rows) {
       const flags = flagsBySection.get(row.sectionId) ?? []
+      if (flags.length > 0 && (traceCounts.get(row.sectionId) ?? 0) >= MAX_REDRAFTS_PER_SECTION) {
+        flags.push('ai:regen_cap_reached')
+        cappedIds.push(row.sectionId)
+      }
       const confidence = scoreSection(flags)
       perSectionScores.push(confidence)
       if (flags.length > 0) failingIds.push(row.sectionId)
@@ -466,12 +486,33 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
     }
   }
 
+  // Redraft cap (bug G9) — exclude capped sections from the enqueue.
+  const toRedraft = failingIds.filter(id => !cappedIds.includes(id))
+  if (cappedIds.length > 0) {
+    log.info({ contentItemId, iteration, cappedCount: cappedIds.length, cappedIds }, 'med_ai_validation_pass: redraft-cap excluded sections')
+  }
+  if (toRedraft.length === 0) {
+    log.info({ contentItemId, iteration }, 'med_ai_validation_pass: all failing sections at cap — skipping redraft')
+    await prisma.medContentItem.update({
+      where: { id: contentItemId }, data: { aiDraftState: 'complete' },
+    }).catch(() => undefined)
+    return {
+      contentItemId, iteration,
+      passing:           rows.length - failingIds.length,
+      failing:           failingIds.length,
+      failingIds,
+      cappedIds,
+      confidenceOverall,
+      status:            'complete_with_residuals',
+    }
+  }
+
   try {
     await enqueue('med_content.ai_initial_draft', {
       contentItemId,
       projectId:        job.data.projectId,
       actorId:          job.data.actorId,
-      targetSectionIds: failingIds,
+      targetSectionIds: toRedraft,
     }, { delayMs: 1_000, jobId: `med-ai-redraft-${contentItemId}-${iteration}` })
 
     await enqueue('med_content.ai_validation_pass', {

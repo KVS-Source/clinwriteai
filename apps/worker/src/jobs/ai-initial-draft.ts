@@ -39,6 +39,7 @@ import { pageBlocks, rankPages, scannedPages } from './source-pages.js'
 import { enforceSeedSignatoryHeadings } from './seed-table-headings.js'
 import { markerInstructions } from './finishing.js'
 import { buildListOfTables, buildTableOfContents, finishSafely } from './finishing-run.js'
+import { hashSections } from './section-hash.js'
 import { isListOfTablesTitle, isTableOfContentsTitle } from './finishing.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { onlyPages } from './source-blocks.js'
@@ -786,7 +787,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // blob+pdf path below, but the next draft will see the cache.
       // Fire-and-forget; the queue dedupes on jobId.
       if (src.extractedText === null) {
-        enqueue('clinical.extract_upload_text', { uploadId: src.id }, { jobId: `extract-upload-text-${src.id}` })
+        Promise.resolve(enqueue('clinical.extract_upload_text', { uploadId: src.id }, { jobId: `extract-upload-text-${src.id}` }))
           .catch(err => log.warn({ err, uploadId: src.id }, 'ai_initial_draft: healing re-enqueue of extract_upload_text failed (non-fatal)'))
       }
       // Cache hit: extract-upload-text worker already parsed this file.
@@ -1443,6 +1444,24 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         errored:       report.errored.length,
       },
     })
+
+  // Recompute DocumentVersion.contentHash from the sections' current state
+  // (Part 11 — §11.70 signatures bind to this hash). The API service does
+  // this on every human save; without the mirror here, signing immediately
+  // after an AI draft would bind to the pre-draft hash. Non-fatal — the next
+  // human save would fix it, but the window is too long for a signature path.
+  if (report.drafted > 0) {
+    try {
+      const allRows = await prisma.sectionContent.findMany({
+        where:  { documentVersionId: versionId },
+        select: { sectionId: true, contentHtml: true },
+      })
+      const nextHash = hashSections(allRows.map(r => ({ sectionId: r.sectionId, contentHtml: r.contentHtml ?? '' })))
+      await prisma.documentVersion.update({ where: { id: versionId }, data: { contentHash: nextHash } })
+    } catch (err) {
+      log.warn({ err, documentId, versionId }, 'ai_initial_draft: contentHash recompute failed (non-fatal, next human save will heal)')
+    }
+  }
 
   // The provider refused the account: no validation pass (its AI call would be refused too). The draft is marked
   // failed, and the status says why and what to do; Resume drafting carries on once that is fixed.

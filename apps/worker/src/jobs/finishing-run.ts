@@ -11,6 +11,7 @@ import {
   type FinishReport, type ReferenceStyle,
 } from './finishing.js'
 import { isExample, readSourceText, SOURCE_ORDER, sourceKind } from './source-files.js'
+import { hashSections } from './section-hash.js'
 
 type Ctx = Parameters<JobHandler>[1]
 type Steps = { emit: (kind: 'prompt_assembled' | 'warning', message: string, opts?: { details?: Record<string, unknown> }) => Promise<void> }
@@ -113,6 +114,20 @@ export async function runFinishing(
         log.warn({ err: err instanceof Error ? err.message : String(err), documentId: args.documentId, sectionId }, 'finishing: editHistory.create failed (non-fatal, finishing already persisted)')
       }
     }
+    // Part 11 §11.70 — bind the version hash to the post-finishing content so a
+    // signature right after validation-complete sees a consistent hash. Mirrors
+    // the drafter's own recompute; same `hashSections` keeps parity with the
+    // service / restore paths.
+    try {
+      const allRows = await prisma.sectionContent.findMany({
+        where:  { documentVersionId: args.versionId },
+        select: { sectionId: true, contentHtml: true },
+      })
+      const nextHash = hashSections(allRows.map(r => ({ sectionId: r.sectionId, contentHtml: r.contentHtml ?? '' })))
+      await prisma.documentVersion.update({ where: { id: args.versionId }, data: { contentHash: nextHash } })
+    } catch (err) {
+      log.warn({ err: err instanceof Error ? err.message : String(err), documentId: args.documentId, versionId: args.versionId }, 'finishing: contentHash recompute failed (non-fatal)')
+    }
   }
 
   const r = result.report
@@ -187,25 +202,30 @@ export async function buildTableOfContents(
     const html = tableOfContentsHtml(present, target.id)
     const entries = present.length - 1
     if (norm(row.contentHtml ?? '') !== html || !row.aiSpanCount) {
-      await prisma.$transaction(async (tx) => {
-        await tx.sectionContent.update({
-          where: { id: row.id },
-          data: {
-            contentHtml: html,
-            wordCount: html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
-            ichStatus: 'complete',
-            aiSpanCount: Math.max(1, row.aiSpanCount ?? 0),   // written by code: done in the draft's progress
-            lastEditedBy: args.actorId,
-            lastEditedAt: new Date(),
-          },
-        })
-        await tx.editHistory.create({
+      // Business write only. editHistory is written outside the transaction so a
+      // Prisma validation hiccup on the audit insert can't lose the TOC build
+      // (same pattern as runFinishing after bug G2/G3/G4).
+      await prisma.sectionContent.update({
+        where: { id: row.id },
+        data: {
+          contentHtml: html,
+          wordCount: html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
+          ichStatus: 'complete',
+          aiSpanCount: Math.max(1, row.aiSpanCount ?? 0),   // written by code: done in the draft's progress
+          lastEditedBy: args.actorId,
+          lastEditedAt: new Date(),
+        },
+      })
+      try {
+        await prisma.editHistory.create({
           data: {
             entityType: 'clinical_section', entityId: args.documentId, subUnitId: target.id, actorId: args.actorId, origin: 'ai',
             beforeHtml: row.contentHtml ?? null, afterHtml: html, documentId: args.documentId, sectionId: target.id, documentVersionId: args.versionId,
           },
         })
-      })
+      } catch (histErr) {
+        log.warn({ err: histErr instanceof Error ? histErr.message : String(histErr), documentId: args.documentId, sectionId: target.id }, 'TOC build: editHistory.create failed (non-fatal, TOC already persisted)')
+      }
     }
     await args.steps.emit('prompt_assembled',
       `Table of contents built by code: §${target.number} lists ${entries} section${entries === 1 ? '' : 's'} from the headings.`,
@@ -281,24 +301,28 @@ export async function buildListOfTables(
     const built = listOfTablesHtml(sections, target.id)
     const row = rowBySection.get(target.id)!
     if (norm(row.contentHtml ?? '') !== built.html) {
-      await prisma.$transaction(async (tx) => {
-        await tx.sectionContent.update({
-          where: { id: row.id },
-          data: {
-            contentHtml: built.html,
-            wordCount: built.html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
-            ichStatus: 'complete',
-            lastEditedBy: args.actorId,
-            lastEditedAt: new Date(),
-          },
-        })
-        await tx.editHistory.create({
+      // Business write only; editHistory outside the transaction so a Prisma
+      // validation hiccup can't lose the LoT build (bug G2/G3/G4 pattern).
+      await prisma.sectionContent.update({
+        where: { id: row.id },
+        data: {
+          contentHtml: built.html,
+          wordCount: built.html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
+          ichStatus: 'complete',
+          lastEditedBy: args.actorId,
+          lastEditedAt: new Date(),
+        },
+      })
+      try {
+        await prisma.editHistory.create({
           data: {
             entityType: 'clinical_section', entityId: args.documentId, subUnitId: target.id, actorId: args.actorId, origin: 'ai',
             beforeHtml: row.contentHtml ?? null, afterHtml: built.html, documentId: args.documentId, sectionId: target.id, documentVersionId: args.versionId,
           },
         })
-      })
+      } catch (histErr) {
+        log.warn({ err: histErr instanceof Error ? histErr.message : String(histErr), documentId: args.documentId, sectionId: target.id }, 'LoT build: editHistory.create failed (non-fatal, LoT already persisted)')
+      }
     }
     const counts = { tables: built.tables, figures: built.figures, appendices: built.appendices }
     const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`

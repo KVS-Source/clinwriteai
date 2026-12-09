@@ -272,18 +272,23 @@ export const documentsUploadRoutes: FastifyPluginAsync = async (app) => {
       ipAddress: request.ip ?? null,
     })
 
-    // Source-distillation enqueue (migration 114, X-9). Behind FEATURE_SOURCE_DISTILLATION
-    // — off by default across deployments so this is a no-op until a tenant flips it on.
+    // Source-distillation enqueue (migration 114, X-9; extended Commit 2c
+    // 2026-12-10 to cover evidence sources too). Behind FEATURE_SOURCE_DISTILLATION.
     //   - classify_source always runs so the Author UI has the AI cross-check of the PM's tag.
-    //   - distill_example only runs when the PM has explicitly flagged the file as 'example';
-    //     the distiller skips non-examples anyway, but gating here avoids the dead enqueue.
+    //   - distill_source runs for BOTH 'evidence' and 'example'-tagged uploads; the
+    //     handler branches on kind to pick the right prompt + Layer A behaviour +
+    //     Layer B thresholds.
     // PDF-only — the classifier/distiller handlers skip non-PDFs, but gating on contentType
     // here keeps the queue traffic honest.
     if (sourceDistillationEnabled() && (saved.contentType ?? '').toLowerCase() === 'application/pdf') {
       try {
         await app.queue.enqueue('clinical.classify_source', { uploadId: saved.id }, { jobId: `classify-source-${saved.id}` })
-        if (parsed.data.sourceKind === 'example') {
-          await app.queue.enqueue('clinical.distill_source', { uploadId: saved.id, kind: 'example' }, { jobId: `distill-source-${saved.id}` })
+        if (parsed.data.sourceKind === 'example' || parsed.data.sourceKind === 'evidence') {
+          await app.queue.enqueue(
+            'clinical.distill_source',
+            { uploadId: saved.id, kind: parsed.data.sourceKind },
+            { jobId: `distill-source-${saved.id}` },
+          )
         }
       } catch (err) {
         // Non-fatal — the save succeeded; only the follow-up enqueue failed. The backfill

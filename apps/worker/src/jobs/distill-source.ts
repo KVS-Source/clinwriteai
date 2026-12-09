@@ -79,8 +79,15 @@ interface Report {
   layerBSummary?:         { supported: number; unsupported: number; supportRatio: number }
 }
 
-const LAYER_B_AUTO_APPROVE_SUPPORT_RATIO = 0.9
-const LAYER_B_AUTO_APPROVE_MAX_UNSUPPORTED = 2
+// Per-kind Layer B auto-approve thresholds (Commit 2c, 2026-12-10).
+// Evidence is stricter: a bad fact flows straight into the drafted
+// protocol, so we only auto-approve on a near-perfect verifier pass.
+// Example is looser: a borderline style distillation is low-risk because
+// the drafter consumes it for structure/style only.
+const LAYER_B_AUTO_APPROVE: Record<'evidence' | 'example', { supportRatio: number; maxUnsupported: number }> = {
+  evidence: { supportRatio: 0.95, maxUnsupported: 0 },
+  example:  { supportRatio: 0.90, maxUnsupported: 2 },
+}
 
 export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = async (job, ctx) => {
   const { uploadId } = job.data
@@ -100,10 +107,6 @@ export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = asy
   if (kind !== upload.sourceKind) {
     log.info({ uploadId, kind, sourceKind: upload.sourceKind }, 'distill-source: kind mismatch with upload.sourceKind — skip')
     return { status: 'skipped', reason: 'kind_mismatch', kind }
-  }
-  if (kind !== 'example') {
-    log.info({ uploadId, kind }, 'distill-source: evidence distillation lands in Commit 2c — skip')
-    return { status: 'skipped', reason: 'evidence_kind_pending_2c', kind }
   }
   if ((upload.contentType ?? '').toLowerCase() !== 'application/pdf') {
     log.info({ uploadId, contentType: upload.contentType }, 'distill-source: not a PDF — skip')
@@ -181,6 +184,7 @@ export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = asy
       fileName: upload.fileName,
       tocEntries: [],                                                           // Phase 2: deterministic TOC extraction
       sampleText: '',                                                           // Claude reads the PDF directly
+      kind,
     }), 12_000, {
       tracker, intent: 'distill_source',
       entity: { type: 'example_distillation', id: distillationId },
@@ -199,7 +203,9 @@ export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = asy
   }
 
   // --- Layer A ---
-  const layerA = runLayerA(parsed.ok, [])
+  // kind='evidence' skips the numeric strip (facts ARE the point); kind='example'
+  // keeps it as a belt-and-braces fact-leak guard.
+  const layerA = runLayerA(parsed.ok, [], kind)
   if (!layerA.results.pass) {
     log.info({ uploadId, distillationId, schemaErrors: layerA.results.schema.errors.length }, 'distill-source: Layer A hard-fail — mark rejected')
     await markRejected(prisma, { id: distillationId, reason: `layer_a_failed: ${layerA.results.schema.errors.join('; ')}` })
@@ -230,7 +236,7 @@ export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = asy
     : layerA.value
 
   // --- Auto-approve vs hold decision ---
-  const nextStatus: 'approved' | 'awaiting_review' = decideNextStatus(layerBReport)
+  const nextStatus: 'approved' | 'awaiting_review' = decideNextStatus(layerBReport, kind)
 
   const stored = await completeDistillation(prisma, {
     id:            distillationId,
@@ -266,12 +272,16 @@ export const handleDistillSource: JobHandler<DistillSourcePayload, Report> = asy
 // Helpers
 // -----------------------------------------------------------------------
 
-function decideNextStatus(layerB: VerifierReport | null): 'approved' | 'awaiting_review' {
+function decideNextStatus(
+  layerB: VerifierReport | null,
+  kind:   'evidence' | 'example' = 'example',
+): 'approved' | 'awaiting_review' {
   // No Layer B result (either call failed or no claims to verify) → route to
   // review. Keeps the safe-by-default stance.
   if (!layerB) return 'awaiting_review'
-  if (layerB.supportRatio < LAYER_B_AUTO_APPROVE_SUPPORT_RATIO) return 'awaiting_review'
-  if (layerB.unsupportedClaims.length > LAYER_B_AUTO_APPROVE_MAX_UNSUPPORTED) return 'awaiting_review'
+  const t = LAYER_B_AUTO_APPROVE[kind]
+  if (layerB.supportRatio < t.supportRatio) return 'awaiting_review'
+  if (layerB.unsupportedClaims.length > t.maxUnsupported) return 'awaiting_review'
   return 'approved'
 }
 

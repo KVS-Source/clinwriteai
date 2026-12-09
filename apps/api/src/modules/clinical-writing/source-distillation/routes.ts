@@ -297,6 +297,91 @@ export const sourceDistillationRoutes: FastifyPluginAsync = async (app) => {
     return reply.code(202).send({ jobId, uploadId: upload.id, supersededId: existing.id })
   })
 
+  // POST /sources/:uploadId/reparse — admin / pm / contributor action
+  // (Commit 2c, 2026-12-10). Full re-parse pipeline for a specific upload:
+  // clears parsedContent on the row + supersedes the active distillation (if
+  // any) + enqueues extract-upload-text + distill-source. Used by the Distillations
+  // UI's "Retry parse" button and by the GSK backfill admin flow.
+  app.post('/sources/:uploadId/reparse', { preHandler: writePreHandler }, async (request, reply) => {
+    const { uploadId } = request.params as { uploadId: string }
+    const upload = await app.prisma.documentUpload.findUnique({
+      where:  { id: uploadId },
+      select: { id: true, fileName: true, sourceKind: true, contentHash: true, contentType: true },
+    })
+    if (!upload) return reply.code(404).send({ error: 'not_found' })
+    if ((upload.contentType ?? '').toLowerCase() !== 'application/pdf') {
+      return reply.code(409).send({ error: 'not_pdf', message: 'Only PDF uploads can be re-parsed via this endpoint.' })
+    }
+
+    // Clear parsedContent so extract-upload-text re-parses (its short-circuit
+    // check is `parsedContent !== null`). Keep extractedText nulled too for
+    // the same reason the old flat cache gets a fresh pass.
+    const { Prisma: P } = await import('@prisma/client')
+    await app.prisma.documentUpload.update({
+      where: { id: uploadId },
+      data:  { parsedContent: P.JsonNull, extractedText: null, extractedTextChars: null },
+    })
+
+    // Supersede any active distillation for this (hash, kind) so a fresh
+    // distilling row can open. Increments retryCount so the Distillations UI
+    // can show how many times this source has been re-parsed.
+    const kind = (upload.sourceKind === 'evidence' || upload.sourceKind === 'example')
+      ? upload.sourceKind
+      : null
+    if (upload.contentHash && kind) {
+      await app.prisma.sourceDistillation.updateMany({
+        where: {
+          sourceContentHash: upload.contentHash,
+          kind,
+          status: { in: ['distilling', 'awaiting_review', 'approved', 'failed'] },
+        },
+        data: {
+          status:       'superseded',
+          supersededAt: new Date(),
+          retryCount:   { increment: 1 },
+        },
+      })
+    }
+
+    // Enqueue both: extract-upload-text produces the new parsedContent;
+    // distill-source runs on top (will only fire if sourceKind is set).
+    const extractJob = await app.queue.enqueue(
+      'clinical.extract_upload_text',
+      { uploadId: upload.id },
+      { jobId: `extract-upload-text-${upload.id}-${Date.now()}` },
+    )
+    const distillJob = kind
+      ? await app.queue.enqueue(
+          'clinical.distill_source',
+          { uploadId: upload.id, kind },
+          { jobId: `distill-source-${upload.id}-${Date.now()}` },
+        )
+      : null
+
+    await app.audit.append({
+      timestamp:  new Date().toISOString(),
+      actorId:    request.user!.id,
+      action:     'source_distillation.reparse_enqueued',
+      entityType: 'document_upload',
+      entityId:   upload.id,
+      details:    {
+        fileName:       upload.fileName,
+        contentHash:    upload.contentHash,
+        kind,
+        extractJobId:   extractJob.jobId,
+        distillJobId:   distillJob?.jobId ?? null,
+      },
+      ipAddress:  request.ip ?? null,
+    })
+
+    return reply.code(202).send({
+      uploadId:     upload.id,
+      extractJobId: extractJob.jobId,
+      distillJobId: distillJob?.jobId ?? null,
+      kind,
+    })
+  })
+
   // GET /preflight?projectId= — the New Document wizard's gate check. Returns
   // every example source on the project whose distillation is not yet
   // approved. Empty result = drafter clear-to-fire. Non-empty = wizard shows

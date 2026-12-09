@@ -31,6 +31,14 @@ export interface DistilledSection {
   mustMention?:  string[]
   // Anti-patterns to avoid.
   avoid?:        string[]
+  // Evidence-kind distillation only (Commit 2c, 2026-12-10). Facts preserved
+  // verbatim with optional page refs. The drafter cites these when writing
+  // the corresponding section. Not populated for example-kind distillations
+  // (which strip numbers and don't carry facts).
+  keyFacts?:     Array<{ claim: string; page?: number }>
+  // Evidence-kind summary — 1-3 sentences on what this section of the source
+  // says. Supplements `style` which is example-focused.
+  summary?:      string
 }
 
 export interface DistilledRecord {
@@ -129,6 +137,25 @@ export function validateSchema(raw: unknown): { value: DistilledRecord; report: 
         cleanTables.push(entry)
       }
       if (cleanTables.length > 0) clean.tables = cleanTables
+    }
+    // Evidence-kind fields (Commit 2c). Both are optional and simply pass
+    // through; the validator accepts them when the evidence prompt populates
+    // them, and ignores them for example distillations (where they'd be absent).
+    if (typeof sec.summary === 'string' && sec.summary.trim()) {
+      clean.summary = sec.summary.trim().slice(0, MAX_STYLE_LEN)
+    }
+    if (Array.isArray(sec.keyFacts)) {
+      const cleanFacts: Array<{ claim: string; page?: number }> = []
+      for (const f of sec.keyFacts.slice(0, 100)) {
+        if (!f || typeof f !== 'object') continue
+        const claim = (f as { claim?: unknown }).claim
+        const page  = (f as { page?: unknown }).page
+        if (typeof claim !== 'string' || !claim.trim()) continue
+        const entry: { claim: string; page?: number } = { claim: claim.trim().slice(0, MAX_STYLE_LEN) }
+        if (typeof page === 'number' && Number.isFinite(page) && page > 0) entry.page = Math.floor(page)
+        cleanFacts.push(entry)
+      }
+      if (cleanFacts.length > 0) clean.keyFacts = cleanFacts
     }
     out.sections.push(clean)
   }
@@ -326,9 +353,18 @@ export interface LayerAResults {
 export function runLayerA(
   raw:        unknown,
   tocEntries: Array<{ number?: string; title: string }>,
+  // Commit 2c: evidence distillations preserve numbers (they ARE the facts
+  // the drafter needs to cite). Example distillations continue to strip
+  // facts. Defaults to 'example' for backward compat with existing callers.
+  kind:       'evidence' | 'example' = 'example',
 ): { value: DistilledRecord; results: LayerAResults } {
   const schema    = validateSchema(raw)
-  const stripped  = stripNumerics(schema.value)
+  // Skip numeric strip for evidence — the facts ARE the point. Example
+  // distillations still strip so that any fact leak the AI produced never
+  // reaches the drafter.
+  const stripped  = kind === 'evidence'
+    ? { value: schema.value, report: { totalMatches: 0, byField: {} } as StripReport }
+    : stripNumerics(schema.value)
   const anchored  = checkTocAnchor(stripped.value, tocEntries)
   return {
     value: anchored.value,

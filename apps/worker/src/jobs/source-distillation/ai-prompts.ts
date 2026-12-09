@@ -128,16 +128,56 @@ export interface BuildDistillationPromptArgs {
   // Some text of the source — a sample so Claude can see the voice/style.
   // Keep bounded; the point is structure not quoting facts.
   sampleText:     string
+  // 'evidence' | 'example' (Commit 2c, 2026-12-10). Example distillation is
+  // structural + style only (the current default); evidence distillation
+  // preserves facts with page refs so the drafter can cite them.
+  kind?:          'evidence' | 'example'
 }
 
-/** The distillation prompt is intentionally strict about what to produce and
- *  what to NEVER include. The numeric-strip Layer-A guard is belt-and-braces
- *  — this prompt tells the model to not even generate the facts in the first
- *  place. */
+/** The distillation prompt varies by kind. For examples: structural + style,
+ *  strip all facts (belt + braces with Layer A's numeric strip). For evidence:
+ *  preserve facts verbatim with page refs — the drafter cites them. */
 export function buildDistillationPrompt(args: BuildDistillationPromptArgs): string {
+  const kind = args.kind ?? 'example'
   const tocLines = args.tocEntries.slice(0, 200)
     .map(e => `  ${e.number ?? ''} ${e.title}`.trim())
     .join('\n') || '(no TOC extracted from the source)'
+  if (kind === 'evidence') {
+    return `You are distilling an EVIDENCE source for a clinical-writing drafter. The drafter will cite the facts in this distillation directly in its output, so accuracy matters more than compression. Every claim you include must be present in the source document.
+
+CRITICAL rules — breaking any of these means the distillation is rejected:
+  1. PRESERVE facts verbatim. Numbers, dates, trial IDs, drug names, doses, concentrations, patient counts, enrolment targets — all kept exactly as the source states them.
+  2. For each fact, include a page reference where possible (the number from the PDF page containing the claim).
+  3. Produce per-section summaries that tell the drafter what this source says about each topic, not what the writer should do stylistically.
+  4. Table structures include column HEADERS and a brief caption; cells are not needed.
+  5. Never invent a fact that is not in the source. If a section has no concrete facts, leave keyFacts empty.
+
+Source document: ${args.fileName}
+
+Source TOC (use these section numbers + titles verbatim where present):
+${tocLines}
+
+Source text sample (use this for reference — the full PDF is attached for the authoritative content):
+<<<
+${args.sampleText.slice(0, 40000)}
+>>>
+
+Produce ONLY a JSON object, no fence, no prose, with this shape:
+{
+  "wholeDocStyle": ["<= 3 short sentences summarising what this source is and its scope"],
+  "sections": [
+    {
+      "id":          "stable-slug-per-section (lowercase, [a-z0-9_.-])",
+      "number":      "the section number from the TOC, verbatim",
+      "title":       "the section title from the TOC, verbatim",
+      "summary":     "1-3 sentences on what this source says about this section",
+      "keyFacts":    [{ "claim": "verbatim fact with units/numbers intact", "page": 12 }],
+      "tables":      [{ "headers": ["col1","col2"], "rowPatternHint": "brief caption of what the table conveys" }]
+    }
+  ]
+}`
+  }
+  // Example (default) — structural + style reference, strip all facts.
   return `You are distilling an example clinical-writing document into a STRUCTURAL + STYLE reference only. It will NEVER be shown as content in a new document; it is used only to teach a drafter what shape and voice to produce.
 
 CRITICAL rules — breaking any of these means the distillation is rejected:

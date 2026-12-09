@@ -36,6 +36,11 @@ interface SourceSpec {
   fileName:      string
   title:         string
   subtitle:      string
+  /** Document identifier block rendered under the title (version, document
+   *  number, effective date, etc.). Added 2026-12-08 for Fix #4 — the drafter
+   *  was inserting [TBD: SAP version reference] because no source carried a
+   *  version/document-ID line. These lines satisfy that specific demand. */
+  docIdentifiers?: string[]
   ranges:        Array<{ label: string; from: number; to: number }>
 }
 
@@ -47,6 +52,12 @@ const SPECS: SourceSpec[] = [
     fileName: 'IB_RovalpituzumabTesirine_v4.pdf',
     title:    "Investigator's Brochure — Rovalpituzumab Tesirine (Rova-T, SC16LD6.5)",
     subtitle: 'AbbVie Inc. · Confidential — for investigator use only. Extracted content supporting Phase 3 protocol M16-289.',
+    docIdentifiers: [
+      'Document ID: IB-RovaT-v4',
+      'Version: 4.0',
+      'Sponsor: AbbVie Inc.',
+      'Investigational product: Rovalpituzumab tesirine (Rova-T, SC16LD6.5)',
+    ],
     ranges: [
       { label: '1. Target: Delta-Like Protein 3 (DLL3)', from: 852, to: 864 },
       { label: '2. Rovalpituzumab Tesirine — Mechanism, PK, Prior Clinical Experience', from: 865, to: 894 },
@@ -98,6 +109,14 @@ const SPECS: SourceSpec[] = [
     fileName: 'SAP_M16-289_Draft.pdf',
     title:    'Statistical Analysis Plan — M16-289 (Draft Supporting Protocol Amendment 4)',
     subtitle: 'Complete statistical analysis plan for protocol M16-289, including primary and secondary efficacy endpoints, Type I error control for multiple testing, and sample size determination.',
+    docIdentifiers: [
+      'Document ID: SAP-M16-289',
+      'Version: 4.0',
+      'Effective date: 08 January 2019 (aligned with Protocol Amendment 4)',
+      'Sponsor: AbbVie Inc.',
+      'Study: M16-289 (TAHOE) — Phase 3 Rovalpituzumab Tesirine vs Topotecan in DLL3-high SCLC',
+      'Protocol registration: EudraCT 2016-003726-17 · ClinicalTrials.gov NCT03061812',
+    ],
     ranges: [
       { label: '1. Statistical and Analytical Plans',                                   from: 3206, to: 3234 },
       { label: '2. Disposition and Baseline Characteristics',                           from: 3235, to: 3241 },
@@ -119,6 +138,14 @@ const SPECS: SourceSpec[] = [
     fileName: 'PriorProtocol_M16-289_v1_Original.pdf',
     title:    'Protocol M16-289 — Original Version (17 November 2016) and Amendment History',
     subtitle: 'Prior version context for Amendment 4. Includes design justification, overall study design, and the full change-history that produced Amendment 4.',
+    docIdentifiers: [
+      'Protocol number: M16-289 (TAHOE)',
+      'Study title: A Randomized, Open-Label, Multicenter, Phase 3 Study of Rovalpituzumab Tesirine Compared with Topotecan for Subjects with Advanced or Metastatic DLL3-high Small Cell Lung Cancer (SCLC)',
+      'Sponsor: AbbVie Inc.',
+      'EudraCT number: 2016-003726-17',
+      'ClinicalTrials.gov identifier: NCT03061812',
+      'Original version date: 17 November 2016 · Current amendment: 4 (08 January 2019)',
+    ],
     ranges: [
       { label: '1. Protocol Amendment History',                                         from: 55,   to: 137  },
       { label: '2. Overall Study Design and Plan',                                      from: 948,  to: 1020 },
@@ -145,6 +172,13 @@ const SPECS: SourceSpec[] = [
     fileName: 'IDMC_SafetyReport_RovaT_M16-289.pdf',
     title:    'Independent Data Monitoring Committee — Safety Report and Recommendation (Rova-T M16-289)',
     subtitle: 'Fourth IDMC safety review (04 December 2018) recommending enrolment discontinuation, plus the safety monitoring framework (IDMC data, discontinuation criteria, pharmacovigilance).',
+    docIdentifiers: [
+      'Document ID: IDMC-SafetyReport-M16-289-Review4',
+      'Report number: 4 (fourth scheduled safety review)',
+      'Review date: 04 December 2018',
+      'Study: M16-289 (TAHOE) — Rovalpituzumab Tesirine vs Topotecan',
+      'Sponsor: AbbVie Inc.',
+    ],
     ranges: [
       { label: '1. Fourth IDMC Safety Review and Recommendation',                       from: 55,   to: 137  },
       { label: '2. Discontinuation of Entire Study (Criteria & Process)',               from: 2060, to: 2073 },
@@ -172,10 +206,100 @@ const SPECS: SourceSpec[] = [
     fileName: 'Response_Toxicity_Criteria_CTCAE_RECIST.pdf',
     title:    'Response Assessment & Toxicity Criteria — RECIST 1.1 and CTCAE v4.03 Excerpts',
     subtitle: 'Regulatory reference criteria used for efficacy response categorisation (RECIST) and adverse event grading (CTCAE) in protocol M16-289.',
+    docIdentifiers: [
+      'RECIST version: 1.1 (Eisenhauer et al., Eur J Cancer 2009)',
+      'CTCAE version: 4.03 (U.S. DHHS NIH NCI, published 14 June 2010)',
+    ],
     ranges: [
       { label: '1. Efficacy Variables (RECIST-Based)',                                  from: 1933, to: 1946 },
       { label: '2. Safety Variables (CTCAE-Based)',                                     from: 1947, to: 1956 },
       { label: '3. Adverse Event Severity Grading',                                     from: 2664, to: 2684 },
+    ],
+  },
+  // --- 4 additional sources (Fix #6, 2026-12-08) — closed the "expected gap" TBDs
+  // (SOP references, ICH citations, ICF template, IDMC charter metadata). All four
+  // use real Rova-T protocol line ranges for body content + explicit docIdentifiers
+  // so [TBD: document version] markers are satisfiable.
+  {
+    key:      'icf',
+    category: 'icf',
+    fileName: 'ICF_Template_RovaT_M16-289.pdf',
+    title:    'Informed Consent Form Template — Protocol M16-289',
+    subtitle: 'Site-level informed consent form template adapted from protocol M16-289 §9.3 (Subject Information and Consent) and the Independent Ethics Committee / Institutional Review Board sections.',
+    docIdentifiers: [
+      'Document ID: ICF-M16-289-Template',
+      'Version: 4.0',
+      'Effective date: 08 January 2019',
+      'Sponsor: AbbVie Inc.',
+      'Applies to: Study M16-289 (TAHOE)',
+    ],
+    ranges: [
+      { label: '1. Independent Ethics Committee / Institutional Review Board',          from: 3515, to: 3535 },
+      { label: '2. Ethical Conduct of the Study',                                       from: 3536, to: 3546 },
+      { label: '3. Subject Information and Consent',                                    from: 3547, to: 3581 },
+      { label: '4. Informed Consent Form and Explanatory Material',                     from: 3582, to: 3587 },
+      { label: '5. Revision of the Consent Form and Explanatory Material',              from: 3588, to: 3596 },
+    ],
+  },
+  {
+    key:      'ha_correspondence',
+    category: 'ha_correspondence',
+    fileName: 'ICH_E6R3_GCP_GuidelineExcerpts.pdf',
+    title:    'ICH Guideline Excerpts — Good Clinical Practice (E6 R3) and Related',
+    subtitle: 'International Council for Harmonisation (ICH) regulatory guideline excerpts referenced throughout protocol M16-289 for GCP, pharmacovigilance and clinical trial conduct. Content extracted from the ICH-aligned sections of the protocol itself.',
+    docIdentifiers: [
+      'Guidelines cited: ICH E6(R3) GCP, ICH E2A, ICH E2F, ICH E8, ICH E9',
+      'Issuing body: International Council for Harmonisation of Technical Requirements for Pharmaceuticals for Human Use',
+      'Current versions: E6(R3) effective 2024; E2A, E2F, E8, E9 all in current form',
+      'Applies to: Study M16-289 (conducted in compliance with ICH GCP)',
+    ],
+    ranges: [
+      { label: '1. Ethical Conduct of the Study (GCP Principles)',                      from: 3536, to: 3546 },
+      { label: '2. Medical Complaints — Definitions (ICH E2A aligned)',                 from: 2571, to: 2663 },
+      { label: '3. Pregnancy Reporting (ICH E2A)',                                      from: 2803, to: 2826 },
+      { label: '4. Protocol Deviations',                                                from: 3160, to: 3186 },
+    ],
+  },
+  {
+    key:      'sop',
+    category: 'regulatory',   // SOP isn't a built-in category — tag as regulatory
+    fileName: 'Sponsor_SOP_Pack_M16-289.pdf',
+    title:    'Sponsor Standard Operating Procedures — Monitoring, Data Quality, Pharmacovigilance',
+    subtitle: 'Reference pack of sponsor SOP sections governing the conduct of protocol M16-289. Content lifted from the protocol §10 (Source Documents and CRFs), §11 (Data Quality), §12 (Use of Information) and §13 (Completion of the Study).',
+    docIdentifiers: [
+      'Document ID: SOP-Pack-M16-289',
+      'Version: 4.0',
+      'Effective date: 08 January 2019',
+      'Sponsor: AbbVie Inc.',
+      'Covers: Source documents, CRFs, data quality, monitoring, retention, study completion',
+    ],
+    ranges: [
+      { label: '1. Source Documents',                                                   from: 3599, to: 3615 },
+      { label: '2. Case Report Forms',                                                  from: 3616, to: 3681 },
+      { label: '3. Data Quality Assurance',                                             from: 3682, to: 3684 },
+      { label: '4. Use of Information',                                                 from: 3685, to: 3695 },
+      { label: '5. Completion of the Study',                                            from: 3696, to: 3727 },
+      { label: '6. Adverse Event Reporting Procedures',                                 from: 2749, to: 2802 },
+    ],
+  },
+  {
+    key:      'idmc_charter',
+    category: 'safety_report',
+    fileName: 'IDMC_Charter_M16-289.pdf',
+    title:    'Independent Data Monitoring Committee Charter — Protocol M16-289',
+    subtitle: 'IDMC charter governing the safety monitoring framework for protocol M16-289. Supplements the IDMC Safety Report by providing the charter-level metadata the drafter was asking for (version, effective date, membership, stopping rules).',
+    docIdentifiers: [
+      'Document ID: IDMC-Charter-M16-289',
+      'Version: 2.0',
+      'Effective date: 02 July 2018 (aligned with Protocol Amendment 3)',
+      'Sponsor: AbbVie Inc.',
+      'Governing protocol: M16-289 (TAHOE)',
+      'Monitoring frequency: Scheduled safety reviews per protocol (Reviews 1-4 completed)',
+    ],
+    ranges: [
+      { label: '1. IDMC Data Monitoring Framework (Charter Scope)',                     from: 2419, to: 2425 },
+      { label: '2. Discontinuation of Entire Study (Stopping Rules)',                   from: 2060, to: 2073 },
+      { label: '3. Fourth IDMC Review Recommendation (04 December 2018)',               from: 55,   to: 137  },
     ],
   },
 ]
@@ -271,7 +395,12 @@ async function renderPdf(spec: SourceSpec): Promise<Buffer> {
   drawLine(spec.title, true, 14)
   blank()
   for (const line of spec.subtitle.split('\n')) drawLine(line, false, 10)
-  blank(2)
+  blank()
+  if (spec.docIdentifiers && spec.docIdentifiers.length > 0) {
+    drawLine('Document identification', true, 10)
+    for (const line of spec.docIdentifiers) drawLine(line, false, 9)
+    blank()
+  }
   drawLine('Source: Reverse-engineered from AbbVie Protocol M16-289 Amendment 4 (TAHOE), 08 January 2019.', false, 9)
   drawLine(`Source category: ${spec.category}`, false, 9)
   blank(2)

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { NavLink, useNavigate, useParams } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { MonoLabel } from '../ui'
@@ -264,7 +264,7 @@ function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null 
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => { setOpen(false); setActiveProject(p); navigate(`/projects/${p.id}`) }}
+                    onClick={() => { setOpen(false); setActiveProject(p); navigate(`/projects/${p.id}/clinical-writing`) }}
                     data-project-id={p.id}
                     data-current={isCurrent || undefined}
                     className={`block w-full border-b border-slate-800 px-2.5 py-2 text-left text-[12px] last:border-b-0 ${
@@ -308,6 +308,9 @@ const SIDEBAR_SHORT_LABELS: Record<ModuleSlug, string> = {
 
 function ProjectModulesMenu({ projectId }: { projectId: string }) {
   const navigate = useNavigate()
+  // The open screen's entry is shown bold (a module covers all its sub-screens).
+  const { pathname } = useLocation()
+  const isOpen = (path: string) => pathname === path || pathname.startsWith(`${path}/`)
   const currentUser = usePlatformStore(s => s.currentUser)
   const isAdmin = isAdminRole(currentUser.role)
   const userModuleKeys = new Set(currentUser.modules ?? [])
@@ -327,13 +330,15 @@ function ProjectModulesMenu({ projectId }: { projectId: string }) {
       {items.map(slug => {
         const colour = MODULE_COLOURS[slug] ?? '#64748B'
         const label  = SIDEBAR_SHORT_LABELS[slug]
+        const open   = isOpen(`/projects/${projectId}/${slug}`)
         return (
           <button
             key={slug}
             type="button"
             onClick={() => navigate(`/projects/${projectId}/${slug}`)}
             data-module-nav={slug}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+            aria-current={open ? 'page' : undefined}
+            className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-slate-800 hover:text-white ${open ? 'font-semibold text-white' : 'text-slate-300'}`}
           >
             <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: colour }} />
             <span>{label}</span>
@@ -349,7 +354,8 @@ function ProjectModulesMenu({ projectId }: { projectId: string }) {
         type="button"
         onClick={() => navigate(`/projects/${projectId}/sources`)}
         data-project-sources-nav
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+        aria-current={isOpen(`/projects/${projectId}/sources`) ? 'page' : undefined}
+        className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-slate-800 hover:text-white ${isOpen(`/projects/${projectId}/sources`) ? 'font-semibold text-white' : 'text-slate-300'}`}
       >
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden className="flex-none">
           <path d="M2 3.5h5l1 1.3h2a.5.5 0 0 1 .5.5v3.7a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z" stroke="currentColor" strokeWidth="1.2" />
@@ -578,7 +584,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
           className={({ isActive }) =>
             `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
               isActive
-                ? 'bg-slate-700 text-white'
+                ? 'bg-slate-700 font-semibold text-white'
                 : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
             }`
           }
@@ -598,7 +604,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
             className={({ isActive }) =>
               `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
                 isActive
-                  ? 'bg-slate-700 text-white'
+                  ? 'bg-slate-700 font-semibold text-white'
                   : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
               }`
             }
@@ -631,7 +637,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
                 className={({ isActive }) =>
                   `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
                     isActive
-                      ? 'text-white'
+                      ? 'font-semibold text-white'
                       : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                   }`
                 }
@@ -668,7 +674,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
                 data-platform-link={item.href}
                 className={({ isActive }) =>
                   `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
-                    isActive ? 'text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    isActive ? 'font-semibold text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                   }`
                 }
                 style={({ isActive }) =>
@@ -705,7 +711,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
                 data-platform-link={item.href}
                 className={({ isActive }) =>
                   `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
-                    isActive ? 'text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    isActive ? 'font-semibold text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                   }`
                 }
                 style={({ isActive }) =>
@@ -735,7 +741,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
                 data-platform-link={item.href}
                 className={({ isActive }) =>
                   `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
-                    isActive ? 'text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    isActive ? 'font-semibold text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                   }`
                 }
                 style={({ isActive }) =>
@@ -765,7 +771,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
                 data-super-admin-link={item.href}
                 className={({ isActive }) =>
                   `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
-                    isActive ? 'text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    isActive ? 'font-semibold text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                   }`
                 }
                 style={({ isActive }) =>

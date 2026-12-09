@@ -21,26 +21,96 @@ if (!documentId) { console.error('Usage: rovaT-diff-report --document <id>'); pr
 const prisma = new PrismaClient()
 
 // Facts the original protocol contains that a well-drafted reproduction should also contain.
-// Keyed by section number prefix so each probe lands on the section that owns it.
-const FACT_PROBES: Array<{ sectionPrefix: string; label: string; probes: string[]; sourceFile: string }> = [
-  { sectionPrefix: '1', label: 'Title / Synopsis',
-    probes: ['Rovalpituzumab', 'TAHOE', 'M16-289', 'DLL3', 'topotecan', 'Phase 3'],
-    sourceFile: 'IB_RovalpituzumabTesirine_v4.pdf + PriorProtocol_M16-289_v1_Original.pdf' },
-  { sectionPrefix: '3', label: 'Background / Rationale',
-    probes: ['Small Cell Lung Cancer', 'DLL3', 'standard of care'],
-    sourceFile: 'SCLC_DLL3_LandscapeReview.pdf' },
-  { sectionPrefix: '4', label: 'Objectives',
-    probes: ['overall survival', 'progression', 'response', 'quality of life'],
-    sourceFile: 'SAP_M16-289_Draft.pdf' },
-  { sectionPrefix: '5', label: 'Study Design / Treatments',
-    probes: ['randomi', '2:1', '0.3 mg/kg', '1.5 mg', 'dexamethasone', 'cycle'],
-    sourceFile: 'IB_RovalpituzumabTesirine_v4.pdf + Topotecan_USPI_Label_Extract.pdf' },
-  { sectionPrefix: '6', label: 'Safety / Complaints',
-    probes: ['adverse event', 'serious', 'CTCAE', 'pregnancy'],
-    sourceFile: 'IDMC_SafetyReport_RovaT_M16-289.pdf + Response_Toxicity_Criteria_CTCAE_RECIST.pdf' },
-  { sectionPrefix: '8', label: 'Statistical Methods',
-    probes: ['overall survival', 'PFS', 'sample size', 'Type I', 'hazard ratio'],
-    sourceFile: 'SAP_M16-289_Draft.pdf' },
+// Mapped to the ACTUAL template section numbers the drafter uses (migration-53 Protocol
+// template), not the Rova-T original's numbering. Each probe lands on the SPECIFIC
+// section where that fact belongs — probe-in-intro = false positive, we've been careful
+// to put study-identity probes on §1/§1.1 (Protocol Summary / Synopsis), dose probes on
+// §6.1 Trial Intervention (not §5 Study Population), etc.
+//
+// Match rule: the row with the longest sectionNumber matching the actual section wins
+// (so §8.1 matches 8.1 but §8 only matches top-level "8").
+const FACT_PROBES: Array<{ sectionNumber: string; label: string; probes: string[]; sourceFile: string }> = [
+  // Front-matter / summary — drug name + study id + registry numbers + comparator
+  { sectionNumber: '1',    label: 'Protocol Summary',
+    probes: ['Rovalpituzumab', 'M16-289', 'TAHOE', 'DLL3', 'Phase 3'],
+    sourceFile: 'IB + PriorProtocol' },
+  { sectionNumber: '1.1',  label: 'Protocol Synopsis',
+    probes: ['Rovalpituzumab', 'topotecan', '600', 'overall survival', '2:1'],
+    sourceFile: 'PriorProtocol + SAP' },
+  { sectionNumber: 'i',    label: 'Title page',
+    probes: ['Rovalpituzumab', 'M16-289', 'AbbVie', 'TAHOE'],
+    sourceFile: 'PriorProtocol' },
+
+  // Background — SCLC epidemiology, DLL3 biology
+  { sectionNumber: '2.1',  label: 'Background',
+    probes: ['Small Cell Lung Cancer', 'DLL3'],
+    sourceFile: 'SCLC_DLL3_LandscapeReview' },
+  { sectionNumber: '2.2',  label: 'Investigational Product Overview',
+    probes: ['Rovalpituzumab', 'DLL3', 'antibody-drug conjugate'],
+    sourceFile: 'IB' },
+  { sectionNumber: '2.3',  label: 'Benefit-Risk Assessment',
+    probes: ['benefit', 'risk'],
+    sourceFile: 'IB (Benefits and Risks)' },
+
+  // Objectives & endpoints — OS primary + PFS/ORR/CBR/PRO secondary
+  { sectionNumber: '3.1',  label: 'Primary Objective & Endpoint',
+    probes: ['overall survival'],
+    sourceFile: 'SAP' },
+  { sectionNumber: '3.2',  label: 'Secondary & Exploratory Objectives',
+    probes: ['progression', 'response', 'quality of life'],
+    sourceFile: 'SAP + PRO instruments' },
+
+  // Study population — eligibility
+  { sectionNumber: '5.1',  label: 'Inclusion Criteria',
+    probes: ['18 years', 'SCLC', 'DLL3', 'ANC', 'platelet'],
+    sourceFile: 'PriorProtocol + DLL3 assay SOP' },
+  { sectionNumber: '5.2',  label: 'Exclusion Criteria',
+    probes: ['prior', 'chemotherapy'],
+    sourceFile: 'PriorProtocol' },
+
+  // Treatment — Arm A (Rova-T) + Arm B (topotecan) doses live here
+  { sectionNumber: '6.1',  label: 'Trial Intervention (Arms + Doses)',
+    probes: ['0.3 mg/kg', '1.5 mg', 'dexamethasone', 'Rovalpituzumab', 'topotecan'],
+    sourceFile: 'IB (Rova-T) + Topotecan label' },
+  { sectionNumber: '6.4',  label: 'Dose Modification and Discontinuation',
+    probes: ['dose', 'reduction', 'discontinue'],
+    sourceFile: 'IB (Toxicity Management)' },
+
+  // Assessments — RECIST + CTCAE + PK/PD + PRO
+  { sectionNumber: '7.1',  label: 'Efficacy Assessments',
+    probes: ['RECIST', 'tumor', 'response'],
+    sourceFile: 'Response/Toxicity Criteria' },
+  { sectionNumber: '7.2',  label: 'Safety Assessments',
+    probes: ['CTCAE', 'adverse event'],
+    sourceFile: 'Response/Toxicity Criteria + IDMC safety' },
+  { sectionNumber: '7.3',  label: 'PK/PD Assessments',
+    probes: ['pharmacokinetic', 'Rovalpituzumab'],
+    sourceFile: 'IB (PK)' },
+  { sectionNumber: '7.4',  label: 'Patient-Reported Outcomes',
+    probes: ['EORTC', 'QLQ', 'quality of life'],
+    sourceFile: 'PRO instruments' },
+
+  // AE / safety reporting
+  { sectionNumber: '8.1',  label: 'AE and SAE Definitions',
+    probes: ['adverse event', 'serious'],
+    sourceFile: 'IDMC + CTCAE' },
+  { sectionNumber: '8.4',  label: 'AESIs, Pregnancy and Overdose',
+    probes: ['pregnancy', 'contraception'],
+    sourceFile: 'IDMC + PriorProtocol' },
+  { sectionNumber: '8.5',  label: 'Safety Oversight and Stopping Rules',
+    probes: ['IDMC', 'independent'],
+    sourceFile: 'IDMC Charter/Report' },
+
+  // Statistics
+  { sectionNumber: '10.1', label: 'Hypotheses and Sample Size',
+    probes: ['sample size', '600', 'hazard ratio'],
+    sourceFile: 'SAP' },
+  { sectionNumber: '10.3', label: 'Primary Analysis',
+    probes: ['overall survival', 'stratif'],
+    sourceFile: 'SAP' },
+  { sectionNumber: '10.4', label: 'Secondary and Exploratory Analyses',
+    probes: ['progression', 'response'],
+    sourceFile: 'SAP' },
 ]
 
 function countTbds(html: string): number {
@@ -99,12 +169,11 @@ async function main() {
     const tbds = countTbds(s.contentHtml)
     totalTbds += tbds
     totalChars += plain.length
-    // pick the probe set whose sectionPrefix matches the start of sectionNumber
-    const bucket = FACT_PROBES.find(p =>
-      s.sectionNumber === p.sectionPrefix ||
-      s.sectionNumber.startsWith(`${p.sectionPrefix}.`) ||
-      s.sectionNumber.startsWith(`§${p.sectionPrefix}.`) ||
-      s.sectionNumber.replace(/^§/, '').startsWith(`${p.sectionPrefix}.`))
+    // Exact-section match only — fact probes land on the section that OWNS the fact,
+    // not the parent (so §6.1 probes don't fire on §6 Intro). Longest match wins when
+    // a subsection has no probe set of its own.
+    const clean = s.sectionNumber.replace(/^§/, '')
+    const bucket = FACT_PROBES.find(p => p.sectionNumber === clean)
     const probes = bucket?.probes ?? []
     const probeHits:   string[] = []
     const probeMisses: string[] = []

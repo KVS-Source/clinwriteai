@@ -401,6 +401,12 @@ async function build(o: Opts = {}) {
     user: { findUnique: vi.fn(async () => ({ name: 'Alex Thornton' })), findMany: vi.fn(async () => []) },
     checklistInstance: { findUnique: vi.fn(async () => ({ templateVersion: 1, items: [] })) },
     ichSectionWaiver: { findMany: vi.fn(async () => []) },
+    // regulatoryFramework + documentTypePolicy added for buildComplianceSummary
+    // (compliance-summary.ts). Without these the route 500s when generating
+    // the final-document compliance appendix. Pre-existing gap — the mock lagged
+    // behind commit 32a280c9 that introduced the compliance appendix.
+    regulatoryFramework: { findMany: vi.fn(async () => []) },
+    documentTypePolicy: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
   } as never)
   app.decorate('audit', { append: vi.fn(async (e: { action: string; details: Record<string, unknown> }) => {
     if (o.auditFails) throw new Error('audit store down')

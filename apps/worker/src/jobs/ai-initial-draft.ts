@@ -36,6 +36,7 @@ import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, SOURCE_ORDER, sourceKi
 import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type PlannedSection } from './build-plan.js'
 import { asFactSheet, factSheetBlock, factSheetPrompt, indexSources, parseFactAnswer, sameSources, verifyFacts, type FactSheet, type IndexedSource } from './fact-sheet.js'
 import { pageBlocks, rankPages, scannedPages } from './source-pages.js'
+import { enforceSeedSignatoryHeadings } from './seed-table-headings.js'
 import { markerInstructions } from './finishing.js'
 import { buildListOfTables, buildTableOfContents, finishSafely } from './finishing-run.js'
 import { isListOfTablesTitle, isTableOfContentsTitle } from './finishing.js'
@@ -1215,7 +1216,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       const sectionTemplateGuidance     = row.templateGuidance     ?? null
       const sectionStartMs = Date.now()
       sectionCallStarted = true
-      const { contentHtml, engine, inputTokens, cachedTokens, outputTokens, usedSources, promptChars } = await draftSection({
+      const { contentHtml: draftedHtml, engine, inputTokens, cachedTokens, outputTokens, usedSources, promptChars } = await draftSection({
         section: sec, sources, sourcePdfs, docType: type, model: resolvedModel, aiInstructions, policy,
         sourceBlocks: blocksFor(sec.title, `${sectionTemplateInstructions ?? ''} ${sectionTemplateGuidance ?? ''}`),
         planBlock: buildPlan
@@ -1231,6 +1232,24 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       })
       const sectionElapsedMs = Date.now() - sectionStartMs
       sectionCallRecorded = true   // the tracker wrote the row; a failed call is recorded below
+      // A section that starts with the template's signature table keeps that table's column headings, whatever the AI wrote.
+      const headings = sec.seedContent === true ? enforceSeedSignatoryHeadings(sec.defaultContentHtml, draftedHtml) : null
+      const contentHtml = headings?.html ?? draftedHtml
+      if (headings?.fixed) {
+        await steps.emit('warning', `§${sec.number} ${sec.title}: the signature table headings were put back to the template's (${headings.before.join(' | ')} → ${headings.after.join(' | ')}).`, {
+          sectionId: sec.id, details: { before: headings.before, after: headings.after },
+        })
+      }
+      if (headings && headings.extraRows.length > 0) {
+        await steps.emit('warning', `§${sec.number} ${sec.title}: ${headings.extraRows.length} signature row${headings.extraRows.length === 1 ? ' is' : 's are'} not in the template (${headings.extraRows.join('; ').slice(0, 300)}). Kept as drafted; check them.`, {
+          sectionId: sec.id, details: { extraRows: headings.extraRows },
+        })
+      }
+      if (headings?.skipped) {
+        await steps.emit('warning', `§${sec.number} ${sec.title}: the signature table has a layout that was not rewritten (${headings.before.join(' | ')}). Check it against the template.`, {
+          sectionId: sec.id, details: { headings: headings.before },
+        })
+      }
       // The count is every marker; the items are a capped sample of the different ones (12 at most).
       const tbdCount = countMissingItems(contentHtml)
       const tbdItems = extractMissingItems(contentHtml)

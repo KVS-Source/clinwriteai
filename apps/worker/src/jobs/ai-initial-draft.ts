@@ -852,24 +852,31 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     return { skipped: 'sources_unreadable', unreadable }
   }
 
-  // --- Source distillation swap (migration 114, X-9) ---------------------
-  // Behind FEATURE_SOURCE_DISTILLATION. For example sources whose contentHash
-  // matches an APPROVED ExampleDistillation row, swap the raw PDF out for the
-  // distilled per-section style JSON. Evidence sources keep full-fidelity.
-  // Swap is skipped silently when the feature is off OR when no example
-  // sources are attached — so the legacy behaviour is reached by the same
-  // code path, no branching below this point.
+  // --- Source distillation swap (migration 114, X-9; extended Commit 3b 2026-12-10) ------
+  // Behind FEATURE_SOURCE_DISTILLATION. Swaps BOTH example and evidence
+  // sources whose contentHash matches an APPROVED SourceDistillation row.
+  // Evidence distillations preserve facts (Commit 2c) so this is a strict
+  // upgrade over sending the raw PDF — the drafter gets a per-section fact
+  // briefing instead of 100+ pages of PDF text.
+  // Swap is skipped silently when the feature is off OR when no sources have
+  // approved distillations.
   if (sourceDistillationEnabled()) {
-    const exampleHashes = Array.from(new Set(
-      sourcePdfs.filter(p => p.role === 'example' && p.contentHash).map(p => p.contentHash as string),
+    const allHashes = Array.from(new Set(
+      sourcePdfs.filter(p => p.contentHash).map(p => p.contentHash as string),
     ))
-    if (exampleHashes.length > 0) {
+    if (allHashes.length > 0) {
       const approved = await prisma.sourceDistillation.findMany({
-        where:  { sourceContentHash: { in: exampleHashes }, status: 'approved' },
-        select: { sourceContentHash: true, distilledJson: true },
-      }).catch(() => [] as Array<{ sourceContentHash: string; distilledJson: unknown }>)
+        where:  { sourceContentHash: { in: allHashes }, status: 'approved' },
+        select: { sourceContentHash: true, kind: true, distilledJson: true },
+      }).catch(() => [] as Array<{ sourceContentHash: string; kind: string; distilledJson: unknown }>)
       const distilledByHash = new Map<string, DistilledRecord>()
       for (const row of approved) {
+        // Match kind to source role: 'evidence' distillation ↔ evidence source,
+        // 'example' distillation ↔ example source. A file could have BOTH kinds
+        // as separate SourceDistillation rows; we pick the one that matches
+        // the source's role in this document.
+        const matchingSource = sourcePdfs.find(p => p.contentHash === row.sourceContentHash && p.role === row.kind)
+        if (!matchingSource) continue
         if (row.distilledJson && typeof row.distilledJson === 'object') {
           distilledByHash.set(row.sourceContentHash, row.distilledJson as unknown as DistilledRecord)
         }

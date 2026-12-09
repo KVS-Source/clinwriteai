@@ -54,7 +54,7 @@ describe('renderDistilledAsText', () => {
     }))
     const out = renderDistilledAsText({ sections: bigSections }, { fileName: 'x.pdf', maxChars: 1000 })
     expect(out.length).toBeLessThanOrEqual(1000)
-    expect(out).toContain('[STYLE REFERENCE truncated')
+    expect(out).toContain('[DISTILLATION truncated')
   })
 })
 
@@ -66,16 +66,28 @@ describe('swapExamplesForDistillations', () => {
     id, title: `${id}.pdf`, role, contentHash,
   })
 
-  it('evidence sources produce no patch and land in evidenceSourceIds', () => {
+  it('evidence source WITHOUT an approved distillation lands in unchangedEvidenceSourceIds (still evidence, still full-fidelity)', () => {
+    const { patches, provenance } = swapExamplesForDistillations({
+      sources: [base('ev-1', 'evidence', 'h1')],
+      distilledByHash: new Map(),
+    })
+    expect(patches).toEqual([])
+    expect(provenance.swappedSourceIds).toEqual([])
+    expect(provenance.evidenceSourceIds).toEqual(['ev-1'])
+    expect(provenance.unchangedEvidenceSourceIds).toEqual(['ev-1'])
+  })
+
+  it('evidence source WITH an approved distillation emits a patch (Commit 3b 2026-12-10)', () => {
     const { patches, provenance } = swapExamplesForDistillations({
       sources: [base('ev-1', 'evidence', 'h1')],
       distilledByHash: new Map([['h1', distilled]]),
     })
-    expect(patches).toEqual([])
-    expect(provenance).toEqual({
-      swappedSourceIds: [], distillationFiles: [],
-      unchangedExampleSourceIds: [], evidenceSourceIds: ['ev-1'],
-    })
+    expect(patches).toHaveLength(1)
+    expect(patches[0]!.sourceId).toBe('ev-1')
+    expect(patches[0]!.text).toContain('EVIDENCE DIGEST')
+    expect(provenance.swappedSourceIds).toEqual(['ev-1'])
+    expect(provenance.evidenceSourceIds).toEqual(['ev-1'])
+    expect(provenance.unchangedEvidenceSourceIds ?? []).toEqual([])
   })
 
   it('example source WITH an approved distillation emits a patch whose text is the style reference', () => {

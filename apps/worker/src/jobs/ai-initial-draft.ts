@@ -1468,6 +1468,22 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     } catch (err) {
       log.warn({ err, documentId, versionId }, 'ai_initial_draft: contentHash recompute failed (non-fatal, next human save will heal)')
     }
+
+    // Bug G13 (2026-12-10): flip document.status from 'not_started' to
+    // 'in_authoring' after a successful AI draft. The service.ts human-save
+    // path (documents/service.ts around saveSection) does this; the worker
+    // path bypasses the service and left docs stuck at 'not_started' in the
+    // document-list UI even after a 100%-confidence draft. updateMany with
+    // a status filter so we only update when still 'not_started' — don't
+    // regress docs that already moved forward (e.g. in_review).
+    try {
+      await prisma.document.updateMany({
+        where: { id: documentId, status: 'not_started' },
+        data:  { status: 'in_authoring' },
+      })
+    } catch (err) {
+      log.warn({ err, documentId }, 'ai_initial_draft: document.status flip failed (non-fatal, UI will show stale status)')
+    }
   }
 
   // The provider refused the account: no validation pass (its AI call would be refused too). The draft is marked

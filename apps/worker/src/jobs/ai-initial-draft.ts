@@ -891,7 +891,18 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       }
       if (distilledByHash.size > 0) {
         const swap = swapExamplesForDistillations({
-          sources:         sourcePdfs.map(p => ({ id: p.id, title: p.title, role: p.role, contentHash: p.contentHash })),
+          // 2026-12-10 — pass currentTextLength so the swap only replaces
+          // parsed text with distilled text when distillation actually
+          // compresses the source (ratio < 0.7 AND savings > 15 KB). Small
+          // DOCX sources where schema overhead inflates the distilled output
+          // keep their parsed text — the drafter sees more complete content.
+          sources: sourcePdfs.map(p => ({
+            id: p.id,
+            title: p.title,
+            role: p.role,
+            contentHash: p.contentHash,
+            currentTextLength: p.text?.length,
+          })),
           distilledByHash,
         })
         // Apply patches in place — set `text` on each matching source so

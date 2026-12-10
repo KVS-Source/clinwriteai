@@ -128,12 +128,17 @@ function stripTags(html: string): string {
 interface SourcePdfPayload {
   title: string
   bytes: Buffer
-  /** Distilled "STYLE REFERENCE ONLY" text block (new wizard path). When
+  /** Distilled text block OR raw parsed source text (migration 134). When
    *  set, the drafter + validator send this as a text document block
    *  instead of a PDF block. MUST mirror the drafter's loader so the
    *  attached-sources prefix is byte-for-byte identical — that's the
    *  precondition for Anthropic's cache_read to hit (Commit E). */
   text?: string
+  /** 2026-12-10 — kind of distilled text when `text` is a distilled
+   *  record. Used by the user-prompt legend so the validator treats
+   *  evidence digests and style references differently. Undefined when
+   *  `text` is raw parsed source or when no text is attached. */
+  distilledKind?: 'evidence' | 'example'
 }
 
 /** Loads the publication's sources in the SAME order + shape the drafter
@@ -161,6 +166,7 @@ async function loadSourcesForPublication(
         title: d.originalFileName,
         bytes: Buffer.alloc(0),
         text:  renderDistilledAsText(record, { fileName: d.originalFileName, kind }),
+        distilledKind: kind,
       })
     }
   }
@@ -291,8 +297,24 @@ async function runLlmChecks(args: {
     `--- SECTION id=${s.id} · ${s.number} · ${s.title} ---\n${s.html || '(empty)'}`,
   ).join('\n\n')
 
+  // 2026-12-10 — per-source labelling so the validator distinguishes
+  // EVIDENCE DIGEST sources (facts preserved, verbatim citations allowed)
+  // from STYLE REFERENCE sources (facts stripped, do not treat as truth).
+  // The old blanket "facts-stripped" sentence was telling the validator to
+  // reject verbatim evidence citations after Commit 3b made evidence
+  // distillable.
+  const sourceLegend = args.sourcePdfs.length === 0
+    ? `No sources attached.`
+    : `Attached sources:\n${args.sourcePdfs.map(p => {
+        const label =
+          p.distilledKind === 'example'  ? ' (STYLE REFERENCE — facts stripped, not evidence)' :
+          p.distilledKind === 'evidence' ? ' (EVIDENCE DIGEST — cite verbatim with page refs)' :
+          p.text                         ? ' (EVIDENCE — parsed source text)' :
+                                           ''
+        return `- ${p.title}${label}`
+      }).join('\n')}`
   const userPrompt = [
-    `Attached sources (if any) are the primary references. Distilled style references are facts-stripped and must not be quoted as evidence.`,
+    sourceLegend,
     ``,
     `Drafted sections to evaluate:`,
     draftedBlock,

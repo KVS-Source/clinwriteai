@@ -6,7 +6,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   renderDistilledAsText,
-  describeSwap, swapExamplesForDistillations,
+  describeSwap,
+  shouldSwapForDistillation,
+  swapExamplesForDistillations,
   type SwapInputSource,
 } from '../../../../../worker/src/jobs/source-distillation/render.js'
 import type { DistilledRecord } from '../../../../../worker/src/jobs/source-distillation/validators.js'
@@ -186,5 +188,90 @@ describe('describeSwap', () => {
       distilledByHash: new Map([['h', { sections: [] }]]),
     })
     expect(describeSwap(swap)).toBe('1 example source sent as a style-only summary (facts removed).')
+  })
+
+  it('names the short-file skip when a distillation is not smaller than the parsed text', () => {
+    // Parsed text 10 KB, distillation ~5 KB savings → ratio 0.5 but savings < 15 KB → skip.
+    const smallRecord: DistilledRecord = { sections: [{ id: 's1', number: '1', title: 'Short', summary: 's'.repeat(4800) }] }
+    const swap = swapExamplesForDistillations({
+      sources: [{ id: 's', title: 'Small.docx', role: 'evidence', contentHash: 'h', currentTextLength: 10_000 }],
+      distilledByHash: new Map([['h', smallRecord]]),
+    })
+    expect(describeSwap(swap)).toContain('summary skipped')
+  })
+})
+
+describe('shouldSwapForDistillation (threshold rule)', () => {
+  it('rejects when distilled is BIGGER than parsed (GSK 02/04/05/06/07 case)', () => {
+    expect(shouldSwapForDistillation(27_000, 20_000)).toBe(false)
+  })
+
+  it('rejects when distilled is roughly the SAME size as parsed (GSK 01/03 case)', () => {
+    expect(shouldSwapForDistillation(11_675, 11_826)).toBe(false)
+  })
+
+  it('rejects when distilled is smaller but savings are < 15 KB (ratio OK, absolute miss)', () => {
+    // 10 KB parsed, 4 KB distilled → ratio 0.4 (< 0.7) BUT savings = 6 KB (< 15 KB) → skip.
+    expect(shouldSwapForDistillation(4_000, 10_000)).toBe(false)
+  })
+
+  it('rejects when savings are big but ratio is >= 0.7 (not compressing enough)', () => {
+    // 100 KB parsed, 75 KB distilled → ratio 0.75 → skip even though savings 25 KB.
+    expect(shouldSwapForDistillation(75_000, 100_000)).toBe(false)
+  })
+
+  it('accepts when ratio < 0.7 AND savings > 15 KB (300-page protocol case)', () => {
+    expect(shouldSwapForDistillation(50_000, 400_000)).toBe(true)
+  })
+
+  it('accepts at the ratio boundary — just under 0.7', () => {
+    // 100 KB parsed, 69 KB distilled → ratio 0.69, savings 31 KB → swap.
+    expect(shouldSwapForDistillation(69_000, 100_000)).toBe(true)
+  })
+
+  it('handles zero-length parsed text defensively', () => {
+    expect(shouldSwapForDistillation(500, 0)).toBe(false)
+  })
+})
+
+describe('swapExamplesForDistillations with currentTextLength (threshold rule)', () => {
+  const smallDistilled: DistilledRecord = {
+    sections: [{ id: 's1', number: '1', title: 'Short', summary: 's'.repeat(4800) }],
+  }
+  const bigDistilled: DistilledRecord = {
+    // ~500 chars of summary; whole rendered text is kept small enough to pass the threshold
+    sections: [{ id: 's1', number: '1', title: 'Long', summary: 's'.repeat(400) }],
+  }
+
+  it('skips the swap when parsed text is a similar size to the distillation (GSK pattern)', () => {
+    const { patches, provenance } = swapExamplesForDistillations({
+      sources: [{ id: 's', title: 'Small.docx', role: 'evidence', contentHash: 'h', currentTextLength: 10_000 }],
+      distilledByHash: new Map([['h', smallDistilled]]),
+    })
+    expect(patches).toEqual([])
+    expect(provenance.swappedSourceIds).toEqual([])
+    expect(provenance.skippedForSizeSourceIds).toEqual(['s'])
+    expect(provenance.evidenceSourceIds).toEqual(['s'])
+  })
+
+  it('still swaps when currentTextLength is undefined (legacy PDF path — anything beats a PDF)', () => {
+    const { patches, provenance } = swapExamplesForDistillations({
+      sources: [{ id: 's', title: 'Small.docx', role: 'evidence', contentHash: 'h' }],
+      distilledByHash: new Map([['h', smallDistilled]]),
+    })
+    expect(patches).toHaveLength(1)
+    expect(provenance.swappedSourceIds).toEqual(['s'])
+    expect(provenance.skippedForSizeSourceIds).toEqual([])
+  })
+
+  it('swaps when parsed is large and distilled is a real compression win', () => {
+    // 400 KB parsed vs tiny distilled ~1 KB → ratio ≈ 0.003, savings ~399 KB → swap.
+    const { patches, provenance } = swapExamplesForDistillations({
+      sources: [{ id: 's', title: 'Protocol.pdf', role: 'evidence', contentHash: 'h', currentTextLength: 400_000 }],
+      distilledByHash: new Map([['h', bigDistilled]]),
+    })
+    expect(patches).toHaveLength(1)
+    expect(provenance.swappedSourceIds).toEqual(['s'])
+    expect(provenance.skippedForSizeSourceIds).toEqual([])
   })
 })

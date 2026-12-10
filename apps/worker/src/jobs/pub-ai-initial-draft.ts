@@ -53,13 +53,20 @@ interface SourcePdfPayload {
   title: string
   /** Legacy path — raw PDF bytes for publications created before the
    *  wizard change (sourceDocumentId → DocumentUpload). Empty buffer
-   *  when the source is served as distilled text. */
+   *  when the source is served as text (parsed or distilled). */
   bytes: Buffer
-  /** New path (wizard) — distilled "STYLE REFERENCE ONLY" text block
-   *  rendered from an approved ExampleDistillation. When set, the
+  /** New path (wizard) — text block for the drafter. Either a distilled
+   *  record (STYLE REFERENCE ONLY for examples / EVIDENCE DIGEST for
+   *  evidence) or raw parsed source text (migration 134). When set, the
    *  drafter sends it as a text document block instead of a PDF block;
    *  bytes are ignored. */
   text?: string
+  /** 2026-12-10 — the kind of distilled text when `text` is a distilled
+   *  record. Lets the drafter's user-prompt label each source correctly
+   *  (evidence → cite verbatim with page refs; example → style only, do
+   *  not quote values). Undefined when `text` is raw parsed source or
+   *  when no text is attached (legacy PDF path). */
+  distilledKind?: 'evidence' | 'example'
 }
 
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024
@@ -274,9 +281,19 @@ async function draftWithClaude(args: {
     return block
   })
 
+  // 2026-12-10 — per-source labelling. A single blanket "facts-stripped"
+  // sentence was misleading the drafter when evidence sources were swapped
+  // to their EVIDENCE DIGEST text block (Commit 3b); evidence digests exist
+  // precisely so the drafter can cite verbatim, not so it refuses to quote.
+  const labelFor = (p: typeof args.sourcePdfs[number]): string => {
+    if (p.distilledKind === 'example')  return ' (STYLE REFERENCE — structure and wording only, do not quote values)'
+    if (p.distilledKind === 'evidence') return ' (EVIDENCE DIGEST — cite verbatim with page refs)'
+    if (p.text)                         return ' (EVIDENCE — parsed source text, cite verbatim)'
+    return ''
+  }
   const sourceSummary = args.sourcePdfs.length === 0
     ? 'No sources attached — write the section structure with [TBD: ...] markers.'
-    : `Attached sources (distilled style references are facts-stripped — do not quote values from them):\n${args.sourcePdfs.map(p => `- ${p.title}${p.text ? ' (STYLE REFERENCE)' : ''}`).join('\n')}`
+    : `Attached sources:\n${args.sourcePdfs.map(p => `- ${p.title}${labelFor(p)}`).join('\n')}`
   const userPrompt = [
     `Draft section ${args.section.number} "${args.section.title}" of a ${args.docType}.`,
     sourceSummary,
@@ -460,7 +477,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
       }
       const kind = (d.kind === 'evidence' || d.kind === 'example') ? d.kind : 'example'
       const text = renderDistilledAsText(record, { fileName: d.originalFileName, kind })
-      sourcePdfs.push({ title: d.originalFileName, bytes: Buffer.alloc(0), text })
+      sourcePdfs.push({ title: d.originalFileName, bytes: Buffer.alloc(0), text, distilledKind: kind })
     }
     log.info({ publicationId, distillationCount: dists.length, requested: pub.sourceDistillationIds.length }, 'pub_ai_initial_draft: loaded distilled sources')
   }

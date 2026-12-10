@@ -127,13 +127,23 @@ export function renderDistilledAsText(d: DistilledRecord, opts: RenderOptions): 
 // ---------------------------------------------------------------------------
 
 /** Minimal shape needed for the swap decision — the real caller's source type
- *  usually carries more fields, but the helper only reads these four. Keeping
+ *  usually carries more fields, but the helper only reads these five. Keeping
  *  the surface narrow avoids type gymnastics at the call site. */
 export interface SwapInputSource {
   id:          string
   title:       string
   role:        'evidence' | 'example'
   contentHash: string | null
+  /** 2026-12-10 — length of the raw parsed source text currently assigned
+   *  to this source's `text` field (migration 134 path). When known, the
+   *  swap only replaces it with the distilled block if distillation
+   *  meaningfully compresses: `distilled < 0.7 × parsed AND savings > 15 KB`.
+   *  Undefined on the legacy PDF path where no parsed text exists — those
+   *  always swap when a distillation is present (anything beats a scanned
+   *  PDF through the drafter). Prevents the pathology observed on short
+   *  DOCX sources where schema overhead inflates the "distilled" output
+   *  above the parsed source (GSK: 5 of 7 files, +26% overall). */
+  currentTextLength?: number
 }
 
 export interface SwapPatch {
@@ -161,12 +171,31 @@ export interface SwapResult {
    *  distillations contributed, and how many example sources still carried
    *  raw PDFs (either because no hash, or no approved distillation). */
   provenance: {
-    swappedSourceIds:           string[]    // sources (any role) whose PDF was replaced
+    swappedSourceIds:           string[]    // sources (any role) whose text was replaced
     distillationFiles:          string[]    // original file names of those distillations
     unchangedExampleSourceIds:  string[]    // example sources left as PDFs (no approved distillation)
     evidenceSourceIds:          string[]    // all evidence sources (swapped or not)
     unchangedEvidenceSourceIds?: string[]   // evidence sources left as PDFs (no approved evidence distillation)
+    /** 2026-12-10 — sources that HAVE an approved distillation but we
+     *  chose NOT to swap because the parsed text was smaller / of
+     *  similar size (the threshold rule). The parsed text wins. */
+    skippedForSizeSourceIds?:    string[]
   }
+}
+
+/** Threshold rule (2026-12-10) for the swap decision when parsed-text length
+ *  is known. A distillation only earns the swap if BOTH conditions hold:
+ *    ratio < 0.7       — the distillation is at least 30% smaller than parsed
+ *    savings > 15 KB   — the absolute win is worth the schema overhead +
+ *                        cache-miss cost on the first draft
+ *  Exposed for testability. */
+export function shouldSwapForDistillation(
+  distilledTextLength: number,
+  currentTextLength: number,
+): boolean {
+  const savings = currentTextLength - distilledTextLength
+  const ratio   = currentTextLength === 0 ? 1 : distilledTextLength / currentTextLength
+  return ratio < 0.7 && savings > 15_000
 }
 
 /** Per-source: if an approved distillation of the matching kind is present,
@@ -179,12 +208,13 @@ export interface SwapResult {
  *  Function name kept for backward compat; new behaviour is a strict
  *  superset (examples still work the same way). */
 export function swapExamplesForDistillations(input: SwapInput): SwapResult {
-  const patches: SwapPatch[]               = []
-  const swappedSourceIds: string[]         = []
-  const distillationFiles: string[]        = []
-  const unchangedExampleSourceIds: string[] = []
-  const evidenceSourceIds: string[]        = []
-  const unchangedEvidenceSourceIds: string[] = []
+  const patches: SwapPatch[]                   = []
+  const swappedSourceIds: string[]             = []
+  const distillationFiles: string[]            = []
+  const unchangedExampleSourceIds: string[]    = []
+  const evidenceSourceIds: string[]            = []
+  const unchangedEvidenceSourceIds: string[]   = []
+  const skippedForSizeSourceIds: string[]      = []
   for (const src of input.sources) {
     const distilled = src.contentHash ? input.distilledByHash.get(src.contentHash) : undefined
     if (!distilled) {
@@ -196,9 +226,19 @@ export function swapExamplesForDistillations(input: SwapInput): SwapResult {
       }
       continue
     }
+    const rendered = renderDistilledAsText(distilled, { fileName: src.title, kind: src.role })
+    // Threshold rule (2026-12-10): when parsed-text length is known, only
+    // swap if the distillation is meaningfully smaller. See
+    // shouldSwapForDistillation for the exact rule. When
+    // currentTextLength is undefined (legacy PDF path), we always swap.
+    if (src.currentTextLength !== undefined && !shouldSwapForDistillation(rendered.length, src.currentTextLength)) {
+      skippedForSizeSourceIds.push(src.id)
+      if (src.role === 'evidence') evidenceSourceIds.push(src.id)
+      continue
+    }
     swappedSourceIds.push(src.id)
     distillationFiles.push(src.title)
-    patches.push({ sourceId: src.id, text: renderDistilledAsText(distilled, { fileName: src.title, kind: src.role }) })
+    patches.push({ sourceId: src.id, text: rendered })
     if (src.role === 'evidence') evidenceSourceIds.push(src.id)
   }
   return {
@@ -209,6 +249,7 @@ export function swapExamplesForDistillations(input: SwapInput): SwapResult {
       unchangedExampleSourceIds,
       evidenceSourceIds,
       unchangedEvidenceSourceIds,
+      skippedForSizeSourceIds,
     },
   }
 }
@@ -219,12 +260,14 @@ export function describeSwap({ patches, provenance }: SwapResult): string {
   const summarised = provenance.swappedSourceIds.filter(id => evidence.has(id)).length
   const styleOnly = provenance.swappedSourceIds.length - summarised
   const full = (provenance.unchangedEvidenceSourceIds?.length ?? 0) +provenance.unchangedExampleSourceIds.length
+  const skippedForSize = provenance.skippedForSizeSourceIds?.length ?? 0
   const cut = patches.filter(p => p.text.includes('[DISTILLATION truncated')).length
   const files = (n: number, kind: string) => `${n} ${kind} source${n === 1 ? '' : 's'}`
   return [
     summarised ? `${files(summarised, 'evidence')} sent to the AI as an approved summary (facts kept), not the full file.` : '',
     styleOnly ? `${files(styleOnly, 'example')} sent as a style-only summary (facts removed).` : '',
     full ? `${full} source${full === 1 ? '' : 's'} sent in full (no approved summary).` : '',
+    skippedForSize ? `${skippedForSize} source${skippedForSize === 1 ? ' had its' : 's had their'} summary skipped — the original text was similar in size or smaller, and the AI reads it in full for better coverage.` : '',
     cut ? `${cut} summar${cut === 1 ? 'y was' : 'ies were'} too long and partly cut.` : '',
   ].filter(Boolean).join(' ')
 }

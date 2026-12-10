@@ -212,3 +212,19 @@ export function swapExamplesForDistillations(input: SwapInput): SwapResult {
     },
   }
 }
+
+/** The draft log's line about the swap: which files the AI gets as a summary, which in full, and what was cut. */
+export function describeSwap({ patches, provenance }: SwapResult): string {
+  const evidence = new Set(provenance.evidenceSourceIds)
+  const summarised = provenance.swappedSourceIds.filter(id => evidence.has(id)).length
+  const styleOnly = provenance.swappedSourceIds.length - summarised
+  const full = (provenance.unchangedEvidenceSourceIds?.length ?? 0) +provenance.unchangedExampleSourceIds.length
+  const cut = patches.filter(p => p.text.includes('[DISTILLATION truncated')).length
+  const files = (n: number, kind: string) => `${n} ${kind} source${n === 1 ? '' : 's'}`
+  return [
+    summarised ? `${files(summarised, 'evidence')} sent to the AI as an approved summary (facts kept), not the full file.` : '',
+    styleOnly ? `${files(styleOnly, 'example')} sent as a style-only summary (facts removed).` : '',
+    full ? `${full} source${full === 1 ? '' : 's'} sent in full (no approved summary).` : '',
+    cut ? `${cut} summar${cut === 1 ? 'y was' : 'ies were'} too long and partly cut.` : '',
+  ].filter(Boolean).join(' ')
+}

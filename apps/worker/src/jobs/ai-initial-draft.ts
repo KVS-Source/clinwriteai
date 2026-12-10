@@ -51,7 +51,8 @@ import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks }
 // sources are untouched — full fidelity to every section. See:
 //   apps/worker/src/jobs/source-distillation/render.ts  (pure helpers)
 //   memory/project_source_distillation.md               (Phase 1.4 design)
-import { swapExamplesForDistillations } from './source-distillation/render.js'
+import { describeSwap, swapExamplesForDistillations } from './source-distillation/render.js'
+import { draftingDateLine, TBD_RULES } from './draft-rules.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 
@@ -408,6 +409,9 @@ async function draftWithClaude(args: {
     // against the same "sources are authoritative, no fabrication"
     // contract. See apps/api/.../document-type-policy/resolve.ts.
     SECTION_GROUNDING_RULES,
+    '',
+    TBD_RULES,
+    draftingDateLine(new Date()),
     args.sourcePdfs.some(p => isExample(p.role)) ? `\n${EXAMPLE_SOURCES_RULE}` : '',
     authorBlock,
     policySection,
@@ -895,7 +899,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         }
         await steps.emit(
           'source_distillation_swapped',
-          `Swapped ${swap.provenance.swappedSourceIds.length} example source${swap.provenance.swappedSourceIds.length === 1 ? '' : 's'} for their distilled style references (facts stripped). ${swap.provenance.unchangedExampleSourceIds.length} example source${swap.provenance.unchangedExampleSourceIds.length === 1 ? ' still carries its PDF (no approved distillation for its hash)' : 's still carry PDFs (no approved distillation for their hashes)'}.`,
+          describeSwap(swap),
           { details: swap.provenance },
         )
         log.info({ documentId, ...swap.provenance }, 'ai_initial_draft: source distillation swap applied')

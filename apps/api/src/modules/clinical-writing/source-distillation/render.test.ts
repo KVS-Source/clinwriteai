@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   renderDistilledAsText,
-  swapExamplesForDistillations,
+  describeSwap, swapExamplesForDistillations,
   type SwapInputSource,
 } from '../../../../../worker/src/jobs/source-distillation/render.js'
 import type { DistilledRecord } from '../../../../../worker/src/jobs/source-distillation/validators.js'
@@ -166,5 +166,25 @@ describe('swapExamplesForDistillations', () => {
     expect(provenance.swappedSourceIds).toEqual(['ex-ok'])
     expect(provenance.unchangedExampleSourceIds).toEqual(['ex-no'])
     expect(patches.map(p => p.sourceId)).toEqual(['ex-ok'])
+  })
+})
+
+describe('describeSwap', () => {
+  const record = { sections: [{ id: 's1', number: '1', title: 'A', summary: 'x'.repeat(9000) }] }
+
+  it('says evidence files were summarised, kept their facts and were cut', () => {
+    const swap = swapExamplesForDistillations({
+      sources:         [{ id: 'e', title: 'Ev', role: 'evidence', contentHash: 'h' }, { id: 'f', title: 'Full', role: 'evidence', contentHash: 'none' }],
+      distilledByHash: new Map([['h', record]]),
+    })
+    expect(describeSwap(swap)).toBe('1 evidence source sent to the AI as an approved summary (facts kept), not the full file. 1 source sent in full (no approved summary). 1 summary was too long and partly cut.')
+  })
+
+  it('says example files are style-only', () => {
+    const swap = swapExamplesForDistillations({
+      sources:         [{ id: 'x', title: 'Ex', role: 'example', contentHash: 'h' }],
+      distilledByHash: new Map([['h', { sections: [] }]]),
+    })
+    expect(describeSwap(swap)).toBe('1 example source sent as a style-only summary (facts removed).')
   })
 })

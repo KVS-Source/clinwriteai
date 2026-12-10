@@ -76,7 +76,8 @@ describe('a draft whose source cannot be read', () => {
     })
     expect(await run()).toEqual({ skipped: 'sources_unreadable', unreadable: ['Doc b'] })
     expect(sections).not.toHaveBeenCalled()
-    expect(enqueue).not.toHaveBeenCalled()
+    // Only the self-healing re-parse of the unparsed fixtures is queued — no validation pass, no other job.
+    expect(enqueue.mock.calls.map(c => c[0]).filter(q => q !== 'clinical.extract_upload_text')).toEqual([])
     expect(update.mock.calls.at(-1)![0].data).toEqual({ aiDraftState: 'failed' })
     expect(state.steps.at(-1)).toMatch(/1 of 2 source documents could not be read: Doc b/)
   })

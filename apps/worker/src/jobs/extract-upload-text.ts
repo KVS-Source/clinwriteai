@@ -10,9 +10,14 @@
 // code paths still reading it; a follow-up migration drops it.
 //
 // Shape of parsed_content (schemaVersion 1) — see migration 134 header.
+// schemaVersion 2 (2026-12-10): Word tables are written one row per line
+// ("| Procedure | Visit 1 | Visit 2 |", "—" for an empty cell) instead of one
+// cell per line with empty cells dropped, which lost which column an "X" was
+// in (the GSK schedule of assessments). An older parse is re-done: the job
+// does not skip it and hash reuse ignores it.
 //
 // Idempotency: jobId = `extract-upload-text-${uploadId}`. Retrying re-reads
-// the upload; if parsedContent is already present, the job short-circuits.
+// the upload; if a current parsedContent is already present, the job short-circuits.
 //
 // Non-fatal: parser failures write a parsed_content row with empty pages +
 // a parseError string, so the drafter can surface the failure and the
@@ -36,9 +41,18 @@ interface Report {
   parseError?:   string
 }
 
-// Shape of document_uploads.parsed_content — schemaVersion 1.
+/** The parse format written now. Bump it when the text a parse produces changes, so stored parses are re-done. */
+export const PARSED_CONTENT_VERSION = 2
+
+/** A stored parse in the current format (an older or missing one is parsed again). */
+export function isCurrentParse(parsedContent: unknown): parsedContent is ParsedContent {
+  const v = (parsedContent as { schemaVersion?: unknown } | null)?.schemaVersion
+  return typeof v === 'number' && v >= PARSED_CONTENT_VERSION
+}
+
+// Shape of document_uploads.parsed_content.
 export interface ParsedContent {
-  schemaVersion: 1
+  schemaVersion: number
   contentType:   string
   parsedAt:      string
   totalPages:    number
@@ -73,8 +87,8 @@ export const handleExtractUploadText: JobHandler<ExtractUploadTextPayload, Repor
     log.warn({ uploadId }, 'extract-upload-text: upload not found — abort')
     return { status: 'failed', reason: 'upload_not_found' }
   }
-  if (upload.parsedContent !== null) {
-    const pc = upload.parsedContent as unknown as ParsedContent
+  if (isCurrentParse(upload.parsedContent)) {
+    const pc = upload.parsedContent
     return { status: 'skipped', reason: 'already_parsed', pages: pc.totalPages, chars: pc.pages.reduce((n, p) => n + p.charCount, 0) }
   }
   const contentType = (upload.contentType ?? '').toLowerCase()
@@ -82,7 +96,7 @@ export const handleExtractUploadText: JobHandler<ExtractUploadTextPayload, Repor
     // Mark with an empty parsed_content so retries short-circuit. Drafter will
     // see pages=[] and treat as "unparseable" (surfaces a warning upstream).
     const emptyParsed: ParsedContent = {
-      schemaVersion: 1, contentType, parsedAt: new Date().toISOString(),
+      schemaVersion: PARSED_CONTENT_VERSION, contentType, parsedAt: new Date().toISOString(),
       totalPages: 0, pages: [], tablesHtml: null, parseError: 'unsupported_content_type',
     }
     await prisma.documentUpload.update({
@@ -165,10 +179,14 @@ async function findReuse(
   contentHash: string,
   excludeId:   string,
 ): Promise<{ id: string; parsedContent: unknown; extractedText: string | null; extractedTextChars: number | null } | null> {
-  return prisma.documentUpload.findFirst({
-    where:  { contentHash, parsedContent: { not: Prisma.JsonNull }, id: { not: excludeId } },
-    select: { id: true, parsedContent: true, extractedText: true, extractedTextChars: true },
-  }).catch(() => null)
+  // Only a parse in the current format is reused; an older one would copy its old text along.
+  const rows = await prisma.documentUpload.findMany({
+    where:   { contentHash, parsedContent: { not: Prisma.JsonNull }, id: { not: excludeId } },
+    select:  { id: true, parsedContent: true, extractedText: true, extractedTextChars: true },
+    orderBy: { updatedAt: 'desc' },
+    take:    10,
+  }).catch(() => [])
+  return rows.find(r => isCurrentParse(r.parsedContent)) ?? null
 }
 
 // --------------------------------------------------------------------------
@@ -207,10 +225,10 @@ async function parseToStructured(buffer: Buffer, contentType: string): Promise<P
           isScanned:  text.length < MIN_PAGE_CHARS,
         }
       })
-      return { schemaVersion: 1, contentType, parsedAt: now, totalPages: pages.length, pages, tablesHtml: null, parseError: null }
+      return { schemaVersion: PARSED_CONTENT_VERSION, contentType, parsedAt: now, totalPages: pages.length, pages, tablesHtml: null, parseError: null }
     } catch (err) {
       return {
-        schemaVersion: 1, contentType, parsedAt: now,
+        schemaVersion: PARSED_CONTENT_VERSION, contentType, parsedAt: now,
         totalPages: 0, pages: [], tablesHtml: null,
         parseError: `pdf-parse: ${err instanceof Error ? err.message : String(err)}`,
       }
@@ -242,14 +260,14 @@ async function parseToStructured(buffer: Buffer, contentType: string): Promise<P
       // model prompt with structure preserved.
       const tables = [...html.matchAll(/<table[\s\S]*?<\/table>/gi)].map(m => m[0])
       return {
-        schemaVersion: 1, contentType, parsedAt: now, totalPages: 1,
+        schemaVersion: PARSED_CONTENT_VERSION, contentType, parsedAt: now, totalPages: 1,
         pages: [page],
         tablesHtml: tables.length > 0 ? tables.join('\n') : null,
         parseError: null,
       }
     } catch (err) {
       return {
-        schemaVersion: 1, contentType, parsedAt: now,
+        schemaVersion: PARSED_CONTENT_VERSION, contentType, parsedAt: now,
         totalPages: 0, pages: [], tablesHtml: null,
         parseError: `mammoth: ${err instanceof Error ? err.message : String(err)}`,
       }
@@ -258,22 +276,67 @@ async function parseToStructured(buffer: Buffer, contentType: string): Promise<P
   // text/* + json + xml — decode as UTF-8, one logical page.
   const text = buffer.toString('utf8')
   return {
-    schemaVersion: 1, contentType, parsedAt: now, totalPages: 1,
+    schemaVersion: PARSED_CONTENT_VERSION, contentType, parsedAt: now, totalPages: 1,
     pages: [{ pageNumber: 1, text, charCount: text.length, isScanned: false }],
     tablesHtml: null,
     parseError: null,
   }
 }
 
+const decodeEntities = (s: string) => s
+  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/&amp;/g, '&')
+
+/** One table cell's text on one line: paragraphs and line breaks inside it become spaces. Entities stay encoded
+ *  here ("&lt;"): htmlToPlain still strips tags after this, and decodes once at the end. */
+const cellText = (inner: string) => inner.replace(/<br\s*\/?>/gi, ' ').replace(/<\/(p|li|h[1-6]|div)>/gi, ' ').replace(/<[^>]+>/g, '')
+  .replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
+
+/**
+ * A table as one line per row, "| a | b | c |", so a reader can tell which column every value is in. An empty cell
+ * is "—" (it must not disappear: in a schedule of assessments an empty cell means "not at this visit"). A merged cell
+ * repeats its value across the columns and rows it covers, so every row has the same columns.
+ */
+function tableToText(tableHtml: string): string {
+  const pending: Array<{ text: string; rows: number } | undefined> = []   // cells merged down from rows above, by column
+  const lines: string[] = []
+  for (const tr of tableHtml.match(/<tr\b[\s\S]*?<\/tr>/gi) ?? []) {
+    const row: string[] = []
+    const takePending = () => {
+      for (let p = pending[row.length]; p && p.rows > 0; p = pending[row.length]) {
+        row.push(p.text)
+        p.rows -= 1
+      }
+    }
+    for (const m of tr.matchAll(/<(td|th)\b([^>]*)>([\s\S]*?)<\/\1>/gi)) {
+      takePending()
+      const attrs = m[2] ?? ''
+      const text = cellText(m[3] ?? '') || '—'
+      const span = Math.max(1, Number(/colspan="(\d+)"/i.exec(attrs)?.[1] ?? 1))
+      const down = Math.max(1, Number(/rowspan="(\d+)"/i.exec(attrs)?.[1] ?? 1))
+      for (let k = 0; k < span; k++) {
+        if (down > 1) pending[row.length] = { text, rows: down - 1 }
+        row.push(text)
+      }
+    }
+    takePending()
+    if (row.length > 0) lines.push(`| ${row.join(' | ')} |`)
+  }
+  return lines.join('\n')
+}
+
 function htmlToPlain(html: string): string {
-  return html
+  const text = html
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
+    // Tables first, one line per row; their lines are kept apart from the clean-up of paragraph breaks below.
+    .replace(/<table\b[\s\S]*?<\/table>/gi, t => `\n${tableToText(t)}\n`)
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|h[1-6]|li|tr|div)>/gi, '\n')
+    .replace(/<\/(p|h[1-6]|li|div)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/\s+\n/g, '\n')
-    .replace(/\n\s+/g, '\n')
+  return decodeEntities(text)
+    .replace(/[^\S\n]+\n/g, '\n')
+    .replace(/\n[^\S\n]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
@@ -281,6 +344,6 @@ function htmlToPlain(html: string): string {
 // Prisma.JsonNull sentinel for `not: Prisma.JsonNull` in findFirst.
 import { Prisma } from '@prisma/client'
 
-export const __test__ = { isExtractable, parseToStructured, htmlToPlain }
+export const __test__ = { isExtractable, parseToStructured, htmlToPlain, tableToText }
 
 export type _PrismaType = PrismaClient

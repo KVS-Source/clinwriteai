@@ -52,7 +52,8 @@ import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks }
 //   apps/worker/src/jobs/source-distillation/render.ts  (pure helpers)
 //   memory/project_source_distillation.md               (Phase 1.4 design)
 import { describeSwap, swapExamplesForDistillations } from './source-distillation/render.js'
-import { cleanTbdPlaceholders, draftingDateLine, TBD_RULES } from './draft-rules.js'
+import { cleanTbdPlaceholders, draftingDateLine, reviewNotesBlock, TBD_RULES } from './draft-rules.js'
+import { needsParse, parsedSourceText, parseJobId } from './parsed-source-text.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 
@@ -93,6 +94,8 @@ interface AiInitialDraftPayload {
   // sections that failed validation, rather than redoing the whole doc.
   // Omit for the initial full-document draft.
   targetSectionIds?: string[]
+  // Set with targetSectionIds by the validation loop: what the checking pass said about each section, by section id.
+  redraftReasons?: Record<string, string[]>
   // Set with targetSectionIds by the validation loop: the pass to queue once this re-draft has written its sections.
   nextIteration?: number
   // One start or resume of the draft, carried down its validation chain. The chain's job ids include it: the queue
@@ -136,12 +139,9 @@ interface SourceSummary {
   // Source-distillation (migration 114, X-9). SHA-256 of the file bytes. Null for
   // uploads that pre-date the column, or were saved by a client without the field.
   contentHash: string | null
-  // Pre-extracted text (migration 118, Commit C). Populated by the
-  // extract-upload-text worker once per unique content hash. When non-
-  // null + non-empty, the drafter skips the blob read + pdf-parse and
-  // sends the cached text straight to buildSourceBlocks.
-  extractedText:      string | null
-  extractedTextChars: number | null
+  // The parse stored at upload (extract-upload-text, migration 134). When it is current, the drafter sends its text
+  // (parsed-source-text.ts) and skips the blob read + parse.
+  parsedContent:      unknown
 }
 
 interface SourcePdfPayload {
@@ -239,6 +239,8 @@ async function draftSection(args: {
   sectionTemplateGuidance:     string | null
   /** From the build plan: the earlier sections this one is given, and the stage's rules (empty without a plan). */
   planBlock?:   string
+  /** On a re-draft from the checking pass: what it said about this section's previous draft (reviewNotesBlock). */
+  reviewNotes?: string
   apiKey:    string                                         // resolved at handler entry (DB first, env fallback)
   /** The engine to draft with (Admin Panel -> AI engine); omitted = Claude with apiKey. */
   engine?:   DraftEngine
@@ -344,6 +346,7 @@ async function draftWithClaude(args: {
   sectionTemplateInstructions: string | null
   sectionTemplateGuidance:     string | null
   planBlock?:   string
+  reviewNotes?: string
   abortSignal?: AbortSignal                       // writer-triggered Stop aborts the in-flight call
   /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
   tracker?:   ClaudeTracker
@@ -387,7 +390,7 @@ async function draftWithClaude(args: {
         `TEMPLATE GUIDANCE for this section (from the template authored for ${args.docType}):`,
         tIns  ? `  Content requirements:\n    ${tIns.replace(/\n/g, '\n    ')}` : '',
         tGuid ? `  Writing guidance:\n    ${tGuid.replace(/\n/g, '\n    ')}` : '',
-        `Follow these precisely — they are the template's authored intent for this section.`,
+        `Follow these for what the section covers, its order and its style — they are the template's authored intent for this section. They do not override the TBD RULES above: a listed topic the sources answer, in any words, is written, not marked.`,
         ``,
       ].filter(Boolean).join('\n')
     : ''
@@ -436,6 +439,7 @@ async function draftWithClaude(args: {
     `Draft section ${args.section.number} "${args.section.title}" of a ${args.docType}.\n\n` +
     `Attached sources:\n${sourceList}\n\n` +
     (args.planBlock ? `${args.planBlock}\n\n` : '') +
+    (args.reviewNotes ? `${args.reviewNotes}\n\n` : '') +
     (usageInstruction ? `${usageInstruction}\n\nApart from that comment, return HTML only.` : `Return HTML only.`)
 
   // Long sources are cached between sections, which needs everything before them to be identical in every call: the
@@ -731,10 +735,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   }
 
   // --- Load the sources (metadata) --------------------------------------
-  // Pull extractedText + extractedTextChars with the metadata (migration 118
-  // / Commit C reader fast-path). When the extract-upload-text worker has
-  // already parsed the file, we skip the blob read + pdf-parse entirely
-  // and send the cached text straight to buildSourceBlocks.
+  // Pull the stored parse with the metadata. When the extract-upload-text worker has already parsed the file, we
+  // skip the blob read + parse entirely and send its text (parsed-source-text.ts) straight to buildSourceBlocks.
   const sources: SourceSummary[] = sourceUploadIds.length === 0
     ? []
     : (await prisma.documentUpload.findMany({
@@ -743,7 +745,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         select: {
           id: true, title: true, fileName: true, sourceCategory: true,
           blobKey: true, contentType: true, contentHash: true,
-          extractedText: true, extractedTextChars: true,
+          parsedContent: true,
         },
       })).map(u => ({
         id: u.id,
@@ -753,8 +755,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         blobKey: u.blobKey,
         contentType: u.contentType,
         contentHash: u.contentHash,
-        extractedText:      u.extractedText,
-        extractedTextChars: u.extractedTextChars,
+        parsedContent: u.parsedContent,
       }))
 
   // --- Load source PDF bytes once (reused across every section call) ----
@@ -762,14 +763,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   // all. Only runs when the Anthropic key is present to avoid wasting IO
   // on stub-mode drafts.
   //
-  // Fast path (migration 118 / Commit C): when the DocumentUpload row
-  // has `extractedText` populated, skip the blob read + pdf-parse
-  // entirely and hand the cached text to buildSourceBlocks. This removes
-  // one blob fetch + one pdf-parse per source per draft invocation.
-  // Threshold: >= MIN_EXTRACTED_CHARS so near-empty extractions
-  // (scanned PDFs) still fall through to the blob+pdf path, where
-  // buildSourceBlocks can still deliver pages as PDF images.
-  const MIN_EXTRACTED_CHARS = 500
+  // Fast path: when the upload has a current stored parse, skip the blob read + parse entirely and hand its text to
+  // buildSourceBlocks (parsed-source-text.ts: PDFs page by page with "[Page N]", Word tables one row per line).
+  // A near-empty parse (a scanned PDF) still falls through to the blob+pdf path, where buildSourceBlocks can
+  // deliver its pages as PDF images.
   const sourcePdfs: SourcePdfPayload[] = []
   const unreadable: string[] = []
   if (apiKey && sources.length > 0) {
@@ -787,29 +784,26 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           })
         continue
       }
-      // Self-healing re-enqueue for silently-failed extractions (bug G5).
-      // A row with extractedText=null means the extract-upload-text worker
-      // never completed for this upload — most commonly from an enqueue
-      // race at upload time or a transient Redis outage. The drafter heals
-      // it by re-enqueuing here: THIS draft still falls through to the
-      // blob+pdf path below, but the next draft will see the cache.
-      // Fire-and-forget; the queue dedupes on jobId.
-      if (src.extractedText === null) {
-        Promise.resolve(enqueue('clinical.extract_upload_text', { uploadId: src.id }, { jobId: `extract-upload-text-${src.id}` }))
+      // Self-healing re-enqueue (bug G5): the upload has no parse in the current format — the extract-upload-text
+      // worker never completed (an enqueue race at upload, a Redis outage), or it parsed in an older format whose
+      // Word tables lost their columns. THIS draft falls through to the blob path below (which keeps tables), the
+      // next draft gets the parse. Fire-and-forget; the queue dedupes on jobId.
+      if (needsParse(src.parsedContent)) {
+        Promise.resolve(enqueue('clinical.extract_upload_text', { uploadId: src.id }, { jobId: parseJobId(src.id) }))
           .catch(err => log.warn({ err, uploadId: src.id }, 'ai_initial_draft: healing re-enqueue of extract_upload_text failed (non-fatal)'))
       }
-      // Cache hit: extract-upload-text worker already parsed this file.
-      // Use the cached text, skip the blob read entirely.
-      if (src.extractedText && (src.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
+      // Cache hit: the stored parse's text, no blob read.
+      const parsedText = parsedSourceText(src.parsedContent, kind)
+      if (parsedText !== null) {
         const role = roleOf(src.id)
         sourcePdfs.push({
           id: src.id, title, category: src.category,
-          bytes: Buffer.alloc(0), text: src.extractedText, role,
+          bytes: Buffer.alloc(0), text: parsedText, role,
           contentHash: src.contentHash,
         })
         await steps.emit('source_loaded',
-          `Loaded "${title}" from text cache (${src.extractedTextChars} chars) as ${role === 'example' ? 'an EXAMPLE — structure and wording only, no facts' : 'evidence'} — attached to every section call.`, {
-            details: { sourceId: src.id, chars: src.extractedTextChars, category: src.category, role, asText: true, fromCache: true },
+          `Loaded "${title}" from its stored parse (${parsedText.length.toLocaleString('en-US')} chars) as ${role === 'example' ? 'an EXAMPLE — structure and wording only, no facts' : 'evidence'} — attached to every section call.`, {
+            details: { sourceId: src.id, chars: parsedText.length, category: src.category, role, asText: true, fromCache: true },
           })
         continue
       }
@@ -1257,6 +1251,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         planBlock: buildPlan
           ? [factSheet ? factSheetBlock(factSheet) : '', markers, planPromptBlock({ earlier: earlierSectionsFor(planned, planIndex, id => contentById.get(id)), rules: item.rules }), seeded ? templateSeedBlock(row.contentHtml!) : ''].filter(Boolean).join('\n\n')
           : undefined,
+        reviewNotes: reviewNotesBlock(job.data.redraftReasons?.[sec.id]),
         sectionTemplateFormatRules,
         sectionTemplateInstructions,
         sectionTemplateGuidance,

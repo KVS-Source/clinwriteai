@@ -25,14 +25,14 @@ const TEMPLATE = [
   ...ALL.filter(s => !FRONT.includes(s.number)).sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true })),
 ].map(s => ({ ...s, id: `s${s.number}` }))
 
-type Call = { temperature?: number; prompt: string; titles: string[] }
+type Call = { temperature?: number; prompt: string; titles: string[]; content: string }
 const state = vi.hoisted(() => ({ calls: [] as Call[], pdf: Buffer.alloc(0), factAnswer: '[]', outOfCredit: false }))
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class {
     messages = {
       create: async (body: { temperature?: number; messages: Array<{ content: Array<{ type: string; text?: string; title?: string }> }> }) => {
         const prompt = body.messages[0]!.content.filter(c => c.type === 'text').map(c => c.text).join('\n')
-        state.calls.push({ temperature: body.temperature, prompt, titles: body.messages[0]!.content.filter(c => c.type === 'document').map(c => c.title!) })
+        state.calls.push({ temperature: body.temperature, prompt, titles: body.messages[0]!.content.filter(c => c.type === 'document').map(c => c.title!), content: JSON.stringify(body.messages[0]!.content) })
         if (prompt.includes('Extract the key facts')) return { content: [{ type: 'text', text: state.factAnswer }], usage: { input_tokens: 100, output_tokens: 50 } }
         const n = /Draft section (\S+) /.exec(prompt)?.[1]
         if (state.outOfCredit) {
@@ -57,7 +57,7 @@ vi.mock('../../../../../worker/src/jobs/ai-draft-step.js', () => ({ createStepLo
 /** The plan with main headings kept as headings only (plans before v4); most tests here are about the sub-sections. */
 const HEADING_ONLY = { ...PLAN, headings: 'template_only' }
 
-function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factSheet?: unknown; aiCostLimit?: unknown; existing?: Record<string, string> } = {}) {
+function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factSheet?: unknown; aiCostLimit?: unknown; existing?: Record<string, string>; data?: Record<string, unknown>; upload?: Record<string, unknown> } = {}) {
   const written: string[] = []
   const updates: Array<Record<string, unknown>> = []
   const notifications: Array<Record<string, unknown>> = []
@@ -70,7 +70,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
     project: { findUnique: async () => null },
     documentTypePolicy: { findUnique: vi.fn(async () => ({ buildPlan: opts.plan ?? HEADING_ONLY })) },
     documentTemplate: { findFirst: async () => ({ sections: TEMPLATE }) },
-    documentUpload: { findMany: async () => [{ id: 'u1', title: 'Synopsis', fileName: 'syn.pdf', sourceCategory: 'protocol', blobKey: 'k', contentType: 'application/pdf' }] },
+    documentUpload: { findMany: async () => [{ id: 'u1', title: 'Synopsis', fileName: 'syn.pdf', sourceCategory: 'protocol', blobKey: 'k', contentType: 'application/pdf', ...opts.upload }] },
     documentSource: { findMany: async () => [] },
     sectionContent: {
       findMany: async () => TEMPLATE.map(s => ({ id: `row-${s.id}`, sectionId: s.id, contentHtml: opts.existing?.[s.number] ?? '', templateFormatRules: null, templateInstructions: null, templateGuidance: null })),
@@ -95,7 +95,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
     aiCalls,
     enqueue,
     done: handleAiInitialDraft(
-      { data: { documentId: 'd', versionId: 'v', projectId: 'p', type: 'protocol', sourceUploadIds: ['u1'], assigneeId: 'u', actorId: 'u' } } as never,
+      { data: { documentId: 'd', versionId: 'v', projectId: 'p', type: 'protocol', sourceUploadIds: ['u1'], assigneeId: 'u', actorId: 'u', ...opts.data } } as never,
       { prisma, log: { info() {}, warn() {}, error() {} }, enqueue } as never,
     ),
   }
@@ -132,7 +132,8 @@ describe('drafting with the Protocol build plan', () => {
     expect(written).toEqual([])
     expect(updates.map(u => u.aiDraftState).filter(Boolean)).toContain('failed')
     expect(updates.map(u => u.aiDraftState)).not.toContain('validating')
-    expect(enqueue).not.toHaveBeenCalled()
+    // Only the self-healing re-parse of the unparsed fixtures is queued — no validation pass, no other job.
+    expect(enqueue.mock.calls.map(c => c[0]).filter(q => q !== 'clinical.extract_upload_text')).toEqual([])
   })
 
   it('every AI call the drafter makes is in ai_call_records (AI Usage Report): priced, and a refused one as failed', async () => {
@@ -293,5 +294,48 @@ describe('drafting with the Protocol build plan', () => {
     for (const n of ['5.1', '5.2', '5.3', '5.4']) expect(intro).toContain(`--- ${n} `)
     expect(intro).not.toContain('--- 6.1 ')
     expect(intro).not.toContain('THIS SECTION SUMMARISES THE DOCUMENT')
+  })
+
+  it('a re-draft from the checking pass is told what was wrong with that section, and only that section', async () => {
+    const reason = '[TBD: confirm the type I error rate] - Statistical Considerations Outline gives the rule: 95% CI above 1'
+    const { written, done } = run(2, { data: { targetSectionIds: ['s10.1', 's10.3'], redraftReasons: { 's10.1': [reason], 's10.3': [] } } })
+    await done
+    expect(written.sort()).toEqual(['10.1', '10.3'])
+    expect(callFor('10.1').prompt).toContain('REVIEWER NOTES on the previous draft of this section')
+    expect(callFor('10.1').prompt).toContain(`- ${reason}`)
+    expect(callFor('10.3').prompt).not.toContain('REVIEWER NOTES')                         // no reasons, no block
+  })
+
+  it('a first draft has no reviewer notes', async () => {
+    const { done } = run(2)
+    await done
+    expect(state.calls.filter(c => c.prompt.includes('Draft section ')).some(c => c.prompt.includes('REVIEWER NOTES'))).toBe(false)
+  })
+
+  it('sends the stored parse as page-labelled text and queues no re-parse when the parse is current', async () => {
+    const schedule = '| Procedure | Screening | Visit 1 |\n| Spirometry | X | — |'
+    const parsedContent = {
+      schemaVersion: 2, contentType: 'application/pdf', parsedAt: 'now', totalPages: 2, tablesHtml: null, parseError: null,
+      pages: [
+        { pageNumber: 1, text: 'Synopsis of the Moon study. '.repeat(30), charCount: 840, isScanned: false },
+        { pageNumber: 2, text: schedule, charCount: schedule.length, isScanned: false },
+      ],
+    }
+    const { enqueue, done } = run(2, { upload: { parsedContent } })
+    await done
+    const content = callFor('5.1').content
+    expect(content).toContain(JSON.stringify(`[Page 2]\n${schedule}`).slice(1, -1))
+    expect(enqueue.mock.calls.filter(c => c[0] === 'clinical.extract_upload_text')).toEqual([])
+  })
+
+  it('re-parses a source parsed in the old format under a new job id, and reads the file for this draft', async () => {
+    const parsedContent = {
+      schemaVersion: 1, contentType: 'application/pdf', parsedAt: 'then', totalPages: 1, tablesHtml: null, parseError: null,
+      pages: [{ pageNumber: 1, text: 'flattened '.repeat(100), charCount: 1_000, isScanned: false }],
+    }
+    const { enqueue, done } = run(2, { upload: { parsedContent } })
+    await done
+    expect(enqueue).toHaveBeenCalledWith('clinical.extract_upload_text', { uploadId: 'u1' }, { jobId: 'extract-upload-text-u1-v2' })
+    expect(callFor('5.1').content).not.toContain('flattened')
   })
 })

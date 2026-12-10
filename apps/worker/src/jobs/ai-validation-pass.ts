@@ -47,6 +47,8 @@ import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
 import { recordAiCall } from './ai-call-record.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
+import { ANSWERABLE_TBD_CHECK } from './draft-rules.js'
+import { parsedSourceText } from './parsed-source-text.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
 
@@ -575,6 +577,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
       assigneeId:       job.data.assigneeId,
       actorId:          job.data.actorId,
       targetSectionIds: toRedraft,
+      // Why each section failed, so its re-draft can fix it instead of repeating the same prompt.
+      redraftReasons:   Object.fromEntries(toRedraft.map(id => [id, reasonsBySection.get(id) ?? []])),
       nextIteration:    iteration + 1,
       run,
     }, { delayMs: 1_000, jobId: `ai-redraft-${documentId}-${run}-${iteration}` })
@@ -643,25 +647,23 @@ async function loadSourcePdfsForJob(
       orderBy: [...SOURCE_ORDER],
       select: {
         id: true, title: true, fileName: true, blobKey: true, contentType: true,
-        // Migration 118 / Commit C reader fast-path — same shape as the
-        // drafter uses. MUST match the drafter's ordering + .text values
-        // so the cache_read prefix (Commit E, 1h TTL) hits byte-for-byte.
-        extractedText: true, extractedTextChars: true,
+        // The stored parse — the same text the drafter sends (parsed-source-text.ts). MUST match the drafter's
+        // ordering + .text values so the cache_read prefix (Commit E, 1h TTL) hits byte-for-byte.
+        parsedContent: true,
       },
     }),
     prisma.documentSource.findMany({ where: { documentId }, select: { uploadId: true, role: true } }).catch(() => []),
   ])
-  const MIN_EXTRACTED_CHARS = 500
   const reader = createBlobReaderFromEnv()
   const out: SourcePdfPayload[] = []
   for (const u of uploads) {
     const kind = sourceKind(u.fileName, u.contentType)
     if (kind === 'other') continue
     const example = isExample(links.find(l => l.uploadId === u.id)?.role)
-    // Cache hit — skip blob read + pdf-parse and use the pre-extracted
-    // text the extract-upload-text worker stamped at upload time.
-    if (u.extractedText && (u.extractedTextChars ?? 0) >= MIN_EXTRACTED_CHARS) {
-      out.push({ title: u.title ?? u.fileName, bytes: Buffer.alloc(0), text: u.extractedText, example })
+    // Cache hit — skip blob read + parse and use the text of the parse stored at upload time.
+    const parsedText = parsedSourceText(u.parsedContent, kind)
+    if (parsedText !== null) {
+      out.push({ title: u.title ?? u.fileName, bytes: Buffer.alloc(0), text: parsedText, example })
       continue
     }
     try {
@@ -739,6 +741,7 @@ async function runLlmChecks(args: {
     ...(args.factSheet
       ? [`  6. Study facts: a value that contradicts the STUDY FACT SHEET in the request, or a [TBD] fact filled in with a value, is an unsupported claim.`]
       : []),
+    `  7. ${ANSWERABLE_TBD_CHECK}`,
     `Return ONLY a JSON array of { "sectionId": "...", "reason": "short issue summary" } for sections that need revision.`,
     `Return an EMPTY array ("[]") if every section passes. No prose before or after. No code fences.`,
     authorBlock,

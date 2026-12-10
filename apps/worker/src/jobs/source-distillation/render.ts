@@ -26,8 +26,12 @@ export interface RenderOptions {
   /** Original source file name, shown in the header so a human looking at the
    *  prompt can tell which file this style came from. */
   fileName: string
-  /** Soft cap on the output size. The drafter wants compact style reference,
-   *  not a book. Serialisation truncates once we cross this. Default 8 KB. */
+  /** Soft cap applied PER SHARD (per distilled section), not globally. A
+   *  single oversize shard is truncated with a visible marker; neighbouring
+   *  shards are unaffected. Default 4 KB per shard. This replaced the former
+   *  global cap (2026-12-10) after a GSK run showed late shards — blinding,
+   *  safety, AE/SAE, pregnancy — being silently amputated from the tail of
+   *  27 KB distilled JSONs when the global cap was 8 KB. */
   maxChars?: number
   /** 'evidence' | 'example' (Commit 3b, 2026-12-10). Evidence rendering emits
    *  "EVIDENCE DIGEST" with per-section summaries + keyFacts (fact-preserving).
@@ -36,28 +40,58 @@ export interface RenderOptions {
   kind?: 'evidence' | 'example'
 }
 
-const DEFAULT_MAX = 8 * 1024
+const PER_SHARD_MAX = 4 * 1024
+/** Overall safety belt. The validator (validators.ts) already caps section
+ *  count + per-field sizes, so this should never fire for well-formed inputs.
+ *  Kept as a defence-in-depth guard against a future schema change that lets
+ *  a single distillation balloon past ~200 sections worth of 4 KB each. */
+const HARD_CEILING = 64 * 1024
+
+/** Truncate a single string at `max` chars, appending the standard dropped-chars
+ *  marker. Used both at per-shard and at HARD_CEILING scope so the marker
+ *  format stays consistent. */
+function truncateWithMarker(s: string, max: number): string {
+  if (s.length <= max) return s
+  return s.slice(0, max - 80) + '\n\n[DISTILLATION truncated — ' + (s.length - max + 80) + ' more chars dropped]'
+}
 
 /** Turn a DistilledRecord into a Claude-ready text block. The banner + body
  *  shape vary by kind: example reads as a style-only reference, evidence
- *  reads as a per-section fact digest. */
+ *  reads as a per-section fact digest.
+ *
+ *  Rendering is SHARD-AWARE (2026-12-10): each `sections[i]` is rendered into
+ *  its own block, independently capped at `opts.maxChars` (default 4 KB per
+ *  shard). A runaway shard is truncated in place; adjacent shards are never
+ *  dropped. This is a strict upgrade on the former global-cap semantics,
+ *  which silently amputated the tail of large distilled JSONs. */
 export function renderDistilledAsText(d: DistilledRecord, opts: RenderOptions): string {
-  const max = opts.maxChars ?? DEFAULT_MAX
+  const perShardMax = opts.maxChars ?? PER_SHARD_MAX
   const kind = opts.kind ?? 'example'
-  const lines: string[] = []
+
+  const headerLines: string[] = []
   if (kind === 'evidence') {
-    lines.push(`EVIDENCE DIGEST — ${opts.fileName}`)
-    lines.push(`This block is a distilled per-section summary of an EVIDENCE source for THIS study. Facts are preserved verbatim with page refs where available.`)
-    lines.push(`Treat its contents as authoritative study facts. When you cite a claim here, cite the file name + page number shown. Do not restate numbers inexactly.`)
-    lines.push('')
-    if (d.wholeDocStyle && d.wholeDocStyle.length > 0) {
-      lines.push('WHOLE-DOCUMENT SUMMARY:')
-      for (const s of d.wholeDocStyle) lines.push(`  - ${s}`)
-      lines.push('')
-    }
-    lines.push(`SECTIONS (${d.sections.length}):`)
-    for (const sec of d.sections) {
-      lines.push(`[${sec.number}] ${sec.title}`)
+    headerLines.push(`EVIDENCE DIGEST — ${opts.fileName}`)
+    headerLines.push(`This block is a distilled per-section summary of an EVIDENCE source for THIS study. Facts are preserved verbatim with page refs where available.`)
+    headerLines.push(`Treat its contents as authoritative study facts. When you cite a claim here, cite the file name + page number shown. Do not restate numbers inexactly.`)
+  } else {
+    headerLines.push(`STYLE REFERENCE ONLY — ${opts.fileName}`)
+    headerLines.push(`This block is a distilled structural + style summary of an EXAMPLE document. It carries NO facts.`)
+    headerLines.push(`You MUST NOT quote or paraphrase any numeric value, patient count, date, trial ID, drug name, dose, or investigator from this block as if it were about THIS study. Use it only to mirror the shape, voice, and section patterns.`)
+  }
+  headerLines.push('')
+  if (d.wholeDocStyle && d.wholeDocStyle.length > 0) {
+    headerLines.push(kind === 'evidence' ? 'WHOLE-DOCUMENT SUMMARY:' : 'WHOLE-DOCUMENT STYLE:')
+    for (const s of d.wholeDocStyle) headerLines.push(`  - ${s}`)
+    headerLines.push('')
+  }
+  headerLines.push(`SECTIONS (${d.sections.length}):`)
+
+  // Render each shard independently with its own per-shard cap.
+  const shardBlocks: string[] = []
+  for (const sec of d.sections) {
+    const lines: string[] = []
+    lines.push(`[${sec.number}] ${sec.title}`)
+    if (kind === 'evidence') {
       if (sec.summary) lines.push(`  summary: ${sec.summary}`)
       if (sec.keyFacts && sec.keyFacts.length > 0) {
         lines.push(`  key facts:`)
@@ -65,26 +99,7 @@ export function renderDistilledAsText(d: DistilledRecord, opts: RenderOptions): 
           lines.push(`    - ${f.claim}${f.page ? ` [p. ${f.page}]` : ''}`)
         }
       }
-      if (sec.tables && sec.tables.length > 0) {
-        for (const t of sec.tables) {
-          const hint = t.rowPatternHint ? ` — ${t.rowPatternHint}` : ''
-          lines.push(`  table: ${t.headers.join(' | ')}${hint}`)
-        }
-      }
-    }
-  } else {
-    lines.push(`STYLE REFERENCE ONLY — ${opts.fileName}`)
-    lines.push(`This block is a distilled structural + style summary of an EXAMPLE document. It carries NO facts.`)
-    lines.push(`You MUST NOT quote or paraphrase any numeric value, patient count, date, trial ID, drug name, dose, or investigator from this block as if it were about THIS study. Use it only to mirror the shape, voice, and section patterns.`)
-    lines.push('')
-    if (d.wholeDocStyle && d.wholeDocStyle.length > 0) {
-      lines.push('WHOLE-DOCUMENT STYLE:')
-      for (const s of d.wholeDocStyle) lines.push(`  - ${s}`)
-      lines.push('')
-    }
-    lines.push(`SECTIONS (${d.sections.length}):`)
-    for (const sec of d.sections) {
-      lines.push(`[${sec.number}] ${sec.title}`)
+    } else {
       if (sec.style) lines.push(`  style: ${sec.style}`)
       if (sec.mustMention && sec.mustMention.length > 0) {
         lines.push(`  must mention: ${sec.mustMention.join('; ')}`)
@@ -92,18 +107,19 @@ export function renderDistilledAsText(d: DistilledRecord, opts: RenderOptions): 
       if (sec.avoid && sec.avoid.length > 0) {
         lines.push(`  avoid: ${sec.avoid.join('; ')}`)
       }
-      if (sec.tables && sec.tables.length > 0) {
-        for (const t of sec.tables) {
-          const hint = t.rowPatternHint ? ` — ${t.rowPatternHint}` : ''
-          lines.push(`  table: ${t.headers.join(' | ')}${hint}`)
-        }
+    }
+    if (sec.tables && sec.tables.length > 0) {
+      for (const t of sec.tables) {
+        const hint = t.rowPatternHint ? ` — ${t.rowPatternHint}` : ''
+        lines.push(`  table: ${t.headers.join(' | ')}${hint}`)
       }
     }
+    shardBlocks.push(truncateWithMarker(lines.join('\n'), perShardMax))
   }
-  const out = lines.join('\n')
-  if (out.length <= max) return out
-  // Over the cap — truncate with a visible marker so the drafter knows some sections were dropped.
-  return out.slice(0, max - 80) + '\n\n[DISTILLATION truncated — ' + (out.length - max + 80) + ' more chars dropped]'
+
+  const out = [headerLines.join('\n'), ...shardBlocks].join('\n')
+  // Defence-in-depth only — not expected to fire given validator-side caps.
+  return truncateWithMarker(out, HARD_CEILING)
 }
 
 // ---------------------------------------------------------------------------

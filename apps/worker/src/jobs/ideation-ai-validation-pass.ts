@@ -29,6 +29,9 @@ interface IdeationAiValidationPassPayload {
   projectId:            string
   actorId:              string
   iteration:            number
+  /** Diff-only validation (2026-12-10). Section ids re-drafted in the
+   *  preceding redraft. Scopes LLM critique on iteration > 1. */
+  priorRedraftSectionIds?: string[]
 }
 
 const FLAG_WEIGHTS: Readonly<Record<string, number>> = {
@@ -255,10 +258,16 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
 
   const rowsRaw = await prisma.ideationArtefactSection.findMany({
     where:  { ideationArtefactVersionId: versionId },
-    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true, aiSpanCount: true },
+    // Diff-only validation (2026-12-10): aiFlags pulled for carry-forward.
+    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true, aiSpanCount: true, aiFlags: true },
   })
   // Skip non-AI structural sections (bug G8): validator runs only on AI-authored content.
   const rows = rowsRaw.filter(r => (r.aiSpanCount ?? 0) > 0)
+  // Diff-only validation: scope LLM critique to re-drafted subset on iteration > 1.
+  const priorRedraft = iteration > 1 && job.data.priorRedraftSectionIds && job.data.priorRedraftSectionIds.length > 0
+    ? new Set(job.data.priorRedraftSectionIds)
+    : null
+  const rowsForCritique = priorRedraft === null ? rows : rows.filter(r => priorRedraft.has(r.sectionId))
   if (rows.length === 0) {
     log.warn({ ideationArtefactId, versionId }, 'idea_ai_validation_pass: no section rows')
     await prisma.ideationArtefact.update({
@@ -269,7 +278,12 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
 
   const flagsBySection   = new Map<string, string[]>()
   const reasonsBySection = new Map<string, string[]>()
-  for (const r of rows) flagsBySection.set(r.sectionId, [])
+  for (const r of rows) {
+    const carry = priorRedraft !== null && !priorRedraft.has(r.sectionId)
+      ? [...(Array.isArray(r.aiFlags) ? r.aiFlags as string[] : [])].filter(f => f !== 'completeness:too_short')
+      : []
+    flagsBySection.set(r.sectionId, carry)
+  }
 
   // --- 1. Completeness ---------------------------------------------------
   for (const row of rows) {
@@ -319,7 +333,9 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
   // --- 3. LLM checks -----------------------------------------------------
   let modelUsed: string | null = null
   const apiKey = await resolveApiKey(prisma, null, 'anthropic')
-  const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
+  // Diff-only: skip LLM critique when the re-drafted subset is empty.
+  const hasDraftedContent = rowsForCritique.length > 0
+    && rowsForCritique.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   if (apiKey && hasDraftedContent && doc) {
     try {
       const projectRow = project?.projectId
@@ -349,7 +365,8 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
         model:           modelUsed,
         docType,
         channelHint: policy?.channelHint ?? null,
-        sections:        rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
+        // Diff-only: only the re-drafted subset (or every row on iteration 1).
+        sections:        rowsForCritique.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
         sourcePdfs,
         aiInstructions:  doc.smePrompt?.trim() || null,
         tracker, ideationArtefactId,
@@ -489,6 +506,8 @@ export const handleAiValidationPassIdeationArtefact: JobHandler<IdeationAiValida
     await enqueue('ideation.ai_validation_pass', {
       ...job.data,
       iteration: iteration + 1,
+      // Diff-only validation: next pass critiques only these.
+      priorRedraftSectionIds: toRedraft,
     }, { delayMs: 10_000, jobId: `idea-ai-validation-${ideationArtefactId}-${iteration + 1}` })
   } catch (err) {
     log.error({ ideationArtefactId, iteration, err: err instanceof Error ? err.message : String(err) }, 'idea_ai_validation_pass: enqueue failed — chain breaks')

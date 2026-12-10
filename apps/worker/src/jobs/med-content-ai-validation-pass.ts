@@ -35,6 +35,10 @@ interface MedAiValidationPassPayload {
   projectId:     string
   actorId:       string
   iteration:     number
+  /** Diff-only validation (2026-12-10). Section ids re-drafted in the
+   *  preceding redraft. When set on iteration > 1, LLM critique scopes to
+   *  these; unchanged sections carry forward their prior verdict. */
+  priorRedraftSectionIds?: string[]
 }
 
 const FLAG_WEIGHTS: Readonly<Record<string, number>> = {
@@ -270,10 +274,16 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
 
   const rowsRaw = await prisma.medContentSection.findMany({
     where: { medContentVersionId: versionId },
-    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true, aiSpanCount: true },
+    // Diff-only validation (2026-12-10): aiFlags pulled for carry-forward.
+    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true, aiSpanCount: true, aiFlags: true },
   })
   // Skip non-AI structural sections (bug G8): validator runs only on AI-authored content.
   const rows = rowsRaw.filter(r => (r.aiSpanCount ?? 0) > 0)
+  // Diff-only validation: scope LLM critique to re-drafted subset on iteration > 1.
+  const priorRedraft = iteration > 1 && job.data.priorRedraftSectionIds && job.data.priorRedraftSectionIds.length > 0
+    ? new Set(job.data.priorRedraftSectionIds)
+    : null
+  const rowsForCritique = priorRedraft === null ? rows : rows.filter(r => priorRedraft.has(r.sectionId))
   if (rows.length === 0) {
     log.warn({ contentItemId, versionId }, 'med_ai_validation_pass: no section rows')
     await prisma.medContentItem.update({
@@ -284,7 +294,12 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
 
   const flagsBySection   = new Map<string, string[]>()
   const reasonsBySection = new Map<string, string[]>()
-  for (const r of rows) flagsBySection.set(r.sectionId, [])
+  for (const r of rows) {
+    const carry = priorRedraft !== null && !priorRedraft.has(r.sectionId)
+      ? [...(Array.isArray(r.aiFlags) ? r.aiFlags as string[] : [])].filter(f => f !== 'completeness:too_short')
+      : []
+    flagsBySection.set(r.sectionId, carry)
+  }
 
   // --- 1. Completeness ---------------------------------------------------
   for (const row of rows) {
@@ -350,7 +365,9 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
   // --- 4. LLM checks -----------------------------------------------------
   let modelUsed: string | null = null
   const apiKey = await resolveApiKey(prisma, null, 'anthropic')
-  const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
+  // Diff-only: skip LLM critique when the re-drafted subset is empty.
+  const hasDraftedContent = rowsForCritique.length > 0
+    && rowsForCritique.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   if (apiKey && hasDraftedContent && item) {
     try {
       const project = await prisma.project.findUnique({
@@ -381,7 +398,8 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
         model:         modelUsed,
         docType,
         complianceTrack: policy?.complianceTrack ?? item.complianceTrack ?? null,
-        sections:      rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
+        // Diff-only: only the re-drafted subset (or every row on iteration 1).
+        sections:      rowsForCritique.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
         sourcePdfs,
         aiInstructions: item.smePrompt?.trim() || null,
         tracker, contentItemId,
@@ -518,6 +536,8 @@ export const handleAiValidationPassMedContent: JobHandler<MedAiValidationPassPay
     await enqueue('med_content.ai_validation_pass', {
       ...job.data,
       iteration: iteration + 1,
+      // Diff-only validation: next pass critiques only these.
+      priorRedraftSectionIds: toRedraft,
     }, { delayMs: 10_000, jobId: `med-ai-validation-${contentItemId}-${iteration + 1}` })
   } catch (err) {
     log.error({ contentItemId, iteration, err: err instanceof Error ? err.message : String(err) }, 'med_ai_validation_pass: enqueue failed — chain breaks')

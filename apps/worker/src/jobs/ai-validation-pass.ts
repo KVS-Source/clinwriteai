@@ -66,6 +66,13 @@ interface AiValidationPassPayload {
   // The draft run this pass belongs to (ai-initial-draft.ts): part of the chain's job ids, so a resumed run's jobs
   // are never dropped as duplicates of an earlier run's.
   run?:            string
+  /** Diff-only validation (2026-12-10). The sections re-drafted in the
+   *  preceding redraft, forwarded by the drafter's chainNextPass. When set
+   *  and non-empty on iteration > 1, the validator re-evaluates ONLY these
+   *  sections — unchanged sections carry their prior-pass verdict forward.
+   *  Omit or leave empty on the initial validation pass (iteration=1) where
+   *  every drafted section must be reviewed. */
+  priorRedraftSectionIds?: string[]
 }
 
 // ────────────────────────────────────────────────────────────────────────
@@ -187,7 +194,10 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 
   const allRows = await prisma.sectionContent.findMany({
     where: { documentVersionId: versionId },
-    select: { id: true, sectionId: true, sectionNumber: true, contentHtml: true, aiSpanCount: true },
+    // Diff-only validation (2026-12-10): aiFlags pulled too so unchanged
+    // sections can carry forward their prior-pass verdict when we skip
+    // the LLM critique on them.
+    select: { id: true, sectionId: true, sectionNumber: true, contentHtml: true, aiSpanCount: true, aiFlags: true },
   })
   // With a build plan, main headings and code-built sections are left empty on purpose: never flag or re-draft them.
   const notDrafted = await sectionsNotDraftedByAi(prisma, documentId, job.data.type, allRows.map(r => r.sectionNumber))
@@ -197,6 +207,15 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   const rows = allRows
     .filter(r => !notDrafted.has(r.sectionNumber.trim()))
     .filter(r => (r.aiSpanCount ?? 0) > 0)
+  // Diff-only validation (2026-12-10): on iteration > 1, scope the LLM
+  // critique to the sections re-drafted since the last pass. Unchanged
+  // sections keep their prior aiFlags — the document-wide confidence is
+  // still computed over EVERY row so overall confidence is unaffected.
+  // Template/document-type agnostic: just a section-id set filter.
+  const priorRedraft = iteration > 1 && job.data.priorRedraftSectionIds && job.data.priorRedraftSectionIds.length > 0
+    ? new Set(job.data.priorRedraftSectionIds)
+    : null
+  const rowsForCritique = priorRedraft === null ? rows : rows.filter(r => priorRedraft.has(r.sectionId))
   if (rows.length === 0) {
     log.warn({ documentId, versionId }, 'ai_validation_pass: no section_content rows — nothing to validate')
     await prisma.document.update({
@@ -208,9 +227,19 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 
   // Flag collector keyed by sectionId. Each section accumulates ≥0 flag
   // codes from the three check kinds; the rubric scores them.
+  //
+  // Diff-only validation (2026-12-10): on iteration > 1, seed with the
+  // prior-pass aiFlags for sections NOT in the re-draft set — they
+  // weren't re-critiqued this pass, so their verdict carries forward.
+  // Completeness is cheap and still runs on every row (clears + re-adds).
   const flagsBySection = new Map<string, string[]>()
   const reasonsBySection = new Map<string, string[]>()
-  for (const row of rows) flagsBySection.set(row.sectionId, [])
+  for (const row of rows) {
+    const carry = priorRedraft !== null && !priorRedraft.has(row.sectionId)
+      ? [...(Array.isArray(row.aiFlags) ? row.aiFlags as string[] : [])].filter(f => f !== 'completeness:too_short')
+      : []
+    flagsBySection.set(row.sectionId, carry)
+  }
 
   // --- 1. Completeness check (deterministic) ----------------------------
   for (const row of rows) {
@@ -235,7 +264,13 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   let apiKey = draftEngine.kind === 'anthropic'
     ? await resolveAnthropicKey(prisma, tenantId)
     : draftEngine.configured ? (draftEngine.key || 'keyless-engine') : ''
-  const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
+  // Diff-only: critique only runs when there's a non-empty critique subset
+  // AND that subset has drafted content. If the prior pass flagged nothing
+  // (which would mean the chain had already stopped) or the re-drafted set
+  // came back empty, skip the LLM call and let the carry-forward flags + the
+  // completeness recount drive the pass.
+  const hasDraftedContent = rowsForCritique.length > 0
+    && rowsForCritique.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   // The AI cost limit: pause before this pass's AI call would pass it (cost-guard.ts). Resume starts again here.
   const costGuard = apiKey && hasDraftedContent ? await loadCostGuard(prisma, documentId) : null
   if (costGuard?.reached) {
@@ -279,7 +314,10 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         apiKey,
         model:     modelUsed,
         docType:   job.data.type,
-        sections:  rows.map(r => ({ id: r.sectionId, html: r.contentHtml ?? '' })),
+        // Diff-only: only the re-drafted subset (or every row on iteration 1)
+        // is sent to Claude for critique. Unchanged sections carry forward
+        // their prior aiFlags via the seed loop above.
+        sections:  rowsForCritique.map(r => ({ id: r.sectionId, html: r.contentHtml ?? '' })),
         sourcePdfs,
         aiInstructions,
         factSheet: asFactSheet(docRow?.factSheet),

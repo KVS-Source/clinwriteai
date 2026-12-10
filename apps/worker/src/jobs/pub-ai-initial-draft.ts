@@ -31,6 +31,7 @@ import {
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import { buildCachedPdfBlocks } from './source-blocks.js'
+import { cleanTbdPlaceholders, TABLE_CELL_TBD_RULE } from './draft-rules.js'
 import { renderDistilledAsText } from './source-distillation/render.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import type { JobHandler } from './types.js'
@@ -240,6 +241,7 @@ async function draftWithClaude(args: {
     `Return clean HTML with <p>, <ul>/<li>, and <table> as appropriate — no Markdown, no code fences, no commentary before or after the HTML.`,
     `Where the sources do not contain a piece of information this section needs, insert a bracketed marker like [TBD: what is needed] — never fabricate numbers, patient counts, dates, trial identifiers, or citations.`,
     `NEVER write a sentence that explains the sources are incomplete or that information is missing — the section must read as document text with [TBD: ...] placeholders in the gaps.`,
+    TABLE_CELL_TBD_RULE,
     guidelineHint,
     '',
     SECTION_GROUNDING_RULES,
@@ -578,7 +580,7 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
       title:  sec.sectionTitle,
     }
     try {
-      const { contentHtml, engine } = await draftSection({
+      const { contentHtml: rawContentHtml, engine } = await draftSection({
         section:        template,
         sourcePdfs,
         docType,
@@ -592,6 +594,9 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         tracker,
         publicationId,
       })
+      // Deterministic post-draft cleanup — strip bare "[TBD: confirm]" placeholders
+      // from table cells (template/doc-type agnostic — see draft-rules.ts).
+      const contentHtml = cleanTbdPlaceholders(rawContentHtml)
       const spanText = contentHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
       await prisma.$transaction([
         prisma.publicationSectionContent.update({

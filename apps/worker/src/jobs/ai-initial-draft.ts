@@ -52,7 +52,7 @@ import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks }
 //   apps/worker/src/jobs/source-distillation/render.ts  (pure helpers)
 //   memory/project_source_distillation.md               (Phase 1.4 design)
 import { describeSwap, swapExamplesForDistillations } from './source-distillation/render.js'
-import { draftingDateLine, TBD_RULES } from './draft-rules.js'
+import { cleanTbdPlaceholders, draftingDateLine, TBD_RULES } from './draft-rules.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 
@@ -541,6 +541,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         actorId:         job.data.actorId,
         iteration,
         run,
+        // Diff-only validation (2026-12-10): tell the next pass which
+        // sections were re-drafted so it can scope its LLM critique to
+        // only those. Unchanged sections carry their prior-pass verdict.
+        priorRedraftSectionIds: targetSectionIds,
       }, { delayMs: 2_000, jobId: `ai-validation-${documentId}-${run}-${iteration}` })
     } catch (err) {
       log.error({ err, documentId, iteration }, 'ai_initial_draft: failed to enqueue the next validation pass — chain breaks')
@@ -1254,7 +1258,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       sectionCallRecorded = true   // the tracker wrote the row; a failed call is recorded below
       // A section that starts with the template's signature table keeps that table's column headings, whatever the AI wrote.
       const headings = sec.seedContent === true ? enforceSeedSignatoryHeadings(sec.defaultContentHtml, draftedHtml) : null
-      const contentHtml = headings?.html ?? draftedHtml
+      // Deterministic post-draft cleanup — strip bare "[TBD: confirm]" placeholders
+      // inside <td> cells (schedule-table rule violations the LLM makes under
+      // source-rich contexts). Template/document-type-agnostic.
+      const contentHtml = cleanTbdPlaceholders(headings?.html ?? draftedHtml)
       if (headings?.fixed) {
         await steps.emit('warning', `§${sec.number} ${sec.title}: the signature table headings were put back to the template's (${headings.before.join(' | ')} → ${headings.after.join(' | ')}).`, {
           sectionId: sec.id, details: { before: headings.before, after: headings.after },

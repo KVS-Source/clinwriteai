@@ -59,6 +59,12 @@ interface PubAiValidationPassPayload {
   projectId:     string
   actorId:       string
   iteration:     number
+  /** Diff-only validation (2026-12-10). The sections re-drafted in the
+   *  preceding redraft, forwarded by the validator's own chain enqueue.
+   *  When set and non-empty on iteration > 1, the validator re-evaluates
+   *  ONLY these sections — unchanged sections carry their prior-pass
+   *  verdict forward. Omit or leave empty on iteration=1. */
+  priorRedraftSectionIds?: string[]
 }
 
 // ────────────────────────────────────────────────────────────────────────
@@ -370,13 +376,23 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
 
   const rowsRaw = await prisma.publicationSectionContent.findMany({
     where: { publicationVersionId: versionId },
-    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true, aiSpanCount: true },
+    // Diff-only validation (2026-12-10): aiFlags pulled so unchanged
+    // sections can carry forward their prior-pass verdict.
+    select: { id: true, sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true, aiSpanCount: true, aiFlags: true },
   })
   // Skip non-AI structural sections (bug G8): if the drafter never wrote the
   // section (aiSpanCount=0), validating AI critique over it produces false
   // positives + meaningless confidence scores. Only AI-authored content is
   // evaluated for AI quality.
   const rows = rowsRaw.filter(r => (r.aiSpanCount ?? 0) > 0)
+  // Diff-only validation (2026-12-10): on iteration > 1, scope the LLM
+  // critique to the re-drafted subset. Unchanged sections carry forward
+  // their prior aiFlags. Document-wide confidence is still computed over
+  // every row. Template/document-type agnostic.
+  const priorRedraft = iteration > 1 && job.data.priorRedraftSectionIds && job.data.priorRedraftSectionIds.length > 0
+    ? new Set(job.data.priorRedraftSectionIds)
+    : null
+  const rowsForCritique = priorRedraft === null ? rows : rows.filter(r => priorRedraft.has(r.sectionId))
   if (rows.length === 0) {
     log.warn({ publicationId, versionId }, 'pub_ai_validation_pass: no section rows — nothing to validate')
     await prisma.publication.update({
@@ -387,7 +403,15 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
 
   const flagsBySection   = new Map<string, string[]>()
   const reasonsBySection = new Map<string, string[]>()
-  for (const r of rows) flagsBySection.set(r.sectionId, [])
+  // Seed carry-forward aiFlags for sections NOT in the re-draft subset
+  // (iteration > 1 only). Completeness re-runs below and may add/clear its
+  // own flag so we strip that one from the carry set first.
+  for (const r of rows) {
+    const carry = priorRedraft !== null && !priorRedraft.has(r.sectionId)
+      ? [...(Array.isArray(r.aiFlags) ? r.aiFlags as string[] : [])].filter(f => f !== 'completeness:too_short')
+      : []
+    flagsBySection.set(r.sectionId, carry)
+  }
 
   // --- 1. Completeness ---------------------------------------------------
   for (const row of rows) {
@@ -464,7 +488,11 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
   // --- 4+5. LLM (guideline + citation grounding + self-critique) ---------
   let modelUsed: string | null = null
   const apiKey = await resolveApiKey(prisma, null, 'anthropic')
-  const hasDraftedContent = rows.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
+  // Diff-only: skip the LLM critique entirely when the re-drafted subset is
+  // empty (nothing to re-check this pass). Completeness + carry-forward
+  // flags still drive the verdict.
+  const hasDraftedContent = rowsForCritique.length > 0
+    && rowsForCritique.some(r => stripTags(r.contentHtml ?? '').length >= MIN_CONTENT_CHARS)
   if (apiKey && hasDraftedContent) {
     try {
       const project = await prisma.project.findUnique({
@@ -511,7 +539,10 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
           docType,
           guidelineKey:  policy?.guidelineKey ?? null,
           guidelineKeys: policy?.guidelineKeys ?? [],
-          sections:      rows.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
+          // Diff-only: only the re-drafted subset (or every row on iteration 1)
+          // is sent for LLM critique. Unchanged sections carry forward their
+          // prior aiFlags via the seed loop above.
+          sections:      rowsForCritique.map(r => ({ id: r.sectionId, number: r.sectionNumber, title: r.sectionTitle, html: r.contentHtml ?? '' })),
           sourcePdfs,
           aiInstructions: pub.smePrompt?.trim() || null,
           tracker, publicationId,
@@ -670,6 +701,8 @@ export const handleAiValidationPassPublication: JobHandler<PubAiValidationPassPa
     await enqueue('publications.ai_validation_pass', {
       ...job.data,
       iteration: iteration + 1,
+      // Diff-only validation: the next pass critiques only these.
+      priorRedraftSectionIds: toRedraft,
     }, { delayMs: 10_000, jobId: `pub-ai-validation-${publicationId}-${iteration + 1}` })
   } catch (err) {
     log.error({ publicationId, iteration, err: err instanceof Error ? err.message : String(err) }, 'pub_ai_validation_pass: enqueue failed — chain breaks')

@@ -28,6 +28,7 @@ import {
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import { buildCachedPdfBlocks } from './source-blocks.js'
+import { cleanTbdPlaceholders, TABLE_CELL_TBD_RULE } from './draft-rules.js'
 import type { JobHandler } from './types.js'
 
 interface MedAiInitialDraftPayload {
@@ -138,6 +139,7 @@ async function draftWithClaude(args: {
     `Return clean HTML with <p>, <ul>/<li>, and <table> as appropriate — no Markdown, no code fences, no commentary before or after the HTML.`,
     `Where the sources do not contain a piece of information this section needs, insert [TBD: what is needed] markers — never fabricate numbers, patient counts, dates, trial identifiers, or citations.`,
     `NEVER write a sentence that explains sources are incomplete — the section must read as document text with [TBD: ...] placeholders in the gaps.`,
+    TABLE_CELL_TBD_RULE,
     complianceHint,
     '',
     SECTION_GROUNDING_RULES,
@@ -366,7 +368,7 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
     }
     const template: SectionTemplate = { id: sec.sectionId, number: sec.sectionNumber, title: sec.sectionTitle }
     try {
-      const { contentHtml, engine } = await draftSection({
+      const { contentHtml: rawContentHtml, engine } = await draftSection({
         section:        template,
         sourcePdfs,
         docType,
@@ -379,6 +381,8 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
         tracker,
         contentItemId,
       })
+      // Deterministic post-draft cleanup — see draft-rules.ts.
+      const contentHtml = cleanTbdPlaceholders(rawContentHtml)
       await prisma.medContentSection.update({
         where: { id: sec.id },
         data:  {

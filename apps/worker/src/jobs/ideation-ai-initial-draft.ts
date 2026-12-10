@@ -25,6 +25,7 @@ import {
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import { buildCachedPdfBlocks } from './source-blocks.js'
+import { cleanTbdPlaceholders, TABLE_CELL_TBD_RULE } from './draft-rules.js'
 import type { JobHandler } from './types.js'
 
 interface IdeationAiInitialDraftPayload {
@@ -135,6 +136,7 @@ async function draftWithClaude(args: {
     `Return clean HTML with <p>, <ul>/<li>, and <table> as appropriate — no Markdown, no code fences, no commentary before or after the HTML.`,
     `Where the sources do not contain a piece of information this section needs, insert [TBD: what is needed] markers — never fabricate numbers, patient counts, dates, trial identifiers, SMPC sentences, or citations.`,
     `NEVER write a sentence that explains sources are incomplete — the section must read as submission-ready text with [TBD: ...] placeholders in the gaps.`,
+    TABLE_CELL_TBD_RULE,
     trackHint,
     '',
     SECTION_GROUNDING_RULES,
@@ -370,7 +372,7 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
       templateGuidance:     sec.templateGuidance,
     }
     try {
-      const { contentHtml, engine } = await draftSection({
+      const { contentHtml: rawContentHtml, engine } = await draftSection({
         section:        template,
         sourcePdfs,
         docType,
@@ -381,6 +383,8 @@ export const handleAiInitialDraftIdeationArtefact: JobHandler<IdeationAiInitialD
         tracker,
         ideationArtefactId,
       })
+      // Deterministic post-draft cleanup — see draft-rules.ts.
+      const contentHtml = cleanTbdPlaceholders(rawContentHtml)
       await prisma.ideationArtefactSection.update({
         where: { id: sec.id },
         data:  {

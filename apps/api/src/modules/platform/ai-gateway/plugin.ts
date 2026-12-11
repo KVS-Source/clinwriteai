@@ -10,7 +10,12 @@ const aiGatewayPlugin: FastifyPluginAsync = async (app) => {
   // service) means the AiGatewayService stays unit-testable without
   // needing the metrics decoration mocked.
   const instrumented = {
-    isConfigured: (model: string) => underlying.isConfigured(model),
+    isConfigured:    (model: string) => underlying.isConfigured(model),
+    // 2026-12-11 — authoritative DB-backed check, awaited by /ai/status.
+    // Missing from this wrapper previously → every /ai/status request
+    // threw "app.aiGateway.isConfiguredFor is not a function" (TypeError).
+    isConfiguredFor: (model: string, tenantId: string | null | undefined) =>
+      underlying.isConfiguredFor(model, tenantId),
     chat: async (args: ChatArgs) => {
       try {
         const result = await underlying.chat(args)

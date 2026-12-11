@@ -586,6 +586,7 @@
       "source_document": "Source document",
       "cited_text_label": "Cited text:",
       "go_to_page": "Go to page",
+      "locator_not_found": "“{{locator}}” wasn’t found in this file, so it opens at the start.",
       "source_unavailable": "This source document is no longer available in the project.",
       "not_previewable": "This file type can’t be shown here — PDF, image, Word (.docx) and text/CSV files can. Use Download to open it.",
       "references_locked": "References locked",

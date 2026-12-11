@@ -667,6 +667,7 @@
       "source_document":               "ソース ドキュメント",
       "cited_text_label":              "引用テキスト:",
       "go_to_page":                    "ページへ移動",
+      "locator_not_found":             "このファイル内に「{{locator}}」が見つからなかったため、先頭から表示しています。",
       "source_unavailable":            "このソース ドキュメントはプロジェクトに存在しなくなりました。",
       "not_previewable":               "このファイル形式はここでは表示できません — PDF、画像、Word (.docx)、テキスト/CSV ファイルに対応しています。ダウンロードから開いてください。",
 

@@ -16,8 +16,8 @@ interface EditorStore {
   traceabilityRange: TextSpan | null
   /** Where each of the section's references was found in the text, by reference id */
   linkedSpans: Record<string, TextSpan>
-  /** Source open in the right-hand viewer (optionally at a page, with the cited text) */
-  sourceViewer: { uploadId: string; page?: number | null; spanText?: string } | null
+  /** Source open in the right-hand viewer (optionally at a page or the section / table a reference names, with the cited text) */
+  sourceViewer: { uploadId: string; page?: number | null; locator?: string | null; spanText?: string } | null
   /** Source References panel opened from "Insert citation": it shows the citation form */
   citationMode: boolean
   updateContent: (sectionId: string, html: string) => void

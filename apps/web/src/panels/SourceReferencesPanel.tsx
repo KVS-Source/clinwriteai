@@ -10,13 +10,15 @@ import { useEditorStore } from '../store'
 import { normalizeSpan, spansOverlap } from '../screens/clinical-writing/referenceHighlights'
 import { dateLocale } from '../utils/formatDate'
 import { ProtectedPdfViewer } from '../components/library/ProtectedPdfViewer'
+import { markReferenceTarget, TARGET_ID } from '../screens/clinical-writing/sourceTarget'
 
 // Source references panel (FR-A-022). Two views in the right-hand panel:
 //   list   — reference links for the active section + "add a reference" from selected text
 //            (or, opened from the toolbar's "Insert citation", the citation form: pick a source
 //            and a citation such as "[Protocol.pdf, p. 12]" goes in at the cursor, saved as a
 //            reference on exactly that text)
-//   viewer — the linked source document (PDF / image), opened at the cited page
+//   viewer — the linked source document, opened where the reference points: a PDF at the cited page, a Word file
+//            at the section / table the reference names (or its quoted text), highlighted (sourceTarget.ts)
 // "Already linked" is per text range, not per section: when the selected text overlaps a
 // linked range the panel points at that reference (View source / Remove) instead of the add
 // form; any other selection can be linked, so a section can hold many references. Removing
@@ -60,12 +62,14 @@ function reason(err: unknown, t: TFunction): string {
 
 // ---------------------------------------------------------------- viewer
 
-export function SourceViewer({ projectId, documentId, source, page, quote, onBack, backLabel, backIcon = false, allowDownload = true }: {
+export function SourceViewer({ projectId, documentId, source, page, locator, quote, onBack, backLabel, backIcon = false, allowDownload = true }: {
   projectId: string
   /** opened from this document — the view/download is logged on its audit trail */
   documentId?: string
   source: Pick<SourceDocument, 'id' | 'fileName' | 'contentType' | 'previewable'> | null
   page: number | null
+  /** the reference's "Section / table" — a Word file opens there */
+  locator?: string | null
   quote?: string
   onBack: () => void
   backLabel?: string
@@ -89,14 +93,28 @@ export function SourceViewer({ projectId, documentId, source, page, quote, onBac
     retry: false,
   })
 
-  // Object URL tied to the fetched blob; revoked when it changes or the viewer closes.
+  // Object URL tied to the fetched blob; revoked when it changes or the viewer closes. A Word file (served as HTML)
+  // opened from a reference gets the cited block marked, and opens at it (#TARGET_ID).
   const [url, setUrl] = useState<string | null>(null)
+  const [target, setTarget] = useState<'found' | 'missing' | null>(null)
   useEffect(() => {
+    setTarget(null)
     if (!file.data) { setUrl(null); return }
-    const u = URL.createObjectURL(file.data.blob)
-    setUrl(u)
-    return () => URL.revokeObjectURL(u)
-  }, [file.data])
+    const blob = file.data.blob
+    let u: string | null = null
+    let cancelled = false
+    const show = (b: Blob, hash = '') => { u = URL.createObjectURL(b); setUrl(u + hash) }
+    if (blob.type.startsWith('text/html') && (locator?.trim() || quote?.trim())) {
+      void blob.text().then(html => {
+        if (cancelled) return
+        const marked = markReferenceTarget(html, { locator, quote })
+        setTarget(marked.found ? 'found' : locator?.trim() ? 'missing' : null)
+        if (marked.found) show(new Blob([marked.html], { type: blob.type }), `#${TARGET_ID}`)
+        else show(blob)
+      }, () => { if (!cancelled) show(blob) })
+    } else show(blob)
+    return () => { cancelled = true; if (u) URL.revokeObjectURL(u) }
+  }, [file.data, locator, quote])
 
   const isPdf = (source?.contentType ?? '').toLowerCase().startsWith('application/pdf')
   // The API converts docx to HTML and serves text files as text/plain; the returned type tells us which.
@@ -144,6 +162,11 @@ export function SourceViewer({ projectId, documentId, source, page, quote, onBac
       {quote && (
         <p className="flex-none border-b border-blue-100 bg-blue-50 px-4 py-2 text-xs text-blue-900" data-viewer-quote>
           <span className="font-semibold">{t('page.source_references_panel.cited_text_label')} </span>“{excerpt(quote, 160)}”
+        </p>
+      )}
+      {target === 'missing' && (
+        <p className="flex-none border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-900" data-viewer-target-missing>
+          {t('page.source_references_panel.locator_not_found', { locator: locator?.trim() })}
         </p>
       )}
       {isPdf && previewable && (
@@ -298,11 +321,11 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
   if (viewer) {
     const src = sourceById.get(viewer.uploadId) ?? null
     return (
-      <SourceViewer projectId={projectId} documentId={documentId} source={src} page={viewer.page ?? null} quote={viewer.spanText} onBack={() => setViewer(null)} />
+      <SourceViewer projectId={projectId} documentId={documentId} source={src} page={viewer.page ?? null} locator={viewer.locator} quote={viewer.spanText} onBack={() => setViewer(null)} />
     )
   }
 
-  const open = (r: SourceReference) => setViewer({ uploadId: r.uploadId, page: r.page, spanText: r.spanText })
+  const open = (r: SourceReference) => setViewer({ uploadId: r.uploadId, page: r.page, locator: r.locator, spanText: r.spanText })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-panel="source-references">

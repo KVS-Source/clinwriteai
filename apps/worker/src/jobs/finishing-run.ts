@@ -149,7 +149,10 @@ export async function runFinishing(
         r.abbreviations.undefined.length && `${r.abbreviations.undefined.length} undefined abbreviation(s) (${r.abbreviations.undefined.slice(0, 8).map(u => u.acronym).join(', ')})`,
         r.mismatches.length && `${r.mismatches.length} value(s) that differ from the fact sheet`,
       ].filter(Boolean).join(', ')}. The sections are flagged.`
-      : '. Nothing to check.'),
+      : '. Nothing to check.')
+    + (r.citationCheck && r.citationCheck.numbers + r.citationCheck.wording > 0
+      ? ` Citation check: ${r.citationCheck.numbers} statement(s) with a figure the cited source doesn't have, ${r.citationCheck.wording} that read closer to another source.`
+      : ''),
     { details: { finishing: r } })
   return r
 }

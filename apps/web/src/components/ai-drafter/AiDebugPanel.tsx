@@ -264,7 +264,7 @@ const FLAG_LABELS: Record<string, string> = {
 }
 
 const DROP_REASON_LABELS: Record<string, string> = {
-  not_pdf:              'Not a PDF (the drafter only reads PDFs)',
+  unsupported_type:     'File type not supported (the drafter reads PDF, Word and text files)',
   exceeds_cap:          'File too large to attach to the model',
   status_not_confirmed: 'Upload status is not confirmed yet',
   virus_scan_failed:    'Virus scan failed',

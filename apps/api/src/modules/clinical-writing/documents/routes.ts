@@ -38,6 +38,7 @@ import { refreshListAfterSave } from './list-of-tables-refresh.js'
 import { approversSignedByDocument, lifecycleStageOf } from './lifecycle-stage.js'
 import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
 import { extractManifest, renderForPrompt as renderMustPreserve } from './must-preserve.js'
+import { sourceKind } from './source-inspect.js'
 import { callWithValidation, type StepEmitter } from './ai-suggest-retry.js'
 import { scoreSection } from './ai-confidence.js'
 import { DocumentTypePolicyService } from '../../platform/document-type-policy/service.js'
@@ -2219,7 +2220,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
           dropDetail:  'DocumentSource row references a missing DocumentUpload.',
         }
       }
-      const isPdf       = (u.contentType ?? '').toLowerCase() === 'application/pdf'
+      const unsupported = sourceKind(u.fileName, u.contentType) === 'other'
       const exceedsCap  = u.fileSizeBytes > MAX_SOURCE_BYTES_DEBUG
       const notConfirmed = u.status !== 'confirmed'
       const virusFailed  = u.virusScanStatus === 'failed'
@@ -2232,9 +2233,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       } else if (virusFailed) {
         dropReason = 'virus_scan_failed'
         dropDetail = `Virus scan returned '${u.virusScanStatus}'.`
-      } else if (!isPdf) {
-        dropReason = 'not_pdf'
-        dropDetail = `Worker only reads application/pdf (this upload is '${u.contentType}').`
+      } else if (unsupported) {
+        dropReason = 'unsupported_type'
+        dropDetail = `Worker reads PDF, Word (.docx) and plain-text files (this upload is '${u.contentType}').`
       } else if (exceedsCap) {
         dropReason = 'exceeds_cap'
         dropDetail = `File is ${(u.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB; cap is ${MAX_SOURCE_BYTES_DEBUG / (1024 * 1024)} MB.`
@@ -2259,7 +2260,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
 
     const pdfSourceCount         = sources.filter(s => !s.willDrop).length
     const droppedSourceCount     = sources.filter(s => s.willDrop).length
-    const nonPdfSourceCount      = sources.filter(s => s.dropReason === 'not_pdf').length
+    const nonPdfSourceCount      = sources.filter(s => s.dropReason === 'unsupported_type').length
 
     // Section rows with confidence + flags (same shape the writer screen
     // renders).

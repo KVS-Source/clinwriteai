@@ -88,6 +88,13 @@
   display: none;
 }
 
+/* A numbered citation that opens its source — see citationLinks.ts */
+::highlight(citation-link) {
+  color: #1d4ed8;
+  text-decoration: underline #2563eb;
+  text-underline-offset: 3px;
+}
+
 /* Reference-linked text in a document section (FR-A-022) — see referenceHighlights.ts */
 ::highlight(source-ref) {
   background-color: #dbeafe;

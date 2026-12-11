@@ -34,6 +34,9 @@ function plainText(html: string): string {
 
 const isAppendicesTitle = (title: string) => /^\s*appendi(x|ces)\b/i.test(title)
 
+/** A section that shows the study design as a picture: its first table is that picture, so it is listed as a figure. */
+const isSchemaTitle = (title: string) => /\b(schema|schematic|flow[\s-]?(chart|diagram))\b/i.test(title)
+
 /** Title page, approvals, signatures, abbreviations: their layout tables are not given a title. */
 const isFrontMatter = (s: ListSection): boolean => !/\d/.test(s.number)
   || /^\s*(title page|cover page|document approval|signatures?\b|(\S+ )*signature page|(list of )?abbreviations\b)/i.test(s.title)
@@ -54,6 +57,9 @@ function isNumberedTitle(text: string): boolean {
   if (text.length > LONG_LINE) return /^[:.]/.test(rest)
   return rest === '' || /^[:.–—-]/.test(rest) || !/^[a-z(,;]/.test(rest)
 }
+
+/** "Appendix A: Laboratory Tests", "APPENDIX-II ACR Criteria"; not "Appendix A lists …". */
+const APPENDIX_HEADING = /^(?:Appendix|APPENDIX)[\s\-–]+(?:\d+(?:\.\d+)*|[A-Z]|[IVX]+)(?![\w])[\s.:–—-]*(?=[A-Z0-9])/
 
 /** A whole paragraph in bold directly above a table is its title, so a generated title stays one whatever it is renamed to. */
 function isBoldLine(html: string): boolean {
@@ -88,7 +94,7 @@ interface Line { at: number; tag: string; html: string }
 /** The paragraphs and headings with text in a stretch between tables, and whether the first / last touch its ends. */
 function linesBetween(html: string, from: number, to: number): { first: Line | null; last: Line | null } {
   const part = html.slice(from, to)
-  const lines = [...part.matchAll(/<(p|h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/gi)]
+  const lines = [...part.matchAll(/<(p|h[1-6]|figcaption)\b[^>]*>([\s\S]*?)<\/\1>/gi)]
     .map(m => ({ at: from + m.index!, offset: m.index!, end: m.index! + m[0].length, tag: m[1]!.toLowerCase(), html: m[2] ?? '' }))
     .filter(l => plainText(l.html) !== '')
   const first = lines[0]
@@ -115,12 +121,36 @@ function titleInside(table: string): string | null {
   return isNumberedTitle(filled[0]!) || wasCaption ? filled[0]! : null
 }
 
+const figureNumber = (title: string) => /^fig(?:ure|\.)?\s*([A-Z]?\d+(?:[.\-–]\d+)*(?:-?[a-z]\b)?)/i.exec(title)?.[1]?.toLowerCase()
+
+/**
+ * The figure titles outside tables: every `<figcaption>`, and every line of its own that reads as one, since the editor
+ * saves a figcaption as a plain line ("Figure 2: Positioning of subject", "Figure 1 Study flowchart"). A sentence that
+ * starts with a figure ("Figure 1 Shows the visits.") is not a title.
+ */
+function figureLines(html: string): Array<{ at: number; text: string }> {
+  const spans = tableSpans(html)
+  return [...html.matchAll(/<(p|h[1-6]|figcaption)\b[^>]*>([\s\S]*?)<\/\1>/gi)].flatMap((m) => {
+    const at = m.index!
+    const inner = m[2] ?? ''
+    const text = plainText(inner)
+    if (m[1]!.toLowerCase() === 'figcaption') return text ? [{ at, text: titleText(inner) }] : []
+    if (spans.some(t => at >= t.start && at < t.end) || !/^fig/i.test(text) || !isNumberedTitle(text)) return []
+    const name = text.replace(/^\S+\s+[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?\s*/i, '')
+    if (!/\w/.test(name)) return []
+    const sentence = /\.(\s*\[[\d\s,;–-]+\])*$/.test(text) || text.length > 200
+    return /^[:.–—-]/.test(name) || /^h/i.test(m[1]!) || isBoldLine(inner) || !sentence ? [{ at, text: titleText(inner) }] : []
+  })
+}
+
 interface TableEntry {
   start: number
   /** The title as listed; null for a table that has none and is not given one. */
   title: string | null
   /** True when the title was built here from the section, because the table has none. */
   generated: boolean
+  /** True when it is a figure drawn as a table, whatever its title says. */
+  figure?: boolean
   /** The plain number the title had ("1" of "Table 1: …") when it was given the section's number, "Table 1.3-1: …". */
   renumberedFrom?: string
 }
@@ -129,7 +159,8 @@ interface TableEntry {
  * Every table of every section with its title: its caption; else the title directly above it, directly below it, or
  * in its first row; else one built from the section ("Table 3.2-1: Secondary and Exploratory Objectives"). Tables are
  * numbered by section and position, so a plain "Table 1" (the protocol template's label for the Schedule of Activities)
- * becomes "Table 1.3-1", unless plain numbers are how the document numbers its tables.
+ * becomes "Table 1.3-1", unless plain numbers are how the document numbers its tables. A study schema drawn as a table
+ * is a figure: without a title it gets the next figure number ("Figure 1: Schema"), as figures are numbered 1, 2, 3.
  */
 function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[]> {
   const result = new Map<string, TableEntry[]>()
@@ -144,7 +175,7 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
       linesBetween(s.html, spans.length ? spans[spans.length - 1]!.end : 0, s.html.length)]
     const inside = spans.map(t => titleInside(s.html.slice(t.start, t.end)))
     const isTitleAbove = (l: Line | null): l is Line => !!l && (isNumberedTitle(plainText(l.html)) || (!front && l.tag === 'p' && isBoldLine(l.html)))
-    const isTitleBelow = (l: Line | null): l is Line => !!l && isNumberedTitle(plainText(l.html))
+    const isTitleBelow = (l: Line | null): l is Line => !!l && (l.tag === 'figcaption' || isNumberedTitle(plainText(l.html)))
     const taken = new Set<number>()
 
     const entries = spans.map((t, i): TableEntry => {
@@ -161,17 +192,36 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
           || !!inside[i + 1] || isTitleBelow(gaps[i + 2]!.first)
         if (nextHasOwn) {
           taken.add(below.at)
-          return { start: t.start, title: titleText(below.html), generated: false }
+          return { start: t.start, title: titleText(below.html), generated: false, figure: below.tag === 'figcaption' }
         }
       }
       return { start: t.start, title: null, generated: false }
     })
+    // The schema: a first table not called "Table …". When its title stands further away, it needs no second one.
+    const drawing = entries[0]
+    if (drawing && isSchemaTitle(s.title) && !front && !/^table\b/i.test(drawing.title ?? '')) drawing.figure = true
     for (const e of entries) { const n = e.title && numberOf(e.title); if (n) used.add(n) }
     result.set(s.id, entries)
   }
 
   const numbered = sections.filter(s => !isFrontMatter(s))
-  const all = numbered.flatMap(s => result.get(s.id)!.map(e => ({ title: e.title, section: s.number.trim() })))
+
+  const lines = new Map(sections.map(s => [s.id, figureLines(s.html)]))
+  const figures = new Set(sections.flatMap(s => [...result.get(s.id)!.map(e => e.title ?? ''), ...lines.get(s.id)!.map(l => l.text)]
+    .flatMap(t => figureNumber(t) ?? [])))
+  const bySectionStyle = [...figures].some(n => /\d-\d/.test(n))
+  for (const s of numbered) {
+    const e = result.get(s.id)!.find(x => x.figure && x.title === null)
+    if (!e || lines.get(s.id)!.length > 0) continue
+    const prefix = bySectionStyle ? `${s.number.match(/[A-Z]?\d+(?:\.\d+)*/i)![0]}-` : ''
+    let n = 1
+    while (figures.has(`${prefix}${n}`.toLowerCase())) n++
+    figures.add(`${prefix}${n}`.toLowerCase())
+    e.title = `Figure ${prefix}${n}: ${s.title.trim()}`
+    e.generated = true
+  }
+
+  const all = numbered.flatMap(s => result.get(s.id)!.filter(e => !e.figure).map(e => ({ title: e.title, section: s.number.trim() })))
   const bySection = all.filter(e => e.title === null || numberOf(e.title)?.startsWith(`${e.section}-`)).length
   const renumber = bySection > all.filter(e => e.title !== null && isPlain(e.title)).length
 
@@ -179,7 +229,7 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
     const entries = result.get(s.id)!
     let position = 0
     for (const e of entries) {
-      if (e.title !== null && /^fig/i.test(e.title)) continue
+      if (e.figure || (e.title !== null && /^fig/i.test(e.title))) continue
       const plain = e.title !== null && renumber && isPlain(e.title) ? numberOf(e.title)! : null
       // Two tables with the same plain number in one section: its text does not say which is meant, so both stay.
       if (e.title !== null && (!plain || entries.some(o => o !== e && o.title !== null && numberOf(o.title) === plain))) { position++; continue }
@@ -251,8 +301,9 @@ export function withTableTitles(sections: ReadonlyArray<ListSection>, selfId: st
 
 /**
  * The list of tables, figures and appendices, built from the document as it stands: every table with its title (see
- * tablesOf) and every `<figcaption>`, in document order with the section it is in, and the appendices: the template's
- * appendix sections, the "Appendix …" headings inside them, or else the rows of a "List of Appendices" table there.
+ * tablesOf) and every figure title (see figureLines), in document order with the section it is in, and the appendices:
+ * the template's appendix sections, the "Appendix …" headings inside them, or else the rows of a "List of Appendices"
+ * table there; and "Appendix …" headings in any other section.
  * The Final Document PDF prints it as it is.
  */
 export function listOfTablesHtml(
@@ -262,6 +313,7 @@ export function listOfTablesHtml(
   const tables: string[] = []
   const figures: string[] = []
   const appendices: string[] = []
+  const elsewhere: string[] = []
   const add = (list: string[], entry: string) => { if (entry && !list.includes(entry)) list.push(entry) }
   const body = listed(sections, selfId)
   const titles = tablesOf(body)
@@ -269,14 +321,24 @@ export function listOfTablesHtml(
   for (const s of body) {
     const where = `(Section ${s.number.trim()})`
     const found = [
-      ...titles.get(s.id)!.map(e => ({ at: e.start, text: e.title ?? '', figure: false })),
-      ...[...s.html.matchAll(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/gi)].map(m => ({ at: m.index!, text: plainText(m[1] ?? ''), figure: true })),
+      ...titles.get(s.id)!.map(e => ({ at: e.start, text: e.title ?? '', figure: !!e.figure })),
+      ...figureLines(s.html).map(l => ({ ...l, figure: true })),
     ].sort((a, b) => a.at - b.at)
+    const numbers = new Set<string>()
     for (const { text, figure } of found) {
       if (!text) continue
-      if (/^fig(ure|\.)?\s/i.test(text) || (figure && !/^table\b/i.test(text))) add(figures, `${text} ${where}`)
-      else if (/^appendix\b/i.test(text) && !/^appendix\s+list\b/i.test(text)) add(appendices, `${text} ${where}`)
+      if (/^fig(ure|\.)?\s/i.test(text) || (figure && !/^(table|appendix)\b/i.test(text))) {
+        // One figure can carry its title twice, in the table and on a line under it.
+        const n = figureNumber(text)
+        if (n && numbers.has(n)) continue
+        if (n) numbers.add(n)
+        add(figures, `${text} ${where}`)
+      } else if (/^appendix\b/i.test(text) && !/^appendix\s+list\b/i.test(text)) add(elsewhere, `${text} ${where}`)
       else if (!/\blist of appendices\b/i.test(text)) add(tables, `${text} ${where}`)
+    }
+    if (isAppendicesTitle(s.title) || isFrontMatter(s)) continue
+    for (const m of s.html.matchAll(/<(p|h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+      if ((m[1]!.toLowerCase() !== 'p' || isBoldLine(m[2] ?? '')) && APPENDIX_HEADING.test(plainText(m[2] ?? ''))) add(elsewhere, `${titleText(m[2] ?? '')} ${where}`)
     }
   }
 
@@ -292,7 +354,7 @@ export function listOfTablesHtml(
     const before = appendices.length
     for (const m of a.html.matchAll(/<(h[1-6]|strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
       const text = plainText(m[2] ?? '')
-      if (/^appendix\s+[A-Z0-9]/i.test(text) && !/\blist of appendices\b/i.test(text)) add(appendices, text)
+      if (/^appendix[\s\-–]+[A-Z0-9]/i.test(text) && !/\blist of appendices\b/i.test(text)) add(appendices, text)
     }
     if (appendices.length > before) continue
     for (const t of a.html.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
@@ -315,6 +377,11 @@ export function listOfTablesHtml(
       }
     }
   }
+
+  // An appendix found in the appendices section is not listed again from a title elsewhere.
+  const letter = (entry: string) => /\bappendix[\s\-–]+([A-Z0-9]+(?:\.\d+)*)\b/i.exec(entry)?.[1]?.toUpperCase()
+  const known = new Set(appendices.map(letter))
+  appendices.unshift(...elsewhere.filter(e => !letter(e) || !known.has(letter(e))))
 
   const block = (heading: string, list: string[], none: string) =>
     `<p><strong>${heading}</strong></p>${list.length ? `<ul>${list.map(e => `<li>${escape(e)}</li>`).join('')}</ul>` : `<p>${none}</p>`}`

@@ -163,6 +163,58 @@ describe('table titles', () => {
     expect(listOfTablesHtml(doc, 'lot').html).toContain('<li>Table 2: Results (Section 2)</li>')
   })
 
+  describe('figures and appendices (2026-12-11)', () => {
+    const list = (heading: string, sections: ReturnType<typeof one>) =>
+      [...listOfTablesHtml(sections, 'lot').html.split(`<p><strong>List of ${heading}</strong></p>`)[1]!.split('<p><strong>')[0]!.matchAll(/<li>(.*?)<\/li>/g)].map(m => m[1])
+    const schema = { number: '1.2', title: 'Schema' }
+
+    it('lists a figure title on a line of its own, as the original GSK protocol writes them, and not a sentence', () => {
+      const html = '<p>Refer Figure 1 for flowchart of study.</p><p>Figure 1 Study flowchart</p><p>Figure 2: Positioning of subject [3].</p>'
+        + '<p><strong>Figure 6-a Template placement; 6-b Product application</strong></p><figcaption>Figure 7: Thermographic Camera</figcaption>'
+        + '<p>Figure 2 shows the position.</p><p>Figure 3 IRT images are taken twice.</p><p>Figure 4</p><p>[TBD: Figure 5 to be inserted]</p>'
+      expect(list('Figures', one(html))).toEqual([
+        'Figure 1 Study flowchart (Section 3.2)', 'Figure 2: Positioning of subject (Section 3.2)',
+        'Figure 6-a Template placement; 6-b Product application (Section 3.2)', 'Figure 7: Thermographic Camera (Section 3.2)',
+      ])
+      expect(written(one(html))).toBeUndefined()
+    })
+
+    it('lists a figure once when its title is in the table and on a line under it', () => {
+      const html = `<table><caption>Figure 1. Study Schema</caption><tr><td>1</td><td>2</td></tr></table><p>Note.</p><p>Figure 1: Study schema</p>`
+      expect(list('Figures', one(html))).toEqual(['Figure 1. Study Schema (Section 3.2)'])
+    })
+
+    it('titles an untitled schema as the next figure, and the next table in that section as a table', () => {
+      const doc = one(`<p>Overview.</p>${T}<p>Features.</p>${T}`, schema)
+      expect(list('Figures', doc)).toEqual(['Figure 1: Schema (Section 1.2)'])
+      expect(tables(doc)).toEqual(['Table 1.2-1: Schema (Section 1.2)'])
+      const titled = written(doc)!
+      expect(titled).toBe(`<p>Overview.</p><p><strong>Figure 1: Schema</strong></p>${T}<p>Features.</p><p><strong>Table 1.2-1: Schema</strong></p>${T}`)
+      expect(withTableTitles(one(titled, schema), 'lot').size).toBe(0)
+      // Renamed without the word "Figure", it is still one.
+      expect(list('Figures', one(titled.replace('Figure 1: Schema', 'Cross-over design'), schema))).toEqual(['Cross-over design (Section 1.2)'])
+      // Other figures keep their numbers.
+      const other = { id: 'x', number: '6.2', title: 'Procedures', html: '<p>Figure 1 Positioning of subject</p>' }
+      expect(list('Figures', [...one(T, schema), other])).toEqual(['Figure 2: Schema (Section 1.2)', 'Figure 1 Positioning of subject (Section 6.2)'])
+      expect(list('Figures', [...one(T, schema), { ...other, html: '<p>Figure 6.2-1: Positioning</p>' }])[0]).toBe('Figure 1.2-1: Schema (Section 1.2)')
+    })
+
+    it('leaves a schema the document calls a table, or titles further down, as it is', () => {
+      expect(tables(one(`<p>Table 1.2-1. Study Design Schema</p>${T}`, schema))).toEqual(['Table 1.2-1. Study Design Schema (Section 1.2)'])
+      const below = one(`${T}<p>AE = adverse event.</p><p>Figure 1 Study flowchart</p>`, schema)
+      expect(list('Figures', below)).toEqual(['Figure 1 Study flowchart (Section 1.2)'])
+      expect(tables(below)).toEqual([])
+      expect(written(below)).toBeUndefined()
+    })
+
+    it('lists appendix headings of any section, once, and the "APPENDIX-II" style', () => {
+      const body = { id: 'a', number: '9', title: 'Safety', html: '<h3>Appendix C: Grading Scale</h3><p><strong>Appendix D Contact List</strong></p><p>Appendix E Other</p><h3>Appendix F lists the forms</h3><h3>Appendix A: Synopsis</h3>' }
+      const own = (html: string) => [body, { id: 's', number: '13', title: 'Appendices', html }]
+      expect(list('Appendices', own('<h2>Appendix A — Synopsis</h2>'))).toEqual(['Appendix C: Grading Scale (Section 9)', 'Appendix D Contact List (Section 9)', 'Appendix A — Synopsis'])
+      expect(list('Appendices', one('<h2>APPENDIX-I: SYNOPSIS</h2><h2>APPENDIX-II: ACR CRITERIA</h2>', { number: '17', title: 'Appendices' }))).toEqual(['APPENDIX-I: SYNOPSIS', 'APPENDIX-II: ACR CRITERIA'])
+    })
+  })
+
   it('is the same code in the API and the worker', () => {
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
     expect(read('../../clinical-writing/documents/list-of-tables.ts')).toBe(read('../../../../../worker/src/jobs/list-of-tables.ts'))

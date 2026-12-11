@@ -40,15 +40,18 @@ const isFrontMatter = (s: ListSection): boolean => !/\d/.test(s.number)
 
 // ---------------------------------------------------------------- the title of each table
 
+const LONG_LINE = 300
+
 /**
  * Whether a line is a table or figure title ("Table 2.4-1: Summary …", "Table 1 Schedule of Activities") and not a
  * sentence that mentions one ("Table 1 below summarises …", "The schedule is summarised in Table 7.1-1.").
  */
 function isNumberedTitle(text: string): boolean {
-  if (text.length > 300) return false
   const m = /^(?:table|figure|fig\.?)\s+[A-Z]?\d+(?:[.\-–]\d+)*[a-z]?(?![\w])\s*(.*)$/i.exec(text)
   if (!m) return false
   const rest = m[1]!
+  // A long line is a title only when it opens as one ("Table 1. Visits. AE = adverse event; …"): notes may follow it.
+  if (text.length > LONG_LINE) return /^[:.]/.test(rest)
   return rest === '' || /^[:.–—-]/.test(rest) || !/^[a-z(,;]/.test(rest)
 }
 
@@ -59,8 +62,12 @@ function isBoldLine(html: string): boolean {
     && plainText(html.replace(/<(strong|b)\b[^>]*>[\s\S]*?<\/\1>/gi, '')) === ''
 }
 
-/** A title paragraph as listed: without the citations and full stop it may end with. */
-const titleText = (html: string): string => plainText(html).replace(/(?:\s*\[\d+(?:\s*[,;–-]\s*\d+)*\]|\s*\.)+$/, '').trim()
+/** A title paragraph as listed: without the citations and full stop it may end with, or the notes after a long one. */
+function titleText(html: string): string {
+  const text = plainText(html)
+  const title = text.length > LONG_LINE ? /^\w+\.?\s+\S+\s*.*?(?=\.\s)/.exec(text)?.[0] ?? text : text
+  return title.replace(/(?:\s*\[\d+(?:\s*[,;–-]\s*\d+)*\]|\s*\.)+$/, '').trim()
+}
 
 /** Start and end of every table in the HTML (a table inside a table belongs to the outer one). */
 function tableSpans(html: string): Array<{ start: number; end: number }> {
@@ -92,36 +99,50 @@ function linesBetween(html: string, from: number, to: number): { first: Line | n
   }
 }
 
+/**
+ * The title held inside a table: its caption, or the only filled cell of its first row. The editor has no captions: it
+ * saves one as a first row, the title in the last cell and the other cells empty. A title with no number counts there
+ * only when the column headings follow it, so a data row is never taken for a title.
+ */
+function titleInside(table: string): string | null {
+  const caption = plainText(/<caption\b[^>]*>([\s\S]*?)<\/caption>/i.exec(table)?.[1] ?? '')
+  if (caption) return caption
+  const [row = '', next = ''] = [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].slice(0, 2).map(m => m[1] ?? '')
+  const cells = [...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => plainText(m[1] ?? ''))
+  const filled = cells.filter(c => c !== '')
+  if (filled.length !== 1) return null
+  const wasCaption = cells[cells.length - 1] === filled[0] && !/<th\b/i.test(row) && /<th\b/i.test(next)
+  return isNumberedTitle(filled[0]!) || wasCaption ? filled[0]! : null
+}
+
 interface TableEntry {
   start: number
   /** The title as listed; null for a table that has none and is not given one. */
   title: string | null
   /** True when the title was built here from the section, because the table has none. */
   generated: boolean
+  /** The plain number the title had ("1" of "Table 1: …") when it was given the section's number, "Table 1.3-1: …". */
+  renumberedFrom?: string
 }
 
 /**
  * Every table of every section with its title: its caption; else the title directly above it, directly below it, or
- * in its first row; else one built from the section ("Table 3.2-1: Secondary and Exploratory Objectives").
+ * in its first row; else one built from the section ("Table 3.2-1: Secondary and Exploratory Objectives"). Tables are
+ * numbered by section and position, so a plain "Table 1" (the protocol template's label for the Schedule of Activities)
+ * becomes "Table 1.3-1", unless plain numbers are how the document numbers its tables.
  */
 function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[]> {
   const result = new Map<string, TableEntry[]>()
   const used = new Set<string>()
   const numberOf = (title: string) => /^table\s+([A-Z]?\d+(?:[.\-–]\d+)*)/i.exec(title)?.[1]?.replace(/–/g, '-')
+  const isPlain = (title: string) => /^\d+$/.test(numberOf(title) ?? '')
 
   for (const s of sections) {
     const front = isFrontMatter(s)
     const spans = tableSpans(s.html)
     const gaps = [...spans.map((t, i) => linesBetween(s.html, i ? spans[i - 1]!.end : 0, t.start)),
       linesBetween(s.html, spans.length ? spans[spans.length - 1]!.end : 0, s.html.length)]
-    const inside = spans.map(t => {
-      const html = s.html.slice(t.start, t.end)
-      const caption = plainText(/<caption\b[^>]*>([\s\S]*?)<\/caption>/i.exec(html)?.[1] ?? '')
-      if (caption) return caption
-      const row = /<tr\b[^>]*>([\s\S]*?)<\/tr>/i.exec(html)?.[1] ?? ''
-      const cell = plainText(row)
-      return (row.match(/<t[dh]\b/gi) ?? []).length === 1 && isNumberedTitle(cell) ? cell : null
-    })
+    const inside = spans.map(t => titleInside(s.html.slice(t.start, t.end)))
     const isTitleAbove = (l: Line | null): l is Line => !!l && (isNumberedTitle(plainText(l.html)) || (!front && l.tag === 'p' && isBoldLine(l.html)))
     const isTitleBelow = (l: Line | null): l is Line => !!l && isNumberedTitle(plainText(l.html))
     const taken = new Set<number>()
@@ -149,11 +170,19 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
     result.set(s.id, entries)
   }
 
-  for (const s of sections) {
-    if (isFrontMatter(s)) continue
+  const numbered = sections.filter(s => !isFrontMatter(s))
+  const all = numbered.flatMap(s => result.get(s.id)!.map(e => ({ title: e.title, section: s.number.trim() })))
+  const bySection = all.filter(e => e.title === null || numberOf(e.title)?.startsWith(`${e.section}-`)).length
+  const renumber = bySection > all.filter(e => e.title !== null && isPlain(e.title)).length
+
+  for (const s of numbered) {
+    const entries = result.get(s.id)!
     let position = 0
-    for (const e of result.get(s.id)!) {
-      if (e.title !== null) { if (!/^fig/i.test(e.title)) position++; continue }
+    for (const e of entries) {
+      if (e.title !== null && /^fig/i.test(e.title)) continue
+      const plain = e.title !== null && renumber && isPlain(e.title) ? numberOf(e.title)! : null
+      // Two tables with the same plain number in one section: its text does not say which is meant, so both stay.
+      if (e.title !== null && (!plain || entries.some(o => o !== e && o.title !== null && numberOf(o.title) === plain))) { position++; continue }
       // The table listing the appendices is itself the source of the List of Appendices.
       const firstHeader = /<th\b[^>]*>([\s\S]*?)<\/th>/i.exec(s.html.slice(e.start))?.[1] ?? ''
       if (isAppendicesTitle(s.title) && isAppendicesTitle(plainText(firstHeader))) continue
@@ -161,6 +190,11 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
       position++
       while (used.has(`${section}-${position}`)) position++
       used.add(`${section}-${position}`)
+      if (e.title !== null) {
+        e.title = e.title.replace(/^(table\s+)\d+/i, `$1${section}-${position}`)
+        e.renumberedFrom = plain!
+        continue
+      }
       e.title = `Table ${section}-${position}: ${s.title.trim()}`
       e.generated = true
     }
@@ -171,20 +205,44 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
 const listed = (sections: ReadonlyArray<ListSection>, selfId: string): ListSection[] =>
   sections.filter(s => s.id !== selfId && !isTableOfContentsTitle(s.title) && !isListOfTablesTitle(s.title))
 
+const SPACE = '(?:\\s|&nbsp;|&#160;)'
+/** "Table 1", not "Table 1.3-1" and not a table of another document ("Table 6 of the protocol"). */
+const PLAIN_MENTION = new RegExp(`\\b(table${SPACE}+)(\\d+)(?![\\w]|[.\\-–]\\d)(?!${SPACE}+(?:of|in|from)${SPACE}+the\\b)`, 'gi')
+const inText = (html: string, change: (text: string) => string): string =>
+  html.split(/(<[^>]+>)/).map((part, i) => (i % 2 ? part : change(part))).join('')
+
 /**
- * The sections holding a table without a title, with the title the list gives it written above the table
- * (`<p><strong>Table 3.2-1: …</strong></p>`). Everything else in the section stays as it is.
+ * The sections whose tables need their title put right, with everything else in them as it is:
+ *  - a table without a title gets the one the list gives it, above it (`<p><strong>Table 3.2-1: …</strong></p>`);
+ *  - a plain "Table 1" title gets its section's number, and so does every "Table 1" in that section's text;
+ *  - in other sections, "Table 1 (Schedule of Activities)" follows, as the name says which table it means.
  */
-export function withMissingTableTitles(sections: ReadonlyArray<ListSection>, selfId: string): Map<string, string> {
+export function withTableTitles(sections: ReadonlyArray<ListSection>, selfId: string): Map<string, string> {
   const body = listed(sections, selfId)
   const tables = tablesOf(body)
+
+  // Tables numbered by section, by name. A name two tables share does not say which one is meant.
+  const numberByName = new Map<string, string | null>()
+  for (const e of [...tables.values()].flat()) {
+    const m = /^table\s+([A-Z]?\d+(?:\.\d+)*-\d+)[\s:.–—-]*(.*)$/i.exec(e.title ?? '')
+    const name = m?.[2]?.split(/\s[–—]\s/)[0]!.trim().toLowerCase() ?? ''
+    if (m && name.length >= 8) numberByName.set(name, numberByName.has(name) ? null : m[1]!)
+  }
+
   const changed = new Map<string, string>()
   for (const s of body) {
-    const missing = tables.get(s.id)!.filter(e => e.generated)
-    if (missing.length === 0) continue
+    const entries = tables.get(s.id)!
     let html = s.html
-    for (const e of [...missing].reverse()) html = `${html.slice(0, e.start)}<p><strong>${escape(e.title!)}</strong></p>${html.slice(e.start)}`
-    changed.set(s.id, html)
+    for (const e of entries.filter(x => x.generated).reverse()) html = `${html.slice(0, e.start)}<p><strong>${escape(e.title!)}</strong></p>${html.slice(e.start)}`
+
+    const own = new Map(entries.filter(e => e.renumberedFrom).map(e => [e.renumberedFrom!, /^table\s+(\S+-\d+)/i.exec(e.title!)![1]!]))
+    html = inText(html, text => text.replace(PLAIN_MENTION, (all: string, word: string, n: string, at: number) => {
+      if (own.has(n)) return word + own.get(n)!
+      const after = /^[\s(:,–—-]+(?:the\s+)?([\s\S]*)$/i.exec(plainText(text.slice(at + all.length)))?.[1]?.toLowerCase()
+      const named = after && [...numberByName].find(([name, number]) => number && after.startsWith(name))
+      return named ? word + named[1] : all
+    }))
+    if (html !== s.html) changed.set(s.id, html)
   }
   return changed
 }

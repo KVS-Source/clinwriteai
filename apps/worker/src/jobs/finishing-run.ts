@@ -13,7 +13,7 @@ import {
 import { isExample, readSourceText, SOURCE_ORDER, sourceKind } from './source-files.js'
 import { hashSections } from './section-hash.js'
 import {
-  isListOfTablesTitle, isTableOfContentsTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, withMissingTableTitles,
+  isListOfTablesTitle, isTableOfContentsTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, withTableTitles,
 } from './list-of-tables.js'
 
 type Ctx = Parameters<JobHandler>[1]
@@ -264,7 +264,7 @@ export async function finishSafely(ctx: Pick<Ctx, 'prisma' | 'log'>, args: Param
 
 /**
  * Builds the list of tables, figures and appendices from the table titles and appendix headings (list-of-tables.ts),
- * after writing a title above each table that has none, so the list and the document match. Which section: the template section titled "List of Tables…" (or "List of Figures…") while it
+ * after putting the table titles right (withTableTitles), so the list and the document match. Which section: the template section titled "List of Tables…" (or "List of Figures…") while it
  * is empty, still holds the template's starting note, or holds a list code built earlier; a writer's own text there
  * is left alone. Runs whatever the build plan says. Returns the counts, or null when nothing was built. Never throws.
  */
@@ -326,7 +326,7 @@ export async function buildListOfTables(
         log.warn({ err: histErr instanceof Error ? histErr.message : String(histErr), documentId: args.documentId, sectionId }, 'LoT build: editHistory.create failed (non-fatal, LoT already persisted)')
       }
     }
-    const titled = withMissingTableTitles(sections, target.id)
+    const titled = withTableTitles(sections, target.id)
     for (const [sectionId, html] of titled) await write(sectionId, rowBySection.get(sectionId)!.contentHtml ?? null, html)
 
     const built = listOfTablesHtml(sections, target.id)

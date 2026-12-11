@@ -1,12 +1,12 @@
 // Keeps the list of tables, figures and appendices in step with the document (2026-12-11). The worker builds the list
 // when a draft is finished; after that, each save rebuilds it here, so a table added, removed or renamed in the editor
-// shows in the list. A table without a title also gets one above it, the same title the list shows.
+// shows in the list. Table titles are put right as the list shows them: a missing one is added, "Table 1" gets its section number.
 
 import type { PrismaClient } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { SECTION_LOCK_STALE_SECONDS } from '../section-locks/service.js'
 import {
-  isListOfTablesTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, normaliseHtml, withMissingTableTitles,
+  isListOfTablesTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, normaliseHtml, withTableTitles,
 } from './list-of-tables.js'
 import { compareSections, countWords, hashSections, isVersionSealed } from './service.js'
 
@@ -15,7 +15,7 @@ export interface RefreshListArgs {
   actorId: string
   /** The sections just saved. Their text is never touched here, and saving the list itself keeps what was typed. */
   savedSectionIds?: string[]
-  /** Write a title above each table that has none, in sections nobody has open. False: only the list is rebuilt. */
+  /** Put table titles right (missing ones, plain numbers) in sections nobody has open. False: only the list is rebuilt. */
   addTitles: boolean
 }
 
@@ -47,7 +47,7 @@ export async function refreshListOfTables(prisma: PrismaClient, args: RefreshLis
     const next = new Map<string, string>()
 
     if (args.addTitles) {
-      const titled = withMissingTableTitles(sections, list.sectionId)
+      const titled = withTableTitles(sections, list.sectionId)
       if (titled.size > 0) {
         // Someone typing in a section must not have text appear, or come back, under their cursor.
         const open = await tx.sectionLock.findMany({

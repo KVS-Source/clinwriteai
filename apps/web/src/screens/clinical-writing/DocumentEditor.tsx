@@ -784,6 +784,8 @@ function DocumentEditorInner() {
       pressedExempt = !t || !!rightPanelRef.current?.contains(t) || !!t.closest('[data-reference-dropdown], [data-slide-panel], [data-panel-trigger], [data-ai-debug-panel]')
         || (activePanel === 'comments' && !!t.closest('[data-section-nav]'))
       pressedInContent = !!t && !!sectionContentRef.current?.contains(t)
+      // A citation is judged now: opening its source widens the panel, and the text has moved by the time of the click.
+      if (pressedInContent && referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY)) pressedExempt = true
     }
     const onClick = (e: MouseEvent) => {
       const t = e.target as Element | null
@@ -797,7 +799,7 @@ function DocumentEditorInner() {
       if (pressedInContent && !window.getSelection()?.isCollapsed) return
       // Inserting a citation: a click in the section places the cursor where it goes.
       if (pressedInContent && activePanel === 'traceability' && useEditorStore.getState().citationMode) return
-      if (sectionContentRef.current?.contains(t) && referenceAtPoint([...linkedRangesRef.current, ...citationRangesRef.current], e.clientX, e.clientY)) return
+      if (sectionContentRef.current?.contains(t) && referenceAtPoint(linkedRangesRef.current, e.clientX, e.clientY)) return
       if (hasCommentDraft()) return
       setActivePanel(null)
     }

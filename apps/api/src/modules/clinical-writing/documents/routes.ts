@@ -34,6 +34,7 @@ import { findActiveTaLabel, invalidTaBody, sameTa } from '../../platform/taxonom
 import { addTemplateSections, resolveTemplateSections, SIGNATURE_BOUND_STATUSES } from './template-sections.js'
 import { actorManagesProject } from '../../projects/project-managers.js'
 import { DocumentService, SectionsBeingEditedError, hashSections } from './service.js'
+import { refreshListAfterSave } from './list-of-tables-refresh.js'
 import { approversSignedByDocument, lifecycleStageOf } from './lifecycle-stage.js'
 import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
 import { extractManifest, renderForPrompt as renderMustPreserve } from './must-preserve.js'
@@ -1220,6 +1221,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       await noteAuthoringStarted(app, { documentId, actorId: request.user!.id, ipAddress: request.ip ?? null })
     }
 
+    // The list of tables follows the document; awaited so the response carries the new list.
+    await refreshListAfterSave(app, { documentId, savedSectionIds: [sectionId], actorId: request.user!.id, addTitles: true, ipAddress: request.ip ?? null })
+
     // Fire-and-forget: refresh the Document Brief. Outline word counts
     // + lastEditedAt changed; the next AI section rewrite needs the
     // fresh brief. Non-fatal on failure (lazy regen on GET).
@@ -1297,6 +1301,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       }).catch((err: unknown) => {
         app.log.warn({ err, documentId }, 'autocheck after tbd replace failed')
       })
+      // The list only: a title added to a section here would block this replace's undo.
+      await refreshListAfterSave(app, { documentId, savedSectionIds: result.updated.map(u => u.sectionId), actorId: request.user!.id, addTitles: false, ipAddress: request.ip ?? null })
     }
 
     return {
@@ -1349,6 +1355,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     }).catch((err: unknown) => {
       app.log.warn({ err, documentId }, 'autocheck after tbd undo failed')
     })
+    await refreshListAfterSave(app, { documentId, savedSectionIds: sectionIds, actorId: request.user!.id, addTitles: false, ipAddress: request.ip ?? null })
 
     return { sectionsAffected: sectionIds.length }
   })
@@ -1530,6 +1537,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       }).catch((err: unknown) => {
         app.log.warn({ err, documentId }, 'autocheck after tbd autofill failed')
       })
+      await refreshListAfterSave(app, { documentId, actorId: request.user!.id, addTitles: false, ipAddress: request.ip ?? null })
     }
 
     return {
@@ -4368,6 +4376,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         },
         ipAddress: request.ip ?? null,
       })
+      await refreshListAfterSave(app, { documentId: result.documentId, savedSectionIds: [result.sectionId], actorId: request.user!.id, addTitles: false, ipAddress: request.ip ?? null })
       return { ok: true, ...result, revertedAt: new Date().toISOString() }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'revert_failed'

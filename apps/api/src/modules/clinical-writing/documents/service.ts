@@ -919,7 +919,7 @@ export class DocumentService {
  * flow blocks edits in pending_signature/signed, so this guard is
  * defensive only.
  */
-async function isVersionSealed(
+export async function isVersionSealed(
   tx: PrismaTxLike,
   documentId: string,
   versionNumber: string,
@@ -1098,7 +1098,7 @@ function bumpVersion(v: string): string {
   return `v${major}.${Number(minor) + 1}`
 }
 
-function countWords(html: string): number {
+export function countWords(html: string): number {
   const text = stripHtml(html)
   if (!text.trim()) return 0
   return text.trim().split(/\s+/).length

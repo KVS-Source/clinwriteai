@@ -7,11 +7,14 @@ import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { asBuildPlan } from './build-plan.js'
 import { asFactSheet, indexSources, type IndexedSource } from './fact-sheet.js'
 import {
-  finishDocument, isListOfTablesTitle, isTableOfContentsTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, tableOfContentsHtml,
+  finishDocument, tableOfContentsHtml,
   type FinishReport, type ReferenceStyle,
 } from './finishing.js'
 import { isExample, readSourceText, SOURCE_ORDER, sourceKind } from './source-files.js'
 import { hashSections } from './section-hash.js'
+import {
+  isListOfTablesTitle, isTableOfContentsTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, withMissingTableTitles,
+} from './list-of-tables.js'
 
 type Ctx = Parameters<JobHandler>[1]
 type Steps = { emit: (kind: 'prompt_assembled' | 'warning', message: string, opts?: { details?: Record<string, unknown> }) => Promise<void> }
@@ -259,8 +262,8 @@ export async function finishSafely(ctx: Pick<Ctx, 'prisma' | 'log'>, args: Param
 }
 
 /**
- * Builds the list of tables, figures and appendices from the captions and appendix headings (finishing.ts
- * listOfTablesHtml). Which section: the template section titled "List of Tables…" (or "List of Figures…") while it
+ * Builds the list of tables, figures and appendices from the table titles and appendix headings (list-of-tables.ts),
+ * after writing a title above each table that has none, so the list and the document match. Which section: the template section titled "List of Tables…" (or "List of Figures…") while it
  * is empty, still holds the template's starting note, or holds a list code built earlier; a writer's own text there
  * is left alone. Runs whatever the build plan says. Returns the counts, or null when nothing was built. Never throws.
  */
@@ -298,17 +301,15 @@ export async function buildListOfTables(
     if (!target) return null
 
     const sections = present.map(s => ({ id: s.id, number: s.number, title: s.title, html: rowBySection.get(s.id)!.contentHtml ?? '' }))
-    const built = listOfTablesHtml(sections, target.id)
-    const row = rowBySection.get(target.id)!
-    if (norm(row.contentHtml ?? '') !== built.html) {
+    const write = async (sectionId: string, beforeHtml: string | null, html: string, data: { ichStatus?: string } = {}) => {
       // Business write only; editHistory outside the transaction so a Prisma
       // validation hiccup can't lose the LoT build (bug G2/G3/G4 pattern).
       await prisma.sectionContent.update({
-        where: { id: row.id },
+        where: { id: rowBySection.get(sectionId)!.id },
         data: {
-          contentHtml: built.html,
-          wordCount: built.html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
-          ichStatus: 'complete',
+          contentHtml: html,
+          wordCount: html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
+          ...data,
           lastEditedBy: args.actorId,
           lastEditedAt: new Date(),
         },
@@ -316,12 +317,28 @@ export async function buildListOfTables(
       try {
         await prisma.editHistory.create({
           data: {
-            entityType: 'clinical_section', entityId: args.documentId, subUnitId: target.id, actorId: args.actorId, origin: 'ai',
-            beforeHtml: row.contentHtml ?? null, afterHtml: built.html, documentId: args.documentId, sectionId: target.id, documentVersionId: args.versionId,
+            entityType: 'clinical_section', entityId: args.documentId, subUnitId: sectionId, actorId: args.actorId, origin: 'ai',
+            beforeHtml, afterHtml: html, documentId: args.documentId, sectionId, documentVersionId: args.versionId,
           },
         })
       } catch (histErr) {
-        log.warn({ err: histErr instanceof Error ? histErr.message : String(histErr), documentId: args.documentId, sectionId: target.id }, 'LoT build: editHistory.create failed (non-fatal, LoT already persisted)')
+        log.warn({ err: histErr instanceof Error ? histErr.message : String(histErr), documentId: args.documentId, sectionId }, 'LoT build: editHistory.create failed (non-fatal, LoT already persisted)')
+      }
+    }
+    const titled = withMissingTableTitles(sections, target.id)
+    for (const [sectionId, html] of titled) await write(sectionId, rowBySection.get(sectionId)!.contentHtml ?? null, html)
+
+    const built = listOfTablesHtml(sections, target.id)
+    const row = rowBySection.get(target.id)!
+    const listChanged = norm(row.contentHtml ?? '') !== built.html
+    if (listChanged) await write(target.id, row.contentHtml ?? null, built.html, { ichStatus: 'complete' })
+    if (titled.size > 0 || listChanged) {
+      // Keep the version hash in step with the text, as runFinishing does.
+      try {
+        const now = await prisma.sectionContent.findMany({ where: { documentVersionId: args.versionId }, select: { sectionId: true, contentHtml: true } })
+        await prisma.documentVersion.update({ where: { id: args.versionId }, data: { contentHash: hashSections(now.map(r => ({ sectionId: r.sectionId, contentHtml: r.contentHtml ?? '' }))) } })
+      } catch (err) {
+        log.warn({ err: err instanceof Error ? err.message : String(err), documentId: args.documentId, versionId: args.versionId }, 'LoT build: contentHash recompute failed (non-fatal)')
       }
     }
     const counts = { tables: built.tables, figures: built.figures, appendices: built.appendices }

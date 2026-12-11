@@ -1,4 +1,5 @@
-// Makes the numbered citations in a section ("[4]", "[1, 4]") open their source. Display only: the saved text stays
+// Makes the numbered citations in a section ("[4]", "[1, 4]"), and the entries of the References list itself, open
+// their source. Display only: the saved text stays
 // plain, and nothing in the editor's DOM is changed (the same CSS Custom Highlight API as reference links).
 //
 // A number points at an entry of the document's numbered References list; the entry is linked when it names one of
@@ -10,7 +11,7 @@ import { buildTextIndex, rangeFromSpan } from './referenceHighlights'
 export const CITATION_HIGHLIGHT_NAME = 'citation-link'
 
 const norm = (s: string) => s.toLowerCase().replace(/\.(pdf|docx?|txt|csv)$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-const isReferenceList = (title: string) => /^(list of )?references$/i.test(title.trim())
+export const isReferenceList = (title: string) => /^(list of )?references$/i.test(title.trim())
 
 /** Citation number → uploadId, from the numbered References list. Empty when there is none. */
 export function citationTargets(
@@ -32,11 +33,26 @@ export function citationTargets(
   return out
 }
 
-/** Underlines every citation number under `root` that has a source. Each range's id is that source's uploadId. */
-export function applyCitationHighlights(root: Node, targets: Map<number, string>): LinkedRange[] {
+/**
+ * Underlines every citation number under `root` that has a source — and, when `root` is the References list
+ * (`referenceList`), each entry that names one. Each range's id is that source's uploadId.
+ */
+export function applyCitationHighlights(root: Node, targets: Map<number, string>, opts: { referenceList?: boolean } = {}): LinkedRange[] {
   const found: LinkedRange[] = []
   if (targets.size > 0) {
     const index = buildTextIndex(root)
+    // The list's entries, numbered as citationTargets numbers them (the first <ol>): entry n's text opens source n.
+    const list = opts.referenceList && root instanceof Element ? root.querySelector('ol') : null
+    Array.from(list?.children ?? []).forEach((li, i) => {
+      const uploadId = targets.get(i + 1)
+      if (!uploadId) return
+      const inside = index.origin.flatMap((o, at) => (li.contains(o.node) && o.offset < (o.node.nodeValue ?? '').length ? [at] : []))
+      if (!inside.length) return
+      const start = inside[0]!
+      const end = inside[inside.length - 1]! + 1
+      const range = rangeFromSpan(index, { start, end })
+      if (range) found.push({ id: uploadId, range, start, end })
+    })
     for (const group of index.text.matchAll(/\[\s*\d{1,3}(?:\s*,\s*\d{1,3})*\s*\]/g)) {
       for (const n of group[0].matchAll(/\d+/g)) {
         const uploadId = targets.get(Number(n[0]))

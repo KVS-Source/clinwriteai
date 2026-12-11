@@ -718,7 +718,7 @@
       "more_in_other_sections_one":    "このドキュメントの他のセクションに {{count}} 件あります。",
       "more_in_other_sections_other":  "このドキュメントの他のセクションに {{count}} 件あります。",
 
-      "project_source_documents":      "プロジェクトのソース ドキュメント"
+      "project_source_documents":      "参考資料"
     },
 
     "section_history_panel": {

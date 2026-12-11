@@ -37,6 +37,9 @@ interface Props {
   canInsertCitation?: boolean
   /** puts the citation text in at the cursor; where it landed, and how to take it out again */
   onInsertCitation?: (text: string) => { span: { start: number; end: number } | null; revert: () => void } | null
+  /** The document's References list numbers (citation number → uploadId, citationLinks.citationTargets): the panel's
+   *  Reference list carries the same numbers, in that order */
+  referenceNumbers?: ReadonlyMap<number, string>
 }
 
 // The citation couldn't be put in the section (cursor not in text, editing ended).
@@ -213,7 +216,7 @@ export function SourceViewer({ projectId, documentId, source, page, locator, quo
 
 // ------------------------------------------------------------------ list
 
-export function SourceReferencesPanel({ documentId, projectId, sectionId, sectionLabel, documentStatus, projectClosed, canInsertCitation, onInsertCitation }: Props) {
+export function SourceReferencesPanel({ documentId, projectId, sectionId, sectionLabel, documentStatus, projectClosed, canInsertCitation, onInsertCitation, referenceNumbers }: Props) {
   const canEditDocument = useCanEditDocument(documentId)
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -235,7 +238,19 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
     enabled: !!projectId,
     staleTime: 30_000,
   })
-  const sources = useMemo(() => (sourcesQ.data?.items ?? []).filter(s => s.state !== 'rejected' && s.virusScanStatus !== 'failed'), [sourcesQ.data])
+  // A–Z by file name, numbers in number order (01_…, 02_…, …, 10_…) — the Reference list and the source pickers.
+  const sources = useMemo(() => (sourcesQ.data?.items ?? [])
+    .filter(s => s.state !== 'rejected' && s.virusScanStatus !== 'failed')
+    .sort((a, b) => a.fileName.localeCompare(b.fileName, undefined, { numeric: true, sensitivity: 'base' })), [sourcesQ.data])
+  // The Reference list: numbered as the document's References list numbers them, in that order; sources the
+  // document doesn't list follow, unnumbered, by file name.
+  const numbered = useMemo(() => {
+    const numberOf = new Map<string, number>()
+    for (const [n, id] of [...(referenceNumbers ?? new Map<number, string>())].sort(([a], [b]) => a - b)) if (!numberOf.has(id)) numberOf.set(id, n)
+    return sources
+      .map(s => ({ source: s, n: numberOf.get(s.id) ?? null }))
+      .sort((a, b) => (a.n ?? Infinity) - (b.n ?? Infinity))   // stable: the unnumbered keep their file-name order
+  }, [sources, referenceNumbers])
   const sourceById = useMemo(() => new Map((sourcesQ.data?.items ?? []).map(s => [s.id, s])), [sourcesQ.data])
 
   const inSection = (refsQ.data?.items ?? []).filter(r => r.sectionId === sectionId)
@@ -485,9 +500,14 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
         <section className="border-t border-slate-200 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('page.source_references_panel.project_source_documents')}</h4>
           <ul className="mt-2 space-y-1">
-            {sources.map(s => (
-              <li key={s.id} className="flex items-center gap-2 text-xs" data-source-item={s.id}>
-                <span className="min-w-0 flex-1 truncate text-slate-700" title={s.fileName}>{s.fileName}</span>
+            {numbered.map(({ source: s, n }) => (
+              <li key={s.id} className="flex items-center gap-2 text-xs" data-source-item={s.id} data-reference-number={n ?? undefined}>
+                <span className="w-5 flex-none text-right tabular-nums text-slate-500" aria-hidden={n === null}>{n !== null ? `${n}.` : ''}</span>
+                {/* The name opens the file too, like an entry of the References list (blue, underlined) */}
+                <button type="button" onClick={() => setViewer({ uploadId: s.id })} title={s.fileName} data-action="open-project-source-name"
+                  className="min-w-0 flex-1 truncate text-left text-blue-700 underline decoration-blue-600 underline-offset-[3px] hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+                  {s.fileName}
+                </button>
                 <button type="button" onClick={() => setViewer({ uploadId: s.id })} data-action="open-project-source"
                   className="flex-none rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold text-slate-700 hover:bg-slate-50">
                   {t('button.open')}

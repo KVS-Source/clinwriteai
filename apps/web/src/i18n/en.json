@@ -630,7 +630,7 @@
       "view_source": "View source",
       "more_in_other_sections_one": "{{count}} more in other sections of this document.",
       "more_in_other_sections_other": "{{count}} more in other sections of this document.",
-      "project_source_documents": "Project source documents"
+      "project_source_documents": "Reference"
     },
     "section_history_panel": {
       "select_section_first": "Select a section first — history is per-section.",

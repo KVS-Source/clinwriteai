@@ -26,7 +26,7 @@ import {
   applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, referenceAtPoint, spanOfRange, type LinkedRange,
   clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
-import { applyCitationHighlights, citationTargets } from './citationLinks'
+import { applyCitationHighlights, citationTargets, isReferenceList } from './citationLinks'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
 import { useAiDraftStatus } from '../../hooks/useAiDraftStatus'
@@ -703,14 +703,15 @@ function DocumentEditorInner() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const apply = () => {
       const editorText = root.querySelector('[data-section-editor]')
-      citationRangesRef.current = applyCitationHighlights(editorText ?? root, editorText ? citationMap : new Map())
+      citationRangesRef.current = applyCitationHighlights(editorText ?? root, editorText ? citationMap : new Map(),
+        { referenceList: isReferenceList(activeSectionData?.title ?? '') })
     }
     const schedule = () => { clearTimeout(timer); timer = setTimeout(apply, 80) }
     schedule()
     const observer = new MutationObserver(schedule)
     observer.observe(root, { childList: true, subtree: true, characterData: true })
     return () => { clearTimeout(timer); observer.disconnect(); applyCitationHighlights(root, new Map()); citationRangesRef.current = [] }
-  }, [citationMap, activeSectionData?.contentHtml, canEditSection, document?.id])
+  }, [citationMap, activeSectionData?.contentHtml, activeSectionData?.title, canEditSection, document?.id])
 
   useEffect(() => {
     const onSelection = () => {
@@ -1688,6 +1689,7 @@ function DocumentEditorInner() {
                 projectClosed={project?.status === 'closed'}
                 canInsertCitation={canEditSection}
                 onInsertCitation={insertCitation}
+                referenceNumbers={citationMap}
               />
             )}
             {activePanel === 'history' && documentId && (

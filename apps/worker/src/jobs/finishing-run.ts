@@ -29,7 +29,7 @@ export async function runFinishing(
 ): Promise<FinishReport | null> {
   const { prisma, log } = ctx
   const docType = args.docType.replace(/-/g, '_')
-  const doc = await prisma.document.findUnique({ where: { id: args.documentId }, select: { policyVersionAtCreate: true, factSheet: true } })
+  const doc = await prisma.document.findUnique({ where: { id: args.documentId }, select: { policyVersionAtCreate: true, factSheet: true, title: true, projectId: true } })
   if (!doc) return null
   // The plan of the policy version the document was created with.
   const policy = doc.policyVersionAtCreate == null ? null : await prisma.documentTypePolicy.findUnique({
@@ -62,6 +62,7 @@ export async function runFinishing(
     factSheet: asFactSheet(doc.factSheet),
     builtByCode: plan.builtByCode,
     options: plan.finishing,
+    names: [doc.title, ...(await projectNames(prisma, doc.projectId))],
   })
 
   const changed = new Set([...result.html.keys(), ...result.flags.keys()])
@@ -382,4 +383,14 @@ async function loadIndexedSources(ctx: Pick<Ctx, 'prisma' | 'log'>, documentId: 
     }
   }
   return indexSources(files)
+}
+
+/** The project's titles, whose words in capitals are names (the study name), not abbreviations. Never throws. */
+async function projectNames(prisma: Ctx['prisma'], projectId: string): Promise<string[]> {
+  try {
+    const project = await prisma.project.findUnique({ where: { id: projectId }, select: { name: true, shortTitle: true } })
+    return [project?.name, project?.shortTitle].filter((n): n is string => !!n)
+  } catch {
+    return []
+  }
 }

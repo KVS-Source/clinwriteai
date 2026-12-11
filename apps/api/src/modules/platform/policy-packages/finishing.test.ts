@@ -179,6 +179,19 @@ describe('abbreviations', () => {
     expect(r.flags.size).toBe(0)
   })
 
+  it('an undefined abbreviation flags only the section of its first use; names, placeholders and degrees are not abbreviations', () => {
+    const r = finishDocument(base([
+      S('s1_1', '1.1', 'Synopsis', '<p>The TAHOE study uses the VENTANA® assay; Iodex is applied. BICR reviews scans. Site XXXX, Dr Rao MD.</p>'),
+      S('s2_1', '2.1', 'Background', '<p>TAHOE enrols patients. IODEX balm and BICR again. DRAFT</p>'),
+      S('s3_1', '3.1', 'Design', '<p>TAHOE is randomised; BICR confirms response. The Trinity site and TRINITY data.</p>'),
+      REFS,
+    ], { names: ['TAHOE Rova-T Test'] }))
+    expect(r.report.abbreviations.undefined).toEqual([{ acronym: 'BICR', sections: ['1.1', '2.1', '3.1'] }])
+    expect(r.flags.get('s1_1')).toEqual(['undefined_acronym'])
+    expect(r.flags.has('s2_1')).toBe(false)
+    expect(r.flags.has('s3_1')).toBe(false)
+  })
+
   it('a definition in square brackets or a "TSH = …" footnote counts; a study code is not an abbreviation', () => {
     const r = finishDocument(base([
       S('s1_3', '1.3', 'Schedule of Activities', '<p>Thyroid function (thyroid-stimulating hormone [TSH], free T3).</p><p>MMRM = mixed model for repeated measures. TSH and MMRM are reported.</p>'),

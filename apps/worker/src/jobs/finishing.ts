@@ -30,6 +30,8 @@ export interface FinishInput {
   factSheet:     FactSheet | null
   builtByCode:   Array<{ number: string; kind: string }>
   options:       { crossReferences?: boolean; references?: boolean; abbreviations?: boolean; factConsistency?: boolean }
+  /** The document's and project's titles: a word in capitals there ("TAHOE", "Iodex") is a name, not an abbreviation. */
+  names?:        string[]
 }
 
 export interface FinishReport {
@@ -172,6 +174,8 @@ const DEFINITION = /((?:\p{L}[\p{L}'’-]*[\s-]+){0,7}\p{L}[\p{L}'’-]*)\s+[([]
 const DEFINITION_LIST = /(?<![\p{L}\p{N}])(\p{Lu}[\p{Lu}\p{N}-]{1,9})\s*=\s*(\p{L}[\p{L}'’-]*(?:[\s-]+\p{L}[\p{L}'’-]*){0,7})/gu
 const ACRONYM = /\b(\p{Lu}[\p{Lu}\p{N}]*\p{Lu}[\p{Lu}\p{N}]*)(s?)\b/gu
 const ALWAYS_OK = new Set(['TBD', 'REF', 'XREF', 'II', 'III', 'IV', 'VI', 'VII', 'VIII', 'IX', 'XI', 'XII', ...COMMON_ABBREVIATIONS])
+/** A word written in capitals, not an abbreviation: a placeholder ("XXXX"), a watermark, a degree, a file type. */
+const NOT_ABBREVIATION = /^(?:X{2,}|DRAFT|FINAL|CONFIDENTIAL|NOTE|MD|MBBS|PDF|TIFF|JPEG|PNG)$/
 /** A placeholder still to fill ("[TBD: IND number]"): what it names is not yet text of the document. */
 const PLACEHOLDER_MARKER = /\[\s*(?:TBD|TBC)\b[^\]]*\]/gi
 
@@ -380,6 +384,18 @@ export function finishDocument(input: FinishInput): FinishResult {
   const defined = new Map<string, string>()
   const usedIn = new Map<string, Set<string>>()
   if (options.abbreviations) {
+    // Names: a word of 4+ letters that the document or its sources also write in ordinary case ("Tahoe", "Iodex",
+    // "Ventana") is a name in capitals, not an abbreviation; so is a 4+ letter word of the document's or project's title.
+    const names = new Set<string>()
+    const addNames = (t: string, any: boolean) => {
+      for (const m of t.matchAll(/(?<![\p{L}\p{N}])(\p{Lu}\p{L}+)(?![\p{L}\p{N}])/gu)) {
+        const w = m[1]!
+        if (w.length >= 4 && (any || /\p{Ll}/u.test(w))) names.add(w.toUpperCase())
+      }
+    }
+    for (const n of input.names ?? []) if (n) addNames(n, true)
+    for (const s of drafted) addNames(text(current(s)), false)
+    for (const src of input.sources) for (const page of src.pages) addNames(page, false)
     for (const s of drafted) {
       const t = text(current(s)).replace(PLACEHOLDER_MARKER, ' ')
       for (const m of t.matchAll(DEFINITION)) {
@@ -398,7 +414,9 @@ export function finishDocument(input: FinishInput): FinishResult {
       }
       for (const m of t.matchAll(ACRONYM)) {
         const a = m[1]!
-        if (a.length < 2 || a.length > 8 || ALWAYS_OK.has(a)) continue
+        if (a.length < 2 || a.length > 8 || ALWAYS_OK.has(a) || NOT_ABBREVIATION.test(a) || names.has(a)) continue
+        // A brand ("VENTANA®") is a name.
+        if (/^[®™]/.test(t[m.index! + m[0]!.length] ?? '')) continue
         // A study or product code ("Study GO30081", "MK3475") is an identifier, not an abbreviation.
         if (/\d{2,}/.test(a)) continue
         // Part of a code such as "MP-301" or "NCT-0123", not an abbreviation.
@@ -429,7 +447,9 @@ export function finishDocument(input: FinishInput): FinishResult {
         continue
       }
       report.abbreviations.undefined.push({ acronym, sections: sections.filter(s => ids.has(s.id)).map(s => s.number) })
-      for (const id of ids) flag(id, 'undefined_acronym')
+      // It needs spelling out once, at its first use: only that section is flagged (the report lists them all).
+      const first = drafted.find(x => ids.has(x.id))
+      if (first) flag(first.id, 'undefined_acronym')
     }
     report.abbreviations.defined = defined.size
   }

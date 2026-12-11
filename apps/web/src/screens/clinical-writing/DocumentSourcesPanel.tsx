@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { documentsApi, type DocumentSourceLink } from '../../api/documents'
 import { SourceViewer } from '../../panels/SourceReferencesPanel'
 import { useDocumentStore } from '../../store'
+import { useEditorStore } from '../../store/editorStore'
 
 /** A file is hard to read in the list's width: the panel widens to this while one is open. */
 const VIEWER_WIDTH  = 640
@@ -60,6 +61,17 @@ export function DocumentSourcesPanel({ documentId, projectId }: { documentId: st
     setViewing(item)
   }
   const back = () => { restoreWidth(); setViewing(null) }
+
+  // A citation clicked in the text opens its source here.
+  const citedSource = useEditorStore(s => s.citedSource)
+  const setCitedSource = useEditorStore(s => s.setCitedSource)
+  useEffect(() => {
+    if (!citedSource) return
+    const item = items.find(i => i.uploadId === citedSource)
+    if (!item) return
+    view(item)
+    setCitedSource(null)
+  }, [citedSource, items])   // eslint-disable-line react-hooks/exhaustive-deps -- view is stable enough for one click
 
   if (viewing) {
     return (

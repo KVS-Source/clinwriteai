@@ -26,6 +26,7 @@ import {
   applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, referenceAtPoint, spanOfRange, type LinkedRange,
   clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
+import { applyCitationHighlights, citationTargets } from './citationLinks'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
 import { useAiDraftStatus } from '../../hooks/useAiDraftStatus'
@@ -665,9 +666,16 @@ function DocumentEditorInner() {
   const { data: linkedSources } = useQuery({
     queryKey: ['document-sources', documentId],
     queryFn:  () => documentsApi.listDocumentSources(documentId!),
-    enabled:  !!documentId && canViewSources === true && activePanel === 'sources',
+    enabled:  !!documentId && canViewSources === true,
     retry:    false,
   })
+  // Citation numbers in the text open their source (see citationLinks.ts).
+  const citationRangesRef = useRef<LinkedRange[]>([])
+  const setCitedSource = useEditorStore(s => s.setCitedSource)
+  const citationMap = useMemo(
+    () => canViewSources === true ? citationTargets(document?.sections ?? [], linkedSources?.items ?? []) : new Map<number, string>(),
+    [canViewSources, document?.sections, linkedSources],
+  )
   const sectionReferences = useMemo(
     () => (referencesData?.items ?? []).filter(r => r.sectionId === activeSection),
     [referencesData, activeSection],
@@ -688,6 +696,21 @@ function DocumentEditorInner() {
     observer.observe(root, { childList: true, subtree: true, characterData: true })
     return () => { clearTimeout(timer); observer.disconnect(); clearReferenceHighlights(); linkedRangesRef.current = []; setLinkedSpans({}) }
   }, [sectionReferences, activeSectionData?.contentHtml, canEditSection, document?.id, setLinkedSpans])
+
+  useEffect(() => {
+    const root = sectionContentRef.current
+    if (!root) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const apply = () => {
+      const editorText = root.querySelector('[data-section-editor]')
+      citationRangesRef.current = applyCitationHighlights(editorText ?? root, editorText ? citationMap : new Map())
+    }
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(apply, 80) }
+    schedule()
+    const observer = new MutationObserver(schedule)
+    observer.observe(root, { childList: true, subtree: true, characterData: true })
+    return () => { clearTimeout(timer); observer.disconnect(); applyCitationHighlights(root, new Map()); citationRangesRef.current = [] }
+  }, [citationMap, activeSectionData?.contentHtml, canEditSection, document?.id])
 
   useEffect(() => {
     const onSelection = () => {
@@ -774,7 +797,7 @@ function DocumentEditorInner() {
       if (pressedInContent && !window.getSelection()?.isCollapsed) return
       // Inserting a citation: a click in the section places the cursor where it goes.
       if (pressedInContent && activePanel === 'traceability' && useEditorStore.getState().citationMode) return
-      if (sectionContentRef.current?.contains(t) && referenceAtPoint(linkedRangesRef.current, e.clientX, e.clientY)) return
+      if (sectionContentRef.current?.contains(t) && referenceAtPoint([...linkedRangesRef.current, ...citationRangesRef.current], e.clientX, e.clientY)) return
       if (hasCommentDraft()) return
       setActivePanel(null)
     }
@@ -837,7 +860,11 @@ function DocumentEditorInner() {
     if (!window.getSelection()?.isCollapsed) return
     const id = referenceAtPoint(linkedRangesRef.current, e.clientX, e.clientY)
     const ref = id ? sectionReferences.find(r => r.id === id) : undefined
-    if (!ref) return
+    if (!ref) {
+      const cited = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY)
+      if (cited) { setCitedSource(cited); setActivePanel('sources') }
+      return
+    }
     // Always land on the References list; "View source" opens the file from there.
     setSourceViewer(null)
     setActivePanel('traceability')
@@ -1251,7 +1278,9 @@ function DocumentEditorInner() {
               prompt dock pinned to the bottom. Confined to this column so
               the dock doesn't stretch under the chat panel. */}
           <div className="flex min-w-0 flex-1 flex-col">
-          <div ref={sectionContentRef} onClick={onSectionContentClick} className="flex-1 overflow-y-auto px-12 pt-6 pb-8" data-section-content>
+          <div ref={sectionContentRef} onClick={onSectionContentClick}
+            onMouseMove={e => { e.currentTarget.style.cursor = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY) ? 'pointer' : '' }}
+            className="flex-1 overflow-y-auto px-12 pt-6 pb-8" data-section-content>
             <div className="flex max-w-[760px] flex-col">
               {activeSectionData ? (
                 <>

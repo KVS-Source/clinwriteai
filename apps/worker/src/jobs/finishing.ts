@@ -16,6 +16,7 @@
 
 import type { FactSheet, IndexedSource } from './fact-sheet.js'
 import { COMMON_ABBREVIATIONS, STANDARD_GLOSSARY } from './abbreviation-glossary.js'
+import { checkCitations, type CitationCheckReport } from './citation-check.js'
 
 export type ReferenceStyle = 'numbered' | 'author_year'
 
@@ -40,6 +41,8 @@ export interface FinishReport {
   /** fromGlossary: abbreviations the drafter left undefined that code spelled out from the standard glossary. */
   abbreviations:   { defined: number; undefined: Array<{ acronym: string; sections: string[] }>; fromGlossary: string[] }
   mismatches:      Array<{ section: string; fact: string; expected: string; found: string }>
+  /** Citations to look at (citation-check.ts). Reported only: nothing is changed or flagged for these. */
+  citationCheck?:  CitationCheckReport
 }
 
 export interface FinishResult {
@@ -243,6 +246,12 @@ export function finishDocument(input: FinishInput): FinishResult {
   const current = (s: FinishSection) => html.get(s.id) ?? s.html
   const drafted = sections.filter(s => !codeBuilt.has(s.number.trim()))
 
+  // Before the markers become numbers: does each cited source hold what the sentence says?
+  if (options.references) {
+    // A report only, so a failure in it must not stop finishing.
+    try { report.citationCheck = checkCitations(drafted, input.sources) } catch { /* left out of the report */ }
+  }
+
   // References first (in document order), so numbering follows first use.
   const listed = new Map<string, { entry: string; label: string; n: number }>()
   for (const s of drafted) {
@@ -436,6 +445,8 @@ export function markerInstructions(options: FinishInput['options'], outline: Arr
       '1) DIRECT SOURCE — when a statement is drawn directly from one of the attached EVIDENCE sources (the protocol, CSR, SAP, label, etc. itself, not a reference inside it), put [REF: source | <source number>] right after the statement. Example: a claim taken from attached source #1 → [REF: source | 1]. The finishing pass lists that attached document under References.',
       '',
       '2) LITERATURE — when a statement relies on a published work (article, guideline, label) that an EVIDENCE source itself cites in its own reference list, put [REF: <first author surname> <year> | <source number> | <page of that source listing the reference>] right after it. Example: [REF: Smith 2021 | 2 | 45]. Cite only literature that is actually listed in an EVIDENCE source; never from memory and never from an EXAMPLE source.',
+      '',
+      'CHOOSING THE SOURCE: cite only the source the statement was actually taken from, by its number in the attached sources list. Do not cite a source for something it does not mention. This only decides which number to write: never add a [TBD] because of it.',
       '',
       'Do not write a reference list or numbered citations yourself — the finishing pass builds the References section. If a statement needs a reference you cannot find in any attached source, write [TBD: reference needed] (no [REF: ...] marker).',
     ].join('\n'))

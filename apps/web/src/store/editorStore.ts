@@ -20,6 +20,9 @@ interface EditorStore {
   sourceViewer: { uploadId: string; page?: number | null; locator?: string | null; spanText?: string } | null
   /** Source References panel opened from "Insert citation": it shows the citation form */
   citationMode: boolean
+  /** A citation number clicked in the text: the Sources panel opens this upload. */
+  citedSource: string | null
+  setCitedSource: (uploadId: string | null) => void
   updateContent: (sectionId: string, html: string) => void
   setAIState: (state: AIState) => void
   setAISuggestion: (suggestion: AISuggestion | null) => void
@@ -43,6 +46,7 @@ export const useEditorStore = create<EditorStore>(set => ({
   linkedSpans: {},
   sourceViewer: null,
   citationMode: false,
+  citedSource: null,
   updateContent: (sectionId, html) =>
     set(s => ({ content: { ...s.content, [sectionId]: html }, isDirty: true })),
   setAIState: (aiState) => set({ aiState }),
@@ -53,5 +57,6 @@ export const useEditorStore = create<EditorStore>(set => ({
   setLinkedSpans: (linkedSpans) => set({ linkedSpans }),
   setSourceViewer: (sourceViewer) => set({ sourceViewer }),
   setCitationMode: (citationMode) => set({ citationMode }),
+  setCitedSource: (citedSource) => set({ citedSource }),
   markSaved: () => set({ isDirty: false, lastSavedAt: new Date().toISOString() }),
 }))

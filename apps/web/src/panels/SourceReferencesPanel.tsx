@@ -440,15 +440,15 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
       </section>
       )}
 
-      <section className="p-4">
+      {/* The section's reference links (View source / Remove) — shown only when it has some (or while they load / fail
+          to load): an empty "References in this section 0" block was noise above the Reference list. */}
+      {(refsQ.isLoading || refsQ.isError || inSection.length > 0) && (
+      <section className="p-4" data-references-in-section>
         <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
           {t('page.source_references_panel.references_in_section')} <span data-reference-count>{inSection.length}</span>
         </h4>
         {refsQ.isLoading && <p className="mt-2 text-xs text-slate-500">{t('status.loading')}</p>}
         {refsQ.isError && <p role="alert" className="mt-2 text-xs text-red-700">{t('page.source_references_panel.load_references_failed')}</p>}
-        {!refsQ.isLoading && !refsQ.isError && inSection.length === 0 && (
-          <p className="mt-2 text-xs text-slate-500" data-reference-empty>{t('page.source_references_panel.no_references_yet')}</p>
-        )}
         <ul className="mt-2 space-y-2">
           {inSection.map(r => (
             <li key={r.id} data-reference={r.id} data-selected={selectionRefIds.has(r.id) || undefined}
@@ -495,6 +495,7 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
         </ul>
         {otherCount > 0 && <p className="mt-3 text-[11px] text-slate-400">{t('page.source_references_panel.more_in_other_sections', { count: otherCount })}</p>}
       </section>
+      )}
 
       {sources.length > 0 && (
         <section className="border-t border-slate-200 p-4">

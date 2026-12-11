@@ -138,7 +138,9 @@ test('Reference menu offers "Source References" and opens the right panel', asyn
   await page.locator('[data-reference-option="traceability"]').click()
   await expect(page.locator('[data-panel="source-references"]')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Source References', level: 3 })).toBeVisible()
-  await expect(page.locator('[data-reference-empty]')).toBeVisible()
+  // no references in the section: the "References in this section" block isn't shown
+  await expect(page.locator('[data-reference-form]')).toBeVisible()
+  await expect(page.locator('[data-references-in-section]')).toHaveCount(0)
 })
 
 test('selected text shows in the panel, and Add reference needs both text and a source', async ({ page }) => {
@@ -260,7 +262,7 @@ test('removing a reference asks to confirm, takes an optional reason, and brings
   await page.locator('[data-action="confirm-remove-reference"]').click()
 
   await expect(page.locator('[data-reference]')).toHaveCount(0)
-  await expect(page.locator('[data-reference-count]')).toHaveText('0')
+  await expect(page.locator('[data-references-in-section]')).toHaveCount(0)   // the last one gone: the block goes too
   await expect(page.locator('[data-reference-form]')).toBeVisible()
   await expect(page.locator('[data-field="source"]')).toBeVisible()
   await expect(page.locator('[data-action="add-reference"]')).toBeVisible()
@@ -494,5 +496,7 @@ test('closing the panel closes the viewer', async ({ page }) => {
   await page.locator('[data-reference-toggle]').click()
   await page.locator('[data-reference-option="traceability"]').click()
   await expect(page.locator('[data-source-viewer]')).toHaveCount(0)
-  await expect(page.locator('[data-reference-empty]')).toBeVisible()
+  // no references in the section: the "References in this section" block isn't shown
+  await expect(page.locator('[data-reference-form]')).toBeVisible()
+  await expect(page.locator('[data-references-in-section]')).toHaveCount(0)
 })

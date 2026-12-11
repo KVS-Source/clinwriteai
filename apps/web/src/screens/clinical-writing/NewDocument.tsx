@@ -541,6 +541,8 @@ export function NewDocumentForm({
                     placeholder={t('page.new_document.source_search_placeholder')}
                     aria-label={t('page.new_document.source_search_placeholder')}
                     maxLength={200}
+                    // The browser must not fill in an earlier entry (a document title), which would hide every source.
+                    autoComplete="off"
                     className="h-8 min-w-0 flex-1 truncate rounded-md border border-slate-300 px-3 text-[12px]"
                     data-field="source-search"
                   />
@@ -610,6 +612,16 @@ export function NewDocumentForm({
                       ? t('page.new_document.no_documents_uploaded')
                     : t('page.new_document.no_sources_match')}
                 </p>
+                {sources.length > 0 && (term || categoryFilter !== 'all' || roleFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => { setSourceSearch(''); setCategoryFilter('all'); setRoleFilter('all') }}
+                    className="mt-2 text-[12px] font-semibold text-blue-600 hover:underline"
+                    data-action="clear-source-filters"
+                  >
+                    {t('page.new_document.clear_filters')}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex min-h-[160px] flex-1 flex-col gap-1.5 overflow-y-auto" data-source-list>

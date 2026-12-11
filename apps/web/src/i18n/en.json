@@ -1249,6 +1249,7 @@
       "select_all": "Select all",
       "showing_count": "Showing {{shown}} of {{total}}",
       "no_sources_match": "No sources match",
+      "clear_filters": "Clear search and filters",
       "suggested_sources": "For {{type}} type, {{categories}} documents are suggested.",
       "no_suggested_sources": "This project has no sources of the suggested types. Use the search or filters above to see all sources.",
       "select_one_source_hint": "Select at least one source to continue.",

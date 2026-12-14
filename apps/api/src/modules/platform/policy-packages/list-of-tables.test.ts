@@ -78,10 +78,18 @@ describe('table titles', () => {
   const written = (sections: ReturnType<typeof one>) => withTableTitles(sections, 'lot').get('s')
 
   it('uses a title above, below or in the first row of the table, and moves it above as one bold line (2026-12-14)', () => {
-    for (const html of [`<p>Table 3.2-1: Visits</p>${T}`, `<h4>Table 3.2-1: Visits</h4><p></p>${T}`]) {
+    for (const html of [`<p><strong>Table 3.2-1: Visits</strong></p>${T}`, `<h4>Table 3.2-1: Visits</h4><p></p>${T}`]) {
       expect(tables(one(html))).toEqual(['Table 3.2-1: Visits (Section 3.2)'])
       expect(written(one(html))).toBeUndefined()
     }
+    // A title above not all in bold is made bold, as one line; bold inside bold is still bold (2026-12-14).
+    expect(written(one(`<p>Table 3.2-1: Visits</p>${T}`))).toBe(`<p><strong>Table 3.2-1: Visits</strong></p>${T}`)
+    expect(written(one(`<p><strong>Table 3.2-1.</strong> Visits.</p>
+
+${T}`))).toBe(`
+
+<p><strong>Table 3.2-1. Visits.</strong></p>${T}`)
+    expect(written(one(`<p><strong><strong>Table 3.2-1:</strong> Visits</strong></p>${T}`))).toBeUndefined()
     for (const [html, moved] of [
       [`${T}<p><em>Table 3.2-1: Visits</em> [1].</p><p>Note a.</p>`, `<p><strong><em>Table 3.2-1: Visits</em> [1].</strong></p>${T}<p>Note a.</p>`],
       ['<table><tr><td colspan="2">Table 3.2-1: Visits</td></tr><tr><td>1</td><td>1</td></tr></table>', '<p><strong>Table 3.2-1: Visits</strong></p><table><tr><td>1</td><td>1</td></tr></table>'],
@@ -164,8 +172,8 @@ describe('table titles', () => {
     const s = (id: string, number: string, title: string, html: string) => ({ id, number, title, html })
     const doc = [
       s('a', '1.3', 'Schedule of Activities', `<p>Table 1 presents the visits; see also Table 1 of the protocol and Table 10.</p><table><caption>Table 1: Schedule of Activities — Study 7</caption><tr><td>1</td><td>2</td></tr></table>`),
-      s('b', '2.2', 'Products', `<p>Table 2.2-1: Products</p>${T}`),
-      s('c', '6.4', 'Dosing', `<p>Table 6.4-1: Doses</p>${T}`),
+      s('b', '2.2', 'Products', `<p><strong>Table 2.2-1: Products</strong></p>${T}`),
+      s('c', '6.4', 'Dosing', `<p><strong>Table 6.4-1: Doses</strong></p>${T}`),
       s('d', '7', 'Assessments', '<p>As in Table 1 (Schedule of Activities). Table 1 of the SAP and Table 1 in general stay.</p>'),
     ]
     const fixed = withTableTitles(doc, 'lot')
@@ -179,7 +187,7 @@ describe('table titles', () => {
   })
 
   it('leaves the numbers of a document that numbers its tables 1, 2, 3', () => {
-    const doc = ['1', '2', '3'].map(n => ({ id: n, number: n, title: `Part ${n}`, html: `<p>Table ${n}: Results</p>${T}` }))
+    const doc = ['1', '2', '3'].map(n => ({ id: n, number: n, title: `Part ${n}`, html: `<p><strong>Table ${n}: Results</strong></p>${T}` }))
     expect(withTableTitles(doc, 'lot').size).toBe(0)
     expect(listOfTablesHtml(doc, 'lot').html).toContain('<li>Table 2: Results (Section 2)</li>')
   })

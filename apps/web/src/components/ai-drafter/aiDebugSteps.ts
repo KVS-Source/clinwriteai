@@ -26,16 +26,34 @@ const OUTPUT_LIMITS: ReadonlySet<unknown> = new Set([8000])
 
 const hitLimit = (s: DebugStepLike) => OUTPUT_LIMITS.has(s.details?.outputTokens)
 
+// The worker says so itself since 2026-12-14 (details.cutOff, from Claude's stop_reason or HTML that stops part-way).
+const cutOff = (s: DebugStepLike) => s.details?.cutOff === true || hitLimit(s)
+
 /** True for a drafted answer that stopped at the output limit. */
 export function isAtLimit(s: DebugStepLike): boolean {
-  return s.kind === 'section_response' && hitLimit(s)
+  return s.kind === 'section_response' && cutOff(s)
 }
 
-/** Sections whose latest answer stopped at the output limit. */
-export function sectionsAtLimit(steps: ReadonlyArray<DebugStepLike>): number {
-  const latest = new Map<string, boolean>()
-  for (const s of steps) if (s.kind === 'section_response') latest.set(s.sectionId ?? s.id, hitLimit(s))
-  return [...latest.values()].filter(Boolean).length
+/** Where a cut-off answer stops, as the worker named it: "in 7.2.9 Safety Oversight". Older steps have no name. */
+export function cutOffWhere(s: DebugStepLike): string {
+  const where = s.details?.cutOffIn
+  return typeof where === 'string' && where ? ` in ${where}` : ''
+}
+
+/**
+ * Sections whose latest answer stopped at the output limit, by name and where they stop:
+ * "§7 Study Assessments and Procedures (cut off in 7.2.9 Safety Oversight)". Older steps give the number only.
+ */
+export function sectionsAtLimit(steps: ReadonlyArray<DebugStepLike>): string[] {
+  const latest = new Map<string, string | null>()
+  for (const s of steps) {
+    if (s.kind !== 'section_response') continue
+    const number = typeof s.details?.sectionNumber === 'string' ? s.details.sectionNumber : /^§(\S+)/.exec(s.message)?.[1] ?? ''
+    const title = typeof s.details?.sectionTitle === 'string' ? ` ${s.details.sectionTitle}` : ''
+    const where = cutOffWhere(s)
+    latest.set(s.sectionId ?? s.id, cutOff(s) ? `§${number}${title}${where ? ` (cut off${where})` : ''}` : null)
+  }
+  return [...latest.values()].filter((v): v is string => v !== null)
 }
 
 /** The latest validation answer filled its limit yet gave no flags: the list was probably cut off and could not be read. */

@@ -9,7 +9,7 @@
 // Y.Doc becomes the source of truth and the sidecar's own hydration
 // (from the API) seeds the shared doc.
 
-import { useEditor, EditorContent } from '@tiptap/react'
+import { useEditor, EditorContent, Mark, mergeAttributes } from '@tiptap/react'
 import type { Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Underline from '@tiptap/extension-underline'
@@ -36,6 +36,14 @@ interface User {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyExt = any
 
+// Keeps <sup>, e.g. table-footnote letters. StarterKit has no superscript, so without this the letter was shown
+// as ordinary text ("interviewp") and was saved that way once the section was edited.
+const Superscript = Mark.create({
+  name: 'superscript',
+  parseHTML: () => [{ tag: 'sup' }],
+  renderHTML: ({ HTMLAttributes }) => ['sup', mergeAttributes(HTMLAttributes), 0],
+})
+
 export function defaultExtensions(opts: {
   placeholder?: string
   collab?:      CollabProvider | null
@@ -50,6 +58,7 @@ export function defaultExtensions(opts: {
       ...(opts.collab ? { undoRedo: false } : {}),
     }),
     Underline,
+    Superscript,
     Link.configure({
       openOnClick: false,
       autolink: true,

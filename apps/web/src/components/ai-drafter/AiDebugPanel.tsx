@@ -33,7 +33,7 @@ import {
 } from './AiDebugLayoutContext'
 import { useAiDraftStatus } from '../../hooks/useAiDraftStatus'
 import {
-  finishingGroups, finishingReportOf, groupByDesignSkips, isAtLimit, keptSectionNotes, notDraftedSummary, rewrittenAfter,
+  cutOffWhere, finishingGroups, finishingReportOf, groupByDesignSkips, isAtLimit, keptSectionNotes, notDraftedSummary, rewrittenAfter,
   sectionsAtLimit, validationCutOff, type FinishingGroup,
 } from './aiDebugSteps'
 import { useDocumentStore } from '../../store'
@@ -1494,7 +1494,7 @@ function IssuesPanel(props: {
   sectionsTotal: number
   unreadSources: ReadonlyArray<{ title: string | null; sourceId: string | null }>
   sourcesTried: number
-  cutOffSections: number
+  cutOffSections: string[]
   validationCutOff: boolean
 }) {
   const issues: Array<{ severity: 'high' | 'med'; text: string }> = []
@@ -1510,8 +1510,9 @@ function IssuesPanel(props: {
   if (props.validationCutOff) {
     issues.push({ severity: 'high', text: 'The validation answer reached the length limit and gave no flags, so its list was probably cut off. Don’t rely on the confidence score.' })
   }
-  if (props.cutOffSections > 0) {
-    issues.push({ severity: 'med', text: `${props.cutOffSections} section${props.cutOffSections === 1 ? '’s answer' : 's’ answers'} reached the length limit and may be cut off. Check how these sections end (marked in Worker activity).` })
+  if (props.cutOffSections.length > 0) {
+    const n = props.cutOffSections.length
+    issues.push({ severity: 'med', text: `${n} section${n === 1 ? '’s answer' : 's’ answers'} reached the length limit and ${n === 1 ? 'was' : 'were'} cut off: ${props.cutOffSections.join('; ')}. The end of ${n === 1 ? 'this section is' : 'these sections are'} missing; complete or redraft ${n === 1 ? 'it' : 'them'} (marked in Worker activity).` })
   }
   if (props.sectionsBelow > 0) {
     issues.push({
@@ -1648,7 +1649,7 @@ function WorkerActivityList({ steps, sections, onOpenSection }: {
               </span>
               <span className={`min-w-0 flex-1 ${tone.fg}`}>
                 {keptNote ?? s.message}
-                {isAtLimit(s) && <span className="ml-1 font-semibold text-amber-800" data-step-at-limit>Reached the length limit, may be cut off.</span>}
+                {isAtLimit(s) && <span className="ml-1 font-semibold text-amber-800" data-step-at-limit>Reached the length limit, cut off{cutOffWhere(s)}.</span>}
               </span>
               {hasDetails && (
                 <span

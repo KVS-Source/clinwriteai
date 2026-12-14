@@ -1396,25 +1396,6 @@ function DocumentEditorInner() {
                       </span>
                     </div>
                   )}
-                  {/* The AI draft of this section stopped at its length limit (cut-off.ts): its end is missing. Shown until
-                      the section is finished; the document can't go to signature before then. */}
-                  {activeSectionData.cutOff && (
-                    <div
-                      role="status"
-                      className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900"
-                      data-section-cut-off-banner
-                    >
-                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="mt-0.5 flex-none">
-                        <path d="M7 1.6 L12.8 12 H1.2 Z" />
-                        <line x1="7" y1="5.6" x2="7" y2="8.4" />
-                        <circle cx="7" cy="10.2" r="0.4" />
-                      </svg>
-                      <span>
-                        <b>{t('page.document_editor.cut_off_label')}</b>{' '}
-                        {t('page.document_editor.cut_off_hint')}
-                      </span>
-                    </div>
-                  )}
                   <div className="mt-4" data-section-editor>
                     <EditorContent editor={editor} />
                   </div>

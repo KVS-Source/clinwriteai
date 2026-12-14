@@ -35,7 +35,6 @@ import { addTemplateSections, resolveTemplateSections, SIGNATURE_BOUND_STATUSES 
 import { actorManagesProject } from '../../projects/project-managers.js'
 import { DocumentService, SectionsBeingEditedError, hashSections } from './service.js'
 import { refreshListAfterSave } from './list-of-tables-refresh.js'
-import { wasCutOff } from './cut-off.js'
 import { approversSignedByDocument, lifecycleStageOf } from './lifecycle-stage.js'
 import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
 import { extractManifest, renderForPrompt as renderMustPreserve } from './must-preserve.js'
@@ -243,8 +242,6 @@ function sectionShape(
     // Provenance counts (FR-A-021): saves of this section that were AI-drafted vs. human-authored.
     aiSpanCount: s.aiSpanCount ?? 0,
     humanSpanCount: s.humanSpanCount ?? 0,
-    // The AI draft stopped part-way (its length limit) and nobody has finished it: the editor says so (cut-off.ts).
-    cutOff: wasCutOff(s.contentHtml),
   }
 }
 

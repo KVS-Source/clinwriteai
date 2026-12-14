@@ -50,18 +50,6 @@ describe('checkSignableContent — any other document type', () => {
     ])
     expect(checkSignableContent({ documentType: 'protocol', sections: [sections[0]!] }).ok).toBe(true)
   })
-
-  it('a section whose AI draft stops part-way is not finished, and one marked where it stopped has a placeholder (2026-12-14)', () => {
-    const sections = [
-      { sectionId: 'p1', sectionNumber: '1.3', sectionTitle: 'Schedule', contentHtml: '<p>Visits.</p><table><tr><td>Hematology</td><td>X (Day 1)' },
-      { sectionId: 'p2', sectionNumber: '13', sectionTitle: 'Appendices', contentHtml: '<p>Text.</p><h2>Appendix M — DLL</h2><p>[TBD: the AI draft stopped here at its length limit; the rest of this section is missing]</p>' },
-    ]
-    expect(checkSignableContent({ documentType: 'protocol', sections }).problems).toEqual([
-      { section: '1.3 Schedule', reason: 'cut_off' },
-      { section: '13 Appendices', reason: 'placeholders', placeholders: 1 },
-    ])
-    expect(contentBlockedBody(checkSignableContent({ documentType: 'protocol', sections })).message).toContain('1.3 Schedule (stops part-way)')
-  })
 })
 
 describe('contentBlockedBody', () => {
@@ -69,9 +57,9 @@ describe('contentBlockedBody', () => {
     const problems = Array.from({ length: 8 }, (_, i) => ({ section: `§${i + 1} X`, reason: 'empty' as const }))
     const body = contentBlockedBody({ ok: false, problems })
     expect(body).toMatchObject({ error: 'content_incomplete', problemCount: 8 })
-    expect(body.message).toContain('8 sections are empty, stop part-way or have placeholders left')
+    expect(body.message).toContain('8 sections are empty or have placeholders left')
     expect(body.message).toContain('and 3 more')
     expect(contentBlockedBody({ ok: false, problems: [{ section: '§1 X', reason: 'placeholders', placeholders: 1 }] }).message)
-      .toContain('1 section is empty, stops part-way or has placeholders left. §1 X (1 placeholder left).')
+      .toContain('1 section is empty or has placeholders left. §1 X (1 placeholder left).')
   })
 })

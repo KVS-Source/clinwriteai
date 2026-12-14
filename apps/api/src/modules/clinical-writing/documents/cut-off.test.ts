@@ -1,11 +1,11 @@
-// An AI draft that stopped at its length limit (cut-off.ts): found from its HTML, closed and marked where it stops.
+// An AI draft that stopped at its length limit (worker cut-off.ts): found from its HTML, closed, and where it stops
+// named for the AI Debug panel. The text is not marked. (The worker has no test runner of its own.)
 
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { CUT_OFF_MARKER, closeCutOff, isCutOffHtml, wasCutOff } from './cut-off.js'
+import { closeCutOff, isCutOffHtml, whereCutOff } from '../../../../../worker/src/jobs/cut-off.js'
 
 describe('isCutOffHtml', () => {
-  it('finds the four ways the M16-289 sections stopped', () => {
+  it('finds the ways the M16-289 sections stopped', () => {
     for (const html of [
       '<p>Visits.</p><table><tbody><tr><td>Hematology [8]</td><td>X</td><td>X (Day 1)',   // in a table row
       '<p>Text.</p>\n\n<hr/>\n\n<h2>Appendix M — DLL',                                       // in a heading
@@ -24,32 +24,27 @@ describe('isCutOffHtml', () => {
 })
 
 describe('closeCutOff', () => {
-  it('drops a tag cut in half, closes what is open and marks where the text stops', () => {
+  it('drops a tag cut in half and closes what is open, adding no text', () => {
     const closed = closeCutOff('<p>Visits.</p><table><tbody><tr><td><strong>Hematology</strong></td><td>X <a href="https://ex')
-    expect(closed).toBe(`<p>Visits.</p><table><tbody><tr><td><strong>Hematology</strong></td><td>X </td></tr></tbody></table><p>${CUT_OFF_MARKER}</p>`)
+    expect(closed).toBe('<p>Visits.</p><table><tbody><tr><td><strong>Hematology</strong></td><td>X </td></tr></tbody></table>')
     expect(isCutOffHtml(closed)).toBe(false)
-    expect(wasCutOff(closed)).toBe(true)
-    // An answer that reached the limit at the end of a paragraph is still marked.
-    expect(closeCutOff('<p>Done.</p>')).toBe(`<p>Done.</p><p>${CUT_OFF_MARKER}</p>`)
+    expect(closeCutOff('<p>Done.</p>')).toBe('<p>Done.</p>')
   })
 
-  it('drops a [REF: ...] marker cut in half, so the notice is not read as its citation (GSK 204663 §7)', () => {
-    const closed = closeCutOff('<p>No DMC is constituted. [REF: 3] Stopping rules do not apply. [REF: ')
-    expect(closed).toBe(`<p>No DMC is constituted. [REF: 3] Stopping rules do not apply.</p><p>${CUT_OFF_MARKER}</p>`)
-    expect(closeCutOff('<p>Humidity [REF: CSR §9.')).toBe(`<p>Humidity</p><p>${CUT_OFF_MARKER}</p>`)
-    // Finished markers stay.
-    expect(closeCutOff('<p>Done. [REF: 2]')).toBe(`<p>Done. [REF: 2]</p><p>${CUT_OFF_MARKER}</p>`)
-  })
-
-  it('writes a marker the placeholder checks count as a [TBD]', () => {
-    expect(CUT_OFF_MARKER).toMatch(/^\[TBD: [^\]]+\]$/)
-    expect(wasCutOff('<p>Finished.</p>')).toBe(false)
+  it('drops a citation the cut left open, so later steps do not read the rest as part of it (GSK §7, 2026-12-14)', () => {
+    expect(closeCutOff('<h3>7.2.9 Safety Oversight</h3><p>No DMC has been constituted for this study. [REF: protocol |'))
+      .toBe('<h3>7.2.9 Safety Oversight</h3><p>No DMC has been constituted for this study.</p>')
+    expect(closeCutOff('<p>As stated [1] and [TBD: dose] the study')).toBe('<p>As stated [1] and [TBD: dose] the study</p>')
   })
 })
 
-describe('the copies', () => {
-  it('is the same code in the API and the worker', () => {
-    const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
-    expect(read('./cut-off.ts')).toBe(read('../../../../../worker/src/jobs/cut-off.ts'))
+describe('whereCutOff', () => {
+  it('names the last sub-section and the last words', () => {
+    const html = '<h2>7.1 Efficacy</h2><p>Text.</p><p>7.2.8 Laboratory Assessments</p><p>None.</p><h3>7.2.9 Safety Oversight</h3>'
+      + '<p>No DMC or DSMB has been constituted for this study; such a body is not applicable given the exploratory, single-dose design.</p>'
+    expect(whereCutOff(html, '7')).toEqual({ subsection: '7.2.9 Safety Oversight', lastWords: '…for this study; such a body is not applicable given the exploratory, single-dose design.' })
+    // A numbered line counts when it is the section's own; a section without sub-sections has none.
+    expect(whereCutOff('<p>7.2.8 Laboratory Assessments</p><p>Short text here.</p>', '7').subsection).toBe('7.2.8 Laboratory Assessments')
+    expect(whereCutOff('<p>3.1 Something else</p><p>Short.</p>', '7')).toEqual({ subsection: null, lastWords: '3.1 Something else Short.' })
   })
 })

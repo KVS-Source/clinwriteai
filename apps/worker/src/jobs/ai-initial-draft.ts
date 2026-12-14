@@ -78,8 +78,9 @@ import {
   studyMaxYearFromSources,
   TBD_RULES,
 } from './draft-rules.js'
-import { closeCutOff, isCutOffHtml } from './cut-off.js'
+import { closeCutOff, isCutOffHtml, whereCutOff } from './cut-off.js'
 import { childSectionsOf, subsectionsBlock, trimSubsectionContent, type SectionRef } from './parent-intro.js'
+import { moveTableFootnotesBelow } from './table-footnotes.js'
 import { needsParse, parsedSourceText, parseJobId } from './parsed-source-text.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
@@ -1361,9 +1362,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       //   3. cleanTemplateNotApplicable — rewrite IB/DSUR/IDMC/PK/overdose TBDs
       //                                   to "Not applicable" when study shape makes them inapplicable
       //   4. cleanRedactionMarkers      — relabel source-redacted TBDs as sponsor-release
-      //   5. cut-off close              — if the draft stopped mid-stream OR the
-      //                                   HTML ends part-way, close it with a [TBD]
-      //                                   marker so the section is never saved as finished.
+      //   5. moveTableFootnotesBelow    — table notes put in <tfoot> go to paragraphs under the table
+      //   6. cut-off close              — if the draft stopped mid-stream OR the
+      //                                   HTML ends part-way, close what was left open;
+      //                                   the AI Debug panel names where it stops (no marker in the text).
       // Each stage is idempotent; order is intentional (strip obvious noise
       // first, then narrow rewrites, then relabelling, then structural close).
       // 0. subsection trim — a parent section's draft stops where it starts writing a subsection's content.
@@ -1378,12 +1380,16 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       cleaned = cleanFuturisticDates(cleaned, studyMaxYear !== null ? { studyMaxYear } : {})
       cleaned = cleanTemplateNotApplicable(cleaned, { isMarketedProduct, isSingleApplicationStudy })
       cleaned = cleanRedactionMarkers(cleaned)
-      // A limit reached inside subsection content that was cut away leaves the introduction whole.
+      cleaned = moveTableFootnotesBelow(cleaned)
+      // A draft that stopped at the length limit, or whose HTML stops part-way: what was left open is closed, and the AI
+      // Debug panel says which section and sub-section it stops in, and after which words. The text is not marked.
+      // A limit reached inside subsection content that was cut away (step 0) leaves the introduction whole.
       const cutOff = (stoppedAtLimit && !intro.trimmed) || isCutOffHtml(cleaned)
       const contentHtml = cutOff ? closeCutOff(cleaned) : cleaned
-      if (cutOff) {
-        await steps.emit('warning', `§${sec.number} ${sec.title}: the AI draft ${stoppedAtLimit ? `reached its length limit (${outputTokens.toLocaleString()} tokens)` : 'ends part-way'}, so the end of the section is missing. A [TBD] marker shows where it stops; complete the section or redraft it.`, {
-          sectionId: sec.id, details: { cutOff: true, stoppedAtLimit, outputTokens },
+      const cutAt = cutOff ? whereCutOff(contentHtml, sec.number) : null
+      if (cutAt) {
+        await steps.emit('warning', `§${sec.number} ${sec.title}: the AI draft ${stoppedAtLimit ? `reached its length limit (${outputTokens.toLocaleString()} tokens)` : 'ends part-way'} and was cut off${cutAt.subsection ? ` in ${cutAt.subsection}` : ''}, after “${cutAt.lastWords}”. The rest of the section is missing: complete it or redraft it.`, {
+          sectionId: sec.id, details: { cutOff: true, stoppedAtLimit, outputTokens, sectionNumber: sec.number, sectionTitle: sec.title, cutOffIn: cutAt.subsection, lastWords: cutAt.lastWords },
         })
       }
       if (headings?.fixed) {
@@ -1413,6 +1419,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
             tbdCount,
             tbdSamples: tbdItems.slice(0, 5),
             cutOff,
+            ...(cutAt ? { sectionNumber: sec.number, sectionTitle: sec.title, cutOffIn: cutAt.subsection } : {}),
             model: engine === 'stub' ? 'stub' : resolvedModel,
             inputTokens, cachedTokens, outputTokens,
           },

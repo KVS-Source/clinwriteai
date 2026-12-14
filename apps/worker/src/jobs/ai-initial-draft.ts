@@ -53,6 +53,7 @@ import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks }
 //   memory/project_source_distillation.md               (Phase 1.4 design)
 import { describeSwap, swapExamplesForDistillations } from './source-distillation/render.js'
 import { cleanTbdPlaceholders, draftingDateLine, reviewNotesBlock, TBD_RULES } from './draft-rules.js'
+import { closeCutOff, isCutOffHtml } from './cut-off.js'
 import { needsParse, parsedSourceText, parseJobId } from './parsed-source-text.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
@@ -247,16 +248,16 @@ async function draftSection(args: {
   abortSignal?: AbortSignal                                 // flipped to aborted when writer hits Stop
   /** Cost tracker (migration 117). Records each Claude call into ai_call_records. */
   tracker?:   ClaudeTracker
-}): Promise<{ contentHtml: string; engine: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number }> {
+}): Promise<{ contentHtml: string; engine: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number; stoppedAtLimit: boolean }> {
   if (!args.apiKey) {
     // The caller checks aiConfigured() first, so this is only reached with the dev/CI flag on.
     if (!stubAllowed()) throw new Error('AI not configured')
-    return { contentHtml: buildStubDraftHtml(args), engine: 'stub', inputTokens: 0, cachedTokens: 0, outputTokens: 0, usedSources: null, promptChars: 0 }
+    return { contentHtml: buildStubDraftHtml(args), engine: 'stub', inputTokens: 0, cachedTokens: 0, outputTokens: 0, usedSources: null, promptChars: 0, stoppedAtLimit: false }
   }
   // A failed Claude call throws: the section is left empty and reported as errored. Placeholder
   // text is never written into a document as if it were a draft.
   const result = await draftWithClaude(args)
-  return { contentHtml: result.html, engine: args.model, inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens, usedSources: result.usedSources, promptChars: result.promptChars }
+  return { contentHtml: result.html, engine: args.model, inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens, usedSources: result.usedSources, promptChars: result.promptChars, stoppedAtLimit: result.stoppedAtLimit }
 }
 
 const countFacts = (sheet: FactSheet) => {
@@ -350,7 +351,7 @@ async function draftWithClaude(args: {
   abortSignal?: AbortSignal                       // writer-triggered Stop aborts the in-flight call
   /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
   tracker?:   ClaudeTracker
-}): Promise<{ html: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number }> {
+}): Promise<{ html: string; inputTokens: number; cachedTokens: number; outputTokens: number; usedSources: SourcePdfPayload[] | null; promptChars: number; stoppedAtLimit: boolean }> {
   // Claude through its SDK; GPT, Gemini or an added engine through the adapter, which speaks Claude's format.
   const client = await messagesClientFor(args.engine, args.apiKey)
 
@@ -495,6 +496,8 @@ async function draftWithClaude(args: {
     html, inputTokens, cachedTokens, outputTokens,
     usedSources: used ? used.map(i => args.sourcePdfs[i]!) : null,
     promptChars: system.length + userPrompt.length,
+    // The answer reached max_tokens: the section stops where the limit fell (closeCutOff).
+    stoppedAtLimit: message.stop_reason === 'max_tokens',
   }
 }
 
@@ -1245,7 +1248,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       const sectionTemplateGuidance     = row.templateGuidance     ?? null
       const sectionStartMs = Date.now()
       sectionCallStarted = true
-      const { contentHtml: draftedHtml, engine, inputTokens, cachedTokens, outputTokens, usedSources, promptChars } = await draftSection({
+      const { contentHtml: draftedHtml, engine, inputTokens, cachedTokens, outputTokens, usedSources, promptChars, stoppedAtLimit } = await draftSection({
         section: sec, sources, sourcePdfs, docType: type, model: resolvedModel, aiInstructions, policy,
         sourceBlocks: blocksFor(sec.title, `${sectionTemplateInstructions ?? ''} ${sectionTemplateGuidance ?? ''}`),
         planBlock: buildPlan
@@ -1267,7 +1270,16 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // Deterministic post-draft cleanup — strip bare "[TBD: confirm]" placeholders
       // inside <td> cells (schedule-table rule violations the LLM makes under
       // source-rich contexts). Template/document-type-agnostic.
-      const contentHtml = cleanTbdPlaceholders(headings?.html ?? draftedHtml)
+      const cleaned = cleanTbdPlaceholders(headings?.html ?? draftedHtml)
+      // A draft that stopped at the length limit, or whose HTML stops part-way, is never saved as if it were finished:
+      // what was left open is closed and a [TBD] marker put where it stops, so it is counted, shown and blocks signing.
+      const cutOff = stoppedAtLimit || isCutOffHtml(cleaned)
+      const contentHtml = cutOff ? closeCutOff(cleaned) : cleaned
+      if (cutOff) {
+        await steps.emit('warning', `§${sec.number} ${sec.title}: the AI draft ${stoppedAtLimit ? `reached its length limit (${outputTokens.toLocaleString()} tokens)` : 'ends part-way'}, so the end of the section is missing. A [TBD] marker shows where it stops; complete the section or redraft it.`, {
+          sectionId: sec.id, details: { cutOff: true, stoppedAtLimit, outputTokens },
+        })
+      }
       if (headings?.fixed) {
         await steps.emit('warning', `§${sec.number} ${sec.title}: the signature table headings were put back to the template's (${headings.before.join(' | ')} → ${headings.after.join(' | ')}).`, {
           sectionId: sec.id, details: { before: headings.before, after: headings.after },
@@ -1294,6 +1306,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
             outputChars: contentHtml.length,
             tbdCount,
             tbdSamples: tbdItems.slice(0, 5),
+            cutOff,
             model: engine === 'stub' ? 'stub' : resolvedModel,
             inputTokens, cachedTokens, outputTokens,
           },

@@ -311,6 +311,8 @@
       "named_user_editing_section":        "{{name}} がこのセクションを編集中です。",
       "another_writer_editing_section":    "他のライターがこのセクションを編集中です。",
       "lock_releases_hint":                "編集が止まるか、{{seconds}} 秒間操作がないと、ロックは自動的に解除されます。",
+      "cut_off_label":                     "このセクションは未完成です。",
+      "cut_off_hint":                      "AI のドラフトが長さの上限で止まったため、セクションの終わりが欠けています。テキストが止まっている箇所から完成させ、[TBD] マーカーがあれば削除してください。それまで文書を署名に回すことはできません。",
 
       "editor_placeholder":            "このセクションの記述を開始してください…",
       "editor_placeholder_read_only":  "読み取り専用",

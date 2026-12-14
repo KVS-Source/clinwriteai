@@ -25,7 +25,7 @@ const TEMPLATE = [
   ...ALL.filter(s => !FRONT.includes(s.number)).sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true })),
 ].map(s => ({ ...s, id: `s${s.number}` }))
 
-const state = vi.hoisted(() => ({ requests: [] as Array<{ url: string; auth?: string; body: { model: string; max_tokens?: number; messages: Array<{ role: string; content: string }> } }>, pdf: Buffer.alloc(0), refuse: false, mistralFailsFrom: 0 }))
+const state = vi.hoisted(() => ({ requests: [] as Array<{ url: string; auth?: string; body: { model: string; max_tokens?: number; messages: Array<{ role: string; content: string }> } }>, pdf: Buffer.alloc(0), refuse: false, mistralFailsFrom: 0, cutOff: '' }))
 // Claude must not be called at all.
 vi.mock('@anthropic-ai/sdk', () => ({ default: class { constructor() { throw new Error('Claude was called') } } }))
 vi.mock('../../../../../worker/src/blob-reader.js', async (original) => ({
@@ -58,6 +58,7 @@ beforeEach(async () => {
   state.requests.length = 0
   state.refuse = false
   state.mistralFailsFrom = 0
+  state.cutOff = ''
   state.pdf = await pdf('Protocol MP-301 is a study of Moonazumab in adults with moderate asthma.')
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { headers: Record<string, string>; body: string }) => {
     const body = JSON.parse(init.body)
@@ -70,8 +71,12 @@ beforeEach(async () => {
     }
     const prompt = body.messages.map((m: { content: string }) => m.content).join('\n')
     const n = /Draft section (\S+) /.exec(prompt)?.[1]
-    const text = prompt.includes('Extract the key facts') ? '[]' : `<!-- sources-used: 1 --><p>Facts of ${n}</p>`
-    return new Response(JSON.stringify({ choices: [{ message: { content: text }, finish_reason: 'stop' }], usage: { prompt_tokens: 40, completion_tokens: 8 } }), { status: 200 })
+    // The section named in state.cutOff reaches the length limit: the engine stops mid-row.
+    const cut = !!n && n === state.cutOff
+    const text = prompt.includes('Extract the key facts') ? '[]'
+      : cut ? `<!-- sources-used: 1 --><p>Facts of ${n}</p><table><tr><td>Hematology</td><td>X (Day 1)</td></tr><tr><td>Chemis`
+      : `<!-- sources-used: 1 --><p>Facts of ${n}</p>`
+    return new Response(JSON.stringify({ choices: [{ message: { content: text }, finish_reason: cut ? 'length' : 'stop' }], usage: { prompt_tokens: 40, completion_tokens: 8 } }), { status: 200 })
   }))
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -157,6 +162,18 @@ describe('drafting with an added engine (Mistral, the company default)', () => {
     expect(state.requests.filter(q => q.body.messages.some(m => /Draft section /.test(m.content)))).toHaveLength(1)
     expect(r.updates.map(u => u.aiDraftState)).toContain('failed')
     expect(r.aiCalls.filter(c => c.intent === 'draft_section')).toEqual([expect.objectContaining({ errorCode: 'provider_err', model: 'ai-mistral::mistral-large-latest' })])
+  })
+})
+
+describe('a section whose answer reaches the length limit (2026-12-14)', () => {
+  it('is saved closed, with a [TBD] marker where it stops, and left in progress; the other sections are as drafted', async () => {
+    state.cutOff = '3.1'
+    const r = run()
+    await r.done
+    expect(r.written.find(w => w.id === '3.1')?.html).toBe('<p>Facts of 3.1</p><table><tr><td>Hematology</td><td>X (Day 1)</td></tr><tr><td>Chemis</td></tr></table>'
+      + '<p>[TBD: the AI draft stopped here at its length limit; the rest of this section is missing]</p>')
+    expect(r.written.find(w => w.id === '3.2')?.html).toBe('<p>Facts of 3.2</p>')
+    expect(r.updates.map(u => u.aiDraftState)).not.toContain('failed')
   })
 })
 

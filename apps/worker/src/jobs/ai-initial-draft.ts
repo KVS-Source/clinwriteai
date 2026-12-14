@@ -53,7 +53,7 @@ import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks }
 //   memory/project_source_distillation.md               (Phase 1.4 design)
 import { describeSwap, swapExamplesForDistillations } from './source-distillation/render.js'
 import { cleanTbdPlaceholders, draftingDateLine, reviewNotesBlock, TBD_RULES } from './draft-rules.js'
-import { closeCutOff, isCutOffHtml } from './cut-off.js'
+import { closeCutOff, isCutOffHtml, whereCutOff } from './cut-off.js'
 import { needsParse, parsedSourceText, parseJobId } from './parsed-source-text.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
@@ -1271,13 +1271,14 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // inside <td> cells (schedule-table rule violations the LLM makes under
       // source-rich contexts). Template/document-type-agnostic.
       const cleaned = cleanTbdPlaceholders(headings?.html ?? draftedHtml)
-      // A draft that stopped at the length limit, or whose HTML stops part-way, is never saved as if it were finished:
-      // what was left open is closed and a [TBD] marker put where it stops, so it is counted, shown and blocks signing.
+      // A draft that stopped at the length limit, or whose HTML stops part-way: what was left open is closed, and the AI
+      // Debug panel says which section and sub-section it stops in, and after which words. The text is not marked.
       const cutOff = stoppedAtLimit || isCutOffHtml(cleaned)
       const contentHtml = cutOff ? closeCutOff(cleaned) : cleaned
-      if (cutOff) {
-        await steps.emit('warning', `§${sec.number} ${sec.title}: the AI draft ${stoppedAtLimit ? `reached its length limit (${outputTokens.toLocaleString()} tokens)` : 'ends part-way'}, so the end of the section is missing. A [TBD] marker shows where it stops; complete the section or redraft it.`, {
-          sectionId: sec.id, details: { cutOff: true, stoppedAtLimit, outputTokens },
+      const cutAt = cutOff ? whereCutOff(contentHtml, sec.number) : null
+      if (cutAt) {
+        await steps.emit('warning', `§${sec.number} ${sec.title}: the AI draft ${stoppedAtLimit ? `reached its length limit (${outputTokens.toLocaleString()} tokens)` : 'ends part-way'} and was cut off${cutAt.subsection ? ` in ${cutAt.subsection}` : ''}, after “${cutAt.lastWords}”. The rest of the section is missing: complete it or redraft it.`, {
+          sectionId: sec.id, details: { cutOff: true, stoppedAtLimit, outputTokens, sectionNumber: sec.number, sectionTitle: sec.title, cutOffIn: cutAt.subsection, lastWords: cutAt.lastWords },
         })
       }
       if (headings?.fixed) {
@@ -1307,6 +1308,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
             tbdCount,
             tbdSamples: tbdItems.slice(0, 5),
             cutOff,
+            ...(cutAt ? { sectionNumber: sec.number, sectionTitle: sec.title, cutOffIn: cutAt.subsection } : {}),
             model: engine === 'stub' ? 'stub' : resolvedModel,
             inputTokens, cachedTokens, outputTokens,
           },

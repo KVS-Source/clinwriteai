@@ -171,8 +171,6 @@ export interface Section {
   // Provenance counts from the API (AI-drafted vs. human-authored saves); absent on older payloads.
   aiSpanCount?: number
   humanSpanCount?: number
-  // True when the AI draft stopped part-way (at its length limit) and the end of the section is still missing.
-  cutOff?: boolean
   presenceUserId?: string
   isLocked?: boolean
   lockedByUserId?: string

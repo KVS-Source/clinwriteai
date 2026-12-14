@@ -284,8 +284,6 @@
       "named_user_editing_section": "{{name}} is editing this section.",
       "another_writer_editing_section": "Another writer is editing this section.",
       "lock_releases_hint": "The lock releases automatically when they stop, or after {{seconds}}s of inactivity.",
-      "cut_off_label": "This section is incomplete.",
-      "cut_off_hint": "The AI draft stopped at its length limit, so the end of the section is missing. Complete it from where the text stops, and remove the [TBD] marker there if there is one. The document can't go to signature until then.",
       "editor_placeholder": "Start writing this section…",
       "editor_placeholder_read_only": "Read-only",
       "section_empty": "This section is empty.",

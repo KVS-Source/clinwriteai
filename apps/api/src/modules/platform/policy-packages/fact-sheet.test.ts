@@ -2,7 +2,7 @@
 // code finds their quote in the evidence; each section of a long source set gets the pages that match it.
 
 import { describe, expect, it } from 'vitest'
-import { factSheetBlock, factSheetPrompt, parseFactAnswer, sameSources, verifyFacts, type IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
+import { factSheetBlock, factSheetPrompt, mergeAppMetadataIntoFacts, parseFactAnswer, sameSources, verifyFacts, type Fact, type IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
 import { isContentsPage, pageBlocks, rankPages, scannedPages } from '../../../../../worker/src/jobs/source-pages.js'
 
 const SYNOPSIS: IndexedSource = {
@@ -122,5 +122,61 @@ describe('relevant pages per section', () => {
     expect(blocks.map(b => b.title)).toEqual(['Protocol draft (pages 1, 3)', 'EXAMPLE ONLY, not this study: Sample (pages 2)'])
     expect(blocks[0]!.source.data).toBe(`[Page 1]\n${LONG.pages[0]}\n\n[Page 3]\n${LONG.pages[2]}`)
     expect(scannedPages(LONG)).toEqual([5])
+  })
+})
+
+describe('mergeAppMetadataIntoFacts', () => {
+  const tbdFact = (key: string, label: string): Fact => ({ key, label, value: '[TBD]', status: 'not_stated' })
+  const verifiedFact = (key: string, label: string, value: string): Fact => ({
+    key, label, value, status: 'verified',
+    source: { id: 'u1', title: 'Evidence', page: 3 }, quote: `Some quote mentioning ${value}`,
+  })
+
+  it('overrides a [TBD] fact when app metadata has a value for that field', () => {
+    const facts: Fact[] = [tbdFact('protocol_number', 'Protocol Number')]
+    const merged = mergeAppMetadataIntoFacts(facts, { protocolNumber: 'MP-301' })
+    expect(merged[0]!.value).toBe('MP-301')
+    expect(merged[0]!.status).toBe('verified')
+    expect(merged[0]!.source?.id).toBe('app:metadata')
+  })
+
+  it('keeps an AI-verified fact when the app value matches (preserves evidence citation)', () => {
+    const facts: Fact[] = [verifiedFact('protocol_number', 'Protocol Number', 'MP-301')]
+    const merged = mergeAppMetadataIntoFacts(facts, { protocolNumber: 'MP-301' })
+    expect(merged[0]!.source?.id).toBe('u1')   // original evidence citation retained
+    expect(merged[0]!.status).toBe('verified')
+  })
+
+  it('overrides AI-verified but differing values with the app-entered value (app wins when they disagree)', () => {
+    const facts: Fact[] = [verifiedFact('protocol_number', 'Protocol Number', 'MP-999')]
+    const merged = mergeAppMetadataIntoFacts(facts, { protocolNumber: 'MP-301' })
+    expect(merged[0]!.value).toBe('MP-301')
+    expect(merged[0]!.source?.id).toBe('app:metadata')
+  })
+
+  it('matches by label fallback when the key does not contain the expected words', () => {
+    const facts: Fact[] = [tbdFact('header_title', 'Full study title')]
+    const merged = mergeAppMetadataIntoFacts(facts, { studyTitle: 'A study of IODEX balm' })
+    expect(merged[0]!.value).toBe('A study of IODEX balm')
+  })
+
+  it('leaves facts untouched whose keys / labels have no app counterpart', () => {
+    const facts: Fact[] = [tbdFact('primary_endpoint', 'Primary efficacy endpoint')]
+    const merged = mergeAppMetadataIntoFacts(facts, { studyTitle: 'X', protocolNumber: 'Y' })
+    expect(merged[0]!.status).toBe('not_stated')
+    expect(merged[0]!.value).toBe('[TBD]')
+  })
+
+  it('maps nctNumber to a "nct"/"clinicaltrials" fact', () => {
+    const facts: Fact[] = [tbdFact('ctgov_id', 'ClinicalTrials.gov Identifier (NCT)')]
+    const merged = mergeAppMetadataIntoFacts(facts, { nctNumber: 'NCT02424565' })
+    expect(merged[0]!.value).toBe('NCT02424565')
+  })
+
+  it('is idempotent', () => {
+    const facts: Fact[] = [tbdFact('sponsor', 'Sponsor')]
+    const once  = mergeAppMetadataIntoFacts(facts, { sponsor: 'GSK' })
+    const twice = mergeAppMetadataIntoFacts(once,  { sponsor: 'GSK' })
+    expect(twice).toEqual(once)
   })
 })

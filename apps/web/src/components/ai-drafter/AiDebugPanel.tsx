@@ -203,6 +203,7 @@ interface DebugBuildSummary {
     loaded:          number
     skipped:         number
     totalBytes:      number
+    totalChars?:     number
     skippedByReason: Array<{ reason: string; count: number }>
     items: Array<{
       sourceId:  string | null
@@ -210,6 +211,7 @@ interface DebugBuildSummary {
       status:    'loaded' | 'skipped'
       reason?:   string
       bytes?:    number
+      chars?:    number
       category?: string | null
     }>
   }
@@ -1273,6 +1275,12 @@ function BuildSummaryCard({ summary }: { summary: DebugBuildSummary }) {
       ? `${(summary.elapsedMs / 1000).toFixed(1)}s`
       : `${Math.floor(summary.elapsedMs / 60_000)}m ${Math.floor((summary.elapsedMs % 60_000) / 1000)}s`
   const srcTotalMB = (summary.sources?.totalBytes ?? 0) / (1024 * 1024)
+  const srcTotalChars = summary.sources?.totalChars ?? 0
+  // Sources read from their stored text report characters, not bytes.
+  const srcSize = [
+    srcTotalMB > 0 || srcTotalChars === 0 ? (srcTotalMB < 1 ? `${(srcTotalMB * 1024).toFixed(0)}KB` : `${srcTotalMB.toFixed(1)}MB`) : null,
+    srcTotalChars > 0 ? `${srcTotalChars.toLocaleString()} chars` : null,
+  ].filter(Boolean).join(' + ')
   return (
     <section
       className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-4"
@@ -1292,7 +1300,7 @@ function BuildSummaryCard({ summary }: { summary: DebugBuildSummary }) {
         <SummaryRow label="Tokens"      value={`${(totalTokens / 1000).toFixed(1)}K`} sub={`${summary.totalInputTokens.toLocaleString()} in · ${summary.totalOutputTokens.toLocaleString()} out`} />
         <SummaryRow label="Sources"     value={`${summary.sources?.loaded ?? 0}/${summary.sources?.attached ?? 0}`}
                     sub={summary.sources
-                      ? `${srcTotalMB < 1 ? `${(srcTotalMB * 1024).toFixed(0)}KB` : `${srcTotalMB.toFixed(1)}MB`} loaded${summary.sources.skipped ? ` · ${summary.sources.skipped} skipped` : ''}`
+                      ? `${srcSize} loaded${summary.sources.skipped ? ` · ${summary.sources.skipped} skipped` : ''}`
                       : 'no source data'} />
         <SummaryRow label="Sections"    value={`${summary.sectionsDrafted}`}
                     sub={`${summary.sectionsErrored} errored · ${summary.sectionsSkipped} skipped`} />
@@ -1332,6 +1340,11 @@ function BuildSummaryCard({ summary }: { summary: DebugBuildSummary }) {
                 {s.status === 'loaded' && typeof s.bytes === 'number' && (
                   <span className="flex-none font-mono text-[10px] text-slate-500">
                     {s.bytes < 1024 * 1024 ? `${(s.bytes / 1024).toFixed(0)}KB` : `${(s.bytes / (1024 * 1024)).toFixed(1)}MB`}
+                  </span>
+                )}
+                {s.status === 'loaded' && typeof s.bytes !== 'number' && typeof s.chars === 'number' && (
+                  <span className="flex-none font-mono text-[10px] text-slate-500">
+                    {s.chars.toLocaleString()} chars
                   </span>
                 )}
                 {s.status === 'skipped' && (

@@ -25,7 +25,18 @@ import {
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import { buildCachedPdfBlocks } from './source-blocks.js'
-import { cleanTbdPlaceholders, TABLE_CELL_TBD_RULE } from './draft-rules.js'
+import {
+  cleanFuturisticDates,
+  cleanRedactionMarkers,
+  cleanTbdPlaceholders,
+  cleanTemplateNotApplicable,
+  DATE_RULES,
+  detectMarketedProduct,
+  detectSingleApplicationStudy,
+  NOT_APPLICABLE_RULES,
+  studyMaxYearFromSources,
+  TABLE_CELL_TBD_RULE,
+} from './draft-rules.js'
 import type { JobHandler } from './types.js'
 
 interface RegAiInitialDraftPayload {
@@ -136,6 +147,8 @@ async function draftWithClaude(args: {
     `Where the sources do not contain a piece of information this section needs, insert [TBD: what is needed] markers — never fabricate numbers, patient counts, dates, trial identifiers, SMPC sentences, or citations.`,
     `NEVER write a sentence that explains sources are incomplete — the section must read as submission-ready text with [TBD: ...] placeholders in the gaps.`,
     TABLE_CELL_TBD_RULE,
+    DATE_RULES,
+    NOT_APPLICABLE_RULES,
     trackHint,
     '',
     SECTION_GROUNDING_RULES,
@@ -358,6 +371,12 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
 
   const report: Report = { drafted: 0, skipped: 0, errored: [] }
 
+  // 2026-12-14 — study hints for the deterministic post-draft cleaners.
+  const hintTexts: Array<string | null | undefined> = sourcePdfs.map(p => p.text)
+  const studyMaxYear = studyMaxYearFromSources(hintTexts)
+  const isMarketedProduct = detectMarketedProduct(hintTexts)
+  const isSingleApplicationStudy = detectSingleApplicationStudy(hintTexts)
+
   for (const sec of sections) {
     if (!targetSet && sec.contentHtml && sec.contentHtml.trim().length > 0) {
       report.skipped++
@@ -378,8 +397,11 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
         tracker,
         regulatoryDocumentId,
       })
-      // Deterministic post-draft cleanup — see draft-rules.ts.
-      const contentHtml = cleanTbdPlaceholders(rawContentHtml)
+      // Deterministic post-draft cleanup pipeline — see draft-rules.ts.
+      let contentHtml = cleanTbdPlaceholders(rawContentHtml)
+      contentHtml = cleanFuturisticDates(contentHtml, studyMaxYear !== null ? { studyMaxYear } : {})
+      contentHtml = cleanTemplateNotApplicable(contentHtml, { isMarketedProduct, isSingleApplicationStudy })
+      contentHtml = cleanRedactionMarkers(contentHtml)
       await prisma.regulatoryDocumentSection.update({
         where: { id: sec.id },
         data:  {

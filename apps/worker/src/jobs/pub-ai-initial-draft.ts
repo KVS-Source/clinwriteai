@@ -31,7 +31,18 @@ import {
 import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import { buildCachedPdfBlocks } from './source-blocks.js'
-import { cleanTbdPlaceholders, TABLE_CELL_TBD_RULE } from './draft-rules.js'
+import {
+  cleanFuturisticDates,
+  cleanRedactionMarkers,
+  cleanTbdPlaceholders,
+  cleanTemplateNotApplicable,
+  DATE_RULES,
+  detectMarketedProduct,
+  detectSingleApplicationStudy,
+  NOT_APPLICABLE_RULES,
+  studyMaxYearFromSources,
+  TABLE_CELL_TBD_RULE,
+} from './draft-rules.js'
 import { renderDistilledAsText } from './source-distillation/render.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import type { JobHandler } from './types.js'
@@ -249,6 +260,8 @@ async function draftWithClaude(args: {
     `Where the sources do not contain a piece of information this section needs, insert a bracketed marker like [TBD: what is needed] — never fabricate numbers, patient counts, dates, trial identifiers, or citations.`,
     `NEVER write a sentence that explains the sources are incomplete or that information is missing — the section must read as document text with [TBD: ...] placeholders in the gaps.`,
     TABLE_CELL_TBD_RULE,
+    DATE_RULES,
+    NOT_APPLICABLE_RULES,
     guidelineHint,
     '',
     SECTION_GROUNDING_RULES,
@@ -585,6 +598,13 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
 
   const report: Report = { drafted: 0, skipped: 0, errored: [] }
 
+  // 2026-12-14 — study hints for the deterministic post-draft cleaners.
+  // See clinical ai-initial-draft.ts for the design.
+  const hintTexts: Array<string | null | undefined> = sourcePdfs.map(p => p.text)
+  const studyMaxYear = studyMaxYearFromSources(hintTexts)
+  const isMarketedProduct = detectMarketedProduct(hintTexts)
+  const isSingleApplicationStudy = detectSingleApplicationStudy(hintTexts)
+
   for (const sec of sections) {
     // Preserve writer edits on the full-document path.
     if (!targetSet && sec.contentHtml && sec.contentHtml.trim().length > 0) {
@@ -611,9 +631,11 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
         tracker,
         publicationId,
       })
-      // Deterministic post-draft cleanup — strip bare "[TBD: confirm]" placeholders
-      // from table cells (template/doc-type agnostic — see draft-rules.ts).
-      const contentHtml = cleanTbdPlaceholders(rawContentHtml)
+      // Deterministic post-draft cleanup pipeline — see draft-rules.ts.
+      let contentHtml = cleanTbdPlaceholders(rawContentHtml)
+      contentHtml = cleanFuturisticDates(contentHtml, studyMaxYear !== null ? { studyMaxYear } : {})
+      contentHtml = cleanTemplateNotApplicable(contentHtml, { isMarketedProduct, isSingleApplicationStudy })
+      contentHtml = cleanRedactionMarkers(contentHtml)
       const spanText = contentHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
       await prisma.$transaction([
         prisma.publicationSectionContent.update({

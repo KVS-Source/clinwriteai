@@ -2330,13 +2330,16 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // bytes, and category so the UI can show "N/M sources usable, X
     // dropped (non-PDF, exceeds cap, blob failure)" without a separate
     // query. The map dedupes per sourceId in case a resumed draft
-    // re-emits the same source.
+    // re-emits the same source, and is cleared at every job_started so
+    // it lists only the latest run's sources — a document re-drafted
+    // after its sources were replaced would otherwise count old + new.
     interface SourceRead {
       sourceId:    string | null
       title:       string | null
       status:      'loaded' | 'skipped'
       reason?:     string
       bytes?:      number
+      chars?:      number
       category?:   string | null
     }
     const sourcesSeen = new Map<string, SourceRead>()
@@ -2362,6 +2365,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       if (s.kind === 'tbd_autofill_run' && (inTok > 0 || outTok > 0)) autofillCalls += 1
       if (!lastStepAt || s.timestamp > lastStepAt) lastStepAt = s.timestamp
 
+      if (s.kind === 'job_started') sourcesSeen.clear()
       if (s.kind === 'source_loaded' || s.kind === 'source_skipped') {
         const sourceId = typeof d.sourceId === 'string' ? d.sourceId : null
         // The step message starts with `Loaded "title" (…)` or
@@ -2373,6 +2377,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
           title,
           status:   s.kind === 'source_loaded' ? 'loaded' : 'skipped',
           bytes:    typeof d.bytes === 'number' ? d.bytes : undefined,
+          chars:    typeof d.chars === 'number' ? d.chars : undefined,
           category: typeof d.category === 'string' ? d.category : null,
           reason:   s.kind === 'source_skipped'
             ? (typeof d.reason === 'string' ? d.reason
@@ -2397,6 +2402,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       loaded:          loadedSources.length,
       skipped:         skippedSources.length,
       totalBytes:      loadedSources.reduce((n, s) => n + (s.bytes ?? 0), 0),
+      // Sources read from their stored text record chars, not bytes.
+      totalChars:      loadedSources.reduce((n, s) => n + (s.bytes === undefined ? (s.chars ?? 0) : 0), 0),
       skippedByReason: Array.from(skippedByReason.entries()).map(([reason, count]) => ({ reason, count })),
       items:           sourcesList.slice(0, 30),  // cap for the header card
     }

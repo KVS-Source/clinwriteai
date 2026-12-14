@@ -117,18 +117,42 @@ export function findReference(sources: IndexedSource[], citation: string, source
     return src ? src.title : null
   }
   // (2) Classical literature citation: Author + Year in a source's reference list.
-  const year = citation.match(/\b(19|20)\d{2}[a-z]?\b/)?.[0]
-  const author = citation.replace(/\b(19|20)\d{2}[a-z]?\b/g, ' ').match(/\p{Lu}[\p{L}'’-]+/u)?.[0]
-  if (!year || !author) return null
+  const cited = citationText(citation)
+  const year = cited.match(YEAR)?.[0]
+  const author = cited.replace(new RegExp(YEAR.source, 'g'), ' ').match(/\p{Lu}[\p{L}'’-]+/u)?.[0]
+  if (!author) return null
   const evidence = sources.filter(s => !s.example && (sourceNo === null || s.no === sourceNo))
-  for (const src of evidence) {
-    const order = page && src.pages[page - 1] !== undefined ? [page, ...src.pages.map((_, i) => i + 1).filter(p => p !== page)] : src.pages.map((_, i) => i + 1)
-    for (const p of order) {
+  const pagesOf = (src: IndexedSource) => page && src.pages[page - 1] !== undefined ? [page, ...src.pages.map((_, i) => i + 1).filter(p => p !== page)] : src.pages.map((_, i) => i + 1)
+  // First the entry with both the author and the year.
+  if (year) {
+    for (const src of evidence) for (const p of pagesOf(src)) {
       const entry = entryIn(src.pages[p - 1]!, author, year)
       if (entry) return entry
     }
   }
+  // Then, when the source's reference list gives no years ("Lahiri BB … Infrared Physics & Technology 55; 221-235"),
+  // the entry under that author with no year of its own: by surname alone, and only inside the reference list, so a
+  // sentence that starts with the name ("Health Canada defines …") is never taken for the entry. An entry that has
+  // a different year from the citation's is not this reference.
+  for (const src of evidence) for (const p of pagesOf(src)) {
+    const listBefore = src.pages.slice(0, p - 1).some(t => REFERENCE_HEADING.test(t))
+    const entry = entryIn(src.pages[p - 1]!, author, null, listBefore, year)
+    if (entry) return entry
+  }
   return null
+}
+
+const YEAR = /\b(?:19|20)\d{2}[a-z]?\b/
+/** A reference list's heading: "References", "5. Reference list (as cited by the sponsor)", "Bibliography" … */
+const REFERENCE_HEADING = /^\s*(?:\[?\d+\]?\.?\s*)?(?:references?(?:\s+list)?|bibliography|literature\s+cited)\b/im
+
+/** The citation without a doubled marker word the drafter sometimes leaves in ("REF: Health Canada"). */
+const citationText = (citation: string) => citation.replace(/^\s*(?:REF|literature)\s*[:|]\s*/i, '').trim()
+
+/** How a citation reads in the text: without a year its reference-list entry doesn't give (one the drafter added). */
+export function citationLabel(citation: string, entry: string): string {
+  const label = citationText(citation).replace(/\s+/g, ' ')
+  return YEAR.test(entry) ? label : label.replace(new RegExp(`\s*${YEAR.source}`, 'g'), '').trim() || label
 }
 
 /**
@@ -146,7 +170,12 @@ export function unmatchedReason(sources: IndexedSource[], citation: string, sour
   return 'not found in the evidence'
 }
 
-function entryIn(pageText: string, author: string, year: string): string | null {
+/**
+ * The reference-list entry under `author` on this page. With a year: the entry must contain it. Without (`year` null):
+ * the entry below a reference-list heading (on this page, or `listBefore` when the list began on an earlier page) that
+ * has no year, or any year when the citation gives none (`citedYear`).
+ */
+function entryIn(pageText: string, author: string, year: string | null, listBefore = false, citedYear?: string): string | null {
   const lines = pageText.split('\n')
   // A reference-list entry starts with its author (after any "12." or "[12]"); a line that only mentions the
   // author mid-sentence is the text citing it, not the entry.
@@ -164,7 +193,10 @@ function entryIn(pageText: string, author: string, year: string): string | null 
       if (!next || /^(\[\d+\]|\d+\.)\s/.test(next) || /^\p{Lu}[\p{L}'’-]+,?\s+\p{Lu}{1,3}[,.]/u.test(next)) break
       entry += ` ${next}`
     }
-    if (entry.includes(year)) return entry.replace(/^(\[\d+\]|\d+\.)\s*/, '').replace(/\s+/g, ' ').slice(0, 500)
+    const clean = () => entry.replace(/^(\[\d+\]|\d+\.)\s*/, '').replace(/\s+/g, ' ').slice(0, 500)
+    if (year !== null) { if (entry.includes(year)) return clean(); continue }
+    const inList = listBefore || lines.slice(0, i).some(l => REFERENCE_HEADING.test(l))
+    if (inList && (!citedYear || !YEAR.test(entry))) return clean()
   }
   return null
 }
@@ -281,7 +313,7 @@ export function finishDocument(input: FinishInput): FinishResult {
         const key = norm(entry)
         let ref = listed.get(key)
         if (!ref) {
-          ref = { entry, label: citation.trim().replace(/\s+/g, ' '), n: listed.size + 1 }
+          ref = { entry, label: citationLabel(citation, entry), n: listed.size + 1 }
           listed.set(key, ref)
         }
         return input.referenceStyle === 'author_year' ? `(${escape(ref.label)})` : `[${ref.n}]`
@@ -444,7 +476,7 @@ export function markerInstructions(options: FinishInput['options'], outline: Arr
       '',
       '1) DIRECT SOURCE — when a statement is drawn directly from one of the attached EVIDENCE sources (the protocol, CSR, SAP, label, etc. itself, not a reference inside it), put [REF: source | <source number>] right after the statement. Example: a claim taken from attached source #1 → [REF: source | 1]. The finishing pass lists that attached document under References.',
       '',
-      '2) LITERATURE — when a statement relies on a published work (article, guideline, label) that an EVIDENCE source itself cites in its own reference list, put [REF: <first author surname> <year> | <source number> | <page of that source listing the reference>] right after it. Example: [REF: Smith 2021 | 2 | 45]. Cite only literature that is actually listed in an EVIDENCE source; never from memory and never from an EXAMPLE source.',
+      '2) LITERATURE — when a statement relies on a published work (article, guideline, label) that an EVIDENCE source itself cites in its own reference list, put [REF: <first author surname> <year> | <source number> | <page of that source listing the reference>] right after it. Example: [REF: Smith 2021 | 2 | 45]. Write the year only when that reference-list entry gives one; when it gives none, use the surname alone, e.g. [REF: Smith | 2 | 45] — never add a year from memory. Cite only literature that is actually listed in an EVIDENCE source; never from memory and never from an EXAMPLE source.',
       '',
       'CHOOSING THE SOURCE: cite only the source the statement was actually taken from, by its number in the attached sources list. Do not cite a source for something it does not mention. This only decides which number to write: never add a [TBD] because of it.',
       '',

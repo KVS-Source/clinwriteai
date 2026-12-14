@@ -149,6 +149,48 @@ describe('references', () => {
   })
 })
 
+describe('references without years in the source', () => {
+  const DIGEST: IndexedSource = {
+    no: 3, id: 'u3', title: 'Background Literature Digest', example: false,
+    pages: [
+      [
+        'Health Canada defines a counterirritant as an externally applied substance [1].',
+        'Lahiri reviewed infrared thermography [4].',
+        '5. Reference list (as cited by the sponsor)',
+        'Health Canada Monograph on Counterirritants. Accessed 4 February 2015.',
+        'Lahiri BB, Bagavathiappan S, Jayakumar T, Philip J. Medical applications of infrared thermography: a review. Infrared Physics & Technology 55; 221-235.',
+        'Ammer K. Low muscular activity of the lower leg. Thermol. Osterr. 5; 103-7.',
+        'Smith J. A trial. Lancet 2019;1:1-2.',
+      ].join('\n'),
+    ],
+  }
+  const run = (html: string, over: Partial<FinishInput> = {}) => finishDocument(base([S('s2_1', '2.1', 'Background', html), REFS], { sources: [DIGEST], ...over }))
+
+  it('a cited author is found by surname when the reference list gives no year, with or without a year in the citation', () => {
+    const r = run('<p>Thermography is reviewed [REF: Lahiri 2012 | 3 | 1] and [REF: Ammer | 3]; counterirritants [REF: REF: Health Canada | 3].</p>')
+    expect(r.report.references.notFound).toEqual([])
+    expect(r.html.get('s12')).toContain('Lahiri BB, Bagavathiappan S')
+    expect(r.html.get('s12')).toContain('Ammer K. Low muscular activity')
+    expect(r.html.get('s12')).toContain('Health Canada Monograph on Counterirritants')
+    expect(r.flags.size).toBe(0)
+  })
+
+  it('only the reference list counts, and an entry with a different year is not the reference', () => {
+    const r = run('<p>A trial [REF: Smith 2021 | 3] and an unlisted one [REF: Nadler | 3].</p>')
+    expect(r.report.references.notFound.map(n => n.citation)).toEqual(['Smith 2021', 'Nadler'])
+    expect(r.flags.get('s2_1')).toEqual(['invented_citation'])
+  })
+
+  it('a year the entry does not give is left out of an author-year citation', () => {
+    const r = run('<p>Reviewed [REF: Lahiri 2012 | 3 | 1].</p>', { referenceStyle: 'author_year' })
+    expect(r.html.get('s2_1')).toBe('<p>Reviewed (Lahiri).</p>')
+  })
+
+  it('the drafter is told to give a year only when the entry has one', () => {
+    expect(markerInstructions({ references: true }, [])).toContain('never add a year from memory')
+  })
+})
+
 describe('abbreviations', () => {
   it('an abbreviation never spelled out is flagged where it is used; headings in capitals are not abbreviations', () => {
     const r = finishDocument(base([

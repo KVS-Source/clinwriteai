@@ -89,13 +89,13 @@ function tableSpans(html: string): Array<{ start: number; end: number }> {
   return spans
 }
 
-interface Line { at: number; tag: string; html: string }
+interface Line { at: number; stop: number; tag: string; html: string }
 
 /** The paragraphs and headings with text in a stretch between tables, and whether the first / last touch its ends. */
 function linesBetween(html: string, from: number, to: number): { first: Line | null; last: Line | null } {
   const part = html.slice(from, to)
   const lines = [...part.matchAll(/<(p|h[1-6]|figcaption)\b[^>]*>([\s\S]*?)<\/\1>/gi)]
-    .map(m => ({ at: from + m.index!, offset: m.index!, end: m.index! + m[0].length, tag: m[1]!.toLowerCase(), html: m[2] ?? '' }))
+    .map(m => ({ at: from + m.index!, stop: from + m.index! + m[0].length, offset: m.index!, end: m.index! + m[0].length, tag: m[1]!.toLowerCase(), html: m[2] ?? '' }))
     .filter(l => plainText(l.html) !== '')
   const first = lines[0]
   const last = lines[lines.length - 1]
@@ -105,20 +105,39 @@ function linesBetween(html: string, from: number, to: number): { first: Line | n
   }
 }
 
+/** Where a title stands in the HTML (`from`–`to`, taken out when it is moved above its table), and its content. */
+interface Place { from: number; to: number; html: string; also?: { from: number; to: number } }
+
 /**
  * The title held inside a table: its caption, or the only filled cell of its first row. The editor has no captions: it
  * saves one as a first row, the title in the last cell and the other cells empty. A title with no number counts there
- * only when the column headings follow it, so a data row is never taken for a title.
+ * only when the column headings follow it, so a data row is never taken for a title. Positions are in the table.
  */
-function titleInside(table: string): string | null {
-  const caption = plainText(/<caption\b[^>]*>([\s\S]*?)<\/caption>/i.exec(table)?.[1] ?? '')
-  if (caption) return caption
-  const [row = '', next = ''] = [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].slice(0, 2).map(m => m[1] ?? '')
-  const cells = [...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => plainText(m[1] ?? ''))
+function titleInside(table: string): (Place & { text: string }) | null {
+  const caption = /<caption\b[^>]*>([\s\S]*?)<\/caption>/i.exec(table)
+  const text = plainText(caption?.[1] ?? '')
+  if (caption && text) return { text, from: caption.index, to: caption.index + caption[0].length, html: caption[1]! }
+  const [first, second] = [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+  const row = first?.[1] ?? ''
+  const raw = [...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => m[1] ?? '')
+  const cells = raw.map(plainText)
   const filled = cells.filter(c => c !== '')
-  if (filled.length !== 1) return null
-  const wasCaption = cells[cells.length - 1] === filled[0] && !/<th\b/i.test(row) && /<th\b/i.test(next)
-  return isNumberedTitle(filled[0]!) || wasCaption ? filled[0]! : null
+  if (!first || filled.length !== 1) return null
+  const wasCaption = cells[cells.length - 1] === filled[0] && !/<th\b/i.test(row) && /<th\b/i.test(second?.[1] ?? '')
+  if (!isNumberedTitle(filled[0]!) && !wasCaption) return null
+  // A title row that is all of a <thead> goes with it.
+  let from = first.index!
+  let to = from + first[0].length
+  const head = /<thead\b[^>]*>\s*$/i.exec(table.slice(0, from))
+  const close = /^\s*<\/thead>/i.exec(table.slice(to))
+  if (head && close) { from = head.index; to += close[0].length }
+  return { text: filled[0]!, from, to, html: raw[cells.indexOf(filled[0]!)]! }
+}
+
+/** A title moved above its table: one bold line, the same as a title written there by code. */
+function titleLine(inner: string): string {
+  const html = inner.replace(/<\/p>\s*<p\b[^>]*>/gi, ' ').replace(/<\/?p\b[^>]*>/gi, '').trim()
+  return isBoldLine(html) ? `<p>${html}</p>` : `<p><strong>${html}</strong></p>`
 }
 
 const figureNumber = (title: string) => /^fig(?:ure|\.)?\s*([A-Z]?\d+(?:[.\-–]\d+)*(?:-?[a-z]\b)?)/i.exec(title)?.[1]?.toLowerCase()
@@ -151,6 +170,8 @@ interface TableEntry {
   generated: boolean
   /** True when it is a figure drawn as a table, whatever its title says. */
   figure?: boolean
+  /** A title in or below the table, to be moved above it. */
+  move?: Place
   /** The plain number the title had ("1" of "Table 1: …") when it was given the section's number, "Table 1.3-1: …". */
   renumberedFrom?: string
 }
@@ -177,9 +198,23 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
     const isTitleAbove = (l: Line | null): l is Line => !!l && (isNumberedTitle(plainText(l.html)) || (!front && l.tag === 'p' && isBoldLine(l.html)))
     const isTitleBelow = (l: Line | null): l is Line => !!l && (l.tag === 'figcaption' || isNumberedTitle(plainText(l.html)))
     const taken = new Set<number>()
+    // A title is moved above its table only where it will still be read as its title. A line already there stays, unless
+    // the title repeats it ("Rationale for Inclusion Criteria" over "Table 5.1-2. Rationale for Inclusion Criteria").
+    const moved = (i: number, text: string, place: Place): Place | undefined => {
+      if (front || text.length > LONG_LINE || text.startsWith('[') || (!isNumberedTitle(text) && text.length > 200)) return undefined
+      const line = gaps[i]!.last
+      if (!isTitleAbove(line) || taken.has(line.at)) return place
+      if (!text.toLowerCase().includes(plainText(line.html).toLowerCase())) return undefined
+      taken.add(line.at)
+      return { ...place, also: { from: line.at, to: line.stop } }
+    }
 
     const entries = spans.map((t, i): TableEntry => {
-      if (inside[i]) return { start: t.start, title: inside[i]!, generated: false }
+      const own = inside[i]
+      if (own) {
+        const move = moved(i, own.text, { from: t.start + own.from, to: t.start + own.to, html: own.html })
+        return { start: t.start, title: own.text, generated: false, move }
+      }
       const above = gaps[i]!.last
       if (isTitleAbove(above) && !taken.has(above.at)) {
         taken.add(above.at)
@@ -191,8 +226,9 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
         const nextHasOwn = i + 1 >= spans.length || gaps[i + 1]!.last?.at !== below.at
           || !!inside[i + 1] || isTitleBelow(gaps[i + 2]!.first)
         if (nextHasOwn) {
+          const move = moved(i, plainText(below.html), { from: below.at, to: below.stop, html: below.html })
           taken.add(below.at)
-          return { start: t.start, title: titleText(below.html), generated: false, figure: below.tag === 'figcaption' }
+          return { start: t.start, title: titleText(below.html), generated: false, figure: below.tag === 'figcaption', move }
         }
       }
       return { start: t.start, title: null, generated: false }
@@ -264,6 +300,8 @@ const inText = (html: string, change: (text: string) => string): string =>
 /**
  * The sections whose tables need their title put right, with everything else in them as it is:
  *  - a table without a title gets the one the list gives it, above it (`<p><strong>Table 3.2-1: …</strong></p>`);
+ *  - a title in the table (its caption, or the first row the editor makes of one) or below it is moved above it, as
+ *    one bold line, so every table has its title in the same place;
  *  - a plain "Table 1" title gets its section's number, and so does every "Table 1" in that section's text;
  *  - in other sections, "Table 1 (Schedule of Activities)" follows, as the name says which table it means.
  */
@@ -283,7 +321,10 @@ export function withTableTitles(sections: ReadonlyArray<ListSection>, selfId: st
   for (const s of body) {
     const entries = tables.get(s.id)!
     let html = s.html
-    for (const e of entries.filter(x => x.generated).reverse()) html = `${html.slice(0, e.start)}<p><strong>${escape(e.title!)}</strong></p>${html.slice(e.start)}`
+    const edits = entries.flatMap(e => e.generated
+      ? [{ from: e.start, to: e.start, text: `<p><strong>${escape(e.title!)}</strong></p>` }]
+      : e.move ? [{ from: e.move.from, to: e.move.to, text: '' }, { ...(e.move.also ?? { from: e.start, to: e.start }), text: titleLine(e.move.html) }] : [])
+    for (const x of edits.sort((a, b) => b.from - a.from)) html = html.slice(0, x.from) + x.text + html.slice(x.to)
 
     const own = new Map(entries.filter(e => e.renumberedFrom).map(e => [e.renumberedFrom!, /^table\s+(\S+-\d+)/i.exec(e.title!)![1]!]))
     html = inText(html, text => text.replace(PLAIN_MENTION, (all: string, word: string, n: string, at: number) => {

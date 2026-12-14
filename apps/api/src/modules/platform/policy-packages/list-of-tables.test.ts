@@ -77,16 +77,32 @@ describe('table titles', () => {
     [...listOfTablesHtml(sections, 'lot').html.split('<p><strong>List of Figures')[0]!.matchAll(/<li>(.*?)<\/li>/g)].map(m => m[1])
   const written = (sections: ReturnType<typeof one>) => withTableTitles(sections, 'lot').get('s')
 
-  it('uses a title above, below or in the first row of the table, and adds nothing', () => {
-    for (const html of [
-      `<p>Table 3.2-1: Visits</p>${T}`,
-      `<h4>Table 3.2-1: Visits</h4><p></p>${T}`,
-      `${T}<p><em>Table 3.2-1: Visits</em> [1].</p>`,
-      '<table><tr><td colspan="2">Table 3.2-1: Visits</td></tr><tr><td>1</td><td>1</td></tr></table>',
-    ]) {
+  it('uses a title above, below or in the first row of the table, and moves it above as one bold line (2026-12-14)', () => {
+    for (const html of [`<p>Table 3.2-1: Visits</p>${T}`, `<h4>Table 3.2-1: Visits</h4><p></p>${T}`]) {
       expect(tables(one(html))).toEqual(['Table 3.2-1: Visits (Section 3.2)'])
       expect(written(one(html))).toBeUndefined()
     }
+    for (const [html, moved] of [
+      [`${T}<p><em>Table 3.2-1: Visits</em> [1].</p><p>Note a.</p>`, `<p><strong><em>Table 3.2-1: Visits</em> [1].</strong></p>${T}<p>Note a.</p>`],
+      ['<table><tr><td colspan="2">Table 3.2-1: Visits</td></tr><tr><td>1</td><td>1</td></tr></table>', '<p><strong>Table 3.2-1: Visits</strong></p><table><tr><td>1</td><td>1</td></tr></table>'],
+      [`<table><caption><strong>Table 3.2-1: Visits</strong></caption><thead><tr><th>A</th></tr></thead></table>`, `<p><strong>Table 3.2-1: Visits</strong></p><table><thead><tr><th>A</th></tr></thead></table>`],
+      // A bold line the caption repeats is replaced by it, not doubled.
+      [`<p><strong>Visits</strong></p><table><caption>Table 3.2-1: Visits</caption><tr><td>1</td></tr></table>`, `<p><strong>Table 3.2-1: Visits</strong></p><table><tr><td>1</td></tr></table>`],
+    ] as const) {
+      expect(tables(one(html))).toEqual(['Table 3.2-1: Visits (Section 3.2)'])
+      expect(written(one(html))).toBe(moved)
+      expect(tables(one(moved))).toEqual(['Table 3.2-1: Visits (Section 3.2)'])
+      expect(written(one(moved))).toBeUndefined()
+    }
+    // A different line above stays, and so does the caption; so do the title page's.
+    const other = `<p><strong>Arm B</strong></p><table><caption>Table 3.2-1: Visits</caption><tr><td>1</td></tr></table>`
+    expect(written(one(other))).toBeUndefined()
+    expect(written(one('<table><caption>Signatories</caption><tr><td>1</td></tr></table>', { number: 'ii', title: 'Document Approval' }))).toBeUndefined()
+  })
+
+  it('moves the titles of two tables, one below each, above each', () => {
+    const moved = written(one(`${T}<p>Table 3.2-1: A</p>${T}<p>Table 3.2-2: B</p>`))
+    expect(moved).toBe(`<p><strong>Table 3.2-1: A</strong></p>${T}<p><strong>Table 3.2-2: B</strong></p>${T}`)
   })
 
   it('ignores a sentence that only mentions a table, and builds a title from the section', () => {
@@ -134,7 +150,12 @@ describe('table titles', () => {
     const figure = listOfTablesHtml(one(saved('Figure 1. Study Design Schema')), 'lot')
     expect(figure).toMatchObject({ tables: 0, figures: 1 })
     expect(figure.html).toContain('<li>Figure 1. Study Design Schema (Section 3.2)</li>')
-    for (const t of ['Table 3.2-1: Visits', 'Renamed by the author', 'Figure 1. Study Design Schema']) expect(written(one(saved(t)))).toBeUndefined()
+    // Moved out of the table, above it, and found there next time.
+    for (const t of ['Table 3.2-1: Visits', 'Renamed by the author', 'Figure 1. Study Design Schema']) {
+      const moved = written(one(saved(t)))!
+      expect(moved).toBe(`<p><strong>${t}</strong></p>${saved(t).replace(/<tr><td><p><\/p><\/td><td><p><strong>[^<]*<\/strong><\/p><\/td><\/tr>/, '')}`)
+      expect(written(one(moved))).toBeUndefined()
+    }
     // A data row with one filled cell is not a title.
     expect(tables(one('<table><tr><td></td><td>Screening</td></tr><tr><td>1</td><td>2</td></tr></table>'))).toEqual(['Table 3.2-1: Secondary Objectives (Section 3.2)'])
   })
@@ -149,7 +170,7 @@ describe('table titles', () => {
     ]
     const fixed = withTableTitles(doc, 'lot')
     expect([...fixed.keys()]).toEqual(['a', 'd'])
-    expect(fixed.get('a')).toContain('<p>Table 1.3-1 presents the visits; see also Table 1 of the protocol and Table 10.</p><table><caption>Table 1.3-1: Schedule of Activities — Study 7</caption>')
+    expect(fixed.get('a')).toBe('<p>Table 1.3-1 presents the visits; see also Table 1 of the protocol and Table 10.</p><p><strong>Table 1.3-1: Schedule of Activities — Study 7</strong></p><table><tr><td>1</td><td>2</td></tr></table>')
     expect(fixed.get('d')).toBe('<p>As in Table 1.3-1 (Schedule of Activities). Table 1 of the SAP and Table 1 in general stay.</p>')
     expect(listOfTablesHtml(doc, 'lot').html).toContain('<li>Table 1.3-1: Schedule of Activities — Study 7 (Section 1.3)</li>')
     // Done once: nothing more to change. And a section held back the first time is put right later.
@@ -299,13 +320,17 @@ describe('buildListOfTables', () => {
     const captured: Array<{ id: string; html: unknown }> = []
     expect(await build(prismaFor(NOTE, captured))).toEqual({ tables: 4, figures: 1, appendices: 2 })
     // The untitled table in 6.4 gets its title, then the list is written.
-    expect(captured.map(c => c.id)).toEqual(['row-s1_3', 'row-s6_4', 'row-lot'])
-    expect(String(captured[0]!.html)).toContain('<caption>Table 1.3-1 &nbsp; Schedule of Activities</caption>')
-    expect(String(captured[1]!.html)).toContain('<p><strong>Table 6.4-3: Dose Modification</strong></p><table><tr><td>no caption')
+    // Every caption is moved above its table, and the untitled table in 6.4 gets its title, then the list is written.
+    expect(captured.map(c => c.id)).toEqual(['row-s1_2', 'row-s1_3', 'row-s6_4', 'row-s13', 'row-lot'])
+    expect(String(captured[0]!.html)).toBe('<p><strong>Figure 1 &nbsp; Study Schema</strong></p><table><tr><td>Arm A</td></tr></table>')
+    expect(String(captured[1]!.html)).toContain('<p><strong>Table 1.3-1 &nbsp; Schedule of Activities</strong></p><table><tr>')
+    expect(String(captured[2]!.html)).toBe('<p><strong>Table 6.4-1 Dose &amp; Schedule</strong></p><table></table>'
+      + '<p><strong>Table 6.4-3: Dose Modification</strong></p><table><tr><td>no caption</td></tr></table><p><strong>Table 6.4-2 Renal Impairment</strong></p><table></table>')
+    expect(String(captured[4]!.html)).toContain('<li>Appendix A ECOG Performance Status</li>')
     const earlier = '<p><strong>List of Tables</strong></p><ul><li>Table 9 Old (Section 9)</li></ul>'
     await build(prismaFor(earlier, captured))
-    expect(captured).toHaveLength(6)
-    expect(String(captured[5]!.html)).toContain('Table 6.4-2 Renal Impairment')
+    expect(captured).toHaveLength(10)
+    expect(String(captured[9]!.html)).toContain('Table 6.4-2 Renal Impairment')
   })
 
   it('leaves a writer’s own list alone', async () => {

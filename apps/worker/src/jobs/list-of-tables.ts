@@ -64,8 +64,14 @@ const APPENDIX_HEADING = /^(?:Appendix|APPENDIX)[\s\-–]+(?:\d+(?:\.\d+)*|[A-Z]
 /** A whole paragraph in bold directly above a table is its title, so a generated title stays one whatever it is renamed to. */
 function isBoldLine(html: string): boolean {
   const text = plainText(html)
-  return text !== '' && text.length <= 200 && !text.startsWith('[')
-    && plainText(html.replace(/<(strong|b)\b[^>]*>[\s\S]*?<\/\1>/gi, '')) === ''
+  if (text === '' || text.length > 200 || text.startsWith('[')) return false
+  // The text outside every <strong>/<b>, counted with their nesting (bold inside bold is still bold).
+  let depth = 0
+  const outside = html.split(/(<\/?(?:strong|b)\b[^>]*>)/i).filter((part, i) => {
+    if (i % 2) { depth = Math.max(0, depth + (part[1] === '/' ? -1 : 1)); return false }
+    return depth === 0
+  }).join('')
+  return plainText(outside) === ''
 }
 
 /** A title paragraph as listed: without the citations and full stop it may end with, or the notes after a long one. */
@@ -137,7 +143,8 @@ function titleInside(table: string): (Place & { text: string }) | null {
 /** A title moved above its table: one bold line, the same as a title written there by code. */
 function titleLine(inner: string): string {
   const html = inner.replace(/<\/p>\s*<p\b[^>]*>/gi, ' ').replace(/<\/?p\b[^>]*>/gi, '').trim()
-  return isBoldLine(html) ? `<p>${html}</p>` : `<p><strong>${html}</strong></p>`
+  // All of it in one <strong>, without the bold parts it had inside.
+  return isBoldLine(html) ? `<p>${html}</p>` : `<p><strong>${html.replace(/<\/?(?:strong|b)\b[^>]*>/gi, '')}</strong></p>`
 }
 
 const figureNumber = (title: string) => /^fig(?:ure|\.)?\s*([A-Z]?\d+(?:[.\-–]\d+)*(?:-?[a-z]\b)?)/i.exec(title)?.[1]?.toLowerCase()
@@ -218,7 +225,10 @@ function tablesOf(sections: ReadonlyArray<ListSection>): Map<string, TableEntry[
       const above = gaps[i]!.last
       if (isTitleAbove(above) && !taken.has(above.at)) {
         taken.add(above.at)
-        return { start: t.start, title: titleText(above.html), generated: false }
+        // A title paragraph not all in bold ("<strong>Table 7.2-1.</strong> Summary …") is made one bold line, as the others.
+        const text = plainText(above.html)
+        const restyle = !front && above.tag === 'p' && !isBoldLine(above.html) && text.length <= 200
+        return { start: t.start, title: titleText(above.html), generated: false, move: restyle ? { from: above.at, to: above.stop, html: above.html } : undefined }
       }
       const below = gaps[i + 1]!.first
       if (isTitleBelow(below)) {
@@ -301,7 +311,8 @@ const inText = (html: string, change: (text: string) => string): string =>
  * The sections whose tables need their title put right, with everything else in them as it is:
  *  - a table without a title gets the one the list gives it, above it (`<p><strong>Table 3.2-1: …</strong></p>`);
  *  - a title in the table (its caption, or the first row the editor makes of one) or below it is moved above it, as
- *    one bold line, so every table has its title in the same place;
+ *    one bold line, so every table has its title in the same place and style; a title paragraph above, not all bold, is
+ *    made bold;
  *  - a plain "Table 1" title gets its section's number, and so does every "Table 1" in that section's text;
  *  - in other sections, "Table 1 (Schedule of Activities)" follows, as the name says which table it means.
  */

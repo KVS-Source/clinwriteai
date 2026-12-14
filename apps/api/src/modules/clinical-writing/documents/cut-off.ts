@@ -43,9 +43,13 @@ export function wasCutOff(html: string | null | undefined): boolean {
   return isCutOffHtml(html) || (html ?? '').includes(CUT_OFF_MARKER)
 }
 
-/** The draft as saved: a tag cut in half dropped, everything left open closed, then the marker where the text stopped. */
+/**
+ * The draft as saved: a tag cut in half dropped, a bracketed marker cut in half ("[REF: ..." with no "]") dropped,
+ * everything left open closed, then the marker where the text stopped. A half marker left in place swallowed the
+ * notice: GSK 204663 §7 ended on "[REF: ", and the reference check read the cut-off notice as that citation's text.
+ */
 export function closeCutOff(html: string): string {
-  const h = html.trim().replace(/<[^>]*$/, '')
+  const h = html.trim().replace(/<[^>]*$/, '').replace(/\s*\[[^\]<]*$/, '')
   const closing = openAtEnd(h).reverse().map(tag => `</${tag}>`).join('')
   return `${h}${closing}<p>${CUT_OFF_MARKER}</p>`
 }

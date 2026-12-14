@@ -13,6 +13,7 @@ export const TBD_RULES = [
   '- The section template may use its own markers, such as "[Information Required]", "[Pending]" or "[As applicable]". They mean the same as [TBD: ...]: write the answer when the sources give it, otherwise write [TBD: what is needed]. Never leave the template\'s own marker in the text.',
   '- The template\'s list of what a section covers ("What to write", "Content requirements", "Writing guidance") names the topics to cover. It is not a checklist of markers: write a [TBD: ...] for a listed topic only when no source says anything that answers it, and never for a topic the sources answer in other words.',
   '- In a schedule, grid, or activity table, a cell for a row that does NOT occur at a given column (visit, timepoint, period, arm) must be an em-dash "—", never "[TBD: confirm]" or "[TBD]". The Schedule of Activities in an attached source is the authoritative answer — read it and write "X" or "—" accordingly.',
+  '- When a source says the study itself did not define or specify an item (for example "no numeric severity scale was defined", "no formal sample size calculation was performed", a condition given only in words such as "humidity must not cause perspiration"), that is the answer: write it as a fact of the study, in the source\'s terms, for example "No grading scale was defined for this study; findings were recorded as present or absent." Never turn it into a [TBD] asking for the missing value. A source that says only "Not provided" or "not stated" is different: the information exists but is missing, and that is a [TBD].',
   '- Never use a marker to ask for confirmation of something you have written, and never add catch-all markers such as "any additional criteria" or "confirm whether any other ... applies".',
   '- Mark a missing item once in a section, in the same words each time.',
 ].join('\n')
@@ -276,7 +277,7 @@ export function draftingDateLine(now: Date): string {
  *  the source, because the re-draft is given the reason (reviewNotesBlock). A fact the fact sheet leaves as [TBD]
  *  is exempt: the drafter is told to keep it, so flagging it would only loop until the re-draft cap. */
 export const ANSWERABLE_TBD_CHECK =
-  'Answerable gaps: a [TBD: ...] marker, or a statement that the study has none of something or that it does not apply, where an attached EVIDENCE source does give the answer (in any words) is a gap the sources fill. In the reason, quote the marker or statement and name the source and what it says. Do not flag a fact the STUDY FACT SHEET lists as [TBD].'
+  'Answerable gaps: a [TBD: ...] marker, or a statement that the study has none of something or that it does not apply, where an attached EVIDENCE source does give the answer (in any words) is a gap the sources fill. So is a [TBD: ...] for a value the source says the study never defined (for example "no numeric severity scale was defined"): the answer is that it was not defined. In the reason, quote the marker or statement and name the source and what it says. Do not flag a fact the STUDY FACT SHEET lists as [TBD].'
 
 /** What the checking pass said about this section's previous draft, for its re-draft. Without it a flagged
  *  section is re-drafted with the same prompt and usually comes back the same. Empty when there is nothing. */

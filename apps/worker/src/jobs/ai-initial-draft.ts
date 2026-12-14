@@ -79,6 +79,7 @@ import {
   TBD_RULES,
 } from './draft-rules.js'
 import { closeCutOff, isCutOffHtml } from './cut-off.js'
+import { childSectionsOf, subsectionsBlock, trimSubsectionContent, type SectionRef } from './parent-intro.js'
 import { needsParse, parsedSourceText, parseJobId } from './parsed-source-text.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
@@ -134,6 +135,8 @@ interface SectionTemplate {
   id:      string
   number:  string
   title:   string
+  /** The template section this one sits under (null for a main section). */
+  parentId?: string | null
   usOnly?: boolean
   /** The section starts with the template's own content (title page, approval table, list notes…). */
   seedContent?:        boolean
@@ -267,6 +270,8 @@ async function draftSection(args: {
   planBlock?:   string
   /** On a re-draft from the checking pass: what it said about this section's previous draft (reviewNotesBlock). */
   reviewNotes?: string
+  /** The template sections under this one, drafted separately: this section writes only their introduction. */
+  subsections?: SectionRef[]
   apiKey:    string                                         // resolved at handler entry (DB first, env fallback)
   /** The engine to draft with (Admin Panel -> AI engine); omitted = Claude with apiKey. */
   engine?:   DraftEngine
@@ -373,6 +378,7 @@ async function draftWithClaude(args: {
   sectionTemplateGuidance:     string | null
   planBlock?:   string
   reviewNotes?: string
+  subsections?: SectionRef[]
   abortSignal?: AbortSignal                       // writer-triggered Stop aborts the in-flight call
   /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
   tracker?:   ClaudeTracker
@@ -427,6 +433,7 @@ async function draftWithClaude(args: {
     `Section number: ${args.section.number}`,
     `Section title: ${args.section.title}`,
     `Write a thorough first-pass draft of this section ONLY (not the surrounding document) based strictly on the attached source documents.`,
+    subsectionsBlock(args.subsections ?? []),
     `Return clean HTML with <p>, <ul>/<li>, and <table> as appropriate — no Markdown, no code fences, no commentary before or after the HTML.`,
     `Where the sources do not contain a piece of information this section needs, write the section's usual structure and put a bracketed marker where the information belongs, in the form [TBD: what is needed], for example [TBD: study title from the protocol]. Use one marker per missing item.`,
     `NEVER write a sentence or paragraph that explains the sources are incomplete, lack detail or do not contain the information (for example "the attached source does not contain ..."). The section must read as document text with [TBD: ...] markers in the gaps, not as a note about the sources. If the sources hold nothing for this section, output only its structure (headings, empty table rows, list stubs) with [TBD: ...] markers.`,
@@ -1324,6 +1331,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       const sectionTemplateFormatRules  = row.templateFormatRules  ?? null
       const sectionTemplateInstructions = row.templateInstructions ?? null
       const sectionTemplateGuidance     = row.templateGuidance     ?? null
+      // A main section with subsections writes only its introduction (parent-intro.ts).
+      const subsections = childSectionsOf(allSections, sec)
       const sectionStartMs = Date.now()
       sectionCallStarted = true
       const { contentHtml: draftedHtml, engine, inputTokens, cachedTokens, outputTokens, usedSources, promptChars, stoppedAtLimit } = await draftSection({
@@ -1333,6 +1342,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
           ? [factSheet ? factSheetBlock(factSheet) : '', markers, planPromptBlock({ earlier: earlierSectionsFor(planned, planIndex, id => contentById.get(id)), rules: item.rules }), seeded ? templateSeedBlock(row.contentHtml!) : ''].filter(Boolean).join('\n\n')
           : undefined,
         reviewNotes: reviewNotesBlock(job.data.redraftReasons?.[sec.id]),
+        subsections,
         sectionTemplateFormatRules,
         sectionTemplateInstructions,
         sectionTemplateGuidance,
@@ -1356,11 +1366,20 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       //                                   marker so the section is never saved as finished.
       // Each stage is idempotent; order is intentional (strip obvious noise
       // first, then narrow rewrites, then relabelling, then structural close).
-      let cleaned = cleanTbdPlaceholders(headings?.html ?? draftedHtml)
+      // 0. subsection trim — a parent section's draft stops where it starts writing a subsection's content.
+      const intro = trimSubsectionContent(headings?.html ?? draftedHtml, subsections)
+      if (intro.trimmed) {
+        await steps.emit('warning', `§${sec.number} ${sec.title}: the AI draft went on to write its subsections (${subsections.map(c => c.number).join(', ')}), which are drafted separately. Only its introduction is kept.`, {
+          sectionId: sec.id,
+          details:   { sectionNumber: sec.number, draftedChars: draftedHtml.length, keptChars: intro.html.length },
+        })
+      }
+      let cleaned = cleanTbdPlaceholders(intro.html)
       cleaned = cleanFuturisticDates(cleaned, studyMaxYear !== null ? { studyMaxYear } : {})
       cleaned = cleanTemplateNotApplicable(cleaned, { isMarketedProduct, isSingleApplicationStudy })
       cleaned = cleanRedactionMarkers(cleaned)
-      const cutOff = stoppedAtLimit || isCutOffHtml(cleaned)
+      // A limit reached inside subsection content that was cut away leaves the introduction whole.
+      const cutOff = (stoppedAtLimit && !intro.trimmed) || isCutOffHtml(cleaned)
       const contentHtml = cutOff ? closeCutOff(cleaned) : cleaned
       if (cutOff) {
         await steps.emit('warning', `§${sec.number} ${sec.title}: the AI draft ${stoppedAtLimit ? `reached its length limit (${outputTokens.toLocaleString()} tokens)` : 'ends part-way'}, so the end of the section is missing. A [TBD] marker shows where it stops; complete the section or redraft it.`, {

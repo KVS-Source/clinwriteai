@@ -33,6 +33,14 @@ describe('closeCutOff', () => {
     expect(closeCutOff('<p>Done.</p>')).toBe(`<p>Done.</p><p>${CUT_OFF_MARKER}</p>`)
   })
 
+  it('drops a [REF: ...] marker cut in half, so the notice is not read as its citation (GSK 204663 §7)', () => {
+    const closed = closeCutOff('<p>No DMC is constituted. [REF: 3] Stopping rules do not apply. [REF: ')
+    expect(closed).toBe(`<p>No DMC is constituted. [REF: 3] Stopping rules do not apply.</p><p>${CUT_OFF_MARKER}</p>`)
+    expect(closeCutOff('<p>Humidity [REF: CSR §9.')).toBe(`<p>Humidity</p><p>${CUT_OFF_MARKER}</p>`)
+    // Finished markers stay.
+    expect(closeCutOff('<p>Done. [REF: 2]')).toBe(`<p>Done. [REF: 2]</p><p>${CUT_OFF_MARKER}</p>`)
+  })
+
   it('writes a marker the placeholder checks count as a [TBD]', () => {
     expect(CUT_OFF_MARKER).toMatch(/^\[TBD: [^\]]+\]$/)
     expect(wasCutOff('<p>Finished.</p>')).toBe(false)

@@ -35,6 +35,14 @@ describe('TBD_RULES', () => {
     expect(TBD_RULES).toContain('must be described here, never denied')
   })
 
+  it('writes an item the study never defined as a fact, not a [TBD] (GSK 204663 severity scale, humidity)', () => {
+    expect(TBD_RULES).toContain('the study itself did not define or specify an item')
+    expect(TBD_RULES).toContain('Never turn it into a [TBD] asking for the missing value')
+    // A plain "Not provided" in a source still means a missing fact.
+    expect(TBD_RULES).toContain('A source that says only "Not provided" or "not stated" is different')
+    expect(ANSWERABLE_TBD_CHECK).toContain('a value the source says the study never defined')
+  })
+
   it('keeps the earlier rules', () => {
     expect(TBD_RULES).toContain('When the sources simply do not say, it is not "Not applicable"')
     expect(TBD_RULES).toContain('Never use a marker to ask for confirmation')

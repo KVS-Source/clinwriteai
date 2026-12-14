@@ -79,6 +79,7 @@ import {
   TBD_RULES,
 } from './draft-rules.js'
 import { closeCutOff, isCutOffHtml, whereCutOff } from './cut-off.js'
+import { moveTableFootnotesBelow } from './table-footnotes.js'
 import { needsParse, parsedSourceText, parseJobId } from './parsed-source-text.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
@@ -1351,7 +1352,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       //   3. cleanTemplateNotApplicable — rewrite IB/DSUR/IDMC/PK/overdose TBDs
       //                                   to "Not applicable" when study shape makes them inapplicable
       //   4. cleanRedactionMarkers      — relabel source-redacted TBDs as sponsor-release
-      //   5. cut-off close              — if the draft stopped mid-stream OR the
+      //   5. moveTableFootnotesBelow    — table notes put in <tfoot> go to paragraphs under the table
+      //   6. cut-off close              — if the draft stopped mid-stream OR the
       //                                   HTML ends part-way, close what was left open;
       //                                   the AI Debug panel names where it stops (no marker in the text).
       // Each stage is idempotent; order is intentional (strip obvious noise
@@ -1360,6 +1362,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       cleaned = cleanFuturisticDates(cleaned, studyMaxYear !== null ? { studyMaxYear } : {})
       cleaned = cleanTemplateNotApplicable(cleaned, { isMarketedProduct, isSingleApplicationStudy })
       cleaned = cleanRedactionMarkers(cleaned)
+      cleaned = moveTableFootnotesBelow(cleaned)
       // A draft that stopped at the length limit, or whose HTML stops part-way: what was left open is closed, and the AI
       // Debug panel says which section and sub-section it stops in, and after which words. The text is not marked.
       const cutOff = stoppedAtLimit || isCutOffHtml(cleaned)

@@ -34,7 +34,19 @@ import { failoverEngines, messagesClientFor, resolveDraftEngine, type DraftEngin
 import { countMissingItems, extractMissingItems } from './missing-items.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, SOURCE_ORDER, sourceKind, type SourceRole } from './source-files.js'
 import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type PlannedSection } from './build-plan.js'
-import { asFactSheet, factSheetBlock, factSheetPrompt, indexSources, parseFactAnswer, sameSources, verifyFacts, type FactSheet, type IndexedSource } from './fact-sheet.js'
+import {
+  asFactSheet,
+  factSheetBlock,
+  factSheetPrompt,
+  indexSources,
+  mergeAppMetadataIntoFacts,
+  parseFactAnswer,
+  sameSources,
+  verifyFacts,
+  type AppMetadata,
+  type FactSheet,
+  type IndexedSource,
+} from './fact-sheet.js'
 import { pageBlocks, rankPages, scannedPages } from './source-pages.js'
 import { enforceSeedSignatoryHeadings } from './seed-table-headings.js'
 import { markerInstructions } from './finishing.js'
@@ -52,7 +64,20 @@ import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks }
 //   apps/worker/src/jobs/source-distillation/render.ts  (pure helpers)
 //   memory/project_source_distillation.md               (Phase 1.4 design)
 import { describeSwap, swapExamplesForDistillations } from './source-distillation/render.js'
-import { cleanTbdPlaceholders, draftingDateLine, reviewNotesBlock, TBD_RULES } from './draft-rules.js'
+import {
+  cleanFuturisticDates,
+  cleanRedactionMarkers,
+  cleanTbdPlaceholders,
+  cleanTemplateNotApplicable,
+  DATE_RULES,
+  detectMarketedProduct,
+  detectSingleApplicationStudy,
+  draftingDateLine,
+  NOT_APPLICABLE_RULES,
+  reviewNotesBlock,
+  studyMaxYearFromSources,
+  TBD_RULES,
+} from './draft-rules.js'
 import { closeCutOff, isCutOffHtml } from './cut-off.js'
 import { needsParse, parsedSourceText, parseJobId } from './parsed-source-text.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
@@ -415,6 +440,8 @@ async function draftWithClaude(args: {
     SECTION_GROUNDING_RULES,
     '',
     TBD_RULES,
+    DATE_RULES,
+    NOT_APPLICABLE_RULES,
     draftingDateLine(new Date()),
     args.sourcePdfs.some(p => isExample(p.role)) ? `\n${EXAMPLE_SOURCES_RULE}` : '',
     authorBlock,
@@ -664,13 +691,43 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   const docRow = await prisma.document.findUnique({
     where:  { id: documentId },
     select: {
-      smePrompt:            true,
-      policyVersionAtCreate: true,
-      factSheet:            true,
-      aiPromptRecordId:     true,
+      smePrompt:              true,
+      policyVersionAtCreate:  true,
+      factSheet:              true,
+      aiPromptRecordId:       true,
+      // 2026-12-14 — app-entered metadata; seeded into the fact sheet
+      // as verified facts so the drafter stops [TBD]-ing content the
+      // app already has (studyTitle / protocolNumber / sponsor / …).
+      studyTitle:             true,
+      protocolNumber:         true,
+      protocolVersion:        true,
+      sponsor:                true,
+      investigationalProduct: true,
+      therapeuticArea:        true,
+      regulatoryRegion:       true,
     },
   })
+  // Project row is fetched separately so the Document select stays flat.
+  // Project model has `name` + `shortTitle` + `referenceTrial` (but no
+  // nctNumber field — leave null for now; a dedicated migration can add
+  // it later).
+  const projectRow = await prisma.project.findUnique({
+    where:  { id: job.data.projectId },
+    select: { name: true, shortTitle: true, referenceTrial: true },
+  }).catch(() => null)
   const aiInstructions = docRow?.smePrompt?.trim() || null
+  const appMetadata: AppMetadata = {
+    studyTitle:             docRow?.studyTitle              ?? null,
+    protocolNumber:         docRow?.protocolNumber          ?? null,
+    protocolVersion:        docRow?.protocolVersion         ?? null,
+    sponsor:                docRow?.sponsor                 ?? null,
+    investigationalProduct: docRow?.investigationalProduct  ?? null,
+    projectName:            projectRow?.name                ?? null,
+    shortTitle:             projectRow?.shortTitle          ?? null,
+    nctNumber:              projectRow?.referenceTrial      ?? null,  // may be a CT.gov/CTRI ID
+    therapeuticArea:        docRow?.therapeuticArea         ?? null,
+    regulatoryRegion:       docRow?.regulatoryRegion        ?? null,
+  }
   const policy = await resolveForDocument(prisma, {
     docType:               type,
     policyVersionAtCreate: docRow?.policyVersionAtCreate ?? null,
@@ -919,6 +976,22 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     }
   }
 
+  // 2026-12-14 — compute study hints once per draft. These feed three
+  // deterministic post-draft cleaners (Date / NotApplicable / Redaction):
+  //   - studyMaxYear bounds "future-dated study event" catches
+  //   - isMarketedProduct enables marketed-product Not-Applicable rewrites
+  //   - isSingleApplicationStudy enables short-topical Not-Applicable rewrites
+  // Derived from the source texts the drafter will actually see, so hints
+  // reflect real content regardless of distillation/swap choices.
+  const hintTexts: Array<string | null | undefined> = sourcePdfs.map(p => p.text)
+  const studyMaxYear = studyMaxYearFromSources(hintTexts)
+  const isMarketedProduct = detectMarketedProduct(hintTexts)
+  const isSingleApplicationStudy = detectSingleApplicationStudy(hintTexts)
+  log.info(
+    { documentId, studyMaxYear, isMarketedProduct, isSingleApplicationStudy },
+    'ai_initial_draft: post-draft cleaner hints derived from sources',
+  )
+
   // --- Any number of pages: long sources go as text ----------------------
   let sourceBlocks: SourceBlocks
   try {
@@ -1038,7 +1111,12 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         })
         factCallRecorded = true   // the tracker wrote the row; a failed call is recorded below
         costGuard?.add({ model: resolvedModel, inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens })
-        factSheet = { extractedAt: new Date().toISOString(), model: resolvedModel, sourceIds: sourcePdfs.map(p => p.id), facts: result.facts }
+        // 2026-12-14 — overlay app-entered metadata as verified facts.
+        // Covers studyTitle, protocolNumber, sponsor, investigationalProduct,
+        // short title, NCT/CTRI number, therapeutic area, regulatory region.
+        // AI-verified facts stay; app overrides only [TBD]/failed_check ones.
+        const mergedFacts = mergeAppMetadataIntoFacts(result.facts, appMetadata)
+        factSheet = { extractedAt: new Date().toISOString(), model: resolvedModel, sourceIds: sourcePdfs.map(p => p.id), facts: mergedFacts }
         await prisma.document.update({ where: { id: documentId }, data: { factSheet: factSheet as unknown as object } })
         await steps.emit('prompt_assembled', `Study fact sheet: ${countFacts(factSheet)}. Every section uses these values.`, {
           details: {
@@ -1267,12 +1345,21 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       sectionCallRecorded = true   // the tracker wrote the row; a failed call is recorded below
       // A section that starts with the template's signature table keeps that table's column headings, whatever the AI wrote.
       const headings = sec.seedContent === true ? enforceSeedSignatoryHeadings(sec.defaultContentHtml, draftedHtml) : null
-      // Deterministic post-draft cleanup — strip bare "[TBD: confirm]" placeholders
-      // inside <td> cells (schedule-table rule violations the LLM makes under
-      // source-rich contexts). Template/document-type-agnostic.
-      const cleaned = cleanTbdPlaceholders(headings?.html ?? draftedHtml)
-      // A draft that stopped at the length limit, or whose HTML stops part-way, is never saved as if it were finished:
-      // what was left open is closed and a [TBD] marker put where it stops, so it is counted, shown and blocks signing.
+      // Deterministic post-draft cleanup pipeline (template/doc-type-agnostic):
+      //   1. cleanTbdPlaceholders       — strip bare "[TBD: confirm]" table cells
+      //   2. cleanFuturisticDates       — replace future-year study events with [TBD: date]
+      //   3. cleanTemplateNotApplicable — rewrite IB/DSUR/IDMC/PK/overdose TBDs
+      //                                   to "Not applicable" when study shape makes them inapplicable
+      //   4. cleanRedactionMarkers      — relabel source-redacted TBDs as sponsor-release
+      //   5. cut-off close              — if the draft stopped mid-stream OR the
+      //                                   HTML ends part-way, close it with a [TBD]
+      //                                   marker so the section is never saved as finished.
+      // Each stage is idempotent; order is intentional (strip obvious noise
+      // first, then narrow rewrites, then relabelling, then structural close).
+      let cleaned = cleanTbdPlaceholders(headings?.html ?? draftedHtml)
+      cleaned = cleanFuturisticDates(cleaned, studyMaxYear !== null ? { studyMaxYear } : {})
+      cleaned = cleanTemplateNotApplicable(cleaned, { isMarketedProduct, isSingleApplicationStudy })
+      cleaned = cleanRedactionMarkers(cleaned)
       const cutOff = stoppedAtLimit || isCutOffHtml(cleaned)
       const contentHtml = cutOff ? closeCutOff(cleaned) : cleaned
       if (cutOff) {

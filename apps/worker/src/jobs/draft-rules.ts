@@ -14,11 +14,11 @@ export const TBD_RULES = [
   '- Look for the answer in all attached sources first. If a source answers it in different words, use that answer.',
   '- When the sources answer only part of an item, write that part and mark only what is missing, for example "Version 0.1, [TBD: date]".',
   '- When the sources show the study does not have an item (for example an assessment missing from the schedule of assessments), write "Not applicable" with a short reason. When the sources simply do not say, it is not "Not applicable": mark it [TBD: ...].',
-  '- Before writing that the study has none of something or that it does not apply ("None", "Not applicable", "No ... are collected"), check the schedule of assessments and the visit descriptions in the sources. Anything they show being done, given or collected (for example a urine pregnancy test at screening) must be described here, never denied.',
+  '- Before writing that the study has none of something or that it does not apply ("None", "Not applicable", "No ... are collected"), check the schedule of assessments and the visit descriptions in the sources. Anything they show being done, given or collected (for example a test or a sample that only the schedule shows) must be described here, never denied.',
   '- The section template may use its own markers, such as "[Information Required]", "[Pending]" or "[As applicable]". They mean the same as [TBD: ...]: write the answer when the sources give it, otherwise write [TBD: what is needed]. Never leave the template\'s own marker in the text.',
   '- The template\'s list of what a section covers ("What to write", "Content requirements", "Writing guidance") names the topics to cover. It is not a checklist of markers: write a [TBD: ...] for a listed topic only when no source says anything that answers it, and never for a topic the sources answer in other words.',
   '- In a schedule, grid, or activity table, a cell for a row that does NOT occur at a given column (visit, timepoint, period, arm) must be an em-dash "—", never "[TBD: confirm]" or "[TBD]". The Schedule of Activities in an attached source is the authoritative answer — read it and write "X" or "—" accordingly.',
-  '- When a source says the study itself did not define or specify an item (for example "no numeric severity scale was defined", "no formal sample size calculation was performed", a condition given only in words such as "humidity must not cause perspiration"), that is the answer: write it as a fact of the study, in the source\'s terms, for example "No grading scale was defined for this study; findings were recorded as present or absent." Never turn it into a [TBD] asking for the missing value. A source that says only "Not provided" or "not stated" is different: the information exists but is missing, and that is a [TBD].',
+  '- When a source says the study itself did not define or specify an item (for example "no formal sample size calculation was performed", or a condition given only in words, without a value), that is the answer: write it as a fact of the study, in the source\'s terms. Never turn it into a [TBD] asking for the missing value. A source that says only "Not provided" or "not stated" is different: the information exists but is missing, and that is a [TBD].',
   '- Never use a marker to ask for confirmation of something you have written, and never add catch-all markers such as "any additional criteria" or "confirm whether any other ... applies".',
   '- Mark a missing item once in a section, in the same words each time.',
 ].join('\n')
@@ -141,32 +141,21 @@ export function draftEvidence(
   }
 }
 
-/** Strip post-draft TBD anti-patterns the LLM sometimes leaves behind.
- *
- *  Deterministic, HTML-shape-agnostic cleanup — runs against the drafted
- *  HTML regardless of the template or document type. Catches two known
- *  rule violations the model produces under source-rich contexts:
- *
- *  1. Bare "[TBD: confirm]" / "[TBD: confirm whether required]" inside a
- *     table cell. These appear in Schedule of Activities grids where the
- *     correct answer is "—" (not scheduled) — the source table already
- *     answers it. We only strip SHORT confirm placeholders (≤ 40 chars
- *     after the word "confirm"); long substantive TBDs are preserved
- *     verbatim since they may be legitimate real-gap asks.
- *
- *  2. Only #1 is handled deterministically today. Pattern #2 ("confirm
- *     with statistician that no multiplicity adjustment is required…") is
- *     left to the prompt rule — it needs paragraph context to judge and
- *     a regex would strip legitimate TBDs too aggressively.
- *
- *  Idempotent: running twice yields the same HTML. Returns the input
- *  unchanged when no placeholders match. */
+/** A cell marked as done at a visit ("X", "✓", "X (a)"): what makes a table a schedule of activities. */
+const SCHEDULE_MARK = /<td\b[^>]*>(?:\s|&nbsp;|<[^>]+>)*[X✓✔●•](?:\s|&nbsp;|<[^>]+>|\([a-z\d*†‡, ]{1,5}\)|[*†‡,]|[a-z\d](?![a-z\d]))*<\/td>/i
+/** A marker that only asks whether the activity is done at that visit. One that names what is missing ("confirm
+ *  sponsor address") is a real gap, wherever it is. */
+const ASKS_ONLY_IF_DONE = new RegExp(
+  String.raw`(<td\b[^>]*>)\s*\[TBD:\s*confirm(?:\s+(?:if|whether)(?:\s+(?:it|this|the\s+(?:assessment|activity|procedure)))?(?:\s+(?:is|was))?\s+(?:required|applicable|scheduled|performed|needed|done|planned|collected))?`
+  + String.raw`(?:\s+(?:at|for|in)\s+this\s+(?:visit|period|arm|time\s?point))?\s*\]\s*(<\/td>)`, 'gi')
+
+/** In a schedule of activities, turns a cell that only says "[TBD: confirm]" or "[TBD: confirm whether required]" into
+ *  "—" (not done at that visit): the source's schedule already answers it. Every other table, and every marker that
+ *  names what is missing, is left alone. Idempotent. */
 export function cleanTbdPlaceholders(html: string): string {
   if (typeof html !== 'string' || html.length === 0) return html
-  return html.replace(
-    /(<td\b[^>]*>)\s*\[TBD:\s*confirm[^\]]{0,40}\]\s*(<\/td>)/gi,
-    '$1—$2',
-  )
+  return html.replace(/<table\b[\s\S]*?<\/table>/gi, table =>
+    (SCHEDULE_MARK.test(table) ? table.replace(ASKS_ONLY_IF_DONE, '$1—$2') : table))
 }
 
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December'
@@ -270,7 +259,7 @@ export function draftingDateLine(now: Date, timeZone: string): string {
  *  the source, because the re-draft is given the reason (reviewNotesBlock). A fact the fact sheet leaves as [TBD]
  *  is exempt: the drafter is told to keep it, so flagging it would only loop until the re-draft cap. */
 export const ANSWERABLE_TBD_CHECK =
-  'Answerable gaps: a [TBD: ...] marker, or a statement that the study has none of something or that it does not apply, where an attached EVIDENCE source does give the answer (in any words) is a gap the sources fill. So is a [TBD: ...] for a value the source says the study never defined (for example "no numeric severity scale was defined"): the answer is that it was not defined. In the reason, quote the marker or statement and name the source and what it says. Do not flag a fact the STUDY FACT SHEET lists as [TBD].'
+  'Answerable gaps: a [TBD: ...] marker, or a statement that the study has none of something or that it does not apply, where an attached EVIDENCE source does give the answer (in any words) is a gap the sources fill. So is a [TBD: ...] for a value the source says the study never defined or did not do (for example "no formal sample size calculation was performed"): the answer is that it was not defined. In the reason, quote the marker or statement and name the source and what it says. Do not flag a fact the STUDY FACT SHEET lists as [TBD].'
 
 /** What the checking pass said about this section's previous draft, for its re-draft. Without it a flagged
  *  section is re-drafted with the same prompt and usually comes back the same. Empty when there is nothing. */

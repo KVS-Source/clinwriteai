@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { factSheetBlock, factSheetPrompt, parseFactAnswer, sameSources, verifyFacts, type Fact, type IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
+import { factSheetBlock, factSheetPrompt, indexSources, parseFactAnswer, sameSources, verifyFacts, type Fact, type IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
 import { metadataConflicts, studyIds, withAppMetadata, type AppMetadata } from '../../../../../worker/src/jobs/app-metadata.js'
 import { isContentsPage, pageBlocks, rankPages, scannedPages } from '../../../../../worker/src/jobs/source-pages.js'
 
@@ -58,6 +58,60 @@ describe('verifying the facts in code', () => {
     ])
     expect(verifyFacts([FIELDS[0]!], [answer('protocol_number', 'MP-301', 1, 3, 'MP-301 appears here')], [SYNOPSIS])[0]!.reason)
       .toBe('Its page is a scan with no text, so the quote could not be checked.')
+  })
+
+  const check = (value: string, quote: string, pages: string[], source = 1) =>
+    verifyFacts([{ key: 'k', label: 'K' }], [answer('k', value, source, 1, quote)], [{ ...SYNOPSIS, pages }])[0]!
+
+  it('a quote put together from several places counts when every piece is there, word for word', () => {
+    const pages = ['Age range | 35-65 years. The study is open-label. Some other text.', 'Approximately 225 clinical sites will participate. Sponsor: Moon Ltd.']
+    expect(check('Open-label; 225 sites', 'The study is open-label... Approximately 225 clinical sites will participate.', pages).status).toBe('verified')
+    expect(check('35-65 years', 'Age range: 35-65 years; The study is open-label', pages).status).toBe('verified')
+    expect(check('Open-label; 225 sites', 'The study is open-label. Approximately 225 clinical sites will participate.', pages)).toMatchObject({ status: 'verified', source: { page: 1 } })
+    // One invented piece, or one too short to prove anything, and it is not used.
+    expect(check('Open-label; 225 sites', 'The study is double-blind... Approximately 225 clinical sites will participate.', pages).status).toBe('failed_check')
+    expect(check('B', 'The study is open-label; B', pages).status).toBe('failed_check')
+  })
+
+  it('a number in a quote must be whole in the source', () => {
+    expect(check('10 mg', 'dose of 10', ['a dose of 100 mg']).status).toBe('failed_check')
+    expect(check('10 mg', '10 mg daily', ['given 110 mg daily']).status).toBe('failed_check')
+    expect(check('10 mg', '10 mg daily', ['given 10 mg daily']).status).toBe('verified')
+  })
+
+  it('a number written as a word is the same number', () => {
+    for (const [value, quote] of [['2 weeks', 'treated for two weeks'], ['24 hours', 'within twenty-four hours'], ['Phase 3', 'a Phase III study'], ['Phase 1/2', 'a Phase I/II study'], ['2 times a day', 'applied twice a day'], ['1 application', 'a single application']] as const) {
+      expect([value, check(value, quote, [`It is ${quote} here.`]).status]).toEqual([value, 'verified'])
+    }
+    expect(check('3 weeks', 'treated for two weeks', ['treated for two weeks']).status).toBe('failed_check')
+  })
+
+  it('"None" is an answer when the evidence says so, and not found when it does not', () => {
+    expect(check('None (single arm)', 'Comparator: None', ['Comparator: None'])).toMatchObject({ status: 'verified', value: 'None (single arm)' })
+    expect(check('None', 'no comparator is used', ['In this study no comparator is used.']).status).toBe('verified')
+    expect(check('None', '', ['x']).status).toBe('not_stated')
+    expect(check('N/A', 'Sponsor details', ['Sponsor details']).status).toBe('not_stated')
+    expect(check('None', 'Comparator: not stated', ['Comparator: not stated']).status).toBe('not_stated')
+    expect(check('None', 'Study No. 12', ['Study No. 12']).status).toBe('not_stated')
+    expect(check('None stated', 'no comparator is used', ['no comparator is used']).status).toBe('not_stated')
+    expect(check('None', 'no comparator is used', ['Placebo is the comparator.']).status).toBe('failed_check')
+  })
+
+  it('a source keeps all its text: "<20%" is not a tag, entities are characters, long text is cut between words', async () => {
+    const index = async (text: string) => (await indexSources([{ id: 'u', title: 'S', bytes: Buffer.alloc(0), text, example: false }]))[0]!
+    const found = (src: IndexedSource, quote: string) => verifyFacts([{ key: 'k', label: 'K' }], [answer('k', 'x', 1, 1, quote)], [src])[0]!.status
+    const plain = await index('Dropouts were <20% of subjects. Planned enrolment is fifteen subjects. Pain for >3 months.')
+    expect(found(plain, 'Planned enrolment is fifteen subjects')).toBe('verified')
+    const word = await index('<table><tr><td>Age</td><td colspan="2">35 &amp; over</td></tr></table>')
+    expect(word.pages[0]).not.toMatch(/td|colspan|amp/)
+    expect(found(word, 'Age 35 & over')).toBe('verified')
+    const long = await index(Array.from({ length: 1500 }, (_, i) => `word${i}`).join(' '))
+    expect(long.pages.length).toBeGreaterThan(2)
+    expect(long.pages.join('')).toBe(Array.from({ length: 1500 }, (_, i) => `word${i}`).join(' '))
+    const edge = long.pages[0]!.trim().split(' ').at(-1)!
+    expect(found(long, `${edge} word${Number(edge.slice(4)) + 1} word${Number(edge.slice(4)) + 2}`)).toBe('verified')
+    const paged = await index(`[Page 1]\nThe study will enrol\n\n[Page 2]\nhealthy adults only. ${'x '.repeat(20)}`)
+    expect(found(paged, 'The study will enrol healthy adults only')).toBe('verified')
   })
 
   it('reads the answer even with text around it; a missing fact is not stated', () => {

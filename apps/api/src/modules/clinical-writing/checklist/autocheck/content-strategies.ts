@@ -5,12 +5,13 @@
 //     Section N (or sum of all sections if omitted) has at least N words.
 //
 //   content-no-placeholders[:sectionNumber]
-//     The section (or whole doc) contains no [TBD], [PLACEHOLDER], or
-//     [REF] tokens. Case-insensitive on the token.
+//     The section (or whole doc) contains no gap marker: [TBD …], [Information Required …], [REF] … (gap-markers.ts).
 //
 // Both strategies get the section content for the current version of the
 // document from the engine; they never touch Prisma themselves. That
 // keeps them trivial to test and side-effect-free.
+
+import { gapMarkers } from '../../documents/gap-markers.js'
 
 export interface SectionContentForCheck {
   /** Section identifier — matches SourceReference.sectionId. */
@@ -91,8 +92,7 @@ export function evaluateContentMinWords(
 
 // ---------- content-no-placeholders ----------
 
-// [TBD], [TBD: what is needed], [TBC ...], [PLACEHOLDER], [REF]
-const PLACEHOLDER_PATTERN = /\[\s*(?:(?:tbd|tbc|placeholder)\b[^\]]*|ref)\s*\]/i
+// [TBD: what is needed], [Information Required: ...] and the other gap markers (documents/gap-markers.ts).
 
 export function evaluateContentNoPlaceholders(
   args: string[],
@@ -109,11 +109,11 @@ export function evaluateContentNoPlaceholders(
 
   // Walk every section; stop at first hit so the message is specific.
   for (const s of scope) {
-    const match = s.contentHtml.match(PLACEHOLDER_PATTERN)
+    const match = gapMarkers(s.contentHtml)[0]
     if (match) {
       return {
         kind: 'pending',
-        reason: `content-no-placeholders: ${match[0].toLowerCase()} still present in section ${s.sectionNumber}`,
+        reason: `content-no-placeholders: ${match.text.toLowerCase()} still present in section ${s.sectionNumber}`,
       }
     }
   }

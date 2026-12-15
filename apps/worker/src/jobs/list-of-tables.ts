@@ -446,3 +446,33 @@ export function listOfTablesHtml(
     appendices: appendices.length,
   }
 }
+
+// ---------------------------------------------------------------- what a reference can point at
+
+/** A table, figure or appendix of the document that has a number: what a reference to it can point at. */
+export interface NumberedItem {
+  kind:      'table' | 'figure' | 'appendix'
+  /** As the finished document numbers it ("1.3-1"), without the word in front. */
+  number:    string
+  sectionId: string | null
+  /** The plain number it is drafted with, when withTableTitles gives it its section's ("1" of "Table 1"). */
+  was?:      string
+}
+
+/** Every numbered table, figure and appendix, with the numbers withTableTitles and the list give them. */
+export function numberedItems(sections: ReadonlyArray<ListSection>, selfId: string): NumberedItem[] {
+  const body = listed(sections, selfId)
+  const tables = tablesOf(body)
+  const items: NumberedItem[] = []
+  for (const s of body) {
+    for (const e of tables.get(s.id)!) {
+      const table = /^table\s+([A-Z]?\d+(?:[.\-–]\d+)*)/i.exec(e.title ?? '')?.[1]
+      if (table) items.push({ kind: 'table', number: table, sectionId: s.id, ...(e.renumberedFrom ? { was: e.renumberedFrom } : {}) })
+    }
+    const figures = [...tables.get(s.id)!.map(e => e.title ?? ''), ...figureLines(s.html).map(l => l.text)]
+    for (const n of new Set(figures.flatMap(t => figureNumber(t) ?? []))) items.push({ kind: 'figure', number: n, sectionId: s.id })
+  }
+  const list = listOfTablesHtml(sections, selfId).html.split('<strong>List of Appendices</strong>')[1] ?? ''
+  for (const m of list.matchAll(/<li>(?:\d[\d.]*\s+)?appendix[\s\-–]+(\d+(?:\.\d+)*|[IVX]+|[A-Z])(?![\w])/gi)) items.push({ kind: 'appendix', number: m[1]!, sectionId: null })
+  return items
+}

@@ -83,7 +83,7 @@ const isAbsence = (claim: string) =>
   /^\s*(?:no|none|neither)\b/i.test(claim) || /\b(?:no|not)\b[^.]{0,80}\b(?:established|planned|collected|performed|appointed|conducted|defined)\b/i.test(claim)
 
 const MARKERS = /((?:\s*\[REF:[^\]]*\])+)/i
-const DIRECT = /\[REF:\s*source\s*\|\s*(\d+)[^\]]*\]/gi
+const DIRECT = /\[REF:\s*source\s*\|\s*(?:source\s*)?#?(\d+(?:\s*(?:,|;|&|and)\s*\d+)*)[^\]]*\]/gi
 
 /** The cited statements of a section: the text in a paragraph, list item or cell before each group of markers. */
 function statements(html: string): Array<{ claim: string; cited: number[] }> {
@@ -93,7 +93,7 @@ function statements(html: string): Array<{ claim: string; cited: number[] }> {
     const parts = block.split(MARKERS)
     for (let i = 1; i < parts.length; i += 2) {
       const claim = decode(parts[i - 1]!).replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.;:,]+/, '').trim()
-      const cited = [...new Set([...parts[i]!.matchAll(DIRECT)].map(m => Number(m[1])))]
+      const cited = [...new Set([...parts[i]!.matchAll(DIRECT)].flatMap(m => (m[1]!.match(/\d+/g) ?? []).map(Number)))]
       if (claim && cited.length > 0) out.push({ claim, cited })
     }
   }

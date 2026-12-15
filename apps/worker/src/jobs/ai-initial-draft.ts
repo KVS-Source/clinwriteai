@@ -32,6 +32,7 @@ import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { projectTenantId } from '../ai-engine-settings.js'
 import { failoverEngines, messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
 import { countMissingItems, extractMissingItems } from './missing-items.js'
+import { countGapMarkers } from './gap-markers.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, SOURCE_ORDER, sourceKind, type SourceRole } from './source-files.js'
 import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type PlannedSection } from './build-plan.js'
 import {
@@ -1362,7 +1363,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // A section that starts with the template's signature table keeps that table's column headings, whatever the AI wrote.
       const headings = sec.seedContent === true ? enforceSeedSignatoryHeadings(sec.defaultContentHtml, draftedHtml) : null
       // Deterministic post-draft cleanup pipeline (template/doc-type-agnostic):
-      //   1. cleanTbdPlaceholders       — strip bare "[TBD: confirm]" table cells
+      //   1. cleanTbdPlaceholders       — strip bare "[TBD: confirm]" cells of a schedule
       //   2. cleanTemplateNotApplicable — a TBD for an item the sources say this study does not have → "Not applicable"
       //   3. cleanRedactionMarkers      — relabel source-redacted TBDs as sponsor-release
       //   2-3 change nothing unless the sources state the evidence (draftEvidence).
@@ -1442,7 +1443,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // 'not_started' only when the model returned nothing. Mirrors the
       // same derivation /ai-suggest and manual saves use via
       // deriveSectionStatus on the API side.
-      const placeholderCount = (contentHtml.replace(/<[^>]*>/g, ' ').match(/\[\s*(?:TBD\b[^\]]*|TBC\b[^\]]*|X+|PLACEHOLDER|REF|INSERT\b[^\]]*|STUB_[^\]]*)\s*\]/gi) ?? []).length
+      const placeholderCount = countGapMarkers(contentHtml)
       const nextStatus = contentHtml.trim().length === 0 || contentHtml.trim() === '<p></p>'
         ? 'not_started'
         : placeholderCount === 0 ? 'complete' : 'in_progress'

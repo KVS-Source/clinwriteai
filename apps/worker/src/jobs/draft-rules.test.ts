@@ -37,15 +37,33 @@ describe('TBD_RULES', () => {
 })
 
 describe('cleanTbdPlaceholders', () => {
-  it('replaces a bare [TBD: confirm] inside a <td> with an em-dash', () => {
-    const before = '<tr><td>Physical exam</td><td>X</td><td>[TBD: confirm]</td></tr>'
-    const after  = '<tr><td>Physical exam</td><td>X</td><td>—</td></tr>'
+  it('replaces a bare [TBD: confirm] in a schedule with an em-dash', () => {
+    const before = '<table><tr><td>Physical exam</td><td>X</td><td>[TBD: confirm]</td></tr></table>'
+    const after  = '<table><tr><td>Physical exam</td><td>X</td><td>—</td></tr></table>'
     expect(cleanTbdPlaceholders(before)).toBe(after)
   })
 
   it('replaces [TBD: confirm whether required] variants inside <td>', () => {
-    const before = '<td>[TBD: confirm whether required]</td>'
-    expect(cleanTbdPlaceholders(before)).toBe('<td>—</td>')
+    const row = (cell: string) => `<table><tr><td>ECG</td><td>✓ <sup>a</sup></td><td>${cell}</td></tr></table>`
+    for (const ask of ['confirm', 'confirm whether required', 'confirm if applicable', 'confirm whether it is performed at this visit']) {
+      expect(cleanTbdPlaceholders(row(`[TBD: ${ask}]`))).toBe(row('—'))
+    }
+  })
+
+  it('keeps a marker that names what is missing, in a schedule and anywhere else', () => {
+    for (const ask of ['confirm sponsor address', 'confirm dose of comparator', 'confirmed IND number', 'confirm visit window', 'confirm timing']) {
+      const schedule = `<table><tr><td>ECG</td><td>X</td><td>[TBD: ${ask}]</td></tr></table>`
+      expect(cleanTbdPlaceholders(schedule)).toBe(schedule)
+    }
+  })
+
+  it('keeps even a bare marker in a table that is not a schedule', () => {
+    const contacts = '<table><tr><th>Role</th><th>Name</th></tr><tr><td>Medical monitor</td><td>[TBD: confirm]</td></tr></table>'
+    expect(cleanTbdPlaceholders(contacts)).toBe(contacts)
+    const methods = '<table><tr><td>X ray</td><td>[TBD: confirm]</td></tr></table>'
+    expect(cleanTbdPlaceholders(methods)).toBe(methods)
+    expect(cleanTbdPlaceholders(`${contacts}<table><tr><td>ECG</td><td>X</td><td>[TBD: confirm]</td></tr></table>`))
+      .toBe(`${contacts}<table><tr><td>ECG</td><td>X</td><td>—</td></tr></table>`)
   })
 
   it('leaves a substantive TBD alone (long content past the confirm prefix)', () => {
@@ -59,12 +77,12 @@ describe('cleanTbdPlaceholders', () => {
   })
 
   it('handles <td> with attributes + case-variant TBD confirms', () => {
-    const before = '<td class="v2" colspan="1">[TBD: Confirm Whether Applicable]</td>'
-    expect(cleanTbdPlaceholders(before)).toBe('<td class="v2" colspan="1">—</td>')
+    const before = '<table><tr><td>X</td><td class="v2" colspan="1">[TBD: Confirm Whether Applicable]</td></tr></table>'
+    expect(cleanTbdPlaceholders(before)).toBe('<table><tr><td>X</td><td class="v2" colspan="1">—</td></tr></table>')
   })
 
   it('is idempotent', () => {
-    const once  = cleanTbdPlaceholders('<td>[TBD: confirm]</td>')
+    const once  = cleanTbdPlaceholders('<table><tr><td>X</td><td>[TBD: confirm]</td></tr></table>')
     const twice = cleanTbdPlaceholders(once)
     expect(twice).toBe(once)
   })

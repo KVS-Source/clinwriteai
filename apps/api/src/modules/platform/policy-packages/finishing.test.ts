@@ -2,7 +2,7 @@
 // consistency are resolved or checked by code after drafting, never left to the AI.
 
 import { describe, expect, it } from 'vitest'
-import { citationLabel, findReference, finishDocument, markerInstructions, unmatchedReason, type FinishInput } from '../../../../../worker/src/jobs/finishing.js'
+import { citationLabel, findReference, finishDocument, markerInstructions, parseCitation, unmatchedReason, type FinishInput } from '../../../../../worker/src/jobs/finishing.js'
 import type { IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
 
 const IB: IndexedSource = {
@@ -46,7 +46,62 @@ describe('cross-references', () => {
   })
 })
 
+describe('references to a table, figure or appendix', () => {
+  const table = (title: string) => `<p><strong>${title}</strong></p><table><tr><th>A</th></tr><tr><td>b</td></tr></table>`
+  const LIST = S('iv', 'iv', 'List of Tables, Figures and Appendices', '')
+  const body = (cite: string) => [
+    S('s1_3', '1.3', 'Schedule of Activities', table('Table 1: Schedule of Activities')),
+    S('s3_1', '3.1', 'Objectives', `${table('Table 3.1-1: Objectives and endpoints')}<p>Figure 1: Study design</p>`),
+    S('s3_2', '3.2', 'Secondary Objectives', table('Table 3.2-1: Secondary endpoints')),
+    S('s5_1', '5.1', 'Inclusion Criteria', `<p>See ${cite}.</p>`),
+    S('s13', '13', 'Appendices', '<h3>Appendix A: Laboratory Tests</h3><p>x</p>'),
+    REFS,
+  ]
+  const write = (cite: string, withList = true) => {
+    const r = finishDocument(base(withList ? [LIST, ...body(cite)] : body(cite)))
+    return [r.html.get('s5_1'), r.flags.get('s5_1')]
+  }
+
+  it('one that exists is written with the number the finished document gives it', () => {
+    expect(write('[XREF: Table 3.1-1]')).toEqual(['<p>See Table 3.1-1.</p>', undefined])
+    expect(write('[XREF: Table 1]')).toEqual(['<p>See Table 1.3-1.</p>', undefined])
+    expect(write('[XREF: Figure 1]')).toEqual(['<p>See Figure 1.</p>', undefined])
+    expect(write('[XREF: Appendix A]')).toEqual(['<p>See Appendix A.</p>', undefined])
+  })
+  it('without a list of tables nothing is renumbered, so the number stays', () => {
+    expect(write('[XREF: Table 1]', false)).toEqual(['<p>See Table 1.</p>', undefined])
+  })
+  it('one that does not exist, or belongs to another document, is still [TBD] and flagged', () => {
+    for (const x of ['Table 9', 'Figure 4', 'Appendix B', 'Table 1 of the protocol']) {
+      expect(write(`[XREF: ${x}]`)).toEqual([`<p>See [TBD: cross-reference to “${x}”].</p>`, ['dropped_cross_ref']])
+    }
+  })
+})
+
 describe('references', () => {
+  it('a citation is read however its details are written', () => {
+    expect(parseCitation('source | 1')).toEqual({ citation: 'source', sources: [1], page: null })
+    expect(parseCitation('Smith 2021 | 2 | 45')).toEqual({ citation: 'Smith 2021', sources: [2], page: 45 })
+    expect(parseCitation('Smith | 3 | pp. 4–5')).toEqual({ citation: 'Smith', sources: [3], page: 4 })
+    expect(parseCitation('source | 1 | Table 2')).toEqual({ citation: 'source', sources: [1], page: null })
+    expect(parseCitation('Smith | 3 | p. background')).toEqual({ citation: 'Smith', sources: [3], page: null })
+    expect(parseCitation('literature | Smith | 3 | 1')).toEqual({ citation: 'Smith', sources: [3], page: 1 })
+    expect(parseCitation('source | 1, 2')).toEqual({ citation: 'source', sources: [1, 2], page: null })
+  })
+  it('no citation code is left in the text, whatever its details say', () => {
+    const r = finishDocument(base([
+      S('s2_1', '2.1', 'Background', '<p>A [REF: source | 1 | Table 2]. B [REF: Smith 2021 | 1 | literature cited in §16]. C [REF: literature | Smith 2021 | 1 | 2]. D [REF: Nobody | 1 | p. background].</p>'),
+      REFS,
+    ]))
+    expect(r.html.get('s2_1')).toBe('<p>A [1]. B [2]. C [2]. D [TBD: reference for “Nobody” — not found in the evidence].</p>')
+    expect(r.flags.get('s2_1')).toEqual(['invented_citation'])
+  })
+  it('two sources in one citation are two references', () => {
+    const two: IndexedSource = { ...IB, no: 3, id: 'u3', title: 'Synopsis' }
+    const r = finishDocument(base([S('s2_1', '2.1', 'Background', '<p>A [REF: source | 1, 3].</p>'), REFS], { sources: [IB, SAMPLE, two] }))
+    expect(r.html.get('s2_1')).toBe('<p>A [1] [2].</p>')
+  })
+
   it('found in the evidence, numbered by first use, listed in the References section', () => {
     const r = finishDocument(base([
       S('s2_1', '2.1', 'Background', '<p>Asthma guidance [REF: GINA 2023 | 1 | 2]. Phase 2 results [REF: Smith 2021 | 1 | 2].</p>'),
@@ -307,6 +362,16 @@ describe('fact consistency', () => {
       { section: '5.3', fact: 'Protocol number', expected: 'MP-301', found: 'MP-310' },
     ])
     expect([...r.flags.keys()]).toEqual(['s5_3'])
+  })
+
+  it('healthy volunteers count too', () => {
+    const factSheet = { extractedAt: '', model: 'm', sourceIds: [], facts: [{ key: 'sample_size', label: 'N', value: '20', status: 'verified' as const }] }
+    const r = finishDocument(base([
+      S('s4_1', '4.1', 'Design', '<p>A total of 30 healthy adult volunteers will be enrolled.</p>'),
+      S('s4_2', '4.2', 'Rationale', '<p>A total of 20 volunteers will be enrolled.</p>'),
+      REFS,
+    ], { factSheet }))
+    expect(r.report.mismatches.map(m => m.section)).toEqual(['4.1'])
   })
 
   it('a number per arm or group is a share of the total, not a different sample size', () => {

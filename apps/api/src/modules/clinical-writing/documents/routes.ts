@@ -1393,7 +1393,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       where:  { documentVersionId: doc.currentVersionId },
       select: { contentHtml: true },
     })
-    const MARKER = /\[\s*TBD\b\s*:?\s*([^\]]*)\]/gi
+    // What a marker asks for. [Conflict: …], [Redacted in source: …] and the like are not questions the sources answer.
+    const MARKER = /\[\s*(?:TBD|TBC|Information\s+Required)\b\s*:?\s*([^\]]*)\]/gi
     const uniqueByTbd = new Map<string, TbdAutofillItem>()
     for (const sec of sections) {
       const html = sec.contentHtml ?? ''

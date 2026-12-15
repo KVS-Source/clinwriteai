@@ -1,0 +1,69 @@
+// One rule for what is still a gap (gap-markers.ts), used by the TBD tab, the section status, the checklist and the
+// signing check: what blocks signing is always listed.
+
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { scanDocumentForTbds, placeholderPattern } from '../../../../../web/src/screens/clinical-writing/tbd-scanner.js'
+import { countMissingItems, extractMissingItems } from '../../../../../worker/src/jobs/missing-items.js'
+import { evaluateContentNoPlaceholders } from '../checklist/autocheck/content-strategies.js'
+import { sectionPlaceholderCount } from '../ich-e3/catalog.js'
+import { checkSignableContent } from '../signatures/content-gate.js'
+import { gapMarkers } from './gap-markers.js'
+
+const GAPS = [
+  '[TBD]', '[TBD: dose]', '[tbd : dose]', '[TBD:&nbsp;dose]', '[TBD: ]', '[TBD - dose]', '[<strong>TBD</strong>: dose]', '[TBC: dose]', '[X]', '[XX]', '[REF]', '[INSERT TABLE]', '[PLACEHOLDER]',
+  '[Information Required]', '[Information Required: visit window]', '[Information&nbsp;required: visit window]', '[Reference Verification Required]',
+  '[Conflict: source 1 says 1 week, source 2 says 3 weeks]', '[Redacted in source: fax number — request from sponsor]', '[Pending]',
+]
+const NOT_GAPS = ['[1]', '[1, 3]', '[2–4]', '[REF: source | 1]', '[XREF: 8.3]', '[As applicable]', '[Conflict of interest]', '[pending approval of the committee]', '[xenograft]', 'TBD']
+
+const section = (contentHtml: string) => ({ id: 's1', number: '1', title: 'T', contentHtml }) as never
+const signing = (contentHtml: string) => checkSignableContent({ documentType: 'protocol', sections: [{ sectionId: 's1', sectionNumber: '1', sectionTitle: 'T', contentHtml }] })
+
+describe('gap markers', () => {
+  it('the three copies are the same', () => {
+    const read = (p: string) => readFileSync(new URL(`../../../../../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+    const api = read('api/src/modules/clinical-writing/documents/gap-markers.ts')
+    expect(read('worker/src/jobs/gap-markers.ts')).toBe(api)
+    expect(read('web/src/screens/clinical-writing/gap-markers.ts')).toBe(api)
+  })
+
+  it('every gap is listed, counted, and holds back signing and the checklist', () => {
+    for (const gap of GAPS) {
+      const html = `<p>Text ${gap} text</p>`
+      const groups = scanDocumentForTbds([section(html)])
+      expect([gap, groups.length, groups[0]?.totalCount, sectionPlaceholderCount(html), countMissingItems(html), signing(html).ok]).toEqual([gap, 1, 1, 1, 1, false])
+      expect(evaluateContentNoPlaceholders([], [{ sectionId: 's1', sectionNumber: '1', contentHtml: html, wordCount: 1 }]).kind).toBe('pending')
+    }
+  })
+
+  it('a row can be replaced: its placeholder matches exactly what it counts', () => {
+    for (const gap of GAPS) {
+      const html = `<p>${gap}</p><p>${gap}</p>`
+      const group = scanDocumentForTbds([section(html)])[0]!
+      expect([gap, html.match(placeholderPattern(group.placeholder))?.length]).toEqual([gap, group.totalCount])
+    }
+  })
+
+  it('citations and other bracketed text are not gaps', () => {
+    for (const text of NOT_GAPS) {
+      const html = `<p>${text}</p>`
+      expect([text, gapMarkers(html).length, scanDocumentForTbds([section(html)]).length, signing(html).ok]).toEqual([text, 0, 0, true])
+    }
+  })
+
+  it('"[Pending]" where people sign is filled by signing, so it is not a gap; anywhere else it is', () => {
+    const table = '<table><tr><th>Function / signatory</th><th>Name / title</th><th>Signature / date</th></tr><tr><td>Approver</td><td>A B</td><td>[Pending]</td></tr></table>'
+    expect(gapMarkers(table)).toEqual([])
+    expect(gapMarkers(`${table}<p>Ethics approval: [Pending]</p>`).map(m => m.text)).toEqual(['[Pending]'])
+    expect(gapMarkers(table.replace('A B', '[TBD: name]')).map(m => m.text)).toEqual(['[TBD: name]'])
+  })
+
+  it('a row shows what is asked, or the marker\'s own words', () => {
+    const messages = (html: string) => scanDocumentForTbds([section(html)]).map(g => g.message)
+    expect(messages('<p>[TBD: dose]</p>')).toEqual(['dose'])
+    expect(messages('<p>[TBD]</p>')).toEqual([''])
+    expect(messages('<p>[Conflict: A vs B]</p>')).toEqual(['Conflict: A vs B'])
+    expect(extractMissingItems('<p>[TBD: dose] [Information Required: visit window]</p>')).toEqual(['dose', 'Information Required: visit window'])
+  })
+})

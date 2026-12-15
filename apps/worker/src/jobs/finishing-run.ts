@@ -14,14 +14,13 @@ import { citationCheckNote } from './citation-check.js'
 import { draftedSources, type DraftedSources } from './drafted-sources.js'
 import { readSourceText, sourceKind } from './source-files.js'
 import { hashSections } from './section-hash.js'
+import { countGapMarkers } from './gap-markers.js'
 import {
   isListOfTablesTitle, isTableOfContentsTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, withTableTitles,
 } from './list-of-tables.js'
 
 type Ctx = Parameters<JobHandler>[1]
 type Steps = { emit: (kind: 'prompt_assembled' | 'warning', message: string, opts?: { details?: Record<string, unknown> }) => Promise<void> }
-
-const PLACEHOLDER = /\[\s*(?:TBD\b[^\]]*|TBC\b[^\]]*|X+|PLACEHOLDER|REF|INSERT\b[^\]]*|STUB_[^\]]*)\s*\]/gi
 
 export async function runFinishing(
   ctx: Pick<Ctx, 'prisma' | 'log'>,
@@ -93,7 +92,7 @@ export async function runFinishing(
             ...(html !== undefined ? {
               contentHtml: html,
               wordCount: html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
-              ichStatus: (html.replace(/<[^>]*>/g, ' ').match(PLACEHOLDER) ?? []).length > 0 ? 'in_progress' : 'complete',
+              ichStatus: countGapMarkers(html) > 0 ? 'in_progress' : 'complete',
               // Written by code: counts as done in the draft's progress ("67 of 67").
               aiSpanCount: Math.max(1, row.aiSpanCount ?? 0),
               lastEditedBy: args.actorId,

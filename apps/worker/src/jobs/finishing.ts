@@ -2,7 +2,8 @@
 // None of this is left to the AI, so none of it can be invented:
 //
 //   - Cross-references. Sections refer to each other as [XREF: 8.3]. Code checks the section exists in the template
-//     and writes "Section 8.3"; anything else becomes [TBD: …] and the section is flagged (dropped_cross_ref).
+//     and writes "Section 8.3"; [XREF: Table 2] (or Figure, Appendix) is checked against the document's titles and
+//     written with the number the finished document gives it. Anything else becomes [TBD: …] and the section is flagged (dropped_cross_ref).
 //   - References. Sections cite published works as [REF: Smith 2021 | 2 | 45] (author and year, the source that
 //     lists it, the page). Code finds the full entry in that EVIDENCE source, numbers the references in order of
 //     first use (or author-year, per the policy), and writes the References section. A reference it can't find in
@@ -17,6 +18,7 @@
 import type { FactSheet, IndexedSource } from './fact-sheet.js'
 import { COMMON_ABBREVIATIONS, MEANINGS_BY_FIELD, NOT_ABBREVIATIONS, STANDARD_GLOSSARY } from './abbreviation-glossary.js'
 import { checkCitations, type CitationCheckReport } from './citation-check.js'
+import { isListOfTablesTitle, numberedItems, type NumberedItem } from './list-of-tables.js'
 
 export type ReferenceStyle = 'numbered' | 'author_year'
 
@@ -57,7 +59,7 @@ export interface FinishResult {
   report: FinishReport
 }
 
-const REF = /\[REF:\s*([^\]|]+?)\s*(?:\|\s*(\d+)\s*(?:\|\s*(?:p(?:age)?\.?\s*)?(\d+))?)?\s*\]/gi
+const REF = /\[REF:\s*([^\]]+?)\s*\]/gi
 const XREF = /\[XREF:\s*([^\]]+?)\s*\]/gi
 
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
@@ -67,6 +69,26 @@ const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 // ---------------------------------------------------------------- cross-references
 
 const xrefTarget = (target: string) => target.replace(/^(section|sect\.?|§)\s*/i, '').trim()
+
+const ITEM = /^(table|figure|fig\.?|appendix)\s*[\s\-–]\s*([A-Z]?\d+(?:[.\-–]\d+)*|[IVX]+|[A-Z])(?![\w])(?!\s+(?:of|in|from)\b)/i
+
+/** "Table 2", "Figure 1" or "Appendix A" as the finished document numbers it, when there is one; null otherwise. A
+ *  plain "Table 1" that gets its section's number ("Table 1.3-1") is the one of the section that refers to it, or the
+ *  only one there is. `renumbers`: the document has a list of tables, so tables are renumbered after this step. */
+function resolveItem(target: string, from: FinishSection, items: NumberedItem[], renumbers: boolean): string | null {
+  const m = ITEM.exec(target.trim())
+  if (!m) return null
+  const kind = /^fig/i.test(m[1]!) ? 'figure' : m[1]!.toLowerCase() as NumberedItem['kind']
+  const same = (n: string) => n.replace(/–/g, '-').toLowerCase() === m[2]!.replace(/–/g, '-').toLowerCase()
+  const word = kind.charAt(0).toUpperCase() + kind.slice(1)
+  const own = items.filter(i => i.kind === kind)
+  if (!renumbers) return own.some(i => same(i.was ?? i.number)) ? `${word} ${m[2]}` : null
+  const hit = own.find(i => same(i.number))
+  if (hit) return `${word} ${hit.number}`
+  const drafted = own.filter(i => i.was !== undefined && same(i.was))
+  const pick = drafted.find(i => i.sectionId === from.id) ?? (drafted.length === 1 ? drafted[0] : undefined)
+  return pick ? `${word} ${pick.number}` : null
+}
 
 function resolveXref(target: string, sections: FinishSection[]): FinishSection | null {
   const t = xrefTarget(target)
@@ -95,6 +117,24 @@ function resolveSubHeading(target: string, sections: FinishSection[], htmlOf: (s
 }
 
 // ---------------------------------------------------------------- references
+
+export interface Citation { citation: string; sources: number[]; page: number | null }
+
+/**
+ * A [REF: …] marker's parts, however the drafter filled them in: "source | 1", "Smith 2021 | 2 | 45",
+ * "source | 1 | Table 2", "Smith | 3 | pp. 4–5", "literature | Smith | 3 | 1", "source | 1, 2". Only the source number
+ * and a page are used; any other detail about where it is ("Table 2", "background") is left out.
+ */
+export function parseCitation(body: string): Citation {
+  const parts = body.split('|').map(p => p.trim()).filter(Boolean)
+  // The kind of citation written in front of it.
+  if (parts.length > 1 && /^(?:literature|ref)$/i.test(parts[0]!)) parts.shift()
+  const citation = parts.shift() ?? ''
+  const number = /^(?:sources?\s*)?#?\d+(?:\s*(?:,|;|&|and)\s*\d+)*$/i
+  const sources = parts[0] && number.test(parts[0]) ? [...new Set((parts.shift()!.match(/\d+/g) ?? []).map(Number))] : []
+  const page = parts.map(p => /^(?:p(?:ages?|p)?\.?\s*)?(\d+)(?:\s*[-–,]\s*\d+)*$/i.exec(p)?.[1]).find(Boolean)
+  return { citation, sources, page: page ? Number(page) : null }
+}
 
 /**
  * Resolve a [REF: ...] citation to a References-list entry.
@@ -329,12 +369,17 @@ export function finishDocument(input: FinishInput): FinishResult {
     try { report.citationCheck = checkCitations(drafted, input.sources, { numbersKnown: input.sourceNumbersKnown }) } catch { /* left out of the report */ }
   }
 
+  const listSection = sections.find(s => isListOfTablesTitle(s.title))
+  const items = options.crossReferences ? numberedItems(sections, listSection?.id ?? '') : []
+
   // References first (in document order), so numbering follows first use.
   const listed = new Map<string, { entry: string; label: string; n: number }>()
   for (const s of drafted) {
     let out = current(s)
     if (options.crossReferences) {
       out = out.replace(XREF, (_m, target: string) => {
+        const item = resolveItem(target, s, items, !!listSection)
+        if (item) { report.crossReferences.resolved++; return item }
         const hit = resolveXref(target, sections)
         if (hit) { report.crossReferences.resolved++; return `Section ${hit.number}` }
         const sub = resolveSubHeading(target, sections, current)
@@ -345,23 +390,29 @@ export function finishDocument(input: FinishInput): FinishResult {
       })
     }
     if (options.references) {
-      out = out.replace(REF, (_m, citation: string, src?: string, page?: string) => {
+      out = out.replace(REF, (marker: string, body: string) => {
         // "[REF: TBD: reference needed]": the drafter had no reference to cite. A TBD to fill, not an invented citation.
-        if (/^(TBD|TBC)\b/i.test(citation.trim())) return `[${citation.trim()}]`
-        report.references.cited++
-        const entry = findReference(input.sources, citation, src ? Number(src) : null, page ? Number(page) : null)
-        if (!entry) {
-          report.references.notFound.push({ section: s.number, citation: citation.trim() })
-          flag(s.id, 'invented_citation')
-          return `[TBD: reference for “${escape(citation.trim())}” — ${unmatchedReason(input.sources, citation, src ? Number(src) : null)}]`
-        }
-        const key = norm(entry)
-        let ref = listed.get(key)
-        if (!ref) {
-          ref = { entry, label: citationLabel(citation, entry), n: listed.size + 1 }
-          listed.set(key, ref)
-        }
-        return input.referenceStyle === 'author_year' ? `(${escape(ref.label)})` : `[${ref.n}]`
+        if (/^(TBD|TBC)\b/i.test(body.trim())) return `[${body.trim()}]`
+        const { citation, sources: cited, page } = parseCitation(body)
+        if (!citation) return marker
+        // "source | 1, 2" cites each of them; a published work is one reference, whichever source lists it.
+        const direct = citation.toLowerCase() === 'source' && cited.length > 1
+        return (direct ? cited : [cited.length === 1 ? cited[0]! : null]).map((src) => {
+          report.references.cited++
+          const entry = findReference(input.sources, citation, src, page)
+          if (!entry) {
+            report.references.notFound.push({ section: s.number, citation })
+            flag(s.id, 'invented_citation')
+            return `[TBD: reference for “${escape(citation)}” — ${unmatchedReason(input.sources, citation, src)}]`
+          }
+          const key = norm(entry)
+          let ref = listed.get(key)
+          if (!ref) {
+            ref = { entry, label: citationLabel(citation, entry), n: listed.size + 1 }
+            listed.set(key, ref)
+          }
+          return input.referenceStyle === 'author_year' ? `(${escape(ref.label)})` : `[${ref.n}]`
+        }).join(' ')
       })
     }
     if (out !== s.html) html.set(s.id, out)
@@ -455,7 +506,7 @@ export function finishDocument(input: FinishInput): FinishResult {
     for (const s of drafted) {
       const t = text(current(s))
       if (Number.isFinite(n)) {
-        for (const m of t.matchAll(/\b(?:total of|approximately|up to|planned|enrol\w*|randomi[sz]\w*)\b[^.]{0,40}?\b(\d{1,3}(?:,\d{3})+|\d+)\s+(?:participants|subjects|patients)/gi)) {
+        for (const m of t.matchAll(/\b(?:total of|approximately|up to|planned|enrol\w*|randomi[sz]\w*)\b[^.]{0,40}?\b(\d{1,3}(?:,\d{3})+|\d+)\s+(?:(?:healthy|adult)\s+){0,2}(?:participants|subjects|patients|volunteers|individuals|people)\b/gi)) {
           const found = Number(m[1]!.replace(/,/g, ''))
           // "approximately 300 participants per arm" is a share of the total, not the total.
           const after = t.slice(m.index! + m[0]!.length, m.index! + m[0]!.length + 40)
@@ -516,6 +567,7 @@ export function markerInstructions(options: FinishInput['options'], outline: Arr
   if (options.crossReferences) {
     parts.push(
       'CROSS-REFERENCES: to refer the reader to another part of this document, write [XREF: <section number>] using a number from the outline below, for example "see [XREF: 8.3]". Never type a section, table or appendix number yourself.',
+      'For a table, figure or appendix, refer to the section it is in. Only when this section or an earlier one gives its number, write that: [XREF: Table 2], [XREF: Appendix A].',
       `Outline of this document:\n${outline.map(s => `${s.number} ${s.title}`).join('\n')}`,
     )
   }

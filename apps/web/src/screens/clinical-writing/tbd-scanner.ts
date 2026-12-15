@@ -14,10 +14,17 @@
 // The drafter sometimes leaves a bare "[TBD]" with no description (e.g. "ANC <[TBD]"). Those are
 // listed too, grouped by their exact spelling, so the replace (which matches them literally) finds
 // every one the row counts.
+//
+// The other gap markers that hold back signing ([Information Required: …], [Conflict: …], [TBC …], [X] …: see
+// gap-markers.ts) are listed too, so nothing blocks signing that this tab doesn't show. Like a bare "[TBD]" they are
+// grouped by their exact spelling, which is what the replace matches.
 
 import type { Section } from '@platform/types'
+import { gapMarkers } from './gap-markers'
 
-const TBD_RE = /\[tbd(?::\s*([^\]]+?))?\s*\]/gi
+/** A marker's own "[TBD: …]" form, with its message. Anything else is matched by its exact text. */
+const TBD_RE = /^\[tbd:\s*([^\]]*?)\s*\]$/i
+const isBareTbd = (marker: string) => /^\[(?:\s|&nbsp;)*tbd(?:\s|&nbsp;)*:?(?:\s|&nbsp;)*\]$/i.test(marker)
 
 const GAP = '(?:\\s|&nbsp;)'
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -63,22 +70,12 @@ export function scanDocumentForTbds(sections: Section[]): TbdGroup[] {
     if (!html) continue
 
     const perSection = new Map<string, { placeholder: string; message: string; count: number }>()
-    TBD_RE.lastIndex = 0
-    let m: RegExpExecArray | null
-    while ((m = TBD_RE.exec(html)) !== null) {
-      const placeholder = m[0]!
-      let key: string
-      let message: string
-      if (m[1] === undefined) {
-        // A bare "[TBD]": replaced by its exact text, so each spelling is its own row.
-        message = ''
-        key     = `bare:${placeholder}`
-      } else {
-        // Spelled with different spacing (or &nbsp;) it is still the same placeholder.
-        message = m[1].replace(/(?:\s|&nbsp;)+/g, ' ').trim()
-        if (!message) continue
-        key     = `tbd:${message.toLowerCase()}`
-      }
+    for (const { text: placeholder } of gapMarkers(html)) {
+      const tbd = (TBD_RE.exec(placeholder)?.[1] ?? '').replace(/(?:\s|&nbsp;)+/g, ' ').trim()
+      // "[TBD: x]" spelled with different spacing (or &nbsp;) is still the same placeholder. A bare "[TBD]" and the
+      // other markers are replaced by their exact text, so each spelling is its own row.
+      const key = tbd ? `tbd:${tbd.toLowerCase()}` : `exact:${placeholder}`
+      const message = tbd || (isBareTbd(placeholder) ? '' : placeholder.replace(/<[^>]*>|&nbsp;/g, ' ').replace(/\s+/g, ' ').replace(/^\[\s*|\s*\]$/g, ''))
       const existing = perSection.get(key)
       if (existing) {
         existing.count += 1

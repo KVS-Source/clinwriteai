@@ -1,7 +1,8 @@
 // QA regression — Master Library > ICH Frameworks: marking a framework superseded needs a second person.
 //   - A Project Manager picks "Superseded" and clicks "Send for approval →" (no direct "Mark as superseded").
-//   - While pending, the framework shows "Pending approval". The requester waits; another PM or a QC sees
-//     Approve / Reject; Reject needs a reason. Anyone else is told a PM or QC decides.
+//   - While pending, the framework shows "Pending approval". The requester waits; another PM sees
+//     Approve / Reject; Reject needs a reason.
+//   - Only a Project Manager has this tab (MasterLibraryShell, "Tabs by role"): anyone else lands on Master Documents.
 //   - Approving supersedes the framework; rejecting keeps it current and shows the reason.
 //   - A notification link (?open=<id>) opens the framework's panel.
 //
@@ -28,7 +29,8 @@ async function open(page: Page, me: Record<string, unknown>, opts: { pendingBy?:
     const w = window as unknown as { __calls: Call[] }
     w.__calls = []
     const frameworks = [
-      { id: 'fw-1', name: 'ICC 45', description: 'ICC 45', jurisdiction: 'ICC',   // added by hand: ICH guidelines have no approval version: 'r1', effectiveDate: '2020-01-01', retiredAt: null as string | null, updatedAt: '2026-10-15' },
+      // Added by hand, not an ICH guideline: those have no approval.
+      { id: 'fw-1', name: 'ICC 45', description: 'ICC 45', jurisdiction: 'ICC', version: 'r1', effectiveDate: '2020-01-01', retiredAt: null as string | null, updatedAt: '2026-10-15' },
       { id: 'fw-2', name: 'ICH E3', description: 'ICH E3', jurisdiction: 'ICH', version: 'r1', effectiveDate: '2020-01-01', retiredAt: null as string | null, updatedAt: '2026-10-15' },
     ]
     type R = { id: string; frameworkId: string; status: string; reason: string | null; requestedBy: string; requestedByName: string; requestedAt: string; decidedBy: string | null; decidedByName: string | null; decidedAt: string | null; rejectionReason: string | null }
@@ -98,23 +100,21 @@ test('a PM sends a framework for approval (no direct "Mark as superseded")', asy
   await expect(page.locator('[data-frameworks-table] tbody tr', { hasText: 'ICC 45' }).locator('[data-pending-chip]')).toBeVisible()
 })
 
-for (const [who, me] of [['another PM', PM_B], ['a QC', QC]] as const) {
-  test(`${who} approves: the framework becomes superseded`, async ({ page }) => {
-    await open(page, me, { pendingBy: 'u-pm-a' })
-    await openFw1(page)
-    await expect(page.locator('[data-pending-requested-by]')).toContainText('Sent by Pat PM')
-    await expect(page.locator('[data-pending-reason]')).toContainText('Replaced by ICC 46')
-    await page.locator('[data-action="approve-request"]').click()
-    await expect(page.locator('[data-confirm-dialog]')).toContainText('Approve and mark ICC 45 as superseded?')
-    await page.locator('[data-action="confirm-ok"]').click()
-    await expect(page.locator('[data-save-result]')).toContainText('ICC 45 is now superseded')
-    expect((await calls(page)).map(c => c.path)).toContain('/supersede-requests/req-1/approve')
-    await expect(page.locator('[data-superseded-note]')).toBeVisible()
-  })
-}
+test('another PM approves: the framework becomes superseded', async ({ page }) => {
+  await open(page, PM_B, { pendingBy: 'u-pm-a' })
+  await openFw1(page)
+  await expect(page.locator('[data-pending-requested-by]')).toContainText('Sent by Pat PM')
+  await expect(page.locator('[data-pending-reason]')).toContainText('Replaced by ICC 46')
+  await page.locator('[data-action="approve-request"]').click()
+  await expect(page.locator('[data-confirm-dialog]')).toContainText('Approve and mark ICC 45 as superseded?')
+  await page.locator('[data-action="confirm-ok"]').click()
+  await expect(page.locator('[data-save-result]')).toContainText('ICC 45 is now superseded')
+  expect((await calls(page)).map(c => c.path)).toContain('/supersede-requests/req-1/approve')
+  await expect(page.locator('[data-superseded-note]')).toBeVisible()
+})
 
 test('rejecting needs a reason; the framework stays current and the reason is shown', async ({ page }) => {
-  await open(page, QC, { pendingBy: 'u-pm-a' })
+  await open(page, PM_B, { pendingBy: 'u-pm-a' })
   await openFw1(page)
   await page.locator('[data-action="reject-request"]').click()
   const confirm = page.locator('[data-action="confirm-reject"]')
@@ -124,23 +124,17 @@ test('rejecting needs a reason; the framework stays current and the reason is sh
   await expect(page.locator('[data-save-result]')).toContainText('Request rejected. ICC 45 stays current')
   expect(await calls(page)).toContainEqual({ method: 'POST', path: '/supersede-requests/req-1/reject', body: { reason: 'ICC 46 not effective yet' } })
   await expect(page.locator('[data-active-pending-chip]')).toHaveCount(0)
-  await expect(page.locator('[data-last-rejection]')).toContainText('rejected by Quinn QC')
+  await expect(page.locator('[data-last-rejection]')).toContainText('rejected by Paula PM')
   await expect(page.locator('[data-last-rejection]')).toContainText('ICC 46 not effective yet')
 })
 
-test('a Contributor sees the pending request but cannot approve or reject', async ({ page }) => {
-  await open(page, CON, { pendingBy: 'u-pm-a' })
-  await openFw1(page)
-  await expect(page.locator('[data-pending-readonly]')).toHaveText('A Project Manager or a QC decides.')
-  await expect(page.locator('[data-action="approve-request"], [data-action="reject-request"]')).toHaveCount(0)
-})
-
-test('a QC cannot send for approval (only a PM can)', async ({ page }) => {
-  await open(page, QC)
-  await openFw1(page)
-  await expect(page.locator('[data-status-pm-only]')).toContainText('Only a Project Manager can send a framework for approval')
-  await expect(page.locator('[data-save-framework]')).toHaveCount(0)
-})
+for (const [who, me] of [['a QC', QC], ['a Contributor', CON]] as const) {
+  test(`${who} has no frameworks tab: the link opens Master Documents`, async ({ page }) => {
+    await open(page, me, { pendingBy: 'u-pm-a' })
+    await expect(page).toHaveURL(/\/master-library\/documents$/, { timeout: 60_000 })
+    await expect(page.locator('[data-frameworks-table]')).toHaveCount(0)
+  })
+}
 
 test('the PM sees why their last request was rejected, and can send again', async ({ page }) => {
   await open(page, PM_A, { rejected: true })

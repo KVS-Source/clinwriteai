@@ -10,6 +10,7 @@ import { useEditorStore } from '../store'
 import { normalizeSpan, spansOverlap } from '../screens/clinical-writing/referenceHighlights'
 import { dateLocale } from '../utils/formatDate'
 import { ProtectedPdfViewer } from '../components/library/ProtectedPdfViewer'
+import { panelReferences } from '../screens/clinical-writing/panelReferences'
 import { markReferenceTarget, TARGET_ID } from '../screens/clinical-writing/sourceTarget'
 
 // Source references panel (FR-A-022). Two views in the right-hand panel:
@@ -238,19 +239,21 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
     enabled: !!projectId,
     staleTime: 30_000,
   })
-  // A–Z by file name, numbers in number order (01_…, 02_…, …, 10_…) — the Reference list and the source pickers.
-  const sources = useMemo(() => (sourcesQ.data?.items ?? [])
-    .filter(s => s.state !== 'rejected' && s.virusScanStatus !== 'failed')
-    .sort((a, b) => a.fileName.localeCompare(b.fileName, undefined, { numeric: true, sensitivity: 'base' })), [sourcesQ.data])
-  // The Reference list: numbered as the document's References list numbers them, in that order; sources the
-  // document doesn't list follow, unnumbered, by file name.
-  const numbered = useMemo(() => {
-    const numberOf = new Map<string, number>()
-    for (const [n, id] of [...(referenceNumbers ?? new Map<number, string>())].sort(([a], [b]) => a - b)) if (!numberOf.has(id)) numberOf.set(id, n)
-    return sources
-      .map(s => ({ source: s, n: numberOf.get(s.id) ?? null }))
-      .sort((a, b) => (a.n ?? Infinity) - (b.n ?? Infinity))   // stable: the unnumbered keep their file-name order
-  }, [sources, referenceNumbers])
+  // The Reference list and the source pickers follow the document's References section (panelReferences.ts).
+  const { listed, pickable, others } = useMemo(() => panelReferences(sourcesQ.data?.items ?? [], referenceNumbers), [sourcesQ.data, referenceNumbers])
+  const hasSources = pickable.length + others.length > 0
+  const sourceOptions = pickable.length === 0
+    ? others.map(s => <option key={s.id} value={s.id}>{s.fileName}</option>)
+    : <>
+        <optgroup label={t('page.source_references_panel.project_source_documents')}>
+          {pickable.map(({ source: s, n, name }) => <option key={`${n}-${s.id}`} value={s.id} title={s.fileName}>{`${n}. ${name}`}</option>)}
+        </optgroup>
+        {others.length > 0 && (
+          <optgroup label={t('page.source_references_panel.other_project_files')}>
+            {others.map(s => <option key={s.id} value={s.id}>{s.fileName}</option>)}
+          </optgroup>
+        )}
+      </>
   const sourceById = useMemo(() => new Map((sourcesQ.data?.items ?? []).map(s => [s.id, s])), [sourcesQ.data])
 
   const inSection = (refsQ.data?.items ?? []).filter(r => r.sectionId === sectionId)
@@ -357,8 +360,8 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
           <label className="mt-3 block text-xs font-semibold text-slate-700" htmlFor="cite-source">{t('page.source_references_panel.source_document_label')}</label>
           <select id="cite-source" value={uploadId} onChange={e => setUploadId(e.target.value)} data-field="citation-source"
             className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs">
-            <option value="">{sourcesQ.isLoading ? t('status.loading') : sources.length ? t('page.source_references_panel.select_source_option') : t('page.source_references_panel.no_sources_in_project')}</option>
-            {sources.map(s => <option key={s.id} value={s.id}>{s.fileName}</option>)}
+            <option value="">{sourcesQ.isLoading ? t('status.loading') : hasSources ? t('page.source_references_panel.select_source_option') : t('page.source_references_panel.no_sources_in_project')}</option>
+            {sourceOptions}
           </select>
 
           <div className="mt-3 flex gap-2">
@@ -414,8 +417,8 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
         <label className="mt-3 block text-xs font-semibold text-slate-700" htmlFor="ref-source">{t('page.source_references_panel.source_document_label')}</label>
         <select id="ref-source" value={uploadId} onChange={e => setUploadId(e.target.value)} data-field="source"
           className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs">
-          <option value="">{sourcesQ.isLoading ? t('status.loading') : sources.length ? t('page.source_references_panel.select_source_option') : t('page.source_references_panel.no_sources_in_project')}</option>
-          {sources.map(s => <option key={s.id} value={s.id}>{s.fileName}</option>)}
+          <option value="">{sourcesQ.isLoading ? t('status.loading') : hasSources ? t('page.source_references_panel.select_source_option') : t('page.source_references_panel.no_sources_in_project')}</option>
+          {sourceOptions}
         </select>
 
         <div className="mt-3 flex gap-2">
@@ -497,17 +500,17 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
       </section>
       )}
 
-      {sources.length > 0 && (
+      {listed.length > 0 && (
         <section className="border-t border-slate-200 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('page.source_references_panel.project_source_documents')}</h4>
           <ul className="mt-2 space-y-1">
-            {numbered.map(({ source: s, n }) => (
-              <li key={s.id} className="flex items-center gap-2 text-xs" data-source-item={s.id} data-reference-number={n ?? undefined}>
+            {listed.map(({ source: s, n, name }) => (
+              <li key={`${n ?? ''}-${s.id}`} className="flex items-center gap-2 text-xs" data-source-item={s.id} data-reference-number={n ?? undefined}>
                 <span className="w-5 flex-none text-right tabular-nums text-slate-500" aria-hidden={n === null}>{n !== null ? `${n}.` : ''}</span>
                 {/* The name opens the file too, like an entry of the References list (blue, underlined) */}
                 <button type="button" onClick={() => setViewer({ uploadId: s.id })} title={s.fileName} data-action="open-project-source-name"
                   className="min-w-0 flex-1 truncate text-left text-blue-700 underline decoration-blue-600 underline-offset-[3px] hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
-                  {s.fileName}
+                  {name}
                 </button>
                 <button type="button" onClick={() => setViewer({ uploadId: s.id })} data-action="open-project-source"
                   className="flex-none rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold text-slate-700 hover:bg-slate-50">

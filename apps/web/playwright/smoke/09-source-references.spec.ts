@@ -121,14 +121,14 @@ async function openPanel(page: Page) {
   await expect(page.locator('[data-field="source"] option').nth(1)).toBeAttached({ timeout: 60_000 })
   await page.evaluate(() => {
     const opts = [...document.querySelectorAll<HTMLOptionElement>('[data-field="source"] option')].filter(o => o.value)
-    ;(window as unknown as { __sources: unknown }).__sources = opts.map(o => ({ id: o.value, fileName: o.textContent }))
+    ;(window as unknown as { __sources: unknown }).__sources = opts.map(o => ({ id: o.value, fileName: o.title || o.textContent }))
   })
 }
 
 const sourceValue = (page: Page, fileName: string, idPrefix?: string) =>
   page.evaluate(({ fileName, idPrefix }) => {
     const opts = [...document.querySelectorAll<HTMLOptionElement>('[data-field="source"] option')]
-    return opts.find(o => o.textContent === fileName && (!idPrefix || o.value.startsWith(idPrefix)))?.value ?? null
+    return opts.find(o => (o.title || o.textContent) === fileName && (!idPrefix || o.value.startsWith(idPrefix)))?.value ?? null
   }, { fileName, idPrefix })
 
 test('Reference menu offers "Source References" and opens the right panel', async ({ page }) => {

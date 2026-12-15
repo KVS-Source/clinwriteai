@@ -630,6 +630,7 @@
       "view_source": "View source",
       "more_in_other_sections_one": "{{count}} more in other sections of this document.",
       "more_in_other_sections_other": "{{count}} more in other sections of this document.",
+      "other_project_files": "Other project files",
       "project_source_documents": "Reference"
     },
     "section_history_panel": {

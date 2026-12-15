@@ -8,7 +8,9 @@ import { countMissingItems, extractMissingItems } from '../../../../../worker/sr
 import { evaluateContentNoPlaceholders } from '../checklist/autocheck/content-strategies.js'
 import { sectionPlaceholderCount } from '../ich-e3/catalog.js'
 import { checkSignableContent } from '../signatures/content-gate.js'
+import { htmlToBlocks } from './final-pdf-html.js'
 import { gapMarkers, markSignatureCells } from './gap-markers.js'
+import { fillSignatureBlock } from './signature-block.js'
 
 const GAPS = [
   '[TBD]', '[TBD: dose]', '[tbd : dose]', '[TBD:&nbsp;dose]', '[TBD: ]', '[TBD - dose]', '[<strong>TBD</strong>: dose]', '[TBC: dose]', '[X]', '[XX]', '[REF]', '[INSERT TABLE]', '[PLACEHOLDER]',
@@ -75,6 +77,20 @@ describe('gap markers', () => {
     expect(markSignatureCells(kept)).toBe(kept)
     expect(gapMarkers(kept).map(m => m.text)).toEqual(['[TBD: name]', '[TBD: title]'])
     expect(markSignatureCells(markSignatureCells(four))).toBe(markSignatureCells(four))
+  })
+
+  it('a title row above the headings (what the editor makes of a table title) changes nothing', () => {
+    const body = '<tr><th><p>Function / Signatory</p></th><th><p>Name / Title</p></th><th><p>Signature / Date</p></th></tr><tr><td><p>QA</p></td><td><p>[TBD: name]</p></td><td><p>[TBD: signature and date]</p></td></tr></tbody></table>'
+    for (const title of ['<tr><td><p></p></td><td><p></p></td><td><p><strong>Approval Signatories</strong></p></td></tr>', '<tr><td colspan="3"><p>Approval Signatories</p></td></tr>']) {
+      const html = `<table><colgroup><col></colgroup><tbody>${title}${body}`
+      expect(gapMarkers(html)).toEqual([])
+      expect(cellsOf(markSignatureCells(html)).slice(-3)).toEqual(['QA', 'Name and title', 'SIGN'])
+      const r = fillSignatureBlock(htmlToBlocks(html), [{ role: 'Approver', name: 'Sam Lee', signature: 'SIG-1' }])!
+      const t = r.blocks[r.index]!
+      const rows = t.kind === 'table' ? t.rows.map(x => x.map(c => c.text)) : []
+      expect(rows[0]!.filter(Boolean)).toEqual(['Approval Signatories'])
+      expect(rows.slice(1)).toEqual([['Function / Signatory', 'Name / Title', 'Signature / Date'], ['Approver', 'Sam Lee', 'SIG-1']])
+    }
   })
 
   it('a table signing cannot fill keeps its TBDs, so nothing is hidden', () => {

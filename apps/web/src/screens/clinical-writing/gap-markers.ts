@@ -44,6 +44,22 @@ const ROW = /<tr\b[\s\S]*?<\/tr>/gi
 const CELL = /(<t[hd]\b[^>]*>)([\s\S]*?)<\/t[hd]>/gi
 const SPAN = /\b(?:col|row)span\s*=\s*["']?(?!1\b)\d/i
 
+/** The columns of a signature table and the row that names them, null when it isn't one. `rows` is each row's cell texts.
+ *  The headings are the first row with a function (or role), a name and a signature: the editor puts a table's title in a
+ *  row of its own above them. */
+export function signatureColumns(rows: ReadonlyArray<ReadonlyArray<string>>): { head: number; role: number; name: number; signature: number; date: number } | null {
+  for (const [head, texts] of rows.entries()) {
+    const find = (re: RegExp, not: number[] = []) => texts.findIndex((t, i) => !not.includes(i) && re.test(t))
+    const signature = find(/signature/i)
+    const role = find(/function|signatory|\brole\b/i, [signature])
+    const name = find(/\bname\b/i, [signature, role])
+    if (signature >= 0 && role >= 0 && name >= 0) return { head, role, name, signature, date: find(/\bdate\b/i, [signature, role, name]) }
+    // Only title rows (one cell with text) may come before the headings.
+    if (texts.filter(t => t.trim()).length > 1) return null
+  }
+  return null
+}
+
 /** The cells signing fills: [start, end] of each cell's content, and what it says until then. In every unsigned row, the
  *  signature, its date, and the name when it isn't given (a name that is stays). Only in a table signing can fill: one with a function (or role), a name and a signature column, and no merged cells. */
 function unsignedCells(html: string): Array<[number, number, string]> {
@@ -53,14 +69,11 @@ function unsignedCells(html: string): Array<[number, number, string]> {
       const start = table.index! + row.index! + cell.index! + cell[1]!.length
       return { start, end: start + cell[2]!.length, open: cell[1]!, text: cell[2]!.replace(/<[^>]*>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() }
     }))
-    const [head, ...body] = rows
-    if (!head || rows.some(r => r.length !== head.length || r.some(c => SPAN.test(c.open)))) return []
-    const find = (re: RegExp, not: number[] = []) => head.findIndex((c, i) => !not.includes(i) && re.test(c.text))
-    const signature = find(/signature/i)
-    const role = find(/function|signatory|\brole\b/i, [signature])
-    const name = find(/\bname\b/i, [signature, role])
-    if (signature < 0 || role < 0 || name < 0) return []
-    const date = find(/\bdate\b/i, [signature, role, name])
+    const columns = signatureColumns(rows.map(r => r.map(c => c.text)))
+    if (!columns) return []
+    const { signature, name, date } = columns
+    const [head, ...body] = rows.slice(columns.head)
+    if ([head!, ...body].some(r => r.length !== head!.length || r.some(c => SPAN.test(c.open)))) return []
     return body.filter(r => isUnsigned(r[signature]!.text)).flatMap(r =>
       ([[signature, SIGN_HERE], [date, SIGN_HERE], [name, NAME_HERE]] as const).flatMap(([i, says]): Array<[number, number, string]> =>
         i >= 0 && r[i]!.text !== says && isUnsigned(r[i]!.text) ? [[r[i]!.start, r[i]!.end, says]] : []))

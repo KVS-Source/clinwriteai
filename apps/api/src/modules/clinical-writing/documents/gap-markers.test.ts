@@ -8,7 +8,7 @@ import { countMissingItems, extractMissingItems } from '../../../../../worker/sr
 import { evaluateContentNoPlaceholders } from '../checklist/autocheck/content-strategies.js'
 import { sectionPlaceholderCount } from '../ich-e3/catalog.js'
 import { checkSignableContent } from '../signatures/content-gate.js'
-import { gapMarkers } from './gap-markers.js'
+import { gapMarkers, markSignatureCells } from './gap-markers.js'
 
 const GAPS = [
   '[TBD]', '[TBD: dose]', '[tbd : dose]', '[TBD:&nbsp;dose]', '[TBD: ]', '[TBD - dose]', '[<strong>TBD</strong>: dose]', '[TBC: dose]', '[X]', '[XX]', '[REF]', '[INSERT TABLE]', '[PLACEHOLDER]',
@@ -56,7 +56,36 @@ describe('gap markers', () => {
     const table = '<table><tr><th>Function / signatory</th><th>Name / title</th><th>Signature / date</th></tr><tr><td>Approver</td><td>A B</td><td>[Pending]</td></tr></table>'
     expect(gapMarkers(table)).toEqual([])
     expect(gapMarkers(`${table}<p>Ethics approval: [Pending]</p>`).map(m => m.text)).toEqual(['[Pending]'])
-    expect(gapMarkers(table.replace('A B', '[TBD: name]')).map(m => m.text)).toEqual(['[TBD: name]'])
+    expect(gapMarkers(table.replace('A B', '[TBD: name]'))).toEqual([])
+  })
+
+  const sigTable = (heads: string[], ...rows: string[][]) =>
+    `<table><thead><tr>${heads.map(h => `<th><p>${h}</p></th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td><p>${c}</p></td>`).join('')}</tr>`).join('')}</tbody></table>`
+  const cellsOf = (html: string) => [...html.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(m => m[1]!.replace(/<[^>]*>/g, ''))
+
+  it('signature and date cells say "SIGN" and an unknown name "Name and title": never a TBD, even where a saved document still has one', () => {
+    const three = sigTable(['Function / signatory', 'Name / title', 'Signature / date'], ['Approver', '[TBD: name]', '[TBD: signature and date]'], ['QA', 'A B', '[TBD: signature] / [TBD: date]'])
+    expect(gapMarkers(three)).toEqual([])
+    expect(cellsOf(markSignatureCells(three))).toEqual(['Approver', 'Name and title', 'SIGN', 'QA', 'A B', 'SIGN'])
+    const four = sigTable(['Role', 'Name (Print)', 'Signature', 'Date'], ['Approver', 'A B', '[TBD: signature]', '[TBD: approval date]'], ['QA', 'C D', 'Wet ink', '[TBD: date]'])
+    expect(cellsOf(markSignatureCells(four))).toEqual(['Approver', 'A B', 'SIGN', 'SIGN', 'QA', 'C D', 'Wet ink', '[TBD: date]'])
+    expect(signing(markSignatureCells(three)).ok).toBe(true)
+    // A row signed by hand is not filled by signing: what it misses is still a gap. So is part of a name.
+    const kept = sigTable(['Role', 'Name', 'Signature'], ['QA', '[TBD: name]', 'Wet ink'], ['PI', 'Dr A, [TBD: title]', 'SIGN'])
+    expect(markSignatureCells(kept)).toBe(kept)
+    expect(gapMarkers(kept).map(m => m.text)).toEqual(['[TBD: name]', '[TBD: title]'])
+    expect(markSignatureCells(markSignatureCells(four))).toBe(markSignatureCells(four))
+  })
+
+  it('a table signing cannot fill keeps its TBDs, so nothing is hidden', () => {
+    for (const html of [
+      sigTable(['Participant name', 'Signature'], ['A B', '[TBD: signature]']),
+      sigTable(['Version', 'Date', 'Summary'], ['0.1', '[TBD: date]', 'First']),
+      '<p>Signature: [TBD: signature]</p>',
+    ]) {
+      expect(markSignatureCells(html)).toBe(html)
+      expect(gapMarkers(html)).toHaveLength(1)
+    }
   })
 
   it('a row shows what is asked, or the marker\'s own words', () => {

@@ -2,9 +2,11 @@
 // display only (the stored, signed text is not changed). Same rule as the PDF
 // (apps/api/src/modules/clinical-writing/documents/signature-block.ts): keep the two in step.
 
-export interface BlockSignature { role: string; name: string; signature: string }
+import { isUnsigned } from '../clinical-writing/gap-markers'
 
-const isPlaceholder = (text: string) => /^(\[[^\]]*\]|[_\s.–—-]*)$/.test(text.trim())
+/** `date` goes in the block's own Date column, when it has one. */
+export interface BlockSignature { role: string; name: string; signature: string; date?: string }
+
 const textOf = (cell: Element) => cell.textContent ?? ''
 
 /** The section's HTML with its signature block filled, or null when it has none to fill. */
@@ -23,7 +25,8 @@ export function fillSignatureBlockHtml(html: string, signatures: BlockSignature[
     const role = heads.findIndex((h, i) => i !== signature && /function|signatory|\brole\b/i.test(h))
     const name = heads.findIndex((h, i) => i !== signature && i !== role && /\bname\b/i.test(h))
     if (signature < 0 || role < 0 || name < 0) continue
-    const open = rest.filter(r => isPlaceholder(textOf(r.cells[signature]!)))
+    const date = heads.findIndex((h, i) => i !== signature && i !== role && i !== name && /\bdate\b/i.test(h))
+    const open = rest.filter(r => isUnsigned(textOf(r.cells[signature]!)))
     if (open.length === 0) continue
     const parent = open[0]!.parentElement!
     open.forEach(r => r.remove())
@@ -32,7 +35,7 @@ export function fillSignatureBlockHtml(html: string, signatures: BlockSignature[
       heads.forEach((_, i) => {
         const td = body.ownerDocument.createElement('td')
         // One paragraph per line, so a name and its job title (or a signature's meaning, time and id) stack.
-        const text = i === role ? s.role : i === name ? s.name : i === signature ? s.signature : ''
+        const text = i === role ? s.role : i === name ? s.name : i === signature ? s.signature : i === date ? s.date ?? '' : ''
         for (const line of text.split('\n')) {
           const p = body.ownerDocument.createElement('p')
           p.textContent = line

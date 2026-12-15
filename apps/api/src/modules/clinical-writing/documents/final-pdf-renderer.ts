@@ -581,6 +581,7 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
             role: signerFunction(x),
             name: signerNameTitle(x),
             signature: `${MEANING[x.meaning] ?? x.meaning} — electronically signed\n${formatUtc(x.timestampUtc)}\n${x.id}`,
+            date: formatUtc(x.timestampUtc),
           })))
         : null
       if (filled) {

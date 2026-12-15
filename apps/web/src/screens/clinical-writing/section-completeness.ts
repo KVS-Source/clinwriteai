@@ -6,12 +6,15 @@
 //
 // A placeholder is any bracketed note that isn't a citation or cross-reference: the drafter's "[TBD: …]", the
 // template's "[Information Required]", "[Pending]", "[Date]", "[To be designated]" and the like. "[1]", "[1, 3]",
-// "[2–4]", "[REF: …]" and "[XREF: …]" are references, not missing information.
+// "[2–4]", "[REF: …]" and "[XREF: …]" are references, not missing information. The signature, date and unknown
+// name of an unsigned signature row are filled by signing, so they aren't missing either.
 //
 // The table of contents is built by code from the headings as soon as the other sections are drafted (worker
 // buildTableOfContents); the Final Document PDF prints it as it is, adding only page numbers. Until then the section
 // holds the template's note: "auto", no score, and left out of any total. The list of tables, figures and
 // appendices is the same: built by code from the captions once drafting ends (worker buildListOfTables).
+
+import { markSignatureCells } from './gap-markers'
 
 const BRACKETED_RE = /\[([^\]]*)\]/g
 const REFERENCE_RE = /^\s*(?:x?ref\b|source\b|\d+(?:\s*[,–-]\s*\d+)*\s*$)/i
@@ -61,7 +64,7 @@ export function combineCompleteness(parts: ReadonlyArray<SectionCompleteness>): 
 export function sectionCompleteness(html: string | null | undefined): SectionCompleteness {
   const empty: SectionCompleteness = { percent: 0, total: 0, missing: 0, empty: true }
   if (!html || !html.trim()) return empty
-  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  const doc = new DOMParser().parseFromString(`<body>${markSignatureCells(html)}</body>`, 'text/html')
   const whole = (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim()
   if (!whole) return empty
   if (AUTO_RE.test(whole) && whole.length < 400) return { percent: 0, total: 0, missing: 0, auto: true }

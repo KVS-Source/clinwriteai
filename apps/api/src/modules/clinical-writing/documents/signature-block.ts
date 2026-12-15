@@ -2,18 +2,17 @@
 // signatory | Name / title | Signature / date), filled with the recorded e-signatures when a signed copy is
 // drawn. The stored text is never changed: the signatures are bound to its hash.
 //
-// The block's printed rows are functions ("Biostatistics approver [Pending]") the system doesn't record, so a
+// The block's printed rows are functions ("Biostatistics approver | SIGN") the system doesn't record, so a
 // signature is never put against one of them: the unfilled rows give way to one row per person who signed.
 // A row someone filled in by hand stays as written.
 
 import type { Block, TableCell } from './final-pdf-html.js'
+import { isUnsigned } from './gap-markers.js'
 
-export interface BlockSignature { role: string; name: string; signature: string }
+/** `date` goes in the block's own Date column, when it has one. */
+export interface BlockSignature { role: string; name: string; signature: string; date?: string }
 
 type Table = Extract<Block, { kind: 'table' }>
-
-// Empty, a dash / underscores, or "[anything]".
-const isPlaceholder = (text: string) => /^(\[[^\]]*\]|[_\s.–—-]*)$/.test(text.trim())
 
 interface Columns { role: number; name: number; signature: number; date: number }
 
@@ -36,7 +35,7 @@ function findBlock(blocks: Block[]): { index: number; table: Table; columns: Col
   for (const [index, b] of blocks.entries()) {
     if (b.kind !== 'table') continue
     const columns = columnsOf(b)
-    if (columns && b.rows.slice(1).some(r => isPlaceholder(r[columns.signature]!.text))) return { index, table: b, columns }
+    if (columns && b.rows.slice(1).some(r => isUnsigned(r[columns.signature]!.text))) return { index, table: b, columns }
   }
   return null
 }
@@ -49,9 +48,9 @@ export function fillSignatureBlock(blocks: Block[], signatures: BlockSignature[]
   if (!found) return null
   const { index, table, columns } = found
   const [head, ...body] = table.rows
-  const kept = body.filter(r => !isPlaceholder(r[columns.signature]!.text))
+  const kept = body.filter(r => !isUnsigned(r[columns.signature]!.text))
   const signed = signatures.map(s => head!.map((_, i): TableCell => ({
-    text: i === columns.role ? s.role : i === columns.name ? s.name : i === columns.signature ? s.signature : '',
+    text: i === columns.role ? s.role : i === columns.name ? s.name : i === columns.signature ? s.signature : i === columns.date ? s.date ?? '' : '',
     bold: false, header: false, colSpan: 1, rowSpan: 1,
   })))
   const filled: Table = { ...table, rows: [head!, ...kept, ...signed] }

@@ -9,6 +9,10 @@
 // and templates use: [Information Required …], [Reference Verification Required …], [Conflict: …],
 // [Redacted in source: …], [Pending]. Not counted: citations ("[1]", "[REF: source | 1]"), "[XREF: …]" and other
 // bracketed text, such as "[As applicable]", which can be a real entry in a table.
+//
+// Also not counted: in a signature table, the signature and date of a row nobody has signed, and its name when it isn't
+// known. Nobody types those in: they read "SIGN" and "Name and title" until the document is signed, and the signed copy
+// shows who signed in their place.
 
 /** Space inside a marker. Formatting counts too: "[<strong>TBD</strong>: dose]" is a gap as well. */
 const GAP = '(?:\\s|&nbsp;|<[^>]*>)'
@@ -27,26 +31,56 @@ export interface GapMarker {
   index: number
 }
 
-const TABLE = /<table\b[\s\S]*?<\/table>/gi
-const FIRST_ROW = /<tr\b[\s\S]*?<\/tr>/i
+/** What a signature cell says until the document is signed. */
+export const SIGN_HERE = 'SIGN'
+/** What the name cell of such a row says when the signer isn't known yet. */
+export const NAME_HERE = 'Name and title'
+/** A signature or date cell still to be signed: "SIGN", a marker, a blank line, or nothing. Signing fills its row
+ *  (documents/signature-block.ts and the web's screens/output/signatureBlock.ts use the same rule). */
+export const isUnsigned = (text: string): boolean => /^(?:\[[^\]]*\]|SIGN\b|[_\s./–—-])*$/i.test(text)
 
-/** The stretches of HTML that are a signature table (a signature and a name column). Its "[Pending]" cells are where
- *  people sign: signing fills them, so they are not a gap in the text. */
-function signatureTables(html: string): Array<[number, number]> {
-  return [...html.matchAll(TABLE)].flatMap((m): Array<[number, number]> => {
-    const head = (FIRST_ROW.exec(m[0])?.[0] ?? '').replace(/<[^>]*>/g, ' ')
-    return /\bsignature/i.test(head) && /\bname\b/i.test(head) ? [[m.index!, m.index! + m[0].length]] : []
+const TABLE = /<table\b[\s\S]*?<\/table>/gi
+const ROW = /<tr\b[\s\S]*?<\/tr>/gi
+const CELL = /(<t[hd]\b[^>]*>)([\s\S]*?)<\/t[hd]>/gi
+const SPAN = /\b(?:col|row)span\s*=\s*["']?(?!1\b)\d/i
+
+/** The cells signing fills: [start, end] of each cell's content, and what it says until then. In every unsigned row, the
+ *  signature, its date, and the name when it isn't given (a name that is stays). Only in a table signing can fill: one with a function (or role), a name and a signature column, and no merged cells. */
+function unsignedCells(html: string): Array<[number, number, string]> {
+  if (!/signature/i.test(html)) return []
+  return [...html.matchAll(TABLE)].flatMap((table): Array<[number, number, string]> => {
+    const rows = [...table[0].matchAll(ROW)].map(row => [...row[0].matchAll(CELL)].map(cell => {
+      const start = table.index! + row.index! + cell.index! + cell[1]!.length
+      return { start, end: start + cell[2]!.length, open: cell[1]!, text: cell[2]!.replace(/<[^>]*>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() }
+    }))
+    const [head, ...body] = rows
+    if (!head || rows.some(r => r.length !== head.length || r.some(c => SPAN.test(c.open)))) return []
+    const find = (re: RegExp, not: number[] = []) => head.findIndex((c, i) => !not.includes(i) && re.test(c.text))
+    const signature = find(/signature/i)
+    const role = find(/function|signatory|\brole\b/i, [signature])
+    const name = find(/\bname\b/i, [signature, role])
+    if (signature < 0 || role < 0 || name < 0) return []
+    const date = find(/\bdate\b/i, [signature, role, name])
+    return body.filter(r => isUnsigned(r[signature]!.text)).flatMap(r =>
+      ([[signature, SIGN_HERE], [date, SIGN_HERE], [name, NAME_HERE]] as const).flatMap(([i, says]): Array<[number, number, string]> =>
+        i >= 0 && r[i]!.text !== says && isUnsigned(r[i]!.text) ? [[r[i]!.start, r[i]!.end, says]] : []))
   })
+}
+
+/** The HTML with the cells signing fills reading "SIGN" and "Name and title". Nothing else changes. */
+export function markSignatureCells(html: string): string {
+  let out = html
+  for (const [start, end, says] of unsignedCells(html).sort((a, b) => b[0] - a[0])) out = out.slice(0, start) + says + out.slice(end)
+  return out
 }
 
 /** Every gap marker in the HTML, in order, repeats included. */
 export function gapMarkers(html: string | null | undefined): GapMarker[] {
   if (!html || !html.includes('[')) return []
   const found = [...html.matchAll(new RegExp(`\\[${GAP}*(?:${MARKER})${GAP}*\\]`, 'gi'))].map(m => ({ text: m[0], index: m.index! }))
-  const isPending = (text: string) => /^\[(?:\s|&nbsp;|<[^>]*>)*pending/i.test(text)
-  if (!found.some(m => isPending(m.text))) return found
-  const tables = signatureTables(html)
-  return found.filter(m => !isPending(m.text) || !tables.some(([from, to]) => m.index >= from && m.index < to))
+  if (found.length === 0) return found
+  const cells = unsignedCells(html)
+  return found.filter(m => !cells.some(([start, end]) => m.index >= start && m.index < end))
 }
 
 export const countGapMarkers = (html: string | null | undefined): number => gapMarkers(html).length

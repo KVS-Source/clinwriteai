@@ -111,5 +111,5 @@ export const MEANINGS_BY_FIELD: Readonly<Record<string, readonly string[]>> = {
 
 /** Also any run of X ("XXXX"), a placeholder. */
 export const NOT_ABBREVIATIONS: ReadonlySet<string> = new Set([
-  'DRAFT', 'FINAL', 'CONFIDENTIAL', 'NOTE', 'MD', 'MBBS', 'PDF', 'TIFF', 'JPEG', 'PNG',
+  'DRAFT', 'FINAL', 'CONFIDENTIAL', 'NOTE', 'SIGN', 'MD', 'MBBS', 'PDF', 'TIFF', 'JPEG', 'PNG',
 ])

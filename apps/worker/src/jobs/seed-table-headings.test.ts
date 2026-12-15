@@ -19,8 +19,8 @@ describe('enforceSeedSignatoryHeadings', () => {
     expect(r.before).toEqual(['Role', 'Name (Print)', 'Signature', 'Date'])
     expect(r.after).toEqual(['Function / signatory', 'Name / title', 'Signature / date'])
     expect(r.html).toContain('<th><p>Function / signatory</p></th><th><p>Name / title</p></th><th><p>Signature / date</p></th>')
-    expect(r.html).toContain('<td>[TBD: signature and date]</td>')
-    expect(r.html).toContain('<td>[TBD: signature] / 12 Jan 2019</td>')
+    expect(r.html).not.toContain('[TBD: signature')
+    expect(r.html).toContain('<td>Dr A Rao</td><td>SIGN</td>')
     expect(r.html).not.toContain('Name (Print)')
   })
 

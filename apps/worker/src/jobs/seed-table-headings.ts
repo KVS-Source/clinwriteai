@@ -9,6 +9,8 @@
 //
 // Only the signature table is looked at. The version-history table and every other table are not touched.
 
+import { SIGN_HERE, isUnsigned } from './gap-markers.js'
+
 const TABLE = /<table\b[\s\S]*?<\/table>/gi
 const ROW = /<tr\b[\s\S]*?<\/tr>/gi
 const CELL = /<(t[hd])\b[^>]*>([\s\S]*?)<\/\1>/gi
@@ -82,8 +84,8 @@ export function enforceSeedSignatoryHeadings(seedHtml: string | undefined, draft
     else if (draft.head.length === 4 && date >= 0) {
       build = r => {
         const s = r[sig] ?? '', d = r[date] ?? ''
-        const bracket = (x: string) => !x || /^\[[^\]]*\]$/.test(x)
-        return [r[role] ?? '', r[name] ?? '', bracket(s) && bracket(d) ? '[TBD: signature and date]' : [s, d].filter(Boolean).join(' / ')]
+        // A date beside a signature nobody has given is not that signature's date: signing gives both.
+        return [r[role] ?? '', r[name] ?? '', isUnsigned(s) ? SIGN_HERE : [s, d].filter(Boolean).join(' / ')]
       }
     }
   } else if (seed.head.length === draft.head.length) {

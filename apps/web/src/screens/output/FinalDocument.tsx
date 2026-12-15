@@ -285,6 +285,7 @@ export function FinalDocument() {
         formatUtc(r.timestamp),
         r.id,
       ].filter(Boolean).join('\n'),
+      date: formatUtc(r.timestamp) ?? '',
     }))
     for (const section of orderedSections) {
       const html = fillSignatureBlockHtml(section.contentHtml ?? '', signatures)

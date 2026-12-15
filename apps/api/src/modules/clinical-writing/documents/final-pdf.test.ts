@@ -125,6 +125,17 @@ describe('renderFinalDocumentPdf', () => {
     for (const part of ['Signature Page', 'electronically']) expect(text).not.toContain(part)
   })
 
+  it('"SIGN" gives way to the recorded signatures, with the date in its own column when there is one', async () => {
+    const signed = withBlock.map(s => ({ ...s, contentHtml: s.contentHtml.replaceAll('[Pending]', 'SIGN').replace('[Per sponsor SOP]', 'Name and title') }))
+    const text = await textOf((await renderFinalDocumentPdf(input({ sections: signed }))).pdf)
+    expect(text).not.toMatch(/\bSIGN\b|Name and title/)
+    for (const part of ['Asha Rao', 'SIG-0001-01', 'Sam Lee', 'SIG-0001-02']) expect(text).toContain(part)
+    const four = '<table><tr><th>Role</th><th>Name</th><th>Signature</th><th>Date</th></tr><tr><td>QA</td><td>[TBD: name]</td><td>SIGN</td><td>SIGN</td></tr></table>'
+    const r = fillSignatureBlock(htmlToBlocks(four), [{ role: 'Approver', name: 'Sam Lee', signature: 'SIG-1', date: '28 Oct 2026' }])!
+    const t = r.blocks[r.index]!
+    expect(t.kind === 'table' && t.rows[1]!.map(c => c.text)).toEqual(['Approver', 'Sam Lee', 'SIG-1', '28 Oct 2026'])
+  })
+
   it('keeps a row someone filled in by hand, and leaves a fully filled block and other tables alone', () => {
     const sigs = [{ role: 'Approver', name: 'Sam Lee', signature: 'SIG-1' }]
     const rows = (html: string) => {

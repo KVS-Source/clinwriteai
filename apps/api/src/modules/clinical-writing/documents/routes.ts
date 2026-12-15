@@ -112,6 +112,7 @@ import { parseFlagTokens, summariseFlagTokens } from '../carry-prompt/parse.js'
 import { providerAccountProblem } from './provider-account-problem.js'
 import { draftActivity, draftProgressWithCode } from './ai-draft-progress.js'
 import { failStalledDraft } from './ai-draft-stalled.js'
+import { markSignatureCells } from './gap-markers.js'
 import { draftRollup } from './ai-draft-rollup.js'
 import { findResumePoint } from './ai-draft-resume-point.js'
 
@@ -1397,7 +1398,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const MARKER = /\[\s*(?:TBD|TBC|Information\s+Required)\b\s*:?\s*([^\]]*)\]/gi
     const uniqueByTbd = new Map<string, TbdAutofillItem>()
     for (const sec of sections) {
-      const html = sec.contentHtml ?? ''
+      // A signature, its date and the signer's name are never looked up in a source: signing fills them.
+      const html = markSignatureCells(sec.contentHtml ?? '')
       const text = html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ')
       for (const m of text.matchAll(MARKER)) {
         const tbd = (m[1] ?? '').replace(/\s+/g, ' ').trim()

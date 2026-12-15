@@ -32,7 +32,7 @@ import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { projectTenantId } from '../ai-engine-settings.js'
 import { failoverEngines, messagesClientFor, resolveDraftEngine, type DraftEngine } from './engine-client.js'
 import { countMissingItems, extractMissingItems } from './missing-items.js'
-import { countGapMarkers } from './gap-markers.js'
+import { countGapMarkers, markSignatureCells } from './gap-markers.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, SOURCE_ORDER, sourceKind, type SourceRole } from './source-files.js'
 import { asBuildPlan, earlierSectionsFor, orderByPlan, planPromptBlock, type PlannedSection } from './build-plan.js'
 import {
@@ -153,7 +153,7 @@ export function holdsTemplateSeed(sec: Pick<SectionTemplate, 'seedContent' | 'de
 /** Given to the drafter for a section that still holds the template's starting text. */
 export function templateSeedBlock(html: string): string {
   return [
-    `TEMPLATE STARTING TEXT for this section (from the document template). Keep its layout — its tables, rows, column headings and order — and fill it in from the sources. Replace bracketed prompts and notes (e.g. "[Pending]", "[Date]", "is generated automatically …") with the real content; where the sources are silent, use [TBD: what is needed].`,
+    `TEMPLATE STARTING TEXT for this section (from the document template). Keep its layout — its tables, rows, column headings and order — and fill it in from the sources. Replace bracketed prompts and notes (e.g. "[Pending]", "[Date]", "is generated automatically …") with the real content; where the sources are silent, use [TBD: what is needed]. In a signature table, write SIGN in each signature and signing-date cell, and "Name and title" in the name cell of a person the sources do not name.`,
     html,
   ].join('\n')
 }
@@ -1368,6 +1368,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       //   3. cleanRedactionMarkers      — relabel source-redacted TBDs as sponsor-release
       //   2-3 change nothing unless the sources state the evidence (draftEvidence).
       //   4. moveTableFootnotesBelow    — table notes put in <tfoot> go to paragraphs under the table
+      //   4b. markSignatureCells        — unsigned rows of a signature table say "SIGN" and "Name and title"; signing fills them
       //   5. cut-off close              — if the draft stopped mid-stream OR the
       //                                   HTML ends part-way, close what was left open;
       //                                   the AI Debug panel names where it stops (no marker in the text).
@@ -1385,6 +1386,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       cleaned = cleanTemplateNotApplicable(cleaned, evidence)
       cleaned = cleanRedactionMarkers(cleaned, evidence)
       cleaned = moveTableFootnotesBelow(cleaned)
+      cleaned = markSignatureCells(cleaned)
       // A draft that stopped at the length limit, or whose HTML stops part-way: what was left open is closed, and the AI
       // Debug panel says which section and sub-section it stops in, and after which words. The text is not marked.
       // A limit reached inside subsection content that was cut away (step 0) leaves the introduction whole.

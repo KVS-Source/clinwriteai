@@ -21,7 +21,7 @@ import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { approvalRoundState,bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
 import { advanceReviewStage, recheckRoundAfterRaciChange } from './round-recheck.js'
 import { canTransitionDocument, type DocumentStatus } from '../../clinical-writing/document-status.js'
-import { actorCanAddAuthors, actorCanEditRaciAssignments, actorIsDocumentAuthor, commentsUnresolved, countUnresolvedComments, NUDGE_FORBIDDEN, RACI_LOCKED_ROLES, RACI_CHAIN_ACTIVE, signatureChainActive } from './access.js'
+import { actorCanAddAuthors, actorCanEditRaciAssignments, actorIsDocumentAuthor, commentsUnresolved, countUnresolvedComments, NUDGE_FORBIDDEN, RACI_LOCKED_ROLES, RACI_CHAIN_ACTIVE, signatureChainActive, documentIsSigned, RACI_DOCUMENT_SIGNED } from './access.js'
 import { DocumentService } from '../../clinical-writing/documents/service.js'
 import { listPendingCohort, nudgePendingCohort } from './nudge.js'
 import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.js'
@@ -148,6 +148,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
   app.post('/:documentId/raci', { preHandler: requireAuth({ clinicalWriting: true }) }, async (request, reply) => {
     const { documentId } = request.params as { documentId: string }
     if (await documentProjectIsClosed(app.prisma, documentId)) return reply.code(423).send(PROJECT_CLOSED)
+    if (await documentIsSigned(app.prisma, documentId)) return reply.code(409).send(RACI_DOCUMENT_SIGNED)
     const parsed = insertSchema.safeParse(request.body)
     if (!parsed.success) {
       return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
@@ -362,6 +363,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/:documentId/raci/:raciId', { preHandler: requireAuth({ clinicalWriting: true }) }, async (request, reply) => {
     const { documentId, raciId } = request.params as { documentId: string; raciId: string }
     if (await documentProjectIsClosed(app.prisma, documentId)) return reply.code(423).send(PROJECT_CLOSED)
+    if (await documentIsSigned(app.prisma, documentId)) return reply.code(409).send(RACI_DOCUMENT_SIGNED)
     const existing = await app.prisma.documentRaci.findUnique({ where: { id: raciId } })
     if (!existing || existing.documentId !== documentId) {
       return reply.code(404).send({ error: 'not_found' })
@@ -507,6 +509,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/:documentId/raci/:raciId/signature', { preHandler: requireAuth({ clinicalWriting: true }) }, async (request, reply) => {
     const { documentId, raciId } = request.params as { documentId: string; raciId: string }
     if (await documentProjectIsClosed(app.prisma, documentId)) return reply.code(423).send(PROJECT_CLOSED)
+    if (await documentIsSigned(app.prisma, documentId)) return reply.code(409).send(RACI_DOCUMENT_SIGNED)
     const parsed = signatureSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
     const { signatureRequired } = parsed.data

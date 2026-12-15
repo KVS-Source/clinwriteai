@@ -33,6 +33,17 @@ export async function signatureChainActive(prisma: PrismaClient, documentId: str
   return chain !== null
 }
 
+// A signed document's RACI is view-only: the people on it stay as they were when it was signed.
+export async function documentIsSigned(prisma: PrismaClient, documentId: string): Promise<boolean> {
+  const doc = await prisma.document.findUnique({ where: { id: documentId }, select: { status: true } })
+  return doc?.status === 'signed'
+}
+
+export const RACI_DOCUMENT_SIGNED = {
+  error: 'document_signed',
+  message: "This document is signed, so its RACI can't be changed.",
+} as const
+
 export const RACI_CHAIN_ACTIVE = {
   error: 'signature_chain_active',
   message: "A signature chain is in progress for this document, so its RACI can't be changed. Cancel the chain first.",

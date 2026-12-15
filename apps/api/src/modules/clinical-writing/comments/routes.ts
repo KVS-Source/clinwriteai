@@ -19,7 +19,7 @@ import { actorCanExportDocumentAudit, actorCanReadDocumentRecord } from '../sign
 import type { StoredAuditEvent } from '../../../audit/repository.js'
 import { documentVisibilityWhere, visibleProjectIdsForUser, canSeeDocument } from '../../projects/visibility.js'
 import { APPROVE_DOCUMENT_REF } from '../signatures/auto-start.js'
-import { COMMENT_LOCKED_ROLES, COMMENTS_CLOSED_AFTER_SIGNING, actorCanAddComment, actorSignedOffThisRound, actorCanGiveVerdict, actorCanResolveComments, actorCanResolveCommentsAsAuthor, actorCanViewComments, actorIsOnlyInformed, INFORMED_READ_ONLY, COMMENT_ADD_FORBIDDEN, COMMENT_RESOLVE_AUTHOR_ONLY, COMMENT_VIEW_FORBIDDEN, documentsActorCanResolve, documentsActorCanResolveAsAuthor, VERDICT_FORBIDDEN } from '../../platform/document-raci/access.js'
+import { COMMENT_LOCKED_ROLES, COMMENTS_CLOSED_AFTER_SIGNING, actorCanAddComment, actorSignedOffThisRound, actorTakesPartNextRound, TAKES_PART_NEXT_ROUND, actorCanGiveVerdict, actorCanResolveComments, actorCanResolveCommentsAsAuthor, actorCanViewComments, actorIsOnlyInformed, INFORMED_READ_ONLY, COMMENT_ADD_FORBIDDEN, COMMENT_RESOLVE_AUTHOR_ONLY, COMMENT_VIEW_FORBIDDEN, documentsActorCanResolve, documentsActorCanResolveAsAuthor, VERDICT_FORBIDDEN } from '../../platform/document-raci/access.js'
 import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.js'
 
 // Document audit panel paging. The default limit keeps older callers that send
@@ -325,7 +325,9 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
     const canAdd = await actorCanAddComment(app.prisma, request.user!, documentId)
     // Signed off this round: the screens leave out the composer and say why.
     const closedAfterSigning = canAdd && await actorSignedOffThisRound(app.prisma, request.user!.id, documentId)
-    return { canAdd: canAdd && !closedAfterSigning, closedAfterSigning }
+    // Added after their step passed: read only until the next round.
+    const takesPartNextRound = canAdd && await actorTakesPartNextRound(app.prisma, request.user!.id, documentId)
+    return { canAdd: canAdd && !closedAfterSigning && !takesPartNextRound, closedAfterSigning, takesPartNextRound }
   })
 
   // Who the comment box offers after "@": the people involved in this document's project.
@@ -352,6 +354,9 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
     }
     if (await actorSignedOffThisRound(app.prisma, request.user!.id, documentId)) {
       return reply.code(409).send(COMMENTS_CLOSED_AFTER_SIGNING)
+    }
+    if (await actorTakesPartNextRound(app.prisma, request.user!.id, documentId)) {
+      return reply.code(409).send(TAKES_PART_NEXT_ROUND)
     }
     if (parsed.data.verdict && !(await actorCanGiveVerdict(app.prisma, request.user!, documentId))) {
       return reply.code(403).send(VERDICT_FORBIDDEN)

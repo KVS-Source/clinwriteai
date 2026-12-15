@@ -21,7 +21,7 @@ import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { approvalRoundState,bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
 import { advanceReviewStage, recheckRoundAfterRaciChange } from './round-recheck.js'
 import { canTransitionDocument, type DocumentStatus } from '../../clinical-writing/document-status.js'
-import { actorCanAddAuthors, actorCanEditRaciAssignments, actorIsDocumentAuthor, commentsUnresolved, countUnresolvedComments, NUDGE_FORBIDDEN, RACI_LOCKED_ROLES, RACI_CHAIN_ACTIVE, signatureChainActive, documentIsSigned, RACI_DOCUMENT_SIGNED } from './access.js'
+import { actorCanAddAuthors, actorCanEditRaciAssignments, actorIsDocumentAuthor, commentsUnresolved, countUnresolvedComments, NUDGE_FORBIDDEN, RACI_LOCKED_ROLES, RACI_CHAIN_ACTIVE, signatureChainActive, actorTakesPartNextRound, TAKES_PART_NEXT_ROUND, documentIsSigned, RACI_DOCUMENT_SIGNED } from './access.js'
 import { DocumentService } from '../../clinical-writing/documents/service.js'
 import { listPendingCohort, nudgePendingCohort } from './nudge.js'
 import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.js'
@@ -624,6 +624,9 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       where: { id: documentId },
       select: { status: true, title: true, projectId: true, assigneeId: true },
     })
+    if (row.letter === 'C' && doc?.status === 'pending_signature' && await actorTakesPartNextRound(app.prisma, actor.id, documentId)) {
+      return reply.code(409).send(TAKES_PART_NEXT_ROUND)
+    }
     if ((row.letter === 'C' || row.letter === 'Q') && doc?.status !== 'in_review' && doc?.status !== 'crm_in_progress') {
       return reply.code(409).send({
         error: 'not_in_review',
@@ -779,6 +782,12 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
         error:   'review_already_done',
         message: 'You marked your review done, so you can no longer return the document in this review round.',
       })
+    }
+
+    // A Reviewer added once the document awaits signature has not reviewed it: they take part from the next round
+    // and can only read it now.
+    if (row.letter === 'C' && from === 'pending_signature' && await actorTakesPartNextRound(app.prisma, actor.id, documentId)) {
+      return reply.code(409).send(TAKES_PART_NEXT_ROUND)
     }
 
     // An Approver can read the document from the day they are assigned, but decides only once it awaits signature.

@@ -187,6 +187,28 @@ export async function actorSignedOffThisRound(prisma: PrismaClient, actorId: str
   return rows.length > 0 && rows.every(finished)
 }
 
+// Added after their own step had passed: a Reviewer (C) who joins once the document awaits signature, or an Author (R)
+// who joins after submit. They take part from the next round (SME decision, 2026-12-03; see nextRoundSigners in
+// signatures/workflow-chain.ts) and for this round can only read: no comments, flags, review or return. An Approver
+// (A) or QC (Q) part is never late, so anyone holding one acts as before. Mirrors that rule for the actor.
+export async function actorTakesPartNextRound(prisma: PrismaClient, actorId: string, documentId: string): Promise<boolean> {
+  const doc = await prisma.document.findUnique({ where: { id: documentId }, select: { status: true } })
+  if (doc?.status !== 'pending_signature' && doc?.status !== 'signed') return false
+  const rows = await prisma.documentRaci.findMany({
+    where:  { documentId, userId: actorId, letter: { in: ['R', 'C', 'Q', 'A'] }, removedAt: null },
+    select: { letter: true, submittedAt: true, reviewedAt: true, rejectedAt: true },
+  })
+  const late = (r: (typeof rows)[number]) =>
+    (r.letter === 'C' && !r.reviewedAt && !r.rejectedAt) || (r.letter === 'R' && !r.submittedAt && !r.rejectedAt)
+  return rows.length > 0 && rows.every(late)
+}
+
+export const TAKES_PART_NEXT_ROUND = {
+  error:   'takes_part_next_round',
+  message: "You were added after your step had passed in this round, so you can only read the document now. "
+    + 'If it is returned to authoring, you take part in the next round with everyone else.',
+} as const
+
 export const COMMENTS_CLOSED_AFTER_SIGNING = {
   error:   'comments_closed_after_signing',
   message: 'You have signed off this round (review done or approved), so you can no longer add comments. '

@@ -18,6 +18,13 @@ export function useCanComment(documentId: string | undefined): boolean | undefin
 
 // A Reviewer who marked their review done, or an Approver who signed, adds no more comments this round
 // (SME decision, 2026-12-03): the screens say so instead of the composer.
+// Added after their own step had passed (a Reviewer once the document awaits signature): they read it now and take part
+// from the next round, so the screens show them view-only with that message.
+export function useTakesPartNextRound(documentId: string | undefined): boolean {
+  const { data } = useQuery(commentAccessQuery(documentId))
+  return data?.takesPartNextRound === true
+}
+
 export function useCommentsClosedAfterSigning(documentId: string | undefined): boolean {
   const { data } = useQuery(commentAccessQuery(documentId))
   return data?.closedAfterSigning === true

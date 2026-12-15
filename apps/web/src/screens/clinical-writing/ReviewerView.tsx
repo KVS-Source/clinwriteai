@@ -16,7 +16,7 @@ import { raciApi } from '../../api/raci'
 import { useDocumentTabAccess } from '../../hooks/useDocumentTabAccess'
 import { useCurrentUser } from '../../hooks'
 import { useDocumentPresence } from '../../hooks/usePresence'
-import { useCanComment, useCommentsClosedAfterSigning } from '../../hooks/useCanComment'
+import { useCanComment, useCommentsClosedAfterSigning, useTakesPartNextRound } from '../../hooks/useCanComment'
 import { useCanViewChecklist } from '../../hooks/useCanViewChecklist'
 import { useMyRaciLetters } from '../../hooks/useMyRaciLetters'
 import { withSectionMark } from '../../panels/CommentComposer'
@@ -204,6 +204,8 @@ export function ReviewerView() {
   const canComment = useCanComment(documentId)
   // Signed off this round (review done, or approved and signed): no more comments or section flags until a new round.
   const commentsClosedAfterSigning = useCommentsClosedAfterSigning(documentId)
+  // Added after their step passed: view only this round (no comment, flag, review or return); they join the next one.
+  const takesPartNextRound = useTakesPartNextRound(documentId)
   const canViewChecklist = useCanViewChecklist(documentId)
   // Starting the signature chain belongs to the Author (R) and the Approver (A) (action table row 27).
   const myLetters = useMyRaciLetters(documentId)
@@ -430,7 +432,7 @@ export function ReviewerView() {
                 onSigned={returned => setApproveNote(t(returned ? 'page.reviewer_view.approve_sign_returned_toast' : myApproveRecord ? 'page.reviewer_view.approve_sign_done_toast' : 'page.reviewer_view.approve_sign_done_toast_workflow'))}
               />
             )}
-            {canGiveVerdict && (<>
+            {canGiveVerdict && !takesPartNextRound && (<>
             {/* Reviewers (C / QC) only review: the per-section "Approve section" button is hidden.
                 Approval is the Approver's "Approve document" above. */}
             {SHOW_APPROVE_SECTION && (
@@ -550,6 +552,14 @@ export function ReviewerView() {
         </div>
       )}
 
+      {/* Added after their step had passed: the same message as the E-Signature tab. */}
+      {takesPartNextRound && (
+        <div role="status" className="flex-none border-b border-slate-200 bg-slate-50 px-6 py-2.5" data-notice="takes-part-next-round">
+          <p className="text-[13px] font-semibold text-slate-900">{t('page.e_signature.next_round_title')}</p>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-slate-600">{t('page.e_signature.next_round_body')}</p>
+        </div>
+      )}
+
       {/* Who among the Reviewers and QC has finished, and the button for someone still to. */}
       {documentId && (document.status === 'in-review' || document.status === 'crm-in-progress') && (
         <ReviewCompletionBar documentId={documentId} projectId={projectId} />
@@ -591,7 +601,7 @@ export function ReviewerView() {
         <div className="relative flex min-w-0 flex-1 flex-col bg-white">
           <ReviewerToolbar
             onAddComment={canComment === true ? openComposer : undefined}
-            onFlagSection={canGiveVerdict && !approverOnly && !commentsClosedAfterSigning ? handleFlagSection : undefined}
+            onFlagSection={canGiveVerdict && !approverOnly && !commentsClosedAfterSigning && !takesPartNextRound ? handleFlagSection : undefined}
             canViewChecklist={canViewChecklist}
             roleLabel={reviewer.role}
             openCommentCount={openCommentCount}
@@ -631,7 +641,7 @@ export function ReviewerView() {
                 </p>
               )}
 
-              {canComment === false && (
+              {canComment === false && !takesPartNextRound && (
                 <p className="mt-4 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-600" data-comment-not-allowed>
                   {t(commentsClosedAfterSigning ? 'page.reviewer_view.comments_closed_after_signing' : 'page.reviewer_view.comment_not_allowed')}
                 </p>

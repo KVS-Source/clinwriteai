@@ -76,11 +76,20 @@ describe('completing a review', () => {
     await t.app.close()
   })
 
-  it.each(['not_started', 'in_authoring', 'pending_signature', 'signed'])('is refused while the document is %s', async (status) => {
+  it.each(['not_started', 'in_authoring', 'signed'])('is refused while the document is %s', async (status) => {
     const t = await build({ status, rows: [row('r1', 'u-c', 'C')] })
     const res = await t.complete('r1')
     expect(res.statusCode).toBe(409)
     expect(res.json().error).toBe('not_in_review')
+    expect(t.rows[0]!.reviewedAt).toBeNull()
+    await t.app.close()
+  })
+
+  it('refuses a Reviewer added once the document awaits signature: they take part from the next round', async () => {
+    const t = await build({ status: 'pending_signature', rows: [row('r1', 'u-c', 'C')] })
+    const res = await t.complete('r1')
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toBe('takes_part_next_round')
     expect(t.rows[0]!.reviewedAt).toBeNull()
     await t.app.close()
   })

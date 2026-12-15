@@ -26,15 +26,11 @@ import { DRAFT_OUTPUT_TOKENS } from '../token-limits.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import { buildCachedPdfBlocks } from './source-blocks.js'
 import {
-  cleanFuturisticDates,
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
-  cleanTemplateNotApplicable,
   DATE_RULES,
-  detectMarketedProduct,
-  detectSingleApplicationStudy,
+  draftEvidence,
   NOT_APPLICABLE_RULES,
-  studyMaxYearFromSources,
   TABLE_CELL_TBD_RULE,
 } from './draft-rules.js'
 import type { JobHandler } from './types.js'
@@ -371,11 +367,9 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
 
   const report: Report = { drafted: 0, skipped: 0, errored: [] }
 
-  // 2026-12-14 — study hints for the deterministic post-draft cleaners.
-  const hintTexts: Array<string | null | undefined> = sourcePdfs.map(p => p.text)
-  const studyMaxYear = studyMaxYearFromSources(hintTexts)
-  const isMarketedProduct = detectMarketedProduct(hintTexts)
-  const isSingleApplicationStudy = detectSingleApplicationStudy(hintTexts)
+  // Only the redaction rule runs here. The date and "Not applicable" rules need to know that every source was read
+  // and belongs to this study; the sources here are every PDF in the project, so those two are left to the prompt.
+  const evidence = draftEvidence(sourcePdfs, { attached: sourcePdfs.length })
 
   for (const sec of sections) {
     if (!targetSet && sec.contentHtml && sec.contentHtml.trim().length > 0) {
@@ -399,9 +393,7 @@ export const handleAiInitialDraftRegulatoryDocument: JobHandler<RegAiInitialDraf
       })
       // Deterministic post-draft cleanup pipeline — see draft-rules.ts.
       let contentHtml = cleanTbdPlaceholders(rawContentHtml)
-      contentHtml = cleanFuturisticDates(contentHtml, studyMaxYear !== null ? { studyMaxYear } : {})
-      contentHtml = cleanTemplateNotApplicable(contentHtml, { isMarketedProduct, isSingleApplicationStudy })
-      contentHtml = cleanRedactionMarkers(contentHtml)
+      contentHtml = cleanRedactionMarkers(contentHtml, evidence)
       await prisma.regulatoryDocumentSection.update({
         where: { id: sec.id },
         data:  {

@@ -65,17 +65,15 @@ import { buildSourceBlocks, inputUsage, SourcesTooLongError, type SourceBlocks }
 //   memory/project_source_distillation.md               (Phase 1.4 design)
 import { describeSwap, swapExamplesForDistillations } from './source-distillation/render.js'
 import {
-  cleanFuturisticDates,
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
   cleanTemplateNotApplicable,
   DATE_RULES,
-  detectMarketedProduct,
-  detectSingleApplicationStudy,
+  draftEvidence,
   draftingDateLine,
+  findImpossibleDates,
   NOT_APPLICABLE_RULES,
   reviewNotesBlock,
-  studyMaxYearFromSources,
   TBD_RULES,
 } from './draft-rules.js'
 import { closeCutOff, isCutOffHtml, whereCutOff } from './cut-off.js'
@@ -716,12 +714,11 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     },
   })
   // Project row is fetched separately so the Document select stays flat.
-  // Project model has `name` + `shortTitle` + `referenceTrial` (but no
-  // nctNumber field — leave null for now; a dedicated migration can add
-  // it later).
+  // Its `referenceTrial` is another study (the comparator trial this one is modelled on), so it is never this
+  // study's registry number. The app has no field for that one: it comes from the sources.
   const projectRow = await prisma.project.findUnique({
     where:  { id: job.data.projectId },
-    select: { name: true, shortTitle: true, referenceTrial: true },
+    select: { name: true, shortTitle: true },
   }).catch(() => null)
   const aiInstructions = docRow?.smePrompt?.trim() || null
   const appMetadata: AppMetadata = {
@@ -732,7 +729,6 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     investigationalProduct: docRow?.investigationalProduct  ?? null,
     projectName:            projectRow?.name                ?? null,
     shortTitle:             projectRow?.shortTitle          ?? null,
-    nctNumber:              projectRow?.referenceTrial      ?? null,  // may be a CT.gov/CTRI ID
     therapeuticArea:        docRow?.therapeuticArea         ?? null,
     regulatoryRegion:       docRow?.regulatoryRegion        ?? null,
   }
@@ -922,6 +918,18 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     return { skipped: 'sources_unreadable', unreadable }
   }
 
+  // --- What the sources prove, for the post-draft rules (draft-rules.ts) --
+  // Read before the distillation swap below: a summary can leave out a date the source has.
+  const evidence = draftEvidence(sourcePdfs, {
+    attached:    sourceUploadIds.length,
+    productName: docRow?.investigationalProduct ?? null,
+    given:       [aiInstructions, ...Object.values(appMetadata)].filter(Boolean).join('\n'),
+  })
+  log.info(
+    { documentId, sourcesComplete: evidence.complete, notApplicable: evidence.notApplicable.map(i => i.label) },
+    'ai_initial_draft: evidence for the post-draft rules read from the sources',
+  )
+
   // --- Source distillation swap (migration 114, X-9; extended Commit 3b 2026-12-10) ------
   // Behind FEATURE_SOURCE_DISTILLATION. Swaps BOTH example and evidence
   // sources whose contentHash matches an APPROVED SourceDistillation row.
@@ -983,22 +991,6 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       }
     }
   }
-
-  // 2026-12-14 — compute study hints once per draft. These feed three
-  // deterministic post-draft cleaners (Date / NotApplicable / Redaction):
-  //   - studyMaxYear bounds "future-dated study event" catches
-  //   - isMarketedProduct enables marketed-product Not-Applicable rewrites
-  //   - isSingleApplicationStudy enables short-topical Not-Applicable rewrites
-  // Derived from the source texts the drafter will actually see, so hints
-  // reflect real content regardless of distillation/swap choices.
-  const hintTexts: Array<string | null | undefined> = sourcePdfs.map(p => p.text)
-  const studyMaxYear = studyMaxYearFromSources(hintTexts)
-  const isMarketedProduct = detectMarketedProduct(hintTexts)
-  const isSingleApplicationStudy = detectSingleApplicationStudy(hintTexts)
-  log.info(
-    { documentId, studyMaxYear, isMarketedProduct, isSingleApplicationStudy },
-    'ai_initial_draft: post-draft cleaner hints derived from sources',
-  )
 
   // --- Any number of pages: long sources go as text ----------------------
   let sourceBlocks: SourceBlocks
@@ -1358,12 +1350,11 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       const headings = sec.seedContent === true ? enforceSeedSignatoryHeadings(sec.defaultContentHtml, draftedHtml) : null
       // Deterministic post-draft cleanup pipeline (template/doc-type-agnostic):
       //   1. cleanTbdPlaceholders       — strip bare "[TBD: confirm]" table cells
-      //   2. cleanFuturisticDates       — replace future-year study events with [TBD: date]
-      //   3. cleanTemplateNotApplicable — rewrite IB/DSUR/IDMC/PK/overdose TBDs
-      //                                   to "Not applicable" when study shape makes them inapplicable
-      //   4. cleanRedactionMarkers      — relabel source-redacted TBDs as sponsor-release
-      //   5. moveTableFootnotesBelow    — table notes put in <tfoot> go to paragraphs under the table
-      //   6. cut-off close              — if the draft stopped mid-stream OR the
+      //   2. cleanTemplateNotApplicable — a TBD for an item the sources say this study does not have → "Not applicable"
+      //   3. cleanRedactionMarkers      — relabel source-redacted TBDs as sponsor-release
+      //   2-3 change nothing unless the sources state the evidence (draftEvidence).
+      //   4. moveTableFootnotesBelow    — table notes put in <tfoot> go to paragraphs under the table
+      //   5. cut-off close              — if the draft stopped mid-stream OR the
       //                                   HTML ends part-way, close what was left open;
       //                                   the AI Debug panel names where it stops (no marker in the text).
       // Each stage is idempotent; order is intentional (strip obvious noise
@@ -1377,9 +1368,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         })
       }
       let cleaned = cleanTbdPlaceholders(intro.html)
-      cleaned = cleanFuturisticDates(cleaned, studyMaxYear !== null ? { studyMaxYear } : {})
-      cleaned = cleanTemplateNotApplicable(cleaned, { isMarketedProduct, isSingleApplicationStudy })
-      cleaned = cleanRedactionMarkers(cleaned)
+      cleaned = cleanTemplateNotApplicable(cleaned, evidence)
+      cleaned = cleanRedactionMarkers(cleaned, evidence)
       cleaned = moveTableFootnotesBelow(cleaned)
       // A draft that stopped at the length limit, or whose HTML stops part-way: what was left open is closed, and the AI
       // Debug panel says which section and sub-section it stops in, and after which words. The text is not marked.
@@ -1390,6 +1380,13 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       if (cutAt) {
         await steps.emit('warning', `§${sec.number} ${sec.title}: the AI draft ${stoppedAtLimit ? `reached its length limit (${outputTokens.toLocaleString()} tokens)` : 'ends part-way'} and was cut off${cutAt.subsection ? ` in ${cutAt.subsection}` : ''}, after “${cutAt.lastWords}”. The rest of the section is missing: complete it or redraft it.`, {
           sectionId: sec.id, details: { cutOff: true, stoppedAtLimit, outputTokens, sectionNumber: sec.number, sectionTitle: sec.title, cutOffIn: cutAt.subsection, lastWords: cutAt.lastWords },
+        })
+      }
+      // A past event dated today or later that no source supports: reported for the writer to check, never changed.
+      const oddDates = findImpossibleDates(contentHtml, evidence)
+      if (oddDates.length > 0) {
+        await steps.emit('warning', `§${sec.number} ${sec.title}: ${oddDates.length === 1 ? 'a date looks' : `${oddDates.length} dates look`} wrong. The text says the event has happened, but the date is today or later and no source gives it: “${oddDates.join('”; “').slice(0, 400)}”. Nothing was changed: check ${oddDates.length === 1 ? 'it' : 'them'} against the sources.`, {
+          sectionId: sec.id, details: { sectionNumber: sec.number, sectionTitle: sec.title, dates: oddDates.slice(0, 10) },
         })
       }
       if (headings?.fixed) {

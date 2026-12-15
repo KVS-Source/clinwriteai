@@ -26,7 +26,7 @@ const TEMPLATE = [
 ].map(s => ({ ...s, id: `s${s.number}` }))
 
 type Call = { temperature?: number; prompt: string; titles: string[]; content: string }
-const state = vi.hoisted(() => ({ calls: [] as Call[], pdf: Buffer.alloc(0), factAnswer: '[]', outOfCredit: false }))
+const state = vi.hoisted(() => ({ calls: [] as Call[], pdf: Buffer.alloc(0), factAnswer: '[]', outOfCredit: false, answer: null as string | null, steps: [] as Array<{ kind: string; message: string }> }))
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class {
     messages = {
@@ -39,7 +39,7 @@ vi.mock('@anthropic-ai/sdk', () => ({
           // What the provider answers when the account has no credit left (seen on demo).
           throw Object.assign(new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}'), { status: 400 })
         }
-        return { content: [{ type: 'text', text: `<!-- sources-used: 1 --><p>Facts of ${n}</p>` }], usage: { input_tokens: 10, output_tokens: 5 } }
+        return { content: [{ type: 'text', text: `<!-- sources-used: 1 -->${state.answer ?? `<p>Facts of ${n}</p>`}` }], usage: { input_tokens: 10, output_tokens: 5 } }
       },
     }
   },
@@ -52,13 +52,14 @@ vi.mock('../../../../../worker/src/ai-engine-settings.js', () => ({ resolveDraft
 vi.mock('../../../../../worker/src/jobs/policy-prompt.js', () => ({
   resolveForDocument: async () => null, renderPolicyPromptBlock: () => '', SECTION_GROUNDING_RULES: '',
 }))
-vi.mock('../../../../../worker/src/jobs/ai-draft-step.js', () => ({ createStepLogger: () => ({ emit: async () => undefined }) }))
+vi.mock('../../../../../worker/src/jobs/ai-draft-step.js', () => ({ createStepLogger: () => ({ emit: async (kind: string, message: string) => { state.steps.push({ kind, message }) } }) }))
 
 /** The plan with main headings kept as headings only (plans before v4); most tests here are about the sub-sections. */
 const HEADING_ONLY = { ...PLAN, headings: 'template_only' }
 
 function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factSheet?: unknown; aiCostLimit?: unknown; existing?: Record<string, string>; data?: Record<string, unknown>; upload?: Record<string, unknown> } = {}) {
   const written: string[] = []
+  const saved: unknown[] = []
   const updates: Array<Record<string, unknown>> = []
   const notifications: Array<Record<string, unknown>> = []
   const aiCalls: Array<Record<string, unknown>> = []
@@ -74,7 +75,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
     documentSource: { findMany: async () => [] },
     sectionContent: {
       findMany: async () => TEMPLATE.map(s => ({ id: `row-${s.id}`, sectionId: s.id, contentHtml: opts.existing?.[s.number] ?? '', templateFormatRules: null, templateInstructions: null, templateGuidance: null })),
-      update: vi.fn(async ({ where }: { where: { id: string } }) => { written.push(where.id.replace('row-s', '')); return {} }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data?: { contentHtml?: unknown } }) => { written.push(where.id.replace('row-s', '')); saved.push(data?.contentHtml); return {} }),
     },
     editHistory: { create: async () => ({}) },
     rateCardVersion: { findFirst: async () => ({ id: 'rc', entries: [{ model: 'claude-sonnet-4-6', inputPer1M: 3, outputPer1M: 15, cachedInputPer1M: 0.3 }] }) },
@@ -90,6 +91,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
   const enqueue = vi.fn()
   return {
     written,
+    saved,
     updates,
     notifications,
     aiCalls,
@@ -337,5 +339,24 @@ describe('drafting with the Protocol build plan', () => {
     await done
     expect(enqueue).toHaveBeenCalledWith('clinical.extract_upload_text', { uploadId: 'u1' }, { jobId: 'extract-upload-text-u1-v2' })
     expect(callFor('5.1').content).not.toContain('flattened')
+  })
+  it('a past event dated after today is saved as drafted, and only reported in the AI Debug panel', async () => {
+    const html = '<p>The IEC approved the protocol on 15 December 2099. First participant planned for 1 March 2099.</p>'
+    state.answer = html
+    state.steps.length = 0
+    const parsedContent = {
+      schemaVersion: 2, contentType: 'application/pdf', parsedAt: 'then', totalPages: 1, tablesHtml: null, parseError: null,
+      pages: [{ pageNumber: 1, text: 'The study ran in 2015. '.repeat(40), charCount: 920, isScanned: false }],
+    }
+    const { saved, done } = run(2, { upload: { parsedContent } })
+    await done.finally(() => { state.answer = null })
+    const dated = saved.filter(h => String(h).includes('IEC approved'))
+    expect(dated.length).toBeGreaterThan(50)
+    expect(new Set(dated)).toEqual(new Set([html]))
+    expect(saved.some(h => String(h).includes('[TBD'))).toBe(false)
+    const warning = state.steps.find(s => s.kind === 'warning' && s.message.startsWith('§5.1 '))!.message
+    expect(warning).toContain('“The IEC approved the protocol on 15 December 2099”')
+    expect(warning).toContain('Nothing was changed')
+    expect(warning).not.toContain('1 March 2099')
   })
 })

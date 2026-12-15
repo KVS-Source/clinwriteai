@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
-  cleanFuturisticDates,
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
   cleanTemplateNotApplicable,
   DATE_RULES,
-  detectMarketedProduct,
-  detectSingleApplicationStudy,
+  draftEvidence,
   draftingDateLine,
+  findImpossibleDates,
+  NO_EVIDENCE,
   NOT_APPLICABLE_RULES,
-  studyMaxYearFromSources,
   TBD_RULES,
 } from './draft-rules.js'
 
@@ -70,172 +69,160 @@ describe('cleanTbdPlaceholders', () => {
 })
 
 describe('DATE_RULES', () => {
-  it('names today-only exception and demands source-cited study-event dates', () => {
+  it('allows today for the document itself, sources for the rest, and keeps planned dates', () => {
     expect(DATE_RULES).toContain("The ONLY date that may be today's date is the document's own drafting date")
     expect(DATE_RULES).toContain('MUST come verbatim from an attached source')
-    expect(DATE_RULES).toContain('A date in the future (after today) for a historical study event is always wrong')
+    expect(DATE_RULES).toContain('may be in the future. When a source gives one, write it as given.')
   })
 })
 
 describe('NOT_APPLICABLE_RULES', () => {
-  it('spells out marketed-product and single-application exemptions', () => {
-    expect(NOT_APPLICABLE_RULES).toContain('marketed product')
+  it('asks for a source, not for a kind of study, and names no study, product or country', () => {
     expect(NOT_APPLICABLE_RULES).toContain("Investigator's Brochure")
-    expect(NOT_APPLICABLE_RULES).toContain('Independent Data Monitoring Committee')
+    expect(NOT_APPLICABLE_RULES).toContain('is not a reason by itself')
     expect(NOT_APPLICABLE_RULES).toContain('Never use "Not applicable" to avoid a legitimate [TBD]')
+    expect(NOT_APPLICABLE_RULES).not.toMatch(/India|claim|topical/i)
   })
 })
 
-describe('cleanFuturisticDates', () => {
-  it('replaces a future-year study event with [TBD: date]', () => {
-    const html = '<p>The IEC approved the protocol on 15 April 2026.</p>'
-    const out = cleanFuturisticDates(html, { studyMaxYear: 2015, nowYear: 2026 })
-    expect(out).toBe('<p>The IEC approved the protocol on 15 April [TBD: date].</p>')
+const NOW = new Date(2026, 11, 15)
+const from = (...texts: string[]) => draftEvidence(texts.map(text => ({ text, role: 'evidence' })), { attached: texts.length })
+const PAST_STUDY = from('The study was conducted in 2015. IEC approval was obtained.')
+
+describe('findImpossibleDates (a warning only, the draft is not changed)', () => {
+  const find = (html: string, e = PAST_STUDY) => findImpossibleDates(html, e, NOW)
+
+  it("reports today's date, or a later one, on an event that has already happened", () => {
+    expect(find('<p>First. The IEC approved the protocol on 15 December 2026.</p>')).toEqual(['The IEC approved the protocol on 15 December 2026'])
+    expect(find('<p>The study was approved by the IEC on <strong>December 15, 2026</strong>.</p>')).toEqual(['The study was approved by the IEC on December 15, 2026'])
+    expect(find('<p>The study was completed on 2028-03-01.</p>')).toEqual(['The study was completed on 2028-03-01'])
   })
 
-  it('leaves a source-year date alone when within the window', () => {
-    const html = '<p>The IEC approved the protocol on 15 April 2015.</p>'
-    const out = cleanFuturisticDates(html, { studyMaxYear: 2015, nowYear: 2026 })
-    expect(out).toBe(html)
+  it.each([
+    ['planned dates',             '<p>First participant enrolled Q2 2027; study completion planned December 2029.</p>'],
+    ['a planned full date',       '<p>The first participant will be enrolled on 1 March 2027.</p>'],
+    ['an estimated date',         '<p>Enrolment is estimated to have been completed on 1 March 2028.</p>'],
+    ['a data cut-off',            '<p>The data cut-off date is 30 June 2027.</p>'],
+    ['a planned database lock',   '<p>Database lock: 31 January 2027</p>'],
+    ['a version history row',     '<tr><td>0.1</td><td>15 December 2026</td><td>Initial draft</td></tr>'],
+    ['the document version',      '<p>Version 0.1 was approved on 15 December 2026.</p>'],
+    ['doses and counts',          '<p>A dose of 2000 mg was given to 2050 participants; 2100 were screened.</p>'],
+    ['journal pages',             '<p>N Engl J Med 2018;378:2078-2092.</p>'],
+    ['a guideline year',          '<p>ICH E6(R3), final guideline 2025.</p>'],
+    ['a year on its own',         '<p>The study was completed in 2027.</p>'],
+    ['a past date',               '<p>The study was completed on 14 December 2026.</p>'],
+  ])('never reports %s', (_name, html) => {
+    expect(find(html)).toEqual([])
   })
 
-  it("keeps today's date when it follows a drafting-date context phrase", () => {
-    const html = '<p>Version 0.1 dated 14 December 2026</p>'
-    const out = cleanFuturisticDates(html, { studyMaxYear: 2015, nowYear: 2026 })
-    expect(out).toContain('2026')
-    expect(out).not.toContain('[TBD: date]')
+  it.each(['Locked on 15 December 2026', 'LOCK 15-DEC-26', 'lock 15/12/26', '15DEC2026', '20261215'])('accepts a date whose year a source names (%s)', text => {
+    const html = '<p>The database was locked on 15 December 2026.</p>'
+    expect(find(html, from('study 2015', text))).toEqual([])
   })
 
-  it("falls back to 'strictly before this year' when studyMaxYear is not given", () => {
-    const html = '<p>Database lock on 05 Jan 2026 and completion 01 Dec 2027</p>'
-    const out = cleanFuturisticDates(html, { nowYear: 2026 })
-    // 2026 is current-year → replaced; 2027 is future → replaced; both become [TBD: date]
-    expect(out).toContain('[TBD: date]')
-    expect(out).not.toContain('2026')
-    expect(out).not.toContain('2027')
+  it('reports nothing when a source was not read, when there is none, and when the author gave the year', () => {
+    const html = '<p>The study was completed on 1 March 2028.</p>'
+    expect(find(html, draftEvidence([{ text: 'study 2015' }], { attached: 2 }))).toEqual([])
+    expect(find(html, draftEvidence([{ text: 'study 2015' }, { text: null }], { attached: 2 }))).toEqual([])
+    expect(find(html, draftEvidence([], { attached: 0 }))).toEqual([])
+    expect(find(html, draftEvidence([{ text: 'study 2015' }], { attached: 1, given: 'Completed March 2028' }))).toEqual([])
   })
 
-  it('is idempotent', () => {
-    const html = '<p>IEC approved on 15 April 2026.</p>'
-    const once  = cleanFuturisticDates(html, { studyMaxYear: 2015, nowYear: 2026 })
-    const twice = cleanFuturisticDates(once,  { studyMaxYear: 2015, nowYear: 2026 })
-    expect(twice).toBe(once)
-  })
-
-  it('handles non-string / empty input', () => {
-    expect(cleanFuturisticDates('')).toBe('')
-    expect(cleanFuturisticDates(null as unknown as string)).toBe(null)
+  it('takes empty input', () => {
+    expect(find('')).toEqual([])
+    expect(find(null as unknown as string)).toEqual([])
   })
 })
 
 describe('cleanTemplateNotApplicable', () => {
-  const html = '<p>See the [TBD: Investigator\'s Brochure version].</p><p>PK samples: [TBD: pharmacokinetic sampling schedule]</p><p>Monitoring: [TBD: IDMC meeting frequency].</p>'
+  const html = "<p>[TBD: Investigator's Brochure version] [TBD: reference safety information] [TBD: IDMC charter] [TBD: pharmacokinetic sampling schedule] [TBD: overdose management]</p>"
+  const clean = (e: ReturnType<typeof from>, h = html) => cleanTemplateNotApplicable(h, e)
 
-  it('rewrites marketed-product patterns only when isMarketedProduct=true', () => {
-    const neither = cleanTemplateNotApplicable(html, {})
-    expect(neither).toBe(html)
-    const marketed = cleanTemplateNotApplicable(html, { isMarketedProduct: true })
-    expect(marketed).toContain('Not applicable — marketed product (use SmPC)')
-    expect(marketed).toContain('[TBD: pharmacokinetic sampling schedule]') // not touched without single-app flag
+  it('changes nothing without a source statement', () => {
+    expect(clean(NO_EVIDENCE)).toBe(html)
+    expect(clean(from('This Phase 1 exploratory study evaluates single dose oral administration in healthy volunteers.', 'Post-marketing reports for the class include hepatotoxicity.'))).toBe(html)
+    expect(clean(from('An exploratory, claim-support study of a single topical application.'))).toBe(html)
   })
 
-  it('rewrites single-application patterns only when isSingleApplicationStudy=true', () => {
-    const single = cleanTemplateNotApplicable(html, { isSingleApplicationStudy: true })
-    expect(single).toContain('Not applicable — short single-application study, no IDMC needed')
-    expect(single).toContain('Not applicable — topical single-application, no systemic PK sampling')
-    expect(single).toContain("[TBD: Investigator's Brochure version]") // not touched without marketed flag
+  it('uses a statement that the study has none of an item, for that item only', () => {
+    const out = clean(from('No Data Safety Monitoring Board (DSMB) was established.'))
+    expect(out).toContain('Not applicable — this study has no independent data monitoring committee')
+    expect(out).toContain('[TBD: pharmacokinetic sampling schedule]')
+    expect(out).toContain("[TBD: Investigator's Brochure version]")
+    expect(clean(from('Pharmacokinetic samples will not be collected in this study.'))).toContain('Not applicable — this study has no pharmacokinetic sampling')
   })
 
-  it('applies both when both hints are true', () => {
-    const both = cleanTemplateNotApplicable(html, { isMarketedProduct: true, isSingleApplicationStudy: true })
-    expect(both).toContain('Not applicable — marketed product')
-    expect(both).toContain('Not applicable — short single-application study')
-    expect(both).toContain('Not applicable — topical single-application')
-    expect(both).not.toContain('[TBD:')
+  it('needs the statement to be about the whole of this study, and undisputed', () => {
+    expect(clean(from('No IDMC was used in the previous study.'))).toBe(html)
+    expect(clean(from('No pharmacokinetic samples will be collected after Day 5.'))).toBe(html)
+    expect(clean(from('No IDMC is planned.', 'The IDMC will review safety data every six months.'))).toBe(html)
+  })
+
+  it("uses a statement that the study's own product is marketed", () => {
+    for (const text of ['The study was performed on an already marketed product.', 'The investigational product is a marketed product.', 'The study drug has been marketed since 1999.']) {
+      const out = clean(from(text))
+      expect(out.match(/Not applicable — marketed product/g)).toHaveLength(2)
+      expect(out).toContain('[TBD: IDMC charter]')
+    }
+    const named = draftEvidence([{ text: 'Examplol is a marketed product.' }], { attached: 1, productName: 'Examplol' })
+    expect(clean(named)).toContain('Not applicable — marketed product')
+  })
+
+  it('does not take a comparator, another product or a plan for that, nor a product used outside its authorisation', () => {
+    for (const text of [
+      'The comparator is a marketed product.',
+      'Examplol is a marketed product.',
+      'The investigational product is not a marketed product.',
+      'Post-marketing surveillance of the class is ongoing. It is currently available.',
+    ]) expect(clean(from(text))).toBe(html)
+    expect(clean(from('The investigational product is a marketed product.', 'This study supports a new indication.'))).toBe(html)
+  })
+
+  it('keeps the marker when a source gives the item, when it asks for more, and when the evidence is incomplete', () => {
+    const ib = clean(from("The investigational product is a marketed product. Investigator's Brochure, version 4."))
+    expect(ib).toContain("[TBD: Investigator's Brochure version]")
+    const noIb = clean(from("The investigational product is a marketed product. An Investigator's Brochure (version, date) is not provided."))
+    expect(noIb).not.toContain("[TBD: Investigator's Brochure version]")
+    const both = '<p>[TBD: IDMC charter and sponsor fax number]</p>'
+    expect(clean(from('No IDMC was established.'), both)).toBe(both)
+    expect(clean(draftEvidence([{ text: 'No IDMC was established.' }], { attached: 2 }))).toBe(html)
+    expect(clean(draftEvidence([{ text: 'No IDMC was established.', role: 'example' }], { attached: 1 }))).toBe(html)
   })
 
   it('is idempotent', () => {
-    const once  = cleanTemplateNotApplicable(html, { isMarketedProduct: true, isSingleApplicationStudy: true })
-    const twice = cleanTemplateNotApplicable(once,  { isMarketedProduct: true, isSingleApplicationStudy: true })
-    expect(twice).toBe(once)
+    const e = from('The study drug is a marketed product. No DMC was appointed.')
+    expect(clean(e, clean(e))).toBe(clean(e))
   })
 })
 
 describe('cleanRedactionMarkers', () => {
-  it('relabels PPD-marker TBDs as redacted-in-source', () => {
-    const html = '<p>SAE fax: [TBD: SAE fax number (PPD)].</p>'
-    expect(cleanRedactionMarkers(html)).toBe(
-      '<p>SAE fax: [Redacted in source: SAE fax number (PPD) — request from sponsor].</p>'
-    )
+  const redacted = from('Fax: PPD. Protocol number: CCI (redacted in source).')
+
+  it('relabels a marker that carries a mark the sources use', () => {
+    expect(cleanRedactionMarkers('<p>SAE fax: [TBD: SAE fax number (PPD)].</p>', redacted)).toBe('<p>SAE fax: [Redacted in source: SAE fax number (PPD) — request from sponsor].</p>')
+    expect(cleanRedactionMarkers('[TBD: Protocol number — CCI]', redacted)).toContain('[Redacted in source: Protocol number — CCI')
+    expect(cleanRedactionMarkers('[TBD: monitor name, redacted in source]', redacted)).toContain('[Redacted in source: monitor name')
   })
 
-  it('relabels CCI-marker TBDs', () => {
-    const html = '<p>Protocol: [TBD: Protocol number — CCI].</p>'
-    expect(cleanRedactionMarkers(html)).toContain('[Redacted in source: Protocol number — CCI — request from sponsor]')
+  it.each([
+    '[TBD: block size. Not provided in source materials]',
+    '[TBD: block size, not provided in source materials]',
+    '[TBD: PPD test result]',
+    '[TBD: cutaneous PPD reading]',
+    '[TBD: date the redacted report is published]',
+    '[TBD: randomisation ratio]',
+  ])('leaves %s alone', html => {
+    expect(cleanRedactionMarkers(html, redacted)).toBe(html)
   })
 
-  it('relabels "Not provided in source materials" TBDs', () => {
-    const html = '<p>[TBD: placebo composition — Not provided in source materials]</p>'
-    expect(cleanRedactionMarkers(html)).toContain('[Redacted in source: placebo composition — Not provided in source materials — request from sponsor]')
-  })
-
-  it('leaves a non-redaction TBD alone', () => {
-    const html = '<p>[TBD: statistician confirmation of imputation rule]</p>'
-    expect(cleanRedactionMarkers(html)).toBe(html)
+  it('leaves a mark alone when the sources do not use it, or use it for something clinical', () => {
+    expect(cleanRedactionMarkers('[TBD: result (PPD)]', from('no marks'))).toBe('[TBD: result (PPD)]')
+    expect(cleanRedactionMarkers('[TBD: result (PPD)]', from('A tuberculin skin test (PPD) is done at screening.'))).toBe('[TBD: result (PPD)]')
+    expect(cleanRedactionMarkers('[TBD: baseline score (CCI)]', from('Charlson Comorbidity Index (CCI)'))).toBe('[TBD: baseline score (CCI)]')
   })
 
   it('is idempotent', () => {
-    const html = '<p>[TBD: email PPD]</p>'
-    const once  = cleanRedactionMarkers(html)
-    const twice = cleanRedactionMarkers(once)
-    expect(twice).toBe(once)
-  })
-})
-
-describe('studyMaxYearFromSources', () => {
-  it('returns the largest year across all source texts', () => {
-    expect(studyMaxYearFromSources(['dated 2015', 'completed 2015-06-09', 'published 2017'])).toBe(2017)
-  })
-
-  it('ignores years outside the 1900-2100 window', () => {
-    expect(studyMaxYearFromSources(['v3.2.1 build 2099', 'page 3200 of 4500'])).toBe(2099)
-  })
-
-  it('returns null when no year is present', () => {
-    expect(studyMaxYearFromSources(['no dates here', 'none either'])).toBeNull()
-  })
-
-  it('handles null / undefined source texts', () => {
-    expect(studyMaxYearFromSources([null, undefined, '2015'])).toBe(2015)
-  })
-})
-
-describe('detectMarketedProduct', () => {
-  it('detects "marketed in India"', () => {
-    expect(detectMarketedProduct(['IODEX balm has been marketed in India for more than five decades'])).toBe(true)
-  })
-
-  it('detects "post-marketing"', () => {
-    expect(detectMarketedProduct(['post-marketing surveillance confirms safety'])).toBe(true)
-  })
-
-  it('returns false for an investigational-only source', () => {
-    expect(detectMarketedProduct(['Phase 1 study of new molecular entity ABC-123, first-in-human'])).toBe(false)
-  })
-
-  it('handles nulls defensively', () => {
-    expect(detectMarketedProduct([null, undefined])).toBe(false)
-  })
-})
-
-describe('detectSingleApplicationStudy', () => {
-  it('requires BOTH topical and claim-support phrases', () => {
-    expect(detectSingleApplicationStudy(['single topical application of X'])).toBe(false)
-    expect(detectSingleApplicationStudy(['claim-support study'])).toBe(false)
-    expect(detectSingleApplicationStudy(['single topical application', 'claim-support study with no obligation'])).toBe(true)
-  })
-
-  it('accepts "no intent or obligation to submit" as the claim-support phrase', () => {
-    expect(detectSingleApplicationStudy(['topical application on skin', 'no intent or obligation to submit it for regulatory authority review'])).toBe(true)
+    const once = cleanRedactionMarkers('[TBD: email (PPD)]', redacted)
+    expect(cleanRedactionMarkers(once, redacted)).toBe(once)
   })
 })

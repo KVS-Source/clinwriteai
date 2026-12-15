@@ -6,6 +6,7 @@ import {
   DATE_RULES,
   draftEvidence,
   draftingDateLine,
+  draftingTimeZone,
   findImpossibleDates,
   NO_EVIDENCE,
   NOT_APPLICABLE_RULES,
@@ -13,8 +14,14 @@ import {
 } from './draft-rules.js'
 
 describe('draftingDateLine', () => {
-  it('gives the date in India, where it can already be the next day', () => {
-    expect(draftingDateLine(new Date('2026-12-09T21:34:00Z'))).toContain("Today's date is 10 December 2026.")
+  it('reads the zone from the settings, and UTC when none or a wrong one is set', () => {
+    expect(draftingTimeZone({ timezone: 'America/New_York' })).toBe('America/New_York')
+    for (const l of [null, {}, { timezone: '' }, { timezone: 'Mars/Base' }, { timezone: 5 }]) expect(draftingTimeZone(l)).toBe('UTC')
+  })
+
+  it('gives the date in the set time zone, where it can already be the next day', () => {
+    expect(draftingDateLine(new Date('2026-12-09T21:34:00Z'), 'UTC')).toContain("Today's date is 9 December 2026.")
+    expect(draftingDateLine(new Date('2026-12-09T21:34:00Z'), 'Asia/Kolkata')).toContain("Today's date is 10 December 2026.")
   })
 })
 
@@ -86,7 +93,9 @@ describe('NOT_APPLICABLE_RULES', () => {
 })
 
 const NOW = new Date(2026, 11, 15)
-const from = (...texts: string[]) => draftEvidence(texts.map(text => ({ text, role: 'evidence' })), { attached: texts.length })
+const ID = 'ABC-1234'
+/** Evidence sources that each name this study. */
+const from = (...texts: string[]) => draftEvidence(texts.map(text => ({ text: `Protocol ${ID}.\n${text}`, role: 'evidence' })), { attached: texts.length, studyIds: [ID] })
 const PAST_STUDY = from('The study was conducted in 2015. IEC approval was obtained.')
 
 describe('findImpossibleDates (a warning only, the draft is not changed)', () => {
@@ -158,6 +167,25 @@ describe('cleanTemplateNotApplicable', () => {
     expect(clean(from('No IDMC is planned.', 'The IDMC will review safety data every six months.'))).toBe(html)
   })
 
+  it('takes a statement only from a source that names this study', () => {
+    const earlier = { text: 'Clinical study report XYZ-0009. No DSMB was established. The study drug is a marketed product.' }
+    const ids = { attached: 1, studyIds: [ID] }
+    expect(clean(draftEvidence([earlier], ids))).toBe(html)
+    // Even with this study's own source beside it, and when this study's number isn't known at all.
+    expect(clean(draftEvidence([earlier, { text: `Synopsis of ${ID}.` }], { ...ids, attached: 2 }))).toBe(html)
+    expect(clean(draftEvidence([{ text: `Synopsis of ${ID}. No DSMB was established.` }], { attached: 1 }))).toBe(html)
+    expect(clean(draftEvidence([{ text: 'Trial 12. No DSMB was established.' }], { attached: 1, studyIds: ['12'] }))).toBe(html)
+    // The number may be in the file's title, and written with other dashes or spaces.
+    expect(clean(draftEvidence([{ title: 'Protocol ABC 1234', text: 'No DSMB was established.' }], ids))).toContain('this study has no independent data monitoring committee')
+    expect(clean(draftEvidence([{ text: 'Protocol ABC‑1234\nNo DSMB was established.' }], ids))).toContain('this study has no independent data monitoring committee')
+  })
+
+  it('leaves the marker when the statement is not settled', () => {
+    for (const text of ['No DSMB is currently planned.', 'No DSMB is planned at this stage.', 'No DSMB is planned (to be confirmed).', 'It was proposed that no DSMB is needed.', 'No DSMB is needed?', 'The investigational product is a marketed product, to be confirmed.']) {
+      expect(clean(from(text))).toBe(html)
+    }
+  })
+
   it("uses a statement that the study's own product is marketed", () => {
     for (const text of ['The study was performed on an already marketed product.', 'The investigational product is a marketed product.', 'The study drug has been marketed since 1999.']) {
       const out = clean(from(text))
@@ -185,8 +213,8 @@ describe('cleanTemplateNotApplicable', () => {
     expect(noIb).not.toContain("[TBD: Investigator's Brochure version]")
     const both = '<p>[TBD: IDMC charter and sponsor fax number]</p>'
     expect(clean(from('No IDMC was established.'), both)).toBe(both)
-    expect(clean(draftEvidence([{ text: 'No IDMC was established.' }], { attached: 2 }))).toBe(html)
-    expect(clean(draftEvidence([{ text: 'No IDMC was established.', role: 'example' }], { attached: 1 }))).toBe(html)
+    expect(clean(draftEvidence([{ text: `${ID}. No IDMC was established.` }], { attached: 2, studyIds: [ID] }))).toBe(html)
+    expect(clean(draftEvidence([{ text: `${ID}. No IDMC was established.`, role: 'example' }], { attached: 1, studyIds: [ID] }))).toBe(html)
   })
 
   it('is idempotent', () => {

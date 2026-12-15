@@ -103,7 +103,7 @@ export const SECTION_INTRO_RULE = [
 
 const SUBSECTIONS_BUDGET_CHARS = 40_000
 
-interface FactLike { label: string; value: string; status: string; source?: { title: string; page: number | null } }
+interface FactLike { label: string; value: string; status: string; source?: { title: string; page: number | null }; context?: boolean }
 
 /**
  * What the AI is given to write a main heading's introduction: the fact sheet, the sub-sections as they stand, and
@@ -125,7 +125,7 @@ export function headingContextBlock(args: {
     budget -= take.length
     return `### ${s.number} ${s.title}\n${take || '(no text yet)'}${take.length < text.length ? ' …' : ''}`
   })
-  const facts = (args.facts ?? []).filter(f => f && typeof f.label === 'string')
+  const facts = (args.facts ?? []).filter(f => f && typeof f.label === 'string' && !f.context)
   const current = textOf(heading.html ?? '')
   return [
     facts.length

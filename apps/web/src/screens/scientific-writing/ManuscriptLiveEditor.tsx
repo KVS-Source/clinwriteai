@@ -9,6 +9,7 @@
 // lock acquire on focus / release on blur. The cosmetic ManuscriptEditor
 // keeps its sidebar / panels / toolbar; later phases unify the two.
 
+import { confidenceClass } from '../../utils/confidence'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
@@ -59,13 +60,6 @@ function flagLabel(code: string): string {
     case 'disclosure:funding_missing': return 'Funding missing'
     default:                            return code
   }
-}
-
-function confidenceColor(confidence: number | null): string {
-  if (confidence === null) return 'bg-slate-100 text-slate-500 italic'
-  if (confidence >= 85)    return 'bg-emerald-100 text-emerald-800'
-  if (confidence >= 60)    return 'bg-amber-100 text-amber-800'
-  return 'bg-rose-100 text-rose-800'
 }
 
 // ---- main screen -----------------------------------------------------------
@@ -541,7 +535,7 @@ function SectionEditor({
             §{section.sectionNumber} {section.sectionTitle}
           </p>
           <span className="font-mono text-[10px] text-slate-500">{section.wordCount} words</span>
-          <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${confidenceColor(section.aiConfidence)}`}
+          <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${confidenceClass(section.aiConfidence)}`}
                 data-chip="confidence"
                 title="Overall AI confidence from the last validation pass">
             {section.aiConfidence === null ? '— confidence' : `${section.aiConfidence}% confidence`}

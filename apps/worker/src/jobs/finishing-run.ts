@@ -10,7 +10,9 @@ import {
   finishDocument, tableOfContentsHtml,
   type FinishReport, type ReferenceStyle,
 } from './finishing.js'
-import { isExample, readSourceText, SOURCE_ORDER, sourceKind } from './source-files.js'
+import { citationCheckNote } from './citation-check.js'
+import { draftedSources, type DraftedSources } from './drafted-sources.js'
+import { readSourceText, sourceKind } from './source-files.js'
 import { hashSections } from './section-hash.js'
 import {
   isListOfTablesTitle, isTableOfContentsTitle, listOfTablesHtml, LIST_OF_TABLES_FIRST_HEADING, withTableTitles,
@@ -25,6 +27,8 @@ export async function runFinishing(
   ctx: Pick<Ctx, 'prisma' | 'log'>,
   args: {
     documentId: string; versionId: string; docType: string; actorId: string; steps: Steps
+    /** The sources the job drafted or checked with. */
+    sourceUploadIds?: string[]
   },
 ): Promise<FinishReport | null> {
   const { prisma, log } = ctx
@@ -53,11 +57,16 @@ export async function runFinishing(
     .filter(s => rowBySection.has(s.id))
     .map(s => ({ id: s.id, number: s.number, title: s.title, html: rowBySection.get(s.id)!.contentHtml ?? '' }))
 
-  const sources = plan.finishing.references ? await loadIndexedSources(ctx, args.documentId) : []
+  // The files the draft was really written from, not whatever is linked to the document now.
+  const drafted = plan.finishing.references
+    ? await draftedSources(prisma, { documentId: args.documentId, jobSourceIds: args.sourceUploadIds, factSheet: doc.factSheet })
+    : null
+  const sources = drafted ? await loadIndexedSources(ctx, drafted) : []
 
   const result = finishDocument({
     sections,
     sources,
+    sourceNumbersKnown: drafted?.numbered ?? true,
     referenceStyle: (policy?.referenceStyle === 'author_year' ? 'author_year' : 'numbered') as ReferenceStyle,
     factSheet: asFactSheet(doc.factSheet),
     builtByCode: plan.builtByCode,
@@ -141,6 +150,7 @@ export async function runFinishing(
     `Finished by code: ${r.crossReferences.resolved} cross-reference${r.crossReferences.resolved === 1 ? '' : 's'} resolved`
     + `, ${r.references.listed} reference${r.references.listed === 1 ? '' : 's'} listed from ${r.references.cited} citation${r.references.cited === 1 ? '' : 's'}`
     + `, ${r.abbreviations.defined} abbreviation${r.abbreviations.defined === 1 ? '' : 's'} defined`
+    + (r.abbreviations.fromSources.length ? ` (${r.abbreviations.fromSources.length} spelled out as the sources do)` : '')
     + (r.abbreviations.fromGlossary.length ? ` (${r.abbreviations.fromGlossary.length} spelled out from the standard glossary)` : '')
     + (problems
       ? `. To check: ${[
@@ -150,9 +160,7 @@ export async function runFinishing(
         r.mismatches.length && `${r.mismatches.length} value(s) that differ from the fact sheet`,
       ].filter(Boolean).join(', ')}. The sections are flagged.`
       : '. Nothing to check.')
-    + (r.citationCheck && r.citationCheck.numbers + r.citationCheck.wording > 0
-      ? ` Citation check: ${r.citationCheck.numbers} statement(s) with a figure the cited source doesn't have, ${r.citationCheck.wording} that read closer to another source.`
-      : ''),
+    + (r.citationCheck ? citationCheckNote(r.citationCheck) : ''),
     { details: { finishing: r } })
   return r
 }
@@ -360,29 +368,23 @@ export async function buildListOfTables(
   }
 }
 
-async function loadIndexedSources(ctx: Pick<Ctx, 'prisma' | 'log'>, documentId: string): Promise<IndexedSource[]> {
-  const links = await ctx.prisma.documentSource.findMany({ where: { documentId }, select: { uploadId: true, role: true } })
-  if (links.length === 0) return []
-  // Numbered as the drafter numbered them: the same order, the same files left out (types the AI can't read).
-  const uploads = await ctx.prisma.documentUpload.findMany({
-    where: { id: { in: links.map(l => l.uploadId) } },
-    orderBy: [...SOURCE_ORDER],
-    select: { id: true, title: true, fileName: true, blobKey: true, contentType: true },
-  })
+async function loadIndexedSources(ctx: Pick<Ctx, 'prisma' | 'log'>, drafted: DraftedSources): Promise<IndexedSource[]> {
+  if (drafted.sources.length === 0) return []
   const reader = createBlobReaderFromEnv()
   const files: Array<{ id: string; title: string; bytes: Buffer; text?: string; example: boolean }> = []
-  for (const u of uploads) {
-    const kind = sourceKind(u.fileName, u.contentType)
-    if (kind === 'other') continue
-    const title = u.title ?? u.fileName
-    const example = isExample(links.find(l => l.uploadId === u.id)?.role)
+  for (const s of drafted.sources) {
+    const base = { id: s.id, title: s.title, example: s.example }
+    // Keep the place of a file that is gone or can't be read (with no pages), so the sources after it keep the
+    // numbers the drafter cited them by.
+    const empty = { ...base, bytes: Buffer.alloc(0), text: '' }
+    const kind = s.upload ? sourceKind(s.upload.fileName, s.upload.contentType) : 'other'
+    if (!s.upload || kind === 'other') { files.push(empty); continue }
     try {
-      const { bytes } = await reader.read('documents', u.blobKey)
-      files.push({ id: u.id, title, bytes, text: kind === 'pdf' ? undefined : await readSourceText(bytes, kind), example })
+      const { bytes } = await reader.read('documents', s.upload.blobKey)
+      files.push({ ...base, bytes, text: kind === 'pdf' ? undefined : await readSourceText(bytes, kind) })
     } catch (err) {
-      ctx.log.warn({ uploadId: u.id, err: err instanceof Error ? err.message : String(err) }, 'finishing: could not read a source')
-      // Keep its place (with no pages), so the sources after it keep the numbers the drafter cited them by.
-      files.push({ id: u.id, title, bytes: Buffer.alloc(0), text: '', example })
+      ctx.log.warn({ uploadId: s.id, err: err instanceof Error ? err.message : String(err) }, 'finishing: could not read a source')
+      files.push(empty)
     }
   }
   return indexSources(files)

@@ -14,6 +14,7 @@
 // Loop control mirrors A/B/C/D: CONFIDENCE_TARGET=85, MIN_ITERATIONS=3,
 // MAX_ITERATIONS=5.
 
+import { CONFIDENCE_TARGET, MAX_ITERATIONS, MAX_REDRAFTS_PER_SECTION, MIN_ITERATIONS, overallConfidence, sectionScorer } from './confidence.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { resolveDraftModel } from '../ai-engine-settings.js'
 import { resolveIdeationPolicyForArtefact } from './ideation-policy-prompt.js'
@@ -34,36 +35,14 @@ interface IdeationAiValidationPassPayload {
   priorRedraftSectionIds?: string[]
 }
 
+/** This module's own flags, beside the common ones (confidence.ts). */
 const FLAG_WEIGHTS: Readonly<Record<string, number>> = {
-  'completeness:too_short':      40,
-  'ai:self_critique':            30,
-  'ai:template_mismatch':        20,
-  'ai:coherence_issue':          20,
-  'ai:unsupported_claim':        30,
   'ai:guideline_gap':            30,
   // Module E additions
   'source_currency:stale':       25,   // artefact.sourceCurrencyStatus is 'warned' or 'stale'
   'claim_currency:unresolved':   20,   // open ClaimCurrencyCheck rows on the artefact
 }
-const AI_UNKNOWN_WEIGHT = 15
-
-function scoreSection(flags: ReadonlyArray<string>): number {
-  if (flags.length === 0) return 100
-  let penalty = 0
-  for (const f of flags) penalty += FLAG_WEIGHTS[f] ?? AI_UNKNOWN_WEIGHT
-  return Math.max(0, Math.min(100, 100 - penalty))
-}
-
-function overallConfidence(scores: ReadonlyArray<number>): number {
-  if (scores.length === 0) return 0
-  return Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-}
-
-const CONFIDENCE_TARGET = 85
-const MIN_ITERATIONS    = 3
-const MAX_ITERATIONS    = 5
-// Per-section redraft cap (bug G9). See CW ai-validation-pass.ts for full rationale.
-const MAX_REDRAFTS_PER_SECTION = 3
+const scoreSection = sectionScorer(FLAG_WEIGHTS)
 
 function shouldStopLoop(a: { iteration: number; confidenceOverall: number; failingCount: number }): boolean {
   if (a.iteration >= MAX_ITERATIONS) return true

@@ -8,6 +8,7 @@
 // Hover reveals the flag codes in the title attribute for now (full
 // drill-down lives in the AI Drafting Report panel — AI-3).
 
+import { confidenceTone } from '../../utils/confidence'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 
@@ -53,10 +54,7 @@ export function AiSectionConfidenceBadge({ confidence, flags }: Props) {
   // AI-drafted doc; a solid dot would misleadingly imply "flagged").
   if (confidence === null) return null
 
-  const tone =
-    confidence >= 85 ? { bg: '#F0FDF4', fg: '#15803D' } :
-    confidence >= 60 ? { bg: '#FFFBEB', fg: '#B45309' } :
-                       { bg: '#FFF1F2', fg: '#BE123C' }
+  const tone = confidenceTone(confidence)
 
   const title = flags.length === 0
     ? t('component.ai_section_confidence_badge.tooltip_clean', { pct: confidence })

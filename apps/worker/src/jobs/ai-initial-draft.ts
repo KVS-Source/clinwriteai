@@ -39,11 +39,9 @@ import {
   factSheetBlock,
   factSheetPrompt,
   indexSources,
-  mergeAppMetadataIntoFacts,
   parseFactAnswer,
   sameSources,
   verifyFacts,
-  type AppMetadata,
   type FactSheet,
   type IndexedSource,
 } from './fact-sheet.js'
@@ -71,11 +69,13 @@ import {
   DATE_RULES,
   draftEvidence,
   draftingDateLine,
+  draftingTimeZone,
   findImpossibleDates,
   NOT_APPLICABLE_RULES,
   reviewNotesBlock,
   TBD_RULES,
 } from './draft-rules.js'
+import { metadataConflicts, sameFacts, studyIds, withAppMetadata, type AppMetadata } from './app-metadata.js'
 import { closeCutOff, isCutOffHtml, whereCutOff } from './cut-off.js'
 import { childSectionsOf, subsectionsBlock, trimSubsectionContent, type SectionRef } from './parent-intro.js'
 import { moveTableFootnotesBelow } from './table-footnotes.js'
@@ -270,6 +270,7 @@ async function draftSection(args: {
   /** On a re-draft from the checking pass: what it said about this section's previous draft (reviewNotesBlock). */
   reviewNotes?: string
   /** The template sections under this one, drafted separately: this section writes only their introduction. */
+  timeZone:   string
   subsections?: SectionRef[]
   apiKey:    string                                         // resolved at handler entry (DB first, env fallback)
   /** The engine to draft with (Admin Panel -> AI engine); omitted = Claude with apiKey. */
@@ -290,8 +291,9 @@ async function draftSection(args: {
 }
 
 const countFacts = (sheet: FactSheet) => {
-  const n = (s: string) => sheet.facts.filter(f => f.status === s).length
-  return `${n('verified')} of ${sheet.facts.length} facts found and checked, ${n('not_stated')} not stated in the evidence, ${n('failed_check')} failed the check (left as [TBD])`
+  const facts = sheet.facts.filter(f => !f.context)
+  const n = (s: string) => facts.filter(f => f.status === s).length
+  return `${n('verified')} of ${facts.length} facts found and checked, ${n('not_stated')} not stated in the evidence, ${n('failed_check')} failed the check (left as [TBD])`
 }
 
 /**
@@ -378,6 +380,8 @@ async function draftWithClaude(args: {
   planBlock?:   string
   reviewNotes?: string
   subsections?: SectionRef[]
+  /** For the document's own drafting date. */
+  timeZone:   string
   abortSignal?: AbortSignal                       // writer-triggered Stop aborts the in-flight call
   /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
   tracker?:   ClaudeTracker
@@ -448,7 +452,7 @@ async function draftWithClaude(args: {
     TBD_RULES,
     DATE_RULES,
     NOT_APPLICABLE_RULES,
-    draftingDateLine(new Date()),
+    draftingDateLine(new Date(), args.timeZone),
     args.sourcePdfs.some(p => isExample(p.role)) ? `\n${EXAMPLE_SOURCES_RULE}` : '',
     authorBlock,
     policySection,
@@ -588,7 +592,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       }, { delayMs: 2_000, jobId: `ai-validation-${documentId}-${run}-${iteration}` })
     } catch (err) {
       log.error({ err, documentId, iteration }, 'ai_initial_draft: failed to enqueue the next validation pass — chain breaks')
-      await finishSafely({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, steps })
+      await finishSafely({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, sourceUploadIds, steps })
       await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'complete' } }).catch(() => undefined)
     }
   }
@@ -867,7 +871,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         })
         await steps.emit('source_loaded',
           `Loaded "${title}" from its stored parse (${parsedText.length.toLocaleString('en-US')} chars) as ${role === 'example' ? 'an EXAMPLE — structure and wording only, no facts' : 'evidence'} — attached to every section call.`, {
-            details: { sourceId: src.id, chars: parsedText.length, category: src.category, role, asText: true, fromCache: true },
+            details: { sourceId: src.id, title, chars: parsedText.length, category: src.category, role, asText: true, fromCache: true },
           })
         continue
       }
@@ -886,7 +890,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         sourcePdfs.push({ id: src.id, title, category: src.category, bytes, text, role, contentHash: src.contentHash })
         await steps.emit('source_loaded',
           `Loaded "${title}" (${(bytes.length / 1024).toFixed(0)}KB${text !== undefined ? ', as text' : ''}) as ${role === 'example' ? 'an EXAMPLE — structure and wording only, no facts' : 'evidence'} — attached to every section call.`, {
-            details: { sourceId: src.id, bytes: bytes.length, category: src.category, role, asText: text !== undefined, fromCache: false },
+            details: { sourceId: src.id, title, bytes: bytes.length, category: src.category, role, asText: text !== undefined, fromCache: false },
           })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
@@ -918,17 +922,9 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     return { skipped: 'sources_unreadable', unreadable }
   }
 
-  // --- What the sources prove, for the post-draft rules (draft-rules.ts) --
-  // Read before the distillation swap below: a summary can leave out a date the source has.
-  const evidence = draftEvidence(sourcePdfs, {
-    attached:    sourceUploadIds.length,
-    productName: docRow?.investigationalProduct ?? null,
-    given:       [aiInstructions, ...Object.values(appMetadata)].filter(Boolean).join('\n'),
-  })
-  log.info(
-    { documentId, sourcesComplete: evidence.complete, notApplicable: evidence.notApplicable.map(i => i.label) },
-    'ai_initial_draft: evidence for the post-draft rules read from the sources',
-  )
+  // The sources' own text, for the post-draft rules (below, once the study's number is known). Kept before the
+  // distillation swap: a summary can leave out a date the source has.
+  const fullSources = sourcePdfs.map(s => ({ title: s.title, text: s.text, role: s.role }))
 
   // --- Source distillation swap (migration 114, X-9; extended Commit 3b 2026-12-10) ------
   // Behind FEATURE_SOURCE_DISTILLATION. Swaps BOTH example and evidence
@@ -1057,6 +1053,8 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     return false
   }
 
+  const timeZone = draftingTimeZone((await Promise.resolve(prisma.platformSettings?.findUnique({ where: { id: 'default' }, select: { localisation: true } })).catch(() => null))?.localisation)
+
   // --- AI cost limit (set by the PM at New Document) --------------------------
   // Before each AI call: would what has been spent plus a call like the last one pass the limit? Then pause.
   const costGuard = await loadCostGuard(prisma, documentId)
@@ -1093,8 +1091,11 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   if (buildPlan?.factSheet && apiKey && indexed) {
     const stored = asFactSheet(docRow?.factSheet)
     if (sameSources(stored, sourcePdfs.map(p => p.id))) {
-      factSheet = stored
-      await steps.emit('prompt_assembled', `Study fact sheet reused from the earlier run: ${countFacts(stored!)}.`, { details: { factSheet: 'reused' } })
+      // The app's record may have been filled in or corrected since that run.
+      const facts = withAppMetadata(stored!.facts, appMetadata)
+      factSheet = { ...stored!, facts }
+      if (!sameFacts(facts, stored!.facts)) await prisma.document.update({ where: { id: documentId }, data: { factSheet: factSheet as unknown as object } })
+      await steps.emit('prompt_assembled', `Study fact sheet reused from the earlier run: ${countFacts(factSheet)}.`, { details: { factSheet: 'reused' } })
     } else {
       if (costGuard?.reached) {
         await pauseForCost(0)
@@ -1111,11 +1112,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         })
         factCallRecorded = true   // the tracker wrote the row; a failed call is recorded below
         costGuard?.add({ model: resolvedModel, inputTokens: result.inputTokens, cachedTokens: result.cachedTokens, outputTokens: result.outputTokens })
-        // 2026-12-14 — overlay app-entered metadata as verified facts.
-        // Covers studyTitle, protocolNumber, sponsor, investigationalProduct,
-        // short title, NCT/CTRI number, therapeutic area, regulatory region.
-        // AI-verified facts stay; app overrides only [TBD]/failed_check ones.
-        const mergedFacts = mergeAppMetadataIntoFacts(result.facts, appMetadata)
+        const mergedFacts = withAppMetadata(result.facts, appMetadata)
         factSheet = { extractedAt: new Date().toISOString(), model: resolvedModel, sourceIds: sourcePdfs.map(p => p.id), facts: mergedFacts }
         await prisma.document.update({ where: { id: documentId }, data: { factSheet: factSheet as unknown as object } })
         await steps.emit('prompt_assembled', `Study fact sheet: ${countFacts(factSheet)}. Every section uses these values.`, {
@@ -1145,6 +1142,22 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       }
       }
     }
+  }
+  // --- What the sources prove, for the post-draft rules (draft-rules.ts) --
+  const evidence = draftEvidence(fullSources, {
+    attached:    sourceUploadIds.length,
+    studyIds:    studyIds(factSheet?.facts ?? [], appMetadata),
+    productName: docRow?.investigationalProduct ?? null,
+    given:       [aiInstructions, ...Object.values(appMetadata)].filter(Boolean).join('\n'),
+  })
+  log.info(
+    { documentId, sourcesComplete: evidence.complete, notApplicable: evidence.notApplicable.map(i => i.label) },
+    'ai_initial_draft: evidence for the post-draft rules read from the sources',
+  )
+
+  const conflicts = factSheet ? metadataConflicts(factSheet.facts) : []
+  if (conflicts.length > 0) {
+    await steps.emit('warning', `The project record and the sources disagree on ${conflicts.length} fact${conflicts.length === 1 ? '' : 's'}. The draft uses the sources. Check: ${conflicts.map(c => `${c.fact} — “${c.used}” in ${c.source}, “${c.app}” in the app`).join('; ').slice(0, 600)}.`, { details: { conflicts } })
   }
   const totalPages = indexed?.reduce((n, s) => n + s.pages.length, 0) ?? 0
   const pagesMode = !!(buildPlan?.sourcePages && indexed && totalPages > buildPlan.sourcePages.allBelowPages)
@@ -1329,7 +1342,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       const sectionStartMs = Date.now()
       sectionCallStarted = true
       const { contentHtml: draftedHtml, engine, inputTokens, cachedTokens, outputTokens, usedSources, promptChars, stoppedAtLimit } = await draftSection({
-        section: sec, sources, sourcePdfs, docType: type, model: resolvedModel, aiInstructions, policy,
+        section: sec, sources, sourcePdfs, timeZone, docType: type, model: resolvedModel, aiInstructions, policy,
         sourceBlocks: blocksFor(sec.title, `${sectionTemplateInstructions ?? ''} ${sectionTemplateGuidance ?? ''}`),
         planBlock: buildPlan
           ? [factSheet ? factSheetBlock(factSheet) : '', markers, planPromptBlock({ earlier: earlierSectionsFor(planned, planIndex, id => contentById.get(id)), rules: item.rules }), seeded ? templateSeedBlock(row.contentHtml!) : ''].filter(Boolean).join('\n\n')
@@ -1383,7 +1396,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         })
       }
       // A past event dated today or later that no source supports: reported for the writer to check, never changed.
-      const oddDates = findImpossibleDates(contentHtml, evidence)
+      const oddDates = findImpossibleDates(contentHtml, evidence, new Date(), timeZone)
       if (oddDates.length > 0) {
         await steps.emit('warning', `§${sec.number} ${sec.title}: ${oddDates.length === 1 ? 'a date looks' : `${oddDates.length} dates look`} wrong. The text says the event has happened, but the date is today or later and no source gives it: “${oddDates.join('”; “').slice(0, 400)}”. Nothing was changed: check ${oddDates.length === 1 ? 'it' : 'them'} against the sources.`, {
           sectionId: sec.id, details: { sectionNumber: sec.number, sectionTitle: sec.title, dates: oddDates.slice(0, 10) },
@@ -1418,7 +1431,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
             cutOff,
             ...(cutAt ? { sectionNumber: sec.number, sectionTitle: sec.title, cutOffIn: cutAt.subsection } : {}),
             model: engine === 'stub' ? 'stub' : resolvedModel,
-            inputTokens, cachedTokens, outputTokens,
+            inputTokens, cachedTokens, outputTokens, outputLimit: MAX_SECTION_OUTPUT_TOKENS,
           },
         })
 
@@ -1695,7 +1708,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // If we can't enqueue the validator, mark the chain as complete so
       // the SPA stops polling. The sections ARE drafted at this point —
       // only the critique/consistency loop didn't run. Code finishing still runs, so no marker is left behind.
-      await finishSafely({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, steps })
+      await finishSafely({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, sourceUploadIds, steps })
       await prisma.document.update({
         where: { id: documentId },
         data:  { aiDraftState: 'complete' },

@@ -15,7 +15,7 @@
 //     a different value is flagged (number_drift).
 
 import type { FactSheet, IndexedSource } from './fact-sheet.js'
-import { COMMON_ABBREVIATIONS, STANDARD_GLOSSARY } from './abbreviation-glossary.js'
+import { COMMON_ABBREVIATIONS, MEANINGS_BY_FIELD, NOT_ABBREVIATIONS, STANDARD_GLOSSARY } from './abbreviation-glossary.js'
 import { checkCitations, type CitationCheckReport } from './citation-check.js'
 
 export type ReferenceStyle = 'numbered' | 'author_year'
@@ -27,19 +27,23 @@ export interface FinishInput {
   sections:      FinishSection[]
   /** The document's sources, indexed by page (examples are never used for references). */
   sources:       IndexedSource[]
+  /** False when the sources' numbers can't be relied on (a file is gone and its place is unknown): the citation
+   *  check is then left out rather than run against the wrong files. Default true. */
+  sourceNumbersKnown?: boolean
   referenceStyle: ReferenceStyle
   factSheet:     FactSheet | null
   builtByCode:   Array<{ number: string; kind: string }>
   options:       { crossReferences?: boolean; references?: boolean; abbreviations?: boolean; factConsistency?: boolean }
-  /** The document's and project's titles: a word in capitals there ("TAHOE", "Iodex") is a name, not an abbreviation. */
+  /** The document's and project's titles: a word in capitals there (a study or brand name) is a name, not an abbreviation. */
   names?:        string[]
 }
 
 export interface FinishReport {
   crossReferences: { resolved: number; broken: Array<{ section: string; target: string }> }
   references:      { cited: number; listed: number; notFound: Array<{ section: string; citation: string }> }
-  /** fromGlossary: abbreviations the drafter left undefined that code spelled out from the standard glossary. */
-  abbreviations:   { defined: number; undefined: Array<{ acronym: string; sections: string[] }>; fromGlossary: string[] }
+  /** Abbreviations the drafter left undefined that code spelled out: fromSources as the evidence sources do,
+   *  fromGlossary from the standard glossary. */
+  abbreviations:   { defined: number; undefined: Array<{ acronym: string; sections: string[] }>; fromGlossary: string[]; fromSources: string[] }
   mismatches:      Array<{ section: string; fact: string; expected: string; found: string }>
   /** Citations to look at (citation-check.ts). Reported only: nothing is changed or flagged for these. */
   citationCheck?:  CitationCheckReport
@@ -152,7 +156,7 @@ const citationText = (citation: string) => citation.replace(/^\s*(?:REF|literatu
 /** How a citation reads in the text: without a year its reference-list entry doesn't give (one the drafter added). */
 export function citationLabel(citation: string, entry: string): string {
   const label = citationText(citation).replace(/\s+/g, ' ')
-  return YEAR.test(entry) ? label : label.replace(new RegExp(`\s*${YEAR.source}`, 'g'), '').trim() || label
+  return YEAR.test(entry) ? label : label.replace(new RegExp(`\\s*${YEAR.source}`, 'g'), '').trim() || label
 }
 
 /**
@@ -210,9 +214,50 @@ const DEFINITION_LIST = /(?<![\p{L}\p{N}])(\p{Lu}[\p{Lu}\p{N}-]{1,9})\s*=\s*(\p{
 const ACRONYM = /\b(\p{Lu}[\p{Lu}\p{N}]*\p{Lu}[\p{Lu}\p{N}]*)(s?)\b/gu
 const ALWAYS_OK = new Set(['TBD', 'REF', 'XREF', 'II', 'III', 'IV', 'VI', 'VII', 'VIII', 'IX', 'XI', 'XII', ...COMMON_ABBREVIATIONS])
 /** A word written in capitals, not an abbreviation: a placeholder ("XXXX"), a watermark, a degree, a file type. */
-const NOT_ABBREVIATION = /^(?:X{2,}|DRAFT|FINAL|CONFIDENTIAL|NOTE|MD|MBBS|PDF|TIFF|JPEG|PNG)$/
+const notAbbreviation = (a: string) => /^X{2,}$/.test(a) || NOT_ABBREVIATIONS.has(a)
 /** A placeholder still to fill ("[TBD: IND number]"): what it names is not yet text of the document. */
 const PLACEHOLDER_MARKER = /\[\s*(?:TBD|TBC)\b[^\]]*\]/gi
+
+const plainWords = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+const SMALL_WORDS = new Set(['of', 'and', 'for', 'the', 'in', 'to', 'with', 'on', 'or', 'a', 'an', 'by'])
+
+/** The last words of `before` whose first letters spell the abbreviation ("the" in front and small words inside are
+ *  allowed), or null: without that the words before a bracket are not taken for its full form. */
+function fullFormFor(acronym: string, before: string): string | null {
+  const letters = acronym.toLowerCase()
+  if (!/^\p{L}{2,}$/u.test(letters)) return null
+  const words = [...before.matchAll(/\p{L}[\p{L}'’]*/gu)]
+  for (let n = letters.length; n <= Math.min(words.length, letters.length + 3); n++) {
+    const last = words.slice(-n)
+    const initials = (w: typeof last) => w.map(m => m[0]![0]!.toLowerCase()).join('')
+    if (SMALL_WORDS.has(last[0]![0]!.toLowerCase())) continue
+    if (initials(last) === letters || initials(last.filter(m => !SMALL_WORDS.has(m[0]!.toLowerCase()))) === letters) {
+      return before.slice(last[0]!.index!).replace(/\s+/g, ' ').trim()
+    }
+  }
+  return null
+}
+
+/** How the evidence sources themselves spell out an abbreviation. One they spell out in two ways is left out. */
+function definedInSources(sources: readonly IndexedSource[]): Map<string, string> {
+  const found = new Map<string, string | null>()
+  for (const src of sources) {
+    if (src.example) continue
+    for (const page of src.pages) {
+      for (const m of page.replace(/\s+/g, ' ').matchAll(DEFINITION)) {
+        const acronym = m[2]!.replace(/s$/, '')
+        const full = fullFormFor(acronym, m[1]!)
+        if (!full) continue
+        const earlier = found.get(acronym)
+        if (earlier === undefined) found.set(acronym, full)
+        // A plural is the same words ("adverse events (AEs)").
+        else if (earlier !== null && plainWords(earlier).trim().replace(/s$/, '') !== plainWords(full).trim().replace(/s$/, '')) found.set(acronym, null)
+        else if (earlier !== null && full.length < earlier.length) found.set(acronym, full)
+      }
+    }
+  }
+  return new Map([...found].flatMap(([a, f]) => (f ? [[a, f] as [string, string]] : [])))
+}
 
 /**
  * The section HTML with the first use of `acronym` spelled out ("RECIST" → "Response Evaluation Criteria in Solid
@@ -272,7 +317,7 @@ export function finishDocument(input: FinishInput): FinishResult {
   const report: FinishReport = {
     crossReferences: { resolved: 0, broken: [] },
     references: { cited: 0, listed: 0, notFound: [] },
-    abbreviations: { defined: 0, undefined: [], fromGlossary: [] },
+    abbreviations: { defined: 0, undefined: [], fromGlossary: [], fromSources: [] },
     mismatches: [],
   }
   const current = (s: FinishSection) => html.get(s.id) ?? s.html
@@ -281,7 +326,7 @@ export function finishDocument(input: FinishInput): FinishResult {
   // Before the markers become numbers: does each cited source hold what the sentence says?
   if (options.references) {
     // A report only, so a failure in it must not stop finishing.
-    try { report.citationCheck = checkCitations(drafted, input.sources) } catch { /* left out of the report */ }
+    try { report.citationCheck = checkCitations(drafted, input.sources, { numbersKnown: input.sourceNumbersKnown }) } catch { /* left out of the report */ }
   }
 
   // References first (in document order), so numbering follows first use.
@@ -327,8 +372,8 @@ export function finishDocument(input: FinishInput): FinishResult {
   const defined = new Map<string, string>()
   const usedIn = new Map<string, Set<string>>()
   if (options.abbreviations) {
-    // Names: a word of 4+ letters that the document or its sources also write in ordinary case ("Tahoe", "Iodex",
-    // "Ventana") is a name in capitals, not an abbreviation; so is a 4+ letter word of the document's or project's title.
+    // Names: a word of 4+ letters that the document or its sources also write in ordinary case (a brand or a
+    // study name) is a name in capitals, not an abbreviation; so is a 4+ letter word of the document's or project's title.
     const names = new Set<string>()
     const addNames = (t: string, any: boolean) => {
       for (const m of t.matchAll(/(?<![\p{L}\p{N}])(\p{Lu}\p{L}+)(?![\p{L}\p{N}])/gu)) {
@@ -357,8 +402,8 @@ export function finishDocument(input: FinishInput): FinishResult {
       }
       for (const m of t.matchAll(ACRONYM)) {
         const a = m[1]!
-        if (a.length < 2 || a.length > 8 || ALWAYS_OK.has(a) || NOT_ABBREVIATION.test(a) || names.has(a)) continue
-        // A brand ("VENTANA®") is a name.
+        if (a.length < 2 || a.length > 8 || ALWAYS_OK.has(a) || notAbbreviation(a) || names.has(a)) continue
+        // A brand ("BRAND®") is a name.
         if (/^[®™]/.test(t[m.index! + m[0]!.length] ?? '')) continue
         // A study or product code ("Study GO30081", "MK3475") is an identifier, not an abbreviation.
         if (/\d{2,}/.test(a)) continue
@@ -369,24 +414,28 @@ export function finishDocument(input: FinishInput): FinishResult {
         // A heading or phrase in capitals ("INCLUSION CRITERIA") is not an abbreviation.
         const around = t.slice(Math.max(0, m.index! - 25), m.index! + a.length + 25)
         if ((around.match(/\b\p{Lu}{3,}\b/gu) ?? []).length > 1 && /\b\p{Lu}{4,}\s+\p{Lu}{4,}\b/u.test(around)) continue
-        // A trial's name ("the CASPIAN trial") or a regulation citation ("21 CFR Part 11") is not an abbreviation to define.
+        // A trial's name ("the EXAMPLE trial") or a regulation citation ("21 CFR Part 11") is not an abbreviation to define.
         const rest = t.slice(m.index! + m[0]!.length, m.index! + m[0]!.length + 12)
         if (/^\s+(?:trials?|stud(?:y|ies))\b/i.test(rest)) continue
         if (/\d\s$/.test(t.slice(Math.max(0, m.index! - 2), m.index!)) && /^\s+(?:Part|§)/.test(rest)) continue
         usedIn.set(a, new Set([...(usedIn.get(a) ?? []), s.id]))
       }
     }
+    const inSources = definedInSources(input.sources)
+    const evidenceText = plainWords(input.sources.filter(s => !s.example).flatMap(s => s.pages).join(' '))
     for (const [acronym, ids] of usedIn) {
       if (defined.has(acronym)) continue
-      // In the standard glossary: spelled out at its first use, in document order.
-      const full = STANDARD_GLOSSARY[acronym]
+      // As the document's own evidence spells it out, else as the standard glossary does: at its first use, in
+      // document order. One that means different things is used only when the evidence settles which.
+      const meant = (MEANINGS_BY_FIELD[acronym] ?? []).filter(f => evidenceText.includes(plainWords(f)))
+      const full = inSources.get(acronym) ?? STANDARD_GLOSSARY[acronym] ?? (meant.length === 1 ? meant[0] : undefined)
       if (full) {
         for (const s of drafted.filter(x => ids.has(x.id))) {
           const out = spellOutFirstUse(current(s), acronym, full)
           if (out) { html.set(s.id, out); break }
         }
         defined.set(acronym, full)
-        report.abbreviations.fromGlossary.push(acronym)
+        ;(inSources.has(acronym) ? report.abbreviations.fromSources : report.abbreviations.fromGlossary).push(acronym)
         continue
       }
       report.abbreviations.undefined.push({ acronym, sections: sections.filter(s => ids.has(s.id)).map(s => s.number) })
@@ -485,7 +534,7 @@ export function markerInstructions(options: FinishInput['options'], outline: Arr
   }
   if (options.abbreviations) {
     parts.push('ABBREVIATIONS: spell out every abbreviation the first time this section uses it, full form first: "Response Evaluation Criteria in Solid Tumors (RECIST)", "Eastern Cooperative Oncology Group performance status (ECOG PS)". After that, use the abbreviation alone. '
-      + `These are known to every reader and need no full form: ${[...COMMON_ABBREVIATIONS].join(', ')}. A trial's name (for example "the CASPIAN trial") is not an abbreviation.`)
+      + `These are known to every reader and need no full form: ${[...COMMON_ABBREVIATIONS].join(', ')}. A trial's name (for example "the EXAMPLE trial") is not an abbreviation.`)
   }
   return parts.join('\n\n')
 }

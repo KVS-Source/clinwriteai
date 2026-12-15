@@ -2,7 +2,7 @@
 // consistency are resolved or checked by code after drafting, never left to the AI.
 
 import { describe, expect, it } from 'vitest'
-import { findReference, finishDocument, markerInstructions, unmatchedReason, type FinishInput } from '../../../../../worker/src/jobs/finishing.js'
+import { citationLabel, findReference, finishDocument, markerInstructions, unmatchedReason, type FinishInput } from '../../../../../worker/src/jobs/finishing.js'
 import type { IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
 
 const IB: IndexedSource = {
@@ -243,6 +243,35 @@ describe('abbreviations', () => {
     expect(r.report.abbreviations.undefined).toEqual([])
     expect(r.report.abbreviations.fromGlossary).toEqual([])          // TSH and MMRM are defined in the text
     expect(r.flags.size).toBe(0)
+  })
+
+  it('one the evidence sources spell out is written as they do, before the glossary; examples and unclear ones never are', () => {
+    const src = (pages: string[], example = false) => ({ no: 1, id: 'x', title: 'X', example, pages })
+    const run = (pages: string[], text: string, example = false) =>
+      finishDocument(base([S('s2_1', '2.1', 'Background', `<p>The ${text} is reported.</p>`), REFS], { sources: [src(pages, example)] }))
+    const own = run(['Wound closure is scored with the Skin Repair Index (SRI) at each visit.'], 'SRI')
+    expect(own.html.get('s2_1')).toBe('<p>The Skin Repair Index (SRI) is reported.</p>')
+    expect(own.report.abbreviations).toMatchObject({ undefined: [], fromSources: ['SRI'], fromGlossary: [] })
+    // Not from an example; not when the words don't spell it; not when two sources disagree.
+    for (const r of [
+      run(['the Skin Repair Index (SRI)'], 'SRI', true),
+      run(['Closure is measured each week (SRI).'], 'SRI'),
+      run(['the Skin Repair Index (SRI)', 'the Scar Rating Instrument (SRI)'], 'SRI'),
+    ]) expect(r.report.abbreviations.undefined).toEqual([{ acronym: 'SRI', sections: ['2.1'] }])
+  })
+
+  it('one with several meanings is used only when the evidence writes exactly one of them', () => {
+    const run = (page: string) => finishDocument(base([S('s2_1', '2.1', 'Background', '<p>PCI was given.</p>'), REFS],
+      { sources: [{ no: 1, id: 'x', title: 'X', example: false, pages: [page] }] }))
+    expect(run('Percutaneous coronary intervention is allowed.').html.get('s2_1')).toBe('<p>Percutaneous coronary intervention (PCI) was given.</p>')
+    for (const page of ['Nothing on it.', 'Percutaneous coronary intervention or prophylactic cranial irradiation.']) {
+      expect(run(page).report.abbreviations.undefined).toEqual([{ acronym: 'PCI', sections: ['2.1'] }])
+    }
+  })
+
+  it('a year the reference entry does not give is left out of an author-year label, with the space before it', () => {
+    expect(citationLabel('Smith 2012', 'Smith BB. Example Journal 55; 221-235')).toBe('Smith')
+    expect(citationLabel('Harris 2019 trial', 'Harris J. Lancet.')).toBe('Harris trial')
   })
 
   it('the drafter is told to spell abbreviations out and which need no full form', () => {

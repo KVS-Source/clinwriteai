@@ -14,6 +14,7 @@
 //   5. Issues to investigate — actionable summary
 //   6. Advanced: raw JSON — collapsed, Copy-to-clipboard
 
+import { CONFIDENCE_TARGET } from '../../utils/confidence'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -530,7 +531,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
   )
 
   const sectionsBelow = useMemo(
-    () => sections.filter(s => typeof s.aiConfidence === 'number' && s.aiConfidence < 85)
+    () => sections.filter(s => typeof s.aiConfidence === 'number' && s.aiConfidence < CONFIDENCE_TARGET)
                   .sort((a, b) => (a.aiConfidence ?? 0) - (b.aiConfidence ?? 0)),
     [sections],
   )
@@ -741,7 +742,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* STUDY FACT SHEET — the checked facts every section was drafted with */}
               {data.factSheet && data.factSheet.facts.length > 0 && (
-                <Section collapsible title={`Study fact sheet (${data.factSheet.facts.filter(f => f.status === 'verified').length} of ${data.factSheet.facts.length} checked)`}>
+                <Section collapsible title={`Study fact sheet (${data.factSheet.facts.filter(f => f.status === 'verified' && !f.context).length} of ${data.factSheet.facts.filter(f => !f.context).length} checked)`}>
                   <FactSheetList sheet={data.factSheet} />
                 </Section>
               )}
@@ -791,7 +792,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* SECTIONS BELOW TARGET */}
               {sectionsBelow.length > 0 && (
-                <Section collapsible title={`Sections below 85% confidence (${sectionsBelow.length})`}>
+                <Section collapsible title={`Sections below ${CONFIDENCE_TARGET}% confidence (${sectionsBelow.length})`}>
                   <ul className="flex flex-col gap-1.5">
                     {sectionsBelow.map(s => (
                       <li key={s.sectionId} className="rounded border border-amber-200 bg-amber-50/60 px-3 py-1.5 text-[12px]">
@@ -1113,7 +1114,7 @@ interface DebugFactSheet {
   model: string
   facts: Array<{
     key: string; label: string; value: string; status: 'verified' | 'not_stated' | 'failed_check'
-    source?: { id: string; title: string; page: number | null }; quote?: string; reason?: string; claimed?: string
+    source?: { id: string; title: string; page: number | null }; quote?: string; reason?: string; claimed?: string; appValue?: string; context?: boolean
   }>
 }
 
@@ -1135,7 +1136,7 @@ function FactSheetList({ sheet }: { sheet: DebugFactSheet }) {
               f.status === 'verified' ? 'border-slate-200 bg-white' : f.status === 'not_stated' ? 'border-slate-200 bg-slate-50' : 'border-amber-200 bg-amber-50'
             }`}
           >
-            <span className="font-semibold text-slate-900">{f.label}: </span>
+            <span className="font-semibold text-slate-900">{f.label}{f.context ? ' (working label, context only)' : ''}: </span>
             <span className={f.status === 'verified' ? 'text-slate-800' : 'text-slate-500'}>
               {f.status === 'verified' ? f.value : f.status === 'not_stated' ? '[TBD] not stated in the evidence' : '[TBD] failed the check'}
             </span>
@@ -1143,6 +1144,9 @@ function FactSheetList({ sheet }: { sheet: DebugFactSheet }) {
               <span className="block text-[11px] text-slate-500">
                 {f.source.title}{f.source.page ? `, page ${f.source.page}` : ''}{f.quote ? ` — “${f.quote}”` : ''}
               </span>
+            )}
+            {f.appValue && (
+              <span className="block text-[11px] text-amber-800">The project record says “{f.appValue}”. The source's value is used.</span>
             )}
             {f.status === 'failed_check' && (
               <span className="block text-[11px] text-amber-800">
@@ -1517,7 +1521,7 @@ function IssuesPanel(props: {
   if (props.sectionsBelow > 0) {
     issues.push({
       severity: props.sectionsBelow > props.sectionsTotal / 2 ? 'high' : 'med',
-      text: `${props.sectionsBelow} section${props.sectionsBelow === 1 ? '' : 's'} still below the 85% confidence target. Run another validation pass or review flagged items manually.`,
+      text: `${props.sectionsBelow} section${props.sectionsBelow === 1 ? '' : 's'} still below the ${CONFIDENCE_TARGET}% confidence target. Run another validation pass or review flagged items manually.`,
     })
   }
   if (props.sectionsWithFlags > 0 && props.sectionsBelow === 0) {

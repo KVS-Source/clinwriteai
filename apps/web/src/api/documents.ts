@@ -308,8 +308,9 @@ export const documentsApi = {
     }>(`/documents/${documentId}/tbd-replace`, body),
   undoTbdReplace: (documentId: string, historyIds: string[]) =>
     api.post<{ sectionsAffected: number }>(`/documents/${documentId}/tbd-replace/undo`, { historyIds }),
-  // AI auto-fill TBDs from attached sources — Claude reads the source
-  // PDFs and returns answers per TBD. Answerable items are applied
+  // AI auto-fill TBDs from attached sources — the AI is given the passages
+  // that match each TBD and answers it. One run takes a fixed number of TBDs;
+  // `remaining` says how many are left for the next. Answerable items are applied
   // server-side via the same replaceAcrossSections; unanswerable items
   // come back with a diagnostic reason so the writer knows what to fix.
   tbdAutofill: (documentId: string) =>
@@ -319,6 +320,11 @@ export const documentsApi = {
       unresolvable:     Array<{ tbd: string; marker: string; reason?: string }>
       missed:           Array<{ tbd: string; marker: string; reason?: string }>
       sectionsAffected: number
+      /** Not asked yet: run again. */
+      remaining:        number
+      /** Asked in an earlier run about the same sources, without an answer: not asked again. */
+      alreadyChecked:   number
+      unreadable:       Array<{ title: string; reason: string }>
     }>(`/documents/${documentId}/tbd-autofill`, {}),
   // Protocol metadata (migration 60). Partial, nullable; server validates.
   updateProtocolMetadata: (documentId: string, patch: ProtocolMetadataPatch) =>

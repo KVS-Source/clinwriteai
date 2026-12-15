@@ -12,10 +12,9 @@
 //
 // M2 (this file): the type dropdown + its typical source categories now
 // come from GET /document-templates (DocumentTemplate DB rows seeded
-// per migration 53). The hardcoded DOC_TYPES_FALLBACK + the hardcoded
-// SOURCE_CATEGORIES_BY_DOC_TYPE map are retained ONLY as a graceful
-// degradation when the API call is in flight or fails, so the wizard
-// still renders without a stall.
+// per migration 53). The hardcoded DOC_TYPES_FALLBACK is retained ONLY
+// as a graceful degradation when the API call is in flight or fails, so
+// the wizard still renders without a stall; no category is suggested then.
 //
 // M3+ will add a 4th step for AI drafting opt-in.
 
@@ -36,7 +35,6 @@ import { platformApi, type DocumentTypePolicy } from '../../platform/api/platfor
 import { useAiReadiness, isAiReady, AiReadinessBanner } from '../../platform/ai-readiness'
 import { usePolicyDocTypes } from '../../hooks/usePolicyDocTypes'
 import { useSourceCategories } from './useSourceCategories'
-import { sourceCategoriesForDocType } from '../../utils/documentTypeSourceCategories'
 
 // Fallback used only when /document-templates hasn't responded yet or
 // errors out. Keep in sync with apps/api/prisma/seeds/document-templates.ts
@@ -163,14 +161,11 @@ export function NewDocumentForm({
   const toggleSource = (id: string) =>
     setSourceIds(cur => (cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]))
 
-  // Categories recommended for the chosen document type. Pull from the
-  // DocumentTemplate row first; fall back to the hardcoded map when the
-  // API hasn't loaded yet. null means we don't know the type's needs —
-  // show every source as a safe default.
+  // Categories recommended for the chosen document type, from its DocumentTemplate row (the only list of them).
+  // null (not loaded yet, or the type lists none): every source is shown and none is suggested.
   const recommendedCategories = useMemo<readonly string[] | null>(() => {
-    const dbRow = dbTemplates.find(t => t.type === type)
-    if (dbRow) return dbRow.requiredSourceCategories.length > 0 ? dbRow.requiredSourceCategories : null
-    return sourceCategoriesForDocType(type)
+    const wanted = dbTemplates.find(t => t.type === type)?.requiredSourceCategories ?? []
+    return wanted.length > 0 ? wanted : null
   }, [dbTemplates, type])
   const recommendedSet = useMemo(() => new Set(recommendedCategories ?? []), [recommendedCategories])
 

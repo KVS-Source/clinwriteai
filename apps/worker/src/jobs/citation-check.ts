@@ -24,6 +24,11 @@ export interface CitationCheckReport {
   checked:    number
   /** Statements that could not be checked: a cited source has no readable text, or has scanned pages. */
   notChecked: number
+  /** The cited sources with no text to check against (the file is gone, or has no readable text), and how many
+   *  statements cite each. */
+  unavailable?: Array<{ no: number; title: string; statements: number }>
+  /** True when nothing was checked because the sources' numbers could not be matched to files. */
+  unmatched?: true
   /** How many concerns of each kind there are, including any beyond the stored list. */
   numbers:    number
   wording:    number
@@ -95,11 +100,32 @@ function statements(html: string): Array<{ claim: string; cited: number[] }> {
   return out
 }
 
-export function checkCitations(sections: Array<{ number: string; html: string }>, sources: IndexedSource[]): CitationCheckReport {
+/** What the check found, for the worker's step log. Empty when every statement was checked and none stands out. */
+export function citationCheckNote(r: CitationCheckReport): string {
+  const out: string[] = []
+  if (r.numbers + r.wording > 0) out.push(`Citation check: ${r.numbers} statement(s) with a figure the cited source doesn't have, ${r.wording} that read closer to another source.`)
+  if (r.unmatched) out.push(`The citations could not be checked: a source file this draft was written from is no longer in the app, and its number is unknown.`)
+  else if (r.notChecked > 0) {
+    const gone = r.unavailable ?? []
+    const names = gone.slice(0, 5).map(g => `"${g.title}"`).join(', ') + (gone.length > 5 ? ` and ${gone.length - 5} more` : '')
+    out.push(`${r.notChecked} cited statement(s) could not be checked${gone.length ? `: no readable text for ${names} (removed from the app, or scanned)` : ': the cited source has scanned pages'}.`)
+  }
+  return out.map(s => ` ${s}`).join('')
+}
+
+export function checkCitations(
+  sections: Array<{ number: string; html: string }>, sources: IndexedSource[], opts: { numbersKnown?: boolean } = {},
+): CitationCheckReport {
   const report: CitationCheckReport = { checked: 0, notChecked: 0, numbers: 0, wording: 0, concerns: [] }
+  if (opts.numbersKnown === false) {
+    report.notChecked = sections.reduce((n, s) => n + statements(s.html).length, 0)
+    if (report.notChecked > 0) report.unmatched = true
+    return report
+  }
+  const without = new Map<number, number>()
   const evidence = new Map(sources.filter(s => !s.example).map(s => {
     const text = s.pages.join('\n')
-    return [s.no, { title: s.title, words: words(text), numbers: sourceNumbers(text), partial: !text.trim() || (s.blank?.length ?? 0) > 0 }]
+    return [s.no, { title: s.title, words: words(text), numbers: sourceNumbers(text), empty: !text.trim(), partial: !text.trim() || (s.blank?.length ?? 0) > 0 }]
   }))
   const named = (no: number) => ({ no, title: evidence.get(no)!.title })
   const add = (c: CitationConcern) => {
@@ -117,7 +143,11 @@ export function checkCitations(sections: Array<{ number: string; html: string }>
       const missing = claimedNumbers(claim).filter(n => !cited.some(no => evidence.get(no)!.numbers.has(n)))
       const unreadable = cited.some(no => evidence.get(no)!.partial)
       // A scanned page may hold what looks missing, so a source with one can't be judged.
-      if (unreadable) { report.notChecked++; continue }
+      if (unreadable) {
+        report.notChecked++
+        for (const no of cited) if (evidence.get(no)!.empty) without.set(no, (without.get(no) ?? 0) + 1)
+        continue
+      }
       report.checked++
 
       const others = [...evidence.keys()].filter(no => !cited.includes(no))
@@ -138,5 +168,6 @@ export function checkCitations(sections: Array<{ number: string; html: string }>
       if (own < LOW_COVERAGE && theirs >= HIGH_COVERAGE && theirs - own >= COVERAGE_GAP) add({ ...base, kind: 'wording', suggest: named(other) })
     }
   }
+  if (without.size > 0) report.unavailable = [...without].sort(([a], [b]) => a - b).map(([no, n]) => ({ ...named(no), statements: n }))
   return report
 }

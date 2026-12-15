@@ -49,9 +49,16 @@ import { numbersBuiltByCode, numbersNotDraftedByAi } from '../../platform/policy
 import { asCostLimit, costLimitAllowed, documentSpend, documentSpendUsd, estimateDraftCost, limitReached, localCurrency, toLocal, toUsd, type AiCostLimit } from './ai-cost.js'
 import { runSourceCheck, SOURCE_ROLES, type SourceRole } from './source-check.js'
 import {
+  alreadyAsked,
   buildAutofillPrompt,
-  loadSourceSnapshots,
+  checkAnswers,
+  factSheetSource,
+  LIMITS,
+  loadAutofillSources,
   parseAutofillResponse,
+  planAutofill,
+  questionKey,
+  sourceKeyOf,
   type TbdAutofillItem,
 } from './ai-tbd-autofill.js'
 import { containsAiPlaceholder, AI_PLACEHOLDER_REFUSAL } from './ai-placeholder.js'
@@ -1373,7 +1380,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
 
     const doc = await app.prisma.document.findUnique({
       where:  { id: documentId },
-      select: { id: true, type: true, projectId: true, currentVersionId: true, deletedAt: true },
+      select: { id: true, type: true, projectId: true, currentVersionId: true, deletedAt: true, factSheet: true },
     })
     if (!doc || doc.deletedAt) return reply.code(404).send({ error: 'not_found' })
     if (!doc.currentVersionId) return reply.code(409).send({ error: 'no_version', message: 'No current version to scan.' })
@@ -1399,13 +1406,34 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         }
       }
     }
-    const items = Array.from(uniqueByTbd.values()).slice(0, 20)
-    if (items.length === 0) {
-      return { scanned: 0, filled: [], unresolvable: [], missed: [], sectionsAffected: 0 }
-    }
+    const allItems = Array.from(uniqueByTbd.values())
+    const nothingAsked = { scanned: 0, filled: [], missed: [], sectionsAffected: 0 }
+    if (allItems.length === 0) return { ...nothingAsked, unresolvable: [], remaining: 0, alreadyChecked: 0, unreadable: [] }
 
-    // Pull source text (cap per file so even 10 PDFs fit the context).
-    const sourceSnapshots = await loadSourceSnapshots(app.prisma, app.blob, documentId)
+    // The same number of questions and the same amount of source text every time, whatever the number of TBDs and
+    // sources (ai-tbd-autofill.ts LIMITS). Questions already asked about these sources are not paid for twice.
+    const allSources  = await loadAutofillSources(app.prisma, app.blob, documentId)
+    if (!allSources.some(s => s.text)) {
+      const why = allSources.map(s => `${s.title}: ${s.reason ?? 'no text'}`).join('; ')
+      return reply.code(409).send({ error: 'no_readable_source', message: `This document has no linked source the AI can read${why ? ` (${why})` : ''}. Link its evidence sources, then run Auto-fill.` })
+    }
+    const sourceKey   = sourceKeyOf(allSources)
+    const earlierRuns = await app.prisma.aiDraftStep.findMany({ where: { documentId, kind: 'tbd_autofill_run' }, select: { details: true } }).catch(() => [])
+    const asked       = alreadyAsked(earlierRuns, sourceKey)
+    const open        = allItems.filter(i => !asked.has(questionKey(i.tbd)))
+    const plan        = planAutofill(open, [...factSheetSource(doc.factSheet), ...allSources])
+    const unmentioned = [
+      ...plan.unmentioned.map(i => ({ ...i, reason: 'No source mentions this.' })),
+      ...plan.vague.map(i => ({ ...i, reason: 'It does not say what is needed, so it can\'t be looked up. Replace it by hand.' })),
+    ]
+    const summary     = {
+      remaining:      plan.remaining,
+      alreadyChecked: allItems.length - open.length,
+      unreadable:     allSources.filter(s => s.reason).map(s => ({ title: s.title, reason: s.reason! })),
+    }
+    const items = plan.ask
+    const sourceSnapshots = plan.sources
+    if (items.length === 0) return { ...nothingAsked, unresolvable: unmentioned, ...summary }
 
     const model = await chooseModelFor(app.prisma, request.user?.tenantId)
     if (!app.aiGateway.isConfigured(model)) {
@@ -1443,7 +1471,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         intent:     'edit',
         model,
         prompt,
-        maxOutputTokens: 2048,
+        maxOutputTokens: LIMITS.outputTokens,
         documentId,
       })
       rawResponse = res.responseText
@@ -1463,7 +1491,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(502).send({ error: 'ai_call_failed', message: err instanceof Error ? err.message : 'unknown' })
     }
 
-    const parsed = parseAutofillResponse(rawResponse, items)
+    const parsed = checkAnswers(parseAutofillResponse(rawResponse, items), sourceSnapshots)
 
     // Apply each resolvable answer via the existing replaceAcrossSections
     // service — one pass per marker so a bad individual answer doesn't
@@ -1523,6 +1551,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
           totalOccurrences:  appliedUpdates.reduce((n, u) => n + u.occurrences, 0),
           model,
           inputTokens, outputTokens,
+          // So the next run takes the next questions (alreadyAsked). One the AI skipped is asked again.
+          sourceKey, unanswered: parsed.unresolvable.map(u => questionKey(u.tbd)),
         } as unknown as object,
         elapsedMs: Date.now() - autofillStartMs,
       },
@@ -1547,8 +1577,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         ...f,
         occurrences: appliedUpdates.find(u => u.tbd === f.tbd)?.occurrences ?? 0,
       })),
-      unresolvable:     parsed.unresolvable,
+      unresolvable:     [...parsed.unresolvable, ...unmentioned],
       missed:           [...parsed.missed, ...blocked],
+      ...summary,
       sectionsAffected: new Set(appliedUpdates.flatMap(u => u.sectionIds)).size,
     }
   })

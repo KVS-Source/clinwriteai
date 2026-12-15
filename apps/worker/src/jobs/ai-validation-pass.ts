@@ -33,6 +33,7 @@
 //   - Each enqueued pass carries a deterministic jobId so BullMQ dedupes
 //     accidental double-fires.
 
+import { CONFIDENCE_TARGET, MAX_ITERATIONS, MAX_REDRAFTS_PER_SECTION, MIN_ITERATIONS, overallConfidence, sectionScorer } from './confidence.js'
 import { providerAccountProblem } from './provider-account-problem.js'
 import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { buildSourceBlocks, inputUsage } from './source-blocks.js'
@@ -78,17 +79,11 @@ interface AiValidationPassPayload {
 }
 
 // ────────────────────────────────────────────────────────────────────────
-// Confidence rubric. Keep in sync with
-// apps/api/src/modules/clinical-writing/documents/ai-confidence.ts — the
-// worker inlines the constants so this file stays a zero-dependency
-// handler (worker is a separate package from the API).
+// Confidence rubric: the shared numbers are in confidence.ts. The API's copy
+// (documents/ai-confidence.ts) is checked against them by confidence-numbers.test.ts.
 
-const FLAG_WEIGHTS: Readonly<Record<string, number>> = {
-  'completeness:too_short': 40,
-  'ai:self_critique':       30,
-  'ai:template_mismatch':   20,
-  'ai:coherence_issue':     20,
-  'ai:unsupported_claim':   30,
+/** This module's own flags, beside the common ones (confidence.ts). */
+export const FLAG_WEIGHTS: Readonly<Record<string, number>> = {
   // Post-generation validator flags (migration 104, Package 5). Also
   // used to score rewrite results from the ai-suggest route when a
   // section accumulates flags across multiple rewrites. Keep in sync
@@ -116,29 +111,7 @@ const FLAG_WEIGHTS: Readonly<Record<string, number>> = {
   // doesn't make the section worse, only non-remediable by this loop.
   'ai:regen_cap_reached':          0,
 }
-const AI_UNKNOWN_WEIGHT = 15
-
-function scoreSection(flags: ReadonlyArray<string>): number {
-  if (flags.length === 0) return 100
-  let penalty = 0
-  for (const f of flags) penalty += FLAG_WEIGHTS[f] ?? AI_UNKNOWN_WEIGHT
-  return Math.max(0, Math.min(100, 100 - penalty))
-}
-
-function overallConfidence(scores: ReadonlyArray<number>): number {
-  if (scores.length === 0) return 0
-  return Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-}
-
-const CONFIDENCE_TARGET = 85
-const MIN_ITERATIONS = 3
-const MAX_ITERATIONS = 5
-// Per-section redraft cap (bug G9). A stubbornly flagged section costs a Claude call
-// every pass with no measurable quality lift — we have seen three rewrites of the same
-// section where the critique held. After this many attempts, the validator stops
-// enqueuing the section for re-draft and surfaces ai:regen_cap_reached so the author
-// knows to address it manually. Separate from MAX_ITERATIONS, which caps overall passes.
-const MAX_REDRAFTS_PER_SECTION = 3
+const scoreSection = sectionScorer(FLAG_WEIGHTS)
 
 // Stops at the cap, when nothing is flagged, or — after the minimum passes — once the overall score is on
 // target AND no single section is still below it. A high average alone doesn't stop the loop: a few weak
@@ -346,7 +319,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         `Pass ${iteration} critique call — ${aiFlagged.length} section${aiFlagged.length === 1 ? '' : 's'} flagged. Tokens: ${inTok.toLocaleString()} in / ${outTok.toLocaleString()} out.`, {
           details: {
             iteration, sectionsReviewed: rows.length, sectionsFlagged: aiFlagged.length,
-            model: modelUsed, inputTokens: inTok, outputTokens: outTok,
+            model: modelUsed, inputTokens: inTok, outputTokens: outTok, outputLimit: MAX_CRITIQUE_OUTPUT_TOKENS,
             sourcesAttached: sourcePdfs.length,
           },
         })
@@ -471,7 +444,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 
   // The last pass: the build plan's finishing in code (cross-references, references, abbreviations, fact
   // consistency), before the document is marked complete so nobody edits a section while code rewrites it.
-  if (stop) await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, steps })
+  if (stop) await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, sourceUploadIds: job.data.sourceUploadIds, steps })
 
   // --- Persist document roll-up + log this pass -------------------------
   // Paused or stopped while this pass ran: keep that state, and don't queue the re-draft. Resume re-drafts the
@@ -551,7 +524,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   }
   if (toRedraft.length === 0) {
     log.info({ documentId, iteration }, 'ai_validation_pass: all failing sections at cap — skipping redraft, finishing run instead')
-    await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, steps })
+    await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, sourceUploadIds: job.data.sourceUploadIds, steps })
     await prisma.document.update({
       where: { id: documentId },
       data:  { aiDraftState: 'complete' },

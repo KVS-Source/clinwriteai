@@ -21,6 +21,7 @@
 // All numbers are server-driven (polled via useAiDraftStatus) so this
 // panel refreshes alongside the chip + toast with no extra round-trips.
 
+import { confidenceTone } from '../utils/confidence'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AiDraftStatusResponse, AiDraftState } from '../api/ai-drafter'
@@ -137,11 +138,7 @@ export function AiDraftingReportPanel({ status, loading, documentId, sections }:
   const confidenceLabel = status.confidenceOverall === null
     ? '—'
     : `${status.confidenceOverall}%`
-  const confidenceTone =
-    status.confidenceOverall === null ? { bg: '#F1F5F9', fg: '#64748B' } :
-    status.confidenceOverall >= 85    ? { bg: '#F0FDF4', fg: '#15803D' } :
-    status.confidenceOverall >= 60    ? { bg: '#FFFBEB', fg: '#B45309' } :
-                                        { bg: '#FFF1F2', fg: '#BE123C' }
+  const overallTone = confidenceTone(status.confidenceOverall)
 
   const flaggedCount = status.sections.filter(s => (s.flags?.length ?? 0) > 0).length
   // Why each section was flagged: the latest validation pass's own words (its snapshot keeps them per section).
@@ -166,7 +163,7 @@ export function AiDraftingReportPanel({ status, loading, documentId, sections }:
           </span>
           <span
             className="rounded px-2 py-0.5 text-[11px] font-semibold"
-            style={{ backgroundColor: confidenceTone.bg, color: confidenceTone.fg }}
+            style={{ backgroundColor: overallTone.bg, color: overallTone.fg }}
             data-testid="ai-report-confidence"
           >
             {t('page.ai_drafting_report_panel.confidence_overall', { label: confidenceLabel })}
@@ -253,11 +250,7 @@ export function AiDraftingReportPanel({ status, loading, documentId, sections }:
           {orderedSections.map(s => {
             const isActive = s.sectionId === activeSection
             const conf = s.confidence
-            const confTone =
-              conf === null ? { bg: '#F1F5F9', fg: '#64748B' } :
-              conf >= 85    ? { bg: '#F0FDF4', fg: '#15803D' } :
-              conf >= 60    ? { bg: '#FFFBEB', fg: '#B45309' } :
-                              { bg: '#FFF1F2', fg: '#BE123C' }
+            const confTone = confidenceTone(conf)
             const done = completeness.get(s.sectionId)
             return (
               <div
@@ -326,10 +319,7 @@ export function AiDraftingReportPanel({ status, loading, documentId, sections }:
 }
 
 function ConfPill({ n }: { n: number }) {
-  const tone =
-    n >= 85 ? { bg: '#F0FDF4', fg: '#15803D' } :
-    n >= 60 ? { bg: '#FFFBEB', fg: '#B45309' } :
-              { bg: '#FFF1F2', fg: '#BE123C' }
+  const tone = confidenceTone(n)
   return (
     <span
       className="inline-flex h-5 min-w-[36px] items-center justify-center rounded font-mono text-[10px] font-bold"

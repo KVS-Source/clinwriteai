@@ -26,6 +26,10 @@ export interface Fact {
   reason?: string
   /** The value the model gave, kept when the check failed so the writer can look at it. */
   claimed?: string
+  /** The app's project or document record says something else (app-metadata.ts). The evidence's value is used. */
+  appValue?: string
+  /** A working label from the app (project name, therapeutic area …): context for the AI, not a fact of the study. */
+  context?: true
 }
 
 export interface FactSheet {
@@ -156,76 +160,16 @@ export function verifyFacts(fields: FactField[], answers: Answer[], sources: Ind
 /** The fact sheet as every section sees it. */
 export function factSheetBlock(sheet: FactSheet): string {
   if (sheet.facts.length === 0) return ''
+  const context = sheet.facts.filter(f => f.context)
   return [
     'STUDY FACT SHEET (extracted from the evidence and checked against it). Wherever this section states one of these facts, use exactly this value. A value of [TBD] is not stated in the evidence: write [TBD: <the fact>] in its place, never a guess and never a value from an example source.',
-    ...sheet.facts.map(f => `- ${f.label}: ${f.status === 'verified' ? f.value : '[TBD]'}${f.status === 'verified' && f.source ? ` (${f.source.title}${f.source.page ? `, p. ${f.source.page}` : ''})` : ''}`),
+    ...sheet.facts.filter(f => !f.context).map(f => `- ${f.label}: ${f.status === 'verified' ? f.value : '[TBD]'}${f.status === 'verified' && f.source ? ` (${f.source.id.startsWith('app:') ? 'from the project record, not a source to cite' : `${f.source.title}${f.source.page ? `, p. ${f.source.page}` : ''}`})` : ''}`),
+    ...(context.length ? [`Working labels in the app, for context only (never write one as the study's title, indication or any other fact): ${context.map(f => `${f.label}: ${f.value}`).join('; ')}`] : []),
   ].join('\n')
 }
 
 export const sameSources = (sheet: FactSheet | null | undefined, ids: string[]) =>
   !!sheet && sheet.sourceIds.length === ids.length && [...sheet.sourceIds].sort().join() === [...ids].sort().join()
-
-/** Project / document metadata captured in the app (title, protocol number,
- *  sponsor, …) — treated as an authoritative "app-entered" source for the
- *  fact sheet. Fields are written when the document is created via the
- *  wizard, and stay stable across re-drafts. 2026-12-14. */
-export interface AppMetadata {
-  studyTitle?:             string | null
-  protocolNumber?:         string | null
-  protocolVersion?:        string | null
-  sponsor?:                string | null
-  investigationalProduct?: string | null
-  projectName?:            string | null
-  shortTitle?:             string | null
-  nctNumber?:              string | null
-  therapeuticArea?:        string | null
-  regulatoryRegion?:       string | null
-}
-
-const APP_METADATA_SOURCE = { id: 'app:metadata', title: 'Project metadata (entered in the app)', page: null as number | null }
-
-/** Match a fact-sheet field key to the best app-metadata value. The key
- *  taxonomy is build-plan-defined per document type — we match against the
- *  normalised key AND the label as a fallback, so renames in the taxonomy
- *  don't silently break the override. Returns null when no match. */
-function appValueFor(key: string, label: string, meta: AppMetadata): string | null {
-  const needle = (key + ' ' + label).toLowerCase()
-  const has = (w: string) => needle.includes(w)
-  if (has('short title') && meta.shortTitle)                return meta.shortTitle
-  if ((has('study title') || has('full title')) && meta.studyTitle) return meta.studyTitle
-  if (has('title') && !has('page') && meta.studyTitle)      return meta.studyTitle
-  if ((has('protocol') && has('number')) && meta.protocolNumber) return meta.protocolNumber
-  if ((has('protocol') && (has('version') || has('amendment'))) && meta.protocolVersion) return meta.protocolVersion
-  if (has('sponsor') && meta.sponsor)                       return meta.sponsor
-  if ((has('investigational') || has('product name')) && meta.investigationalProduct) return meta.investigationalProduct
-  if ((has('nct') || has('clinicaltrials')) && meta.nctNumber) return meta.nctNumber
-  if ((has('therapeutic') || has('indication') && has('area')) && meta.therapeuticArea) return meta.therapeuticArea
-  if ((has('regulatory region') || (has('region') && has('regulat'))) && meta.regulatoryRegion) return meta.regulatoryRegion
-  if ((has('project') && (has('name') || has('short'))) && meta.projectName) return meta.projectName
-  return null
-}
-
-/** Override facts whose key matches an app-entered metadata value with a
- *  verified Fact backed by the "Project metadata (entered in the app)"
- *  pseudo-source. Preserves any AI-extracted value whose key has no app
- *  metadata counterpart. Idempotent. 2026-12-14. */
-export function mergeAppMetadataIntoFacts(facts: Fact[], meta: AppMetadata): Fact[] {
-  return facts.map(f => {
-    const appValue = appValueFor(f.key, f.label, meta)
-    if (!appValue) return f
-    // When the AI already verified a matching fact against an evidence source
-    // AND the app value matches, leave the evidence citation (richer than
-    // "entered in the app"). Otherwise, prefer the app value.
-    if (f.status === 'verified' && f.value.trim().toLowerCase() === appValue.trim().toLowerCase()) return f
-    return {
-      key:    f.key,
-      label:  f.label,
-      value:  appValue,
-      status: 'verified' as const,
-      source: APP_METADATA_SOURCE,
-    }
-  })
-}
 
 export function asFactSheet(raw: unknown): FactSheet | null {
   const s = raw as Partial<FactSheet> | null

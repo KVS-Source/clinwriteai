@@ -2,9 +2,13 @@
 // abbreviation at first use, and anything it misses that is listed here is spelled out by code at its first use.
 //
 //   COMMON_ABBREVIATIONS — known to every reader; never need a full form.
-//   STANDARD_GLOSSARY    — standard full forms in clinical / regulatory writing. Only unambiguous ones: "PD"
-//                          (progressive disease / pharmacodynamics), "SD", "HR" and "PR" are left out on purpose.
+//   STANDARD_GLOSSARY    — standard full forms in clinical / regulatory writing. Only unambiguous ones.
+//   MEANINGS_BY_FIELD    — abbreviations that mean different things in different fields. One is used only when the
+//                          document's own evidence writes exactly one of the full forms; otherwise it is reported.
+//   NOT_ABBREVIATIONS    — words written in capitals that are not abbreviations.
 //
+// A definition in the document's own evidence sources ("full form (ABC)") comes before all of these (finishing.ts),
+// so a study's own abbreviations need no entry here.
 // To extend (e.g. the SME's list): add entries here; keys are the abbreviation exactly as written.
 
 export const COMMON_ABBREVIATIONS: ReadonlySet<string> = new Set([
@@ -37,15 +41,9 @@ export const STANDARD_GLOSSARY: Readonly<Record<string, string>> = {
   NCI:    'National Cancer Institute',
   EORTC:  'European Organisation for Research and Treatment of Cancer',
   CNS:    'central nervous system',
-  PCI:    'prophylactic cranial irradiation',
   LDH:    'lactate dehydrogenase',
   // Pathology & diagnostics
   IHC:    'immunohistochemistry',
-  DLL3:   'Delta-Like Protein 3',
-  // Modalities
-  ADC:    'antibody-drug conjugate',
-  ATA:    'anti-therapeutic antibody',
-  PBD:    'pyrrolobenzodiazepine',
   // Statistics
   CI:     'confidence interval',
   ITT:    'intention-to-treat',
@@ -83,4 +81,35 @@ export const STANDARD_GLOSSARY: Readonly<Record<string, string>> = {
   FSH:    'follicle-stimulating hormone',
   TSH:    'thyroid-stimulating hormone',
   PK:     'pharmacokinetics',
+  // General
+  BMI:    'body mass index',
+  EDC:    'electronic data capture',
+  IMPD:   'investigational medicinal product dossier',
+  SOP:    'standard operating procedure',
+  VAS:    'visual analogue scale',
+  QA:     'quality assurance',
+  QC:     'quality control',
+  LOCF:   'last observation carried forward',
+  BUN:    'blood urea nitrogen',
+  COPD:   'chronic obstructive pulmonary disease',
+  LVEF:   'left ventricular ejection fraction',
 }
+
+export const MEANINGS_BY_FIELD: Readonly<Record<string, readonly string[]>> = {
+  ADC:  ['antibody-drug conjugate', 'apparent diffusion coefficient'],
+  ATA:  ['anti-therapeutic antibody', 'American Thyroid Association'],
+  DLL3: ['Delta-Like Protein 3', 'delta-like ligand 3'],
+  HR:   ['hazard ratio', 'heart rate'],
+  MI:   ['myocardial infarction', 'multiple imputation'],
+  PBD:  ['pyrrolobenzodiazepine', 'peroxisome biogenesis disorder'],
+  PCI:  ['prophylactic cranial irradiation', 'percutaneous coronary intervention'],
+  PD:   ['pharmacodynamics', 'progressive disease'],
+  PR:   ['partial response', 'pulse rate'],
+  RA:   ['rheumatoid arthritis', 'regulatory authority'],
+  SD:   ['standard deviation', 'stable disease'],
+}
+
+/** Also any run of X ("XXXX"), a placeholder. */
+export const NOT_ABBREVIATIONS: ReadonlySet<string> = new Set([
+  'DRAFT', 'FINAL', 'CONFIDENTIAL', 'NOTE', 'MD', 'MBBS', 'PDF', 'TIFF', 'JPEG', 'PNG',
+])

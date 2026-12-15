@@ -18,6 +18,11 @@ export const ITEMS_A_STUDY_CAN_LACK: readonly StudyItem[] = [
   { label: 'long-term follow-up',                   term: String.raw`long[\s-]term\s+follow[\s-]?up` },
 ]
 
+/** A "the study has no …" sentence with any of these is about another study or only part of this one, or is not a
+ *  settled fact. It proves nothing about this study as a whole, so the [TBD] stays. */
+export const NOT_THIS_WHOLE_STUDY = String.raw`\b(?:previous|prior|earlier|other\s+stud|another|published|literature|additional|further|except|unless|if|until|before|after|beyond|only|part\s+[A-Z\d]|cohort|phase\s+(?:I|\d)\w*\s+part)`
+export const NOT_SETTLED = String.raw`\b(?:currently|at\s+(?:this|the\s+(?:present|current))\s+(?:time|stage|point)|at\s+present|presently|for\s+now|so\s+far|as\s+yet|not\s+yet|to\s+date|tbd|tbc|to\s+be\s+(?:confirmed|determined|decided|defined|agreed|discussed)|pending|under\s+(?:discussion|review|consideration)|may|might|could|possibly|probably|likely|unclear|unknown|assum\w+|propos\w+|consider\w*|whether)\b|\?`
+
 /** Items a study with a marketed product covers with the approved product information, unless a source gives the item
  *  itself (its version, edition or date). A DSUR is not one of them:
  *  ICH E2F also asks for it when a marketed product is under further study. */

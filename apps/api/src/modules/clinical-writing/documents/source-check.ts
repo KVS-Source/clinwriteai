@@ -12,6 +12,7 @@
 // Everything else is a warning: the writer may go ahead, and whatever the sources don't hold is drafted as [TBD].
 
 import type { FastifyInstance } from 'fastify'
+import { ESSENTIAL_SOURCES, SINGLE_VERSION_KINDS } from './source-check-config.js'
 import { SOURCE_CATEGORY_LABEL, type SourceCategory } from './source-categories.js'
 import { inspectSource, type SourceInspection } from './source-inspect.js'
 import type { SourceStudy } from './source-classifier.js'
@@ -72,6 +73,7 @@ export type SourceIssueCode =
   | 'scanned_pages'
   | 'missing_protocol_input'
   | 'missing_ib'
+  | 'missing_input'
 
 export interface SourceIssue {
   code:      SourceIssueCode
@@ -84,10 +86,6 @@ export interface SourceCheckResult {
   ok:     boolean
   issues: SourceIssue[]
 }
-
-// Kinds of document a study has one current version of; two evidence files of one kind usually means an old one
-// was left in.
-const SINGLE_VERSION_KINDS = new Set(['protocol', 'ib', 'sap', 'icf'])
 
 const label = (category: string | null) => SOURCE_CATEGORY_LABEL[(category ?? 'other') as SourceCategory] ?? category ?? 'Other'
 const names = (files: CheckedSource[]) => files.map(f => `“${f.title}”`).join(', ')
@@ -163,19 +161,12 @@ export function checkSources(docType: string, files: CheckedSource[]): SourceChe
     })
   }
 
-  // What a protocol is drafted from. Without it the sections that need it come out as [TBD].
-  if (docType.replace(/-/g, '_') === 'protocol' && evidence.length > 0) {
-    if (!evidence.some(f => f.category === 'protocol')) {
-      issues.push({
-        code: 'missing_protocol_input', severity: 'warn', uploadIds: [],
-        message: 'No evidence file is a protocol, synopsis or concept for this study, so its design, population, treatment and endpoints will mostly be [TBD].',
-      })
-    }
-    if (!evidence.some(f => f.category === 'ib')) {
-      issues.push({
-        code: 'missing_ib', severity: 'warn', uploadIds: [],
-        message: 'No Investigator’s Brochure is marked as evidence, so the background, rationale and benefit/risk sections will mostly be [TBD].',
-      })
+  // What this type of document is drafted from. Without it the sections that need it come out as [TBD].
+  if (evidence.length > 0) {
+    for (const need of ESSENTIAL_SOURCES[docType.replace(/-/g, '_')] ?? []) {
+      if (!evidence.some(f => f.category === need.category)) {
+        issues.push({ code: need.code, severity: 'warn', uploadIds: [], message: need.message })
+      }
     }
   }
 

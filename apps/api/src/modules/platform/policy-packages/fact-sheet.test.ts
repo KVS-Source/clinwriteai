@@ -1,8 +1,10 @@
 // The study fact sheet (worker fact-sheet.ts) and relevant pages (worker source-pages.ts): facts are only used when
 // code finds their quote in the evidence; each section of a long source set gets the pages that match it.
 
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { factSheetBlock, factSheetPrompt, mergeAppMetadataIntoFacts, parseFactAnswer, sameSources, verifyFacts, type Fact, type IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
+import { factSheetBlock, factSheetPrompt, parseFactAnswer, sameSources, verifyFacts, type Fact, type IndexedSource } from '../../../../../worker/src/jobs/fact-sheet.js'
+import { metadataConflicts, studyIds, withAppMetadata, type AppMetadata } from '../../../../../worker/src/jobs/app-metadata.js'
 import { isContentsPage, pageBlocks, rankPages, scannedPages } from '../../../../../worker/src/jobs/source-pages.js'
 
 const SYNOPSIS: IndexedSource = {
@@ -125,58 +127,74 @@ describe('relevant pages per section', () => {
   })
 })
 
-describe('mergeAppMetadataIntoFacts', () => {
+describe('withAppMetadata', () => {
   const tbdFact = (key: string, label: string): Fact => ({ key, label, value: '[TBD]', status: 'not_stated' })
   const verifiedFact = (key: string, label: string, value: string): Fact => ({
     key, label, value, status: 'verified',
     source: { id: 'u1', title: 'Evidence', page: 3 }, quote: `Some quote mentioning ${value}`,
   })
+  const ALL: AppMetadata = {
+    studyTitle: 'A study of drug X', protocolNumber: 'MP-301', protocolVersion: '2.0', sponsor: 'Sponsor Ltd', investigationalProduct: 'Drug X',
+    projectName: 'Project X', shortTitle: 'X-ONE', nctNumber: 'NCT00000001', therapeuticArea: 'Cardiology', regulatoryRegion: 'eu',
+  }
 
-  it('overrides a [TBD] fact when app metadata has a value for that field', () => {
-    const facts: Fact[] = [tbdFact('protocol_number', 'Protocol Number')]
-    const merged = mergeAppMetadataIntoFacts(facts, { protocolNumber: 'MP-301' })
-    expect(merged[0]!.value).toBe('MP-301')
-    expect(merged[0]!.status).toBe('verified')
-    expect(merged[0]!.source?.id).toBe('app:metadata')
+  it('gets all ten app fields to the sections, with the Protocol plan facts', () => {
+    const plan = JSON.parse(readFileSync(new URL('../../../../../../policy-packages/protocol-build-plan/build-plan.json', import.meta.url), 'utf8')) as { factSheet: { fields: Array<{ key: string; label: string }> } }
+    const facts = withAppMetadata(plan.factSheet.fields.map(f => tbdFact(f.key, f.label)), ALL)
+    const block = factSheetBlock({ extractedAt: '', model: '', sourceIds: [], facts })
+    for (const v of ['A study of drug X', 'MP-301', '2.0', 'Sponsor Ltd', 'Drug X', 'NCT00000001']) expect(block).toContain(`: ${v} (from the project record`)
+    expect(block.split('\n').at(-1)).toContain('context only')
+    expect(block.split('\n').at(-1)).toContain('Project name: Project X; Project short name: X-ONE; Therapeutic area: Cardiology; Regulatory region: European Union')
   })
 
-  it('keeps an AI-verified fact when the app value matches (preserves evidence citation)', () => {
-    const facts: Fact[] = [verifiedFact('protocol_number', 'Protocol Number', 'MP-301')]
-    const merged = mergeAppMetadataIntoFacts(facts, { protocolNumber: 'MP-301' })
-    expect(merged[0]!.source?.id).toBe('u1')   // original evidence citation retained
-    expect(merged[0]!.status).toBe('verified')
+  it('a working label never fills or contradicts a study fact', () => {
+    const facts = withAppMetadata([tbdFact('short_title', 'Short title'), verifiedFact('therapeutic_area', 'Therapeutic area', 'Oncology')], { shortTitle: 'demo test', therapeuticArea: 'Cardiology' })
+    expect(facts[0]!.status).toBe('not_stated')
+    expect(metadataConflicts(facts)).toEqual([])
   })
 
-  it('overrides AI-verified but differing values with the app-entered value (app wins when they disagree)', () => {
-    const facts: Fact[] = [verifiedFact('protocol_number', 'Protocol Number', 'MP-999')]
-    const merged = mergeAppMetadataIntoFacts(facts, { protocolNumber: 'MP-301' })
-    expect(merged[0]!.value).toBe('MP-301')
-    expect(merged[0]!.source?.id).toBe('app:metadata')
+  it('never replaces a fact checked against a source, and reports the difference', () => {
+    const facts = withAppMetadata([verifiedFact('protocol_number', 'Protocol number', 'MP-999')], { protocolNumber: 'MP-301' })
+    expect(facts[0]).toMatchObject({ value: 'MP-999', source: { id: 'u1' }, appValue: 'MP-301' })
+    expect(metadataConflicts(facts)).toEqual([{ fact: 'Protocol number', used: 'MP-999', source: 'Evidence', app: 'MP-301' }])
   })
 
-  it('matches by label fallback when the key does not contain the expected words', () => {
-    const facts: Fact[] = [tbdFact('header_title', 'Full study title')]
-    const merged = mergeAppMetadataIntoFacts(facts, { studyTitle: 'A study of IODEX balm' })
-    expect(merged[0]!.value).toBe('A study of IODEX balm')
+  it('sees no difference in spelling or detail', () => {
+    for (const [a, b] of [['MP-301', 'mp 301'], ['Drug X (code 12)', 'Drug X'], ['Sponsor', 'Sponsor Ltd.']]) {
+      expect(metadataConflicts(withAppMetadata([verifiedFact('sponsor', 'Sponsor', a!)], { sponsor: b }))).toEqual([])
+    }
+    expect(metadataConflicts(withAppMetadata([verifiedFact('protocol_number', 'Protocol number', 'MP-301')], { protocolNumber: 'MP-30' }))).toHaveLength(1)
   })
 
-  it('leaves facts untouched whose keys / labels have no app counterpart', () => {
-    const facts: Fact[] = [tbdFact('primary_endpoint', 'Primary efficacy endpoint')]
-    const merged = mergeAppMetadataIntoFacts(facts, { studyTitle: 'X', protocolNumber: 'Y' })
-    expect(merged[0]!.status).toBe('not_stated')
-    expect(merged[0]!.value).toBe('[TBD]')
+  it('fills a fact whose check failed', () => {
+    const failed: Fact = { key: 'sponsor', label: 'Sponsor', value: '[TBD]', status: 'failed_check', reason: 'r', claimed: 'c' }
+    expect(withAppMetadata([failed], { sponsor: 'S Ltd' })[0]).toEqual({ key: 'sponsor', label: 'Sponsor', value: 'S Ltd', status: 'verified', source: { id: 'app:metadata', title: 'Project metadata (entered in the app)', page: null } })
   })
 
-  it('maps nctNumber to a "nct"/"clinicaltrials" fact', () => {
-    const facts: Fact[] = [tbdFact('ctgov_id', 'ClinicalTrials.gov Identifier (NCT)')]
-    const merged = mergeAppMetadataIntoFacts(facts, { nctNumber: 'NCT02424565' })
-    expect(merged[0]!.value).toBe('NCT02424565')
+  it('matches whole names only', () => {
+    const facts = withAppMetadata([tbdFact('comparator_sponsor', 'Comparator sponsor'), tbdFact('title_page_note', 'Title page note'), tbdFact('primary_endpoint', 'Primary endpoint')], { sponsor: 'S Ltd', studyTitle: 'T' })
+    expect(facts.slice(0, 3).every(f => f.status === 'not_stated')).toBe(true)
+    expect(facts.slice(3).map(f => f.key)).toEqual(['app_studyTitle', 'app_sponsor'])
   })
 
-  it('is idempotent', () => {
-    const facts: Fact[] = [tbdFact('sponsor', 'Sponsor')]
-    const once  = mergeAppMetadataIntoFacts(facts, { sponsor: 'GSK' })
-    const twice = mergeAppMetadataIntoFacts(once,  { sponsor: 'GSK' })
-    expect(twice).toEqual(once)
+  it('leaves out empty fields, placeholders and a project name that repeats the title', () => {
+    expect(withAppMetadata([], { sponsor: ' ', protocolNumber: 'TBD', protocolVersion: '[TBD: version]', investigationalProduct: 'N/A', regulatoryRegion: 'other', shortTitle: '—' })).toEqual([])
+    expect(withAppMetadata([], { studyTitle: 'Same', projectName: 'same' })).toHaveLength(1)
+  })
+
+  it('run again, it follows the app: same values change nothing, an edited or emptied field is taken over', () => {
+    const start = [tbdFact('sponsor', 'Sponsor'), verifiedFact('protocol_number', 'Protocol number', 'MP-999')]
+    const once = withAppMetadata(start, { sponsor: 'A', protocolNumber: 'B', projectName: 'P' })
+    expect(withAppMetadata(once, { sponsor: 'A', protocolNumber: 'B', projectName: 'P' })).toEqual(once)
+    expect(withAppMetadata(once, { sponsor: 'C' })[0]!.value).toBe('C')
+    expect(withAppMetadata(once, {})).toEqual(start)
+  })
+
+  it('studyIds gives each protocol and registry number on its own, from the checked facts and the app', () => {
+    const facts = [verifiedFact('protocol_number', 'Protocol number', 'Protocol No. MP-301'), verifiedFact('registry_ids', 'Registry IDs', 'NCT01234567; EudraCT 2020-001234-12 (IND 123456)'), verifiedFact('sample_size', 'Sample size', '1200')]
+    expect(studyIds(facts, { protocolNumber: 'MP-999' })).toEqual(['MP-301', 'NCT01234567', '2020-001234-12', '123456'])
+    expect(studyIds([tbdFact('protocol_number', 'Protocol number')], { protocolNumber: 'MP-301' })).toEqual(['MP-301'])
+    expect(studyIds([], { protocolNumber: 'MP-301', sponsor: 'S1 Ltd' })).toEqual(['MP-301'])
+    expect(studyIds([tbdFact('protocol_number', 'Protocol number')], {})).toEqual([])
   })
 })

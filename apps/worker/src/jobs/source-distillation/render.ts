@@ -16,6 +16,7 @@
 // No AI. No DB. The caller (ai-initial-draft.ts) fetches the distilled rows
 // and passes them in.
 
+import { SOURCE_SUMMARY } from '../../token-limits.js'
 import type { DistilledRecord } from './validators.js'
 
 // ---------------------------------------------------------------------------
@@ -40,12 +41,12 @@ export interface RenderOptions {
   kind?: 'evidence' | 'example'
 }
 
-const PER_SHARD_MAX = 4 * 1024
+const PER_SHARD_MAX = SOURCE_SUMMARY.sectionChars
 /** Overall safety belt. The validator (validators.ts) already caps section
  *  count + per-field sizes, so this should never fire for well-formed inputs.
  *  Kept as a defence-in-depth guard against a future schema change that lets
  *  a single distillation balloon past ~200 sections worth of 4 KB each. */
-const HARD_CEILING = 64 * 1024
+const HARD_CEILING = SOURCE_SUMMARY.totalChars
 
 /** Truncate a single string at `max` chars, appending the standard dropped-chars
  *  marker. Used both at per-shard and at HARD_CEILING scope so the marker
@@ -188,14 +189,14 @@ export interface SwapResult {
  *    ratio < 0.7       — the distillation is at least 30% smaller than parsed
  *    savings > 15 KB   — the absolute win is worth the schema overhead +
  *                        cache-miss cost on the first draft
- *  Exposed for testability. */
+ *  These are the defaults; token-limits.ts reads them from the environment. Exposed for testability. */
 export function shouldSwapForDistillation(
   distilledTextLength: number,
   currentTextLength: number,
 ): boolean {
   const savings = currentTextLength - distilledTextLength
   const ratio   = currentTextLength === 0 ? 1 : distilledTextLength / currentTextLength
-  return ratio < 0.7 && savings > 15_000
+  return ratio < SOURCE_SUMMARY.maxPercent / 100 && savings > SOURCE_SUMMARY.minSavedChars
 }
 
 /** Per-source: if an approved distillation of the matching kind is present,

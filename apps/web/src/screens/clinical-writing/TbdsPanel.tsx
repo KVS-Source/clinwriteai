@@ -112,7 +112,7 @@ export const TbdsPanel = memo(function TbdsPanel({ documentId, sections, canEdit
               type="button"
               onClick={() => autofillMut.mutate()}
               disabled={!canEdit || autofillMut.isPending}
-              title={canEdit ? 'Ask the AI to resolve every TBD from the attached sources' : lockNote}
+              title={canEdit ? 'Ask the AI to resolve the next TBDs from the attached sources' : lockNote}
               data-tbd-autofill
               className="flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded border border-blue-600 bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -466,6 +466,9 @@ function AutofillResultBanner({
     unresolvable:     Array<{ tbd: string; reason?: string }>
     missed:           Array<{ tbd: string; reason?: string }>
     sectionsAffected: number
+    remaining:        number
+    alreadyChecked:   number
+    unreadable:       Array<{ title: string; reason: string }>
   }
   onDismiss: () => void
 }) {
@@ -516,7 +519,16 @@ function AutofillResultBanner({
           </ul>
         </div>
       )}
-      {result.filled.length === 0 && result.unresolvable.length === 0 && result.missed.length === 0 && (
+      {result.unreadable.length > 0 && (
+        <p className="mt-1 text-rose-800" data-tbd-unreadable>Not read: {result.unreadable.map(u => `${u.title} (${u.reason})`).join('; ')}</p>
+      )}
+      {result.remaining > 0 && (
+        <p className="mt-1 font-semibold text-sky-900" data-tbd-remaining>{result.remaining} more not checked yet. Run Auto-fill again for the next ones.</p>
+      )}
+      {result.alreadyChecked > 0 && (
+        <p className="mt-1 text-slate-600" data-tbd-checked>{result.alreadyChecked} checked earlier against these sources, without an answer. Add a source or replace them by hand.</p>
+      )}
+      {result.filled.length === 0 && result.unresolvable.length === 0 && result.missed.length === 0 && result.alreadyChecked === 0 && (
         <p className="text-slate-600">The AI returned nothing to apply. Try again or Replace individual TBDs manually.</p>
       )}
     </div>

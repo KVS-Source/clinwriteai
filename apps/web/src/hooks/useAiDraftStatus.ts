@@ -9,6 +9,7 @@
 // Also exposes a derived `summary` object so the chip + toast don't
 // each have to recompute the same roll-ups.
 
+import { confidenceLevel } from '../utils/confidence'
 import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { aiDrafterApi, type AiDraftActivity, type AiDraftState, type AiDraftStatusResponse } from '../api/ai-drafter'
@@ -25,7 +26,7 @@ export interface AiDraftSummary {
   confidence:       number
   /** True when confidenceOverall is set (first pass finished). */
   hasConfidence:    boolean
-  /** 'green' at ≥85, 'amber' 60–84, 'rose' <60. Null when hasConfidence is false. */
+  /** The level (utils/confidence.ts). Null when hasConfidence is false. */
   tone:             'green' | 'amber' | 'rose' | null
   /** All sections of the document. */
   totalSections:    number
@@ -90,7 +91,7 @@ export function useAiDraftStatus(documentId: string | undefined): UseQueryResult
   const hasConfidence = confidenceOverall !== null
   const confidence = confidenceOverall ?? 0
   const tone: AiDraftSummary['tone'] = hasConfidence
-    ? (confidence >= 85 ? 'green' : confidence >= 60 ? 'amber' : 'rose')
+    ? confidenceLevel(confidence)
     : null
   // The server's own count of all sections; older servers only send the list, whose length is the same number.
   const totalSections = data?.totalSections ?? data?.sections.length ?? 0

@@ -5,8 +5,8 @@
 // code and is reviewable like any other business rule.
 //
 // Writes happen in apps/worker/src/jobs/ai-validation-pass.ts (the
-// worker inlines the SAME constants + functions below so it stays
-// a zero-dependency file; keep in sync). Reads happen here (API
+// worker can't import this package, so it has its own copy in
+// jobs/confidence.ts; confidence-numbers.test.ts fails when they differ). Reads happen here (API
 // status endpoint) and in the shaper that returns per-section detail
 // to the SPA.
 

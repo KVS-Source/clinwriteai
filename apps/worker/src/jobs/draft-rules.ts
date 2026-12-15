@@ -5,7 +5,7 @@
 
 import {
   COMPLETED_EVENT_VERBS, ITEMS_A_STUDY_CAN_LACK, MARKETED_PRODUCT_ITEMS, MARKETED_PRODUCT_REASON, MARKETED_PRODUCT_STATEMENTS,
-  NOT_CLEARLY_MARKETED, PLANNED_WORDS, REDACTION_MARKS, STUDY_PRODUCT, THIS_DOCUMENT_WORDS,
+  NOT_CLEARLY_MARKETED, NOT_SETTLED, NOT_THIS_WHOLE_STUDY, PLANNED_WORDS, REDACTION_MARKS, STUDY_PRODUCT, THIS_DOCUMENT_WORDS,
 } from './draft-rules-config.js'
 
 /** When a [TBD] marker is wanted, and when it is not. */
@@ -69,60 +69,73 @@ export interface DraftEvidence {
 export const NO_EVIDENCE: DraftEvidence = { allText: '', complete: false, notApplicable: [] }
 
 const DONE = String.raw`(?:established|constituted|appointed|convened|formed|set\s+up|planned|used|required|needed|performed|conducted|done|collected|taken|scheduled|included|foreseen|applicable)`
-/** Another study, or only part of this one: no evidence for this study as a whole. */
-const OTHER_SCOPE = /\b(?:previous|prior|earlier|other\s+stud|another|published|literature|additional|further|except|unless|if|until|before|after|beyond|only|part\s+[A-Z\d]|cohort|phase\s+(?:I|\d)\w*\s+part)/i
+const NO_PROOF = new RegExp(`${NOT_THIS_WHOLE_STUDY}|${NOT_SETTLED}`, 'i')
 const NOT_OWN_PRODUCT = /\b(?:comparators?|reference\s+(?:product|drug)|active\s+control|placebo|competitors?|not|no|never|if|once|after|before|until|planned|intended|will\s+be\s+marketed)\b/i
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const sentencesOf = (text: string) => text.replace(/["“”*]/g, '').split(/(?<=[.!?;])\s+|[\n\r|]+/)
 
 const itemRe = (term: string, flags: string) => new RegExp(String.raw`\b(?:${term})(?!\w)`, flags)
 
-function statesNone(sentences: readonly string[], term: string): boolean {
+const idForm = (s: string) => ` ${s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+/** A code that can single out a study: it has a digit and at least 5 letters and digits. */
+const usableIds = (ids: readonly string[]) => ids.map(idForm).filter(i => /\d/.test(i) && i.replace(/ /g, '').length >= 5)
+
+/** True when the statement is made, undisputed, in a source that names this study. `sentences` are those of every
+ *  evidence source (any of them can dispute it), `naming` those of the sources that name the study. */
+function statesNone(sentences: readonly string[], naming: ReadonlySet<string>, term: string): boolean {
   const named  = itemRe(term, 'i')
   const none   = new RegExp(String.raw`\bno\s+(?:${term})(?:\s+\w+)?\s+(?:(?:is|are|was|were|has\s+been|have\s+been|will\s+be)\s+)${DONE}\b|\b(?:${term})\s+(?:is|are|was|were|will|has|have)\s+not\s+(?:be\s+|been\s+)?${DONE}\b`, 'i')
   const exists = new RegExp(String.raw`\b(?:${term})(?:\s+\w+)?\s+(?:will|shall|is|are|was|were|has|have|met|reviews?|reviewed|recommended)\b`, 'i')
   let found = false
   for (const s of sentences) {
     if (!named.test(s)) continue
-    if (none.test(s)) { if (!OTHER_SCOPE.test(s)) found = true }
+    if (none.test(s)) { if (naming.has(s) && !NO_PROOF.test(s)) found = true }
     else if (exists.test(s) && !/\bno[rt]?\b/i.test(s)) return false   // the sources disagree
   }
   return found
 }
 
-function statesMarketed(sentences: readonly string[], productName: string | null | undefined): boolean {
+function statesMarketed(sentences: readonly string[], naming: ReadonlySet<string>, productName: string | null | undefined): boolean {
   const name = productName?.trim()
   const product = name && name.length > 2 ? `(?:${STUDY_PRODUCT}|${escapeRegExp(name)})` : STUDY_PRODUCT
   const statements = MARKETED_PRODUCT_STATEMENTS.map(s => new RegExp(s.replaceAll('{product}', () => product), 'i'))
   const against = new RegExp(NOT_CLEARLY_MARKETED, 'i')
   if (sentences.some(s => against.test(s))) return false
+  const ownName = name && name.length > 2 ? new RegExp(`\\b${escapeRegExp(name)}(?!\\w)`, 'i') : null
   return sentences.some(s => {
+    // "The study drug" is this study's only in a source that names this study; the product's own name always is.
+    if (!naming.has(s) && !ownName?.test(s)) return false
     // What the statement says is judged on the statement's own clause, not on a longer sentence around it.
     const hit = statements.map(re => re.exec(s)).find(Boolean)
-    return !!hit && !NOT_OWN_PRODUCT.test(s.slice(Math.max(0, hit.index - 60), hit.index + hit[0].length + 30))
+    return !!hit && !new RegExp(NOT_SETTLED, 'i').test(s) && !NOT_OWN_PRODUCT.test(s.slice(Math.max(0, hit.index - 60), hit.index + hit[0].length + 30))
   })
 }
 
-/** Reads the evidence from the sources. Example sources show structure only, so they never prove anything about
- *  this study; they only count where a mention means "leave it alone" (dates). */
+/** Reads the evidence from the sources. A statement about "the study" counts only in a source that names this study
+ *  by its protocol or registry number (`studyIds`): an attached report of an earlier study says "no DSMB was used"
+ *  about that one. With no known number, only a statement that names this study's product counts. Example sources
+ *  show structure only, so they never prove anything about this study; they only count where a mention means "leave
+ *  it alone" (dates). */
 export function draftEvidence(
   sources: ReadonlyArray<{ title?: string; text?: string | null; role?: string }>,
-  opts: { attached: number; productName?: string | null; given?: string | null },
+  opts: { attached: number; studyIds?: readonly string[]; productName?: string | null; given?: string | null },
 ): DraftEvidence {
   const complete = sources.length > 0 && sources.length === opts.attached && sources.every(s => !!s.text?.trim())
   const allText = [...sources.map(s => s.text ?? ''), opts.given ?? ''].join('\n')
   if (!complete) return { ...NO_EVIDENCE, allText }
   const own = sources.filter(s => s.role !== 'example')
   const sentences = own.flatMap(s => sentencesOf(s.text!))
+  const ids = usableIds(opts.studyIds ?? [])
+  const naming = new Set(own.filter(s => ids.length > 0 && ids.some(i => idForm(`${s.title ?? ''} ${s.text}`).includes(i))).flatMap(s => sentencesOf(s.text!)))
   const given = (term: string) => {
     const withVersion = new RegExp(String.raw`\b(?:${term})(?!\w).{0,30}\b(?:version|edition|dated|v\.?\s?\d)`, 'i')
     return own.some(s => itemRe(term, 'i').test(s.title ?? '')) || sentences.some(s => withVersion.test(s) && !/\bno[tr]?\b/i.test(s))
   }
-  const marketed = statesMarketed(sentences, opts.productName)
+  const marketed = statesMarketed(sentences, naming, opts.productName)
   return {
     allText, complete,
     notApplicable: [
-      ...ITEMS_A_STUDY_CAN_LACK.filter(i => statesNone(sentences, i.term)).map(i => ({ ...i, reason: `Not applicable — this study has no ${i.label}` })),
+      ...ITEMS_A_STUDY_CAN_LACK.filter(i => statesNone(sentences, naming, i.term)).map(i => ({ ...i, reason: `Not applicable — this study has no ${i.label}` })),
       ...(marketed ? MARKETED_PRODUCT_ITEMS.filter(i => !given(i.term)).map(i => ({ ...i, reason: MARKETED_PRODUCT_REASON })) : []),
     ],
   }
@@ -184,9 +197,10 @@ function mentionsYear(text: string, year: number): boolean {
  *  Not reported, in any document type: planned and estimated dates, data cut-offs, version history, dates in tables
  *  and lists without such a sentence, years or months on their own, and other numbers. Nothing is reported when any
  *  source could not be read, because the date may come from that one. */
-export function findImpossibleDates(html: string, evidence: DraftEvidence, now: Date = new Date()): string[] {
+export function findImpossibleDates(html: string, evidence: DraftEvidence, now: Date = new Date(), timeZone?: string): string[] {
   if (typeof html !== 'string' || html.length === 0 || !evidence.complete) return []
-  const today = now.getFullYear() * 10_000 + (now.getMonth() + 1) * 100 + now.getDate()
+  const part = (p: 'year' | 'month' | 'day') => Number(new Intl.DateTimeFormat('en-US', { [p]: 'numeric', timeZone }).format(now))
+  const today = part('year') * 10_000 + part('month') * 100 + part('day')
   const plain = (s: string) => s.replace(/<\/?(?:strong|em|b|i|u|span|a|sup|sub)\b[^>]*>/gi, '').replace(/&nbsp;/g, ' ')
   const found: string[] = []
   for (const m of html.matchAll(FULL_DATE_RE)) {
@@ -233,9 +247,21 @@ export function cleanRedactionMarkers(html: string, evidence: DraftEvidence): st
   })
 }
 
-/** The model does not know the date, and a new document's version is dated the day it is drafted. */
-export function draftingDateLine(now: Date): string {
-  const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(now)
+/** The time zone an administrator set (Settings → Localisation); UTC when none is set or it is not a real one. */
+export function draftingTimeZone(localisation: unknown): string {
+  const zone = (localisation as { timezone?: unknown } | null | undefined)?.timezone
+  if (typeof zone !== 'string' || !zone.trim()) return 'UTC'
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: zone.trim() }).resolvedOptions().timeZone
+  } catch {
+    return 'UTC'
+  }
+}
+
+/** The model does not know the date, and a new document's version is dated the day it is drafted, where it is
+ *  drafted: near midnight the day differs between time zones. */
+export function draftingDateLine(now: Date, timeZone: string): string {
+  const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(now)
   return `Today's date is ${date}. Where this document needs its own drafting date or version date, write this date. Never use it as the date of anything else.`
 }
 

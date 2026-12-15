@@ -144,7 +144,13 @@ describe('checkSources: the New Document source check', () => {
   })
   it('a protocol without a protocol input or an IB says which sections will be [TBD]', () => {
     expect(codes(checkSources('protocol', [file('lab', { category: 'lab_data' })]))).toEqual(['warn:missing_protocol_input', 'warn:missing_ib'])
-    expect(codes(checkSources('csr_full', [file('lab', { category: 'lab_data' })]))).toEqual([])
+  })
+  it('other document types name their own essential sources; a type with none listed gets no such warning', () => {
+    const lab = file('lab', { category: 'lab_data' })
+    expect(codes(checkSources('csr-full', [lab]))).toEqual(['warn:missing_input', 'warn:missing_input'])
+    expect(codes(checkSources('csr_full', [lab, file('p'), file('t', { category: 'tlf' })]))).toEqual([])
+    expect(codes(checkSources('icf', [lab]))).toEqual(['warn:missing_input'])
+    expect(codes(checkSources('safety_narrative', [lab]))).toEqual([])
   })
 })
 

@@ -548,7 +548,6 @@ export function ClinicalWritingHome() {
                       onDuplicate={isPm ? () => setNewDocOpen({ duplicateSourceId: doc.id }) : undefined}
                       onAuditTrail={() => setAuditDoc({ id: doc.id, title: doc.title })}
                       onRaci={() => setRaciDoc(doc)}
-                      isAuthor={!isPm && !!doc.myRaci?.includes('R')}
                       onProtocolMetadata={() => setProtocolDoc(doc)}
                     />
                   </div>
@@ -660,7 +659,8 @@ export function ClinicalWritingHome() {
               projectId={projectId}
               documentId={raciDoc.id}
               documentStatus={raciDoc.status ?? 'not_started'}
-              editable={raciDoc.status !== 'signed'}
+              // Signed: view-only for everyone. Pending signature: only an Author (R), not working as PM, may assign.
+              editable={raciDoc.status !== 'signed' && (raciDoc.status !== 'pending-signature' || (!isPm && !!raciDoc.myRaci?.includes('R')))}
               onChanged={() => qc.invalidateQueries({ queryKey: documentRaciKey(raciDoc.id) })}
               className="h-full overflow-y-auto p-4"
             />
@@ -821,10 +821,6 @@ function SearchIcon() {
   )
 }
 
-// RACI is offered from the row menu until the document reaches signature (not started → CRM). An Author (R) of the
-// document gets it at every status, and may assign until it is signed; a signed document's RACI is view-only.
-const RACI_MENU_STATUSES: ReadonlySet<string> = new Set(['not-started', 'in-authoring', 'in-review', 'crm-in-progress'])
-
 // Protocol metadata is only relevant for protocol-type documents.
 const PROTOCOL_TYPES: ReadonlySet<DocumentType> = new Set(['protocol', 'protocol-amendment'])
 
@@ -838,11 +834,9 @@ function DocumentRowMenu(props: {
   onDuplicate?: () => void
   onAuditTrail: () => void
   onRaci: () => void
-  /** The viewer is an Author (R) of this document and is not working as PM. */
-  isAuthor: boolean
   onProtocolMetadata: () => void
 }) {
-  const { doc, onOpen, onDetails, onDuplicate, onAuditTrail, onRaci, isAuthor, onProtocolMetadata } = props
+  const { doc, onOpen, onDetails, onDuplicate, onAuditTrail, onRaci, onProtocolMetadata } = props
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
@@ -918,9 +912,7 @@ function DocumentRowMenu(props: {
             <MenuItem onClick={() => { setOpen(false); onDuplicate() }}>{t('page.clinical_writing_home.menu_duplicate')}</MenuItem>
           )}
           <MenuItem onClick={() => { setOpen(false); onAuditTrail() }}>{t('page.clinical_writing_home.menu_audit_trail')}</MenuItem>
-          {(isAuthor || RACI_MENU_STATUSES.has(doc.status)) && (
-            <MenuItem onClick={() => { setOpen(false); onRaci() }}>{t('page.clinical_writing_home.menu_raci')}</MenuItem>
-          )}
+          <MenuItem onClick={() => { setOpen(false); onRaci() }}>{t('page.clinical_writing_home.menu_raci')}</MenuItem>
           {PROTOCOL_TYPES.has(doc.type) && (
             <MenuItem onClick={() => { setOpen(false); onProtocolMetadata() }}>{t('page.clinical_writing_home.menu_protocol_metadata')}</MenuItem>
           )}

@@ -262,6 +262,50 @@ export function draftingDateLine(now: Date, timeZone: string): string {
 export const ANSWERABLE_TBD_CHECK =
   'Answerable gaps: a [TBD: ...] marker, or a statement that the study has none of something or that it does not apply, where an attached EVIDENCE source does give the answer (in any words) is a gap the sources fill. So is a [TBD: ...] for a value the source says the study never defined or did not do (for example "no formal sample size calculation was performed"): the answer is that it was not defined. In the reason, quote the marker or statement and name the source and what it says. Do not flag a fact the STUDY FACT SHEET lists as [TBD].'
 
+/** What the checking pass must not flag. Each of these was flagged in a finished draft although it was right, cost two
+ *  re-drafts and stayed as a red tag for the writer (2026-12-16). `dateLine`: the line the drafter is given. */
+export function notAProblemRules(dateLine: string): string {
+  return [
+    'Flag a section ONLY for a real problem the author must correct. When you are not sure, do not flag it. A section with no such problem is left out of the answer. These are NOT problems; never flag them:',
+    `  - This document's own version number and drafting date. ${dateLine} That date (or one a few days earlier) next to the version, on the title page or in the version history, is correct and is never in the sources or the fact sheet.`,
+    '  - A [TBD: ...] marker whose answer no EVIDENCE source gives, however many there are. It is how a draft shows missing information.',
+    '  - SIGN and "Name and title" in an approval table: people fill them in when they sign.',
+    '  - [Conflict: ...], [Redacted in source: ...], [REF: ...] and [XREF: ...] markers: they are handled later.',
+    '  - Wording, style, capital letters, order or level of detail, when the meaning agrees with the sources (a title in sentence case instead of capitals is the same title).',
+    '  - General good-clinical-practice or regulatory duties that state no study-specific fact, and text the section template itself gives.',
+    '  - Something covered in another section of this document or by a cross-reference.',
+    'Before flagging a missing or wrong fact, find the passage in the EVIDENCE source that shows it. If you cannot name the source and what it says, do not flag it; for an unsupported claim, check every EVIDENCE source first.',
+  ].join('\n')
+}
+
+const flat = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&(?:[a-z]+|#\d+);/gi, ' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** Is the quoted text really in the section? A check that quotes something the section does not say is not about this
+ *  section. An empty quote (something is missing) passes. A quote copied loosely still counts: only one with less than
+ *  half of its word groups in the section is refused, so a real problem is not lost over a marker or a typo. */
+export function quoteIsInSection(quote: string, html: string): boolean {
+  const text = ` ${flat(html)} `
+  const words = flat(quote).split(' ').filter(Boolean)
+  if (words.length === 0) return true
+  if (words.length < 3) return text.includes(` ${words.join(' ')} `)
+  const groups = words.slice(0, -2).map((_, i) => words.slice(i, i + 3).join(' '))
+  return groups.filter(g => text.includes(` ${g} `)).length * 2 >= groups.length
+}
+
+/** A flag about nothing but this document's own version and drafting date ("Version 0.1, 16 December 2026"), dated
+ *  today or in the week before. */
+export function isOwnVersionDate(quote: string, now: Date, timeZone: string): boolean {
+  const q = flat(quote)
+  if (!/\b(?:version|draft)\b/.test(q)) return false
+  for (let back = 0; back <= 7; back++) {
+    const day = flat(new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(new Date(now.getTime() - back * 86_400_000)))
+    const at = ` ${q} `.indexOf(` ${day} `)
+    if (at < 0) continue
+    return q.replace(day, ' ').split(/\s+/).filter(w => w && !/^(?:v?\d+|v|version|versions|date|dated|draft|drafting|initial|document|of|the|and|summary|changes)$/.test(w)).length === 0
+  }
+  return false
+}
+
 /** What the checking pass said about this section's previous draft, for its re-draft. Without it a flagged
  *  section is re-drafted with the same prompt and usually comes back the same. Empty when there is nothing. */
 export function reviewNotesBlock(reasons: readonly string[] | undefined): string {

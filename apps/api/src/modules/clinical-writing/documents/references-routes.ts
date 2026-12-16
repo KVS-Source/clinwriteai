@@ -9,6 +9,8 @@
 //   GET  /documents/:documentId/sources                 source documents the document is based on,
 //                                                       with the sections that cite each one (links an author
 //                                                       made, plus numbered citations in the text: ai-citations.ts)
+//   POST /documents/:documentId/reference-links         which source lists each given References entry (a lookup:
+//                                                       POST only to carry the entries; it changes nothing)
 
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
@@ -16,6 +18,7 @@ import { requireAuth } from '../../../auth/rbac.js'
 import { isPreviewable, stripExt } from './source-routes.js'
 import { suggestSourceCategory } from './source-categories.js'
 import { countNumberedCitations } from './ai-citations.js'
+import { linkReferences } from './reference-links.js'
 import { referencesLocked } from '../document-status.js'
 import { actorCanEditDocumentContent, actorCanViewSources, DOCUMENT_EDIT_FORBIDDEN, SOURCE_VIEW_FORBIDDEN } from '../../platform/document-raci/access.js'
 import { canSeeDocument } from '../../projects/visibility.js'
@@ -34,6 +37,8 @@ const createSchema = z.object({
 })
 
 const listQuery = z.object({ sectionId: z.string().trim().min(1).optional() })
+
+const linksSchema = z.object({ entries: z.array(z.string().trim().min(1).max(2000)).max(500) })
 
 const removeSchema = z.object({ reason: z.string().trim().max(500).optional() })
 
@@ -209,6 +214,31 @@ export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
       }]
     })
     return { documentId, items }
+  })
+
+  app.post('/:documentId/reference-links', { preHandler: gate }, async (request, reply) => {
+    const { documentId } = request.params as { documentId: string }
+    if (!(await canSeeDocument(app.prisma, request.user!, documentId))) return reply.code(404).send({ error: 'not_found' })
+    const body = linksSchema.safeParse(request.body)
+    if (!body.success) return reply.code(400).send({ error: 'validation', issues: body.error.issues })
+    const doc = await app.prisma.document.findUnique({ where: { id: documentId }, select: { projectId: true, deletedAt: true } })
+    if (!doc || doc.deletedAt) return reply.code(404).send({ error: 'not_found' })
+    if (!(await actorCanViewSources(app.prisma, request.user!, doc.projectId))) return reply.code(403).send(SOURCE_VIEW_FORBIDDEN)
+
+    // Example sources are never citable, so an entry is not looked up in them.
+    const links = (await app.prisma.documentSource.findMany({ where: { documentId }, orderBy: { createdAt: 'asc' } })).filter(l => l.role !== 'example')
+    if (links.length === 0 || body.data.entries.length === 0) return { items: [] }
+    const uploads = await app.prisma.documentUpload.findMany({
+      where: { id: { in: links.map(l => l.uploadId) }, projectId: doc.projectId },
+      select: { id: true, contentType: true, parsedContent: true, extractedText: true },
+    })
+    const byId = new Map(uploads.map(u => [u.id, u]))
+    return {
+      items: linkReferences(body.data.entries, links.flatMap(l => {
+        const u = byId.get(l.uploadId)
+        return u ? [{ uploadId: u.id, contentType: u.contentType, parsedContent: u.parsedContent, extractedText: u.extractedText }] : []
+      })),
+    }
   })
 
   app.post('/:documentId/references', { preHandler: gate }, async (request, reply) => {

@@ -20,9 +20,9 @@ interface EditorStore {
   sourceViewer: { uploadId: string; page?: number | null; locator?: string | null; spanText?: string } | null
   /** Source References panel opened from "Insert citation": it shows the citation form */
   citationMode: boolean
-  /** A citation number clicked in the text: the Sources panel opens this upload. */
-  citedSource: string | null
-  setCitedSource: (uploadId: string | null) => void
+  /** A citation or References entry clicked in the text: the Sources panel opens this upload, at the place that lists it. */
+  citedSource: { uploadId: string; page?: number | null; quote?: string } | null
+  setCitedSource: (value: EditorStore['citedSource']) => void
   updateContent: (sectionId: string, html: string) => void
   setAIState: (state: AIState) => void
   setAISuggestion: (suggestion: AISuggestion | null) => void

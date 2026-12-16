@@ -216,6 +216,9 @@ export const documentsApi = {
   // Sources a document is based on
   listDocumentSources: (documentId: string) =>
     api.get<{ documentId: string; items: DocumentSourceLink[] }>(`/documents/${documentId}/sources`),
+  /** Which of the document's sources lists each published work (References entries that aren't uploaded files) */
+  findReferenceLinks: (documentId: string, entries: string[]) =>
+    api.post<{ items: Array<{ entry: string; uploadId: string; page: number | null; quote: string }> }>(`/documents/${documentId}/reference-links`, { entries }),
   // Reference links
   listReferences: (documentId: string, sectionId?: string) =>
     api.get<{ projectId: string; items: SourceReference[] }>(

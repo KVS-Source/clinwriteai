@@ -11,6 +11,7 @@ import { normalizeSpan, spansOverlap } from '../screens/clinical-writing/referen
 import { dateLocale } from '../utils/formatDate'
 import { ProtectedPdfViewer } from '../components/library/ProtectedPdfViewer'
 import { panelReferences } from '../screens/clinical-writing/panelReferences'
+import type { CitationTarget, ReferenceEntry } from '../screens/clinical-writing/referenceEntries'
 import { markReferenceTarget, TARGET_ID } from '../screens/clinical-writing/sourceTarget'
 
 // Source references panel (FR-A-022). Two views in the right-hand panel:
@@ -38,9 +39,9 @@ interface Props {
   canInsertCitation?: boolean
   /** puts the citation text in at the cursor; where it landed, and how to take it out again */
   onInsertCitation?: (text: string) => { span: { start: number; end: number } | null; revert: () => void } | null
-  /** The document's References list numbers (citation number → uploadId, citationLinks.citationTargets): the panel's
-   *  Reference list carries the same numbers, in that order */
-  referenceNumbers?: ReadonlyMap<number, string>
+  /** The document's References entries and where each opens (referenceEntries.ts): the panel's Reference list is the same */
+  references?: readonly ReferenceEntry[]
+  referenceTargets?: ReadonlyMap<string, CitationTarget>
 }
 
 // The citation couldn't be put in the section (cursor not in text, editing ended).
@@ -217,7 +218,7 @@ export function SourceViewer({ projectId, documentId, source, page, locator, quo
 
 // ------------------------------------------------------------------ list
 
-export function SourceReferencesPanel({ documentId, projectId, sectionId, sectionLabel, documentStatus, projectClosed, canInsertCitation, onInsertCitation, referenceNumbers }: Props) {
+export function SourceReferencesPanel({ documentId, projectId, sectionId, sectionLabel, documentStatus, projectClosed, canInsertCitation, onInsertCitation, references, referenceTargets }: Props) {
   const canEditDocument = useCanEditDocument(documentId)
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -240,7 +241,7 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
     staleTime: 30_000,
   })
   // The Reference list and the source pickers follow the document's References section (panelReferences.ts).
-  const { listed, pickable, others } = useMemo(() => panelReferences(sourcesQ.data?.items ?? [], referenceNumbers), [sourcesQ.data, referenceNumbers])
+  const { listed, pickable, others } = useMemo(() => panelReferences(sourcesQ.data?.items ?? [], references, referenceTargets), [sourcesQ.data, references, referenceTargets])
   const hasSources = pickable.length + others.length > 0
   const sourceOptions = pickable.length === 0
     ? others.map(s => <option key={s.id} value={s.id}>{s.fileName}</option>)
@@ -343,6 +344,10 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
     )
   }
 
+  const openReference = (target: CitationTarget) => {
+    if (target.uploadId) setViewer({ uploadId: target.uploadId, page: target.page, spanText: target.quote })
+    else if (target.url) window.open(target.url, '_blank', 'noopener,noreferrer')
+  }
   const open = (r: SourceReference) => setViewer({ uploadId: r.uploadId, page: r.page, locator: r.locator, spanText: r.spanText })
 
   return (
@@ -504,18 +509,22 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
         <section className="border-t border-slate-200 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('page.source_references_panel.project_source_documents')}</h4>
           <ul className="mt-2 space-y-1">
-            {listed.map(({ source: s, n, name }) => (
-              <li key={`${n ?? ''}-${s.id}`} className="flex items-center gap-2 text-xs" data-source-item={s.id} data-reference-number={n ?? undefined}>
+            {listed.map(({ source: s, n, name, target }) => (
+              <li key={n ?? s?.id} className="flex items-center gap-2 text-xs" data-source-item={s?.id} data-reference-number={n ?? undefined}>
                 <span className="w-5 flex-none text-right tabular-nums text-slate-500" aria-hidden={n === null}>{n !== null ? `${n}.` : ''}</span>
-                {/* The name opens the file too, like an entry of the References list (blue, underlined) */}
-                <button type="button" onClick={() => setViewer({ uploadId: s.id })} title={s.fileName} data-action="open-project-source-name"
-                  className="min-w-0 flex-1 truncate text-left text-blue-700 underline decoration-blue-600 underline-offset-[3px] hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
-                  {name}
-                </button>
-                <button type="button" onClick={() => setViewer({ uploadId: s.id })} data-action="open-project-source"
-                  className="flex-none rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold text-slate-700 hover:bg-slate-50">
-                  {t('button.open')}
-                </button>
+                {/* The name opens it too, like an entry of the References list (blue, underlined) */}
+                {target ? (
+                  <button type="button" onClick={() => openReference(target)} title={s?.fileName ?? name} data-action="open-project-source-name"
+                    className="min-w-0 flex-1 truncate text-left text-blue-700 underline decoration-blue-600 underline-offset-[3px] hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+                    {name}
+                  </button>
+                ) : <span className="min-w-0 flex-1 truncate text-slate-700" title={name}>{name}</span>}
+                {target && (
+                  <button type="button" onClick={() => openReference(target)} data-action="open-project-source"
+                    className="flex-none rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold text-slate-700 hover:bg-slate-50">
+                    {t('button.open')}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

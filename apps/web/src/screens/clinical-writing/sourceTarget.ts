@@ -84,6 +84,13 @@ export function findTarget(html: string, ref: { locator?: string | null; quote?:
       const hits = all.filter(b => b.text.includes(probe))
       if (hits.length) return hits.reduce((a, b) => (b.text.length < a.text.length ? b : a))
     }
+    // Letters and digits only: a reference entry whose spacing, italics or punctuation differ from the source's.
+    const letters = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '')
+    for (const probe of [letters(quote), letters(quote).slice(0, 60)]) {
+      if (probe.length < 25) continue
+      const hits = all.filter(b => letters(b.text).includes(probe))
+      if (hits.length) return hits.reduce((a, b) => (b.text.length < a.text.length ? b : a))
+    }
   }
   return null
 }

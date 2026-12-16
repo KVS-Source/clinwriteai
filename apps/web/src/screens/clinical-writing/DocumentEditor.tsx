@@ -26,7 +26,8 @@ import {
   applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, referenceAtPoint, spanOfRange, type LinkedRange,
   clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
-import { applyCitationHighlights, citationTargets, isReferenceList } from './citationLinks'
+import { applyCitationHighlights } from './citationLinks'
+import { citationTargets, isReferenceList, referenceEntries, type CitationTarget } from './referenceEntries'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
 import { useAiDraftStatus } from '../../hooks/useAiDraftStatus'
@@ -669,12 +670,24 @@ function DocumentEditorInner() {
     enabled:  !!documentId && canViewSources === true,
     retry:    false,
   })
-  // Citation numbers in the text open their source (see citationLinks.ts).
+  // Citation numbers in the text, and the References entries, open their source (see citationLinks.ts). Published works
+  // are looked up in the document's sources — again whenever the list or the sources change, so new entries link too.
+  const references = useMemo(() => referenceEntries(document?.sections ?? []), [document?.sections])
+  const linkedNames = useMemo(() => citationTargets(references, linkedSources?.items ?? [], []), [references, linkedSources])
+  const publishedWorks = useMemo(() => [...new Set(references.filter(r => !linkedNames.get(r.key)?.uploadId).map(r => r.text.slice(0, 2000)))].slice(0, 500), [references, linkedNames])
+  const { data: referenceLinks } = useQuery({
+    queryKey: ['reference-links', documentId, (linkedSources?.items ?? []).map(s => s.uploadId), publishedWorks],
+    queryFn:  () => documentsApi.findReferenceLinks(documentId!, publishedWorks),
+    enabled:  !!documentId && canViewSources === true && !!linkedSources?.items.length && publishedWorks.length > 0,
+    placeholderData: prev => prev,   // keep the links while an edited list is looked up again
+    staleTime: 5 * 60_000,
+    retry:    false,
+  })
   const citationRangesRef = useRef<LinkedRange[]>([])
   const setCitedSource = useEditorStore(s => s.setCitedSource)
   const citationMap = useMemo(
-    () => canViewSources === true ? citationTargets(document?.sections ?? [], linkedSources?.items ?? []) : new Map<number, string>(),
-    [canViewSources, document?.sections, linkedSources],
+    () => canViewSources === true ? citationTargets(references, linkedSources?.items ?? [], referenceLinks?.items ?? []) : new Map<string, CitationTarget>(),
+    [canViewSources, references, linkedSources, referenceLinks],
   )
   const sectionReferences = useMemo(
     () => (referencesData?.items ?? []).filter(r => r.sectionId === activeSection),
@@ -703,7 +716,7 @@ function DocumentEditorInner() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const apply = () => {
       const editorText = root.querySelector('[data-section-editor]')
-      citationRangesRef.current = applyCitationHighlights(editorText ?? root, editorText ? citationMap : new Map(),
+      citationRangesRef.current = applyCitationHighlights(editorText ?? root, editorText ? citationMap : new Map(), references,
         { referenceList: isReferenceList(activeSectionData?.title ?? '') })
     }
     const schedule = () => { clearTimeout(timer); timer = setTimeout(apply, 80) }
@@ -711,7 +724,7 @@ function DocumentEditorInner() {
     const observer = new MutationObserver(schedule)
     observer.observe(root, { childList: true, subtree: true, characterData: true })
     return () => { clearTimeout(timer); observer.disconnect(); applyCitationHighlights(root, new Map()); citationRangesRef.current = [] }
-  }, [citationMap, activeSectionData?.contentHtml, activeSectionData?.title, canEditSection, document?.id])
+  }, [citationMap, references, activeSectionData?.contentHtml, activeSectionData?.title, canEditSection, document?.id])
 
   useEffect(() => {
     const onSelection = () => {
@@ -865,7 +878,9 @@ function DocumentEditorInner() {
     const ref = id ? sectionReferences.find(r => r.id === id) : undefined
     if (!ref) {
       const cited = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY)
-      if (cited) { setCitedSource(cited); setActivePanel('sources') }
+      const target = cited ? citationMap.get(cited) : undefined
+      if (target?.uploadId) { setCitedSource({ uploadId: target.uploadId, page: target.page, quote: target.quote }); setActivePanel('sources') }
+      else if (target?.url) window.open(target.url, '_blank', 'noopener,noreferrer')
       return
     }
     // Always land on the References list; "View source" opens the file from there.
@@ -1691,7 +1706,8 @@ function DocumentEditorInner() {
                 projectClosed={project?.status === 'closed'}
                 canInsertCitation={canEditSection}
                 onInsertCitation={insertCitation}
-                referenceNumbers={citationMap}
+                references={references}
+                referenceTargets={citationMap}
               />
             )}
             {activePanel === 'history' && documentId && (

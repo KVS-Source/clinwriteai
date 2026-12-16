@@ -45,7 +45,7 @@ export function DocumentSourcesPanel({ documentId, projectId }: { documentId: st
 
   // Viewing a source: widen the panel for reading, and give the width back on Back or close
   // (unless the user has resized it meanwhile).
-  const [viewing, setViewing] = useState<DocumentSourceLink | null>(null)
+  const [viewing, setViewing] = useState<(DocumentSourceLink & { page?: number | null; quote?: string }) | null>(null)
   const setPanelWidth = useDocumentStore(s => s.setPanelWidth)
   const widened = useRef<{ before: number; set: number } | null>(null)
   const restoreWidth = () => {
@@ -54,22 +54,22 @@ export function DocumentSourcesPanel({ documentId, projectId }: { documentId: st
     if (w && useDocumentStore.getState().panelWidth === w.set) setPanelWidth(w.before)
   }
   useEffect(() => () => restoreWidth(), [])   // eslint-disable-line react-hooks/exhaustive-deps -- on close only
-  const view = (item: DocumentSourceLink) => {
+  const view = (item: DocumentSourceLink, at: { page?: number | null; quote?: string } = {}) => {
     const before = useDocumentStore.getState().panelWidth
     const target = Math.max(MIN_WIDTH, Math.min(VIEWER_WIDTH, window.innerWidth - APP_SIDEBAR))
     if (before < target) { widened.current = { before, set: target }; setPanelWidth(target) }
-    setViewing(item)
+    setViewing({ ...item, page: at.page, quote: at.quote })
   }
   const back = () => { restoreWidth(); setViewing(null) }
 
-  // A citation clicked in the text opens its source here.
+  // A citation clicked in the text opens its source here — for a published work, at the place that lists it.
   const citedSource = useEditorStore(s => s.citedSource)
   const setCitedSource = useEditorStore(s => s.setCitedSource)
   useEffect(() => {
     if (!citedSource) return
-    const item = items.find(i => i.uploadId === citedSource)
+    const item = items.find(i => i.uploadId === citedSource.uploadId)
     if (!item) return
-    view(item)
+    view(item, citedSource)
     setCitedSource(null)
   }, [citedSource, items])   // eslint-disable-line react-hooks/exhaustive-deps -- view is stable enough for one click
 
@@ -80,7 +80,8 @@ export function DocumentSourcesPanel({ documentId, projectId }: { documentId: st
           projectId={projectId}
           documentId={documentId}
           source={{ id: viewing.uploadId, fileName: viewing.fileName, contentType: viewing.contentType, previewable: viewing.previewable }}
-          page={null}
+          page={viewing.page ?? null}
+          quote={viewing.quote}
           backLabel={t('page.document_sources_panel.back')}
           backIcon
           onBack={back}

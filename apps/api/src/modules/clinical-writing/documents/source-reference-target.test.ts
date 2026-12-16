@@ -44,6 +44,12 @@ describe('findTarget — where a reference opens in a Word source', () => {
     expect(text({ quote: 'knee pain < 6 months' })).toBe('aged 18-65 with knee pain < 6 months')
   })
 
+  it('a reference entry whose italics, spacing or punctuation differ from the source, or that runs on past the block', () => {
+    const list = '<p>Ammer K. Low activity of the lower leg in a painful ankle. <em>Thermol</em>. Osterr. 5; 103–7.</p><p>Harrison, Chapter 16.</p>'
+    const quote = 'Ammer K. Low activity of the lower leg in a painful ankle.  *Thermol. Osterr.* 5; 103–7. Harrison , Chapter 16.'
+    expect(findTarget(list, { quote })?.text).toMatch(/^ammer k\./)
+  })
+
   it('an inserted citation "[file, p. 3]" is not searched for, and nothing found is null', () => {
     expect(text({ quote: '[03_Background.docx, p. 3]' })).toBeNull()
     expect(text({ locator: 'Table 9' })).toBeNull()

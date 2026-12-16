@@ -251,6 +251,7 @@ const FLAG_LABELS: Record<string, string> = {
   'invented_citation':        'Introduced a citation not grounded in attached sources',
   'number_drift':             'A numeric value from the previous draft is not present in the rewrite',
   'undefined_acronym':        'Used an acronym that was never defined in this document',
+  'ai:regen_cap_reached':     'The AI reached its re-write limit for this section: correct it by hand',
   // Module C FK regression (migration 105 Package C-5).
   'fk_score_raised':          'Flesch-Kincaid grade rose above the patient-facing target (8.0) after rewrite',
   // Module C MCQ + expiry (Packages D-3 + D-4).

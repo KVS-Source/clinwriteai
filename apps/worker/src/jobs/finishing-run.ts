@@ -22,6 +22,9 @@ import {
 type Ctx = Parameters<JobHandler>[1]
 type Steps = { emit: (kind: 'prompt_assembled' | 'warning', message: string, opts?: { details?: Record<string, unknown> }) => Promise<void> }
 
+/** What finishing flagged: the codes and the reasons in words, per section id. */
+export type FinishFlags = Map<string, { flags: string[]; reasons: string[] }>
+
 export async function runFinishing(
   ctx: Pick<Ctx, 'prisma' | 'log'>,
   args: {
@@ -29,7 +32,7 @@ export async function runFinishing(
     /** The sources the job drafted or checked with. */
     sourceUploadIds?: string[]
   },
-): Promise<FinishReport | null> {
+): Promise<(FinishReport & { flagged: FinishFlags }) | null> {
   const { prisma, log } = ctx
   const docType = args.docType.replace(/-/g, '_')
   const doc = await prisma.document.findUnique({ where: { id: args.documentId }, select: { policyVersionAtCreate: true, factSheet: true, title: true, projectId: true } })
@@ -161,7 +164,7 @@ export async function runFinishing(
       : '. Nothing to check.')
     + (r.citationCheck ? citationCheckNote(r.citationCheck) : ''),
     { details: { finishing: r } })
-  return r
+  return { ...r, flagged: new Map([...result.flags].map(([id, flags]) => [id, { flags, reasons: result.reasons.get(id) ?? [] }])) }
 }
 
 /**
@@ -255,9 +258,10 @@ export async function buildTableOfContents(
 
 /** runFinishing that never throws: a failure is logged and the document stays as drafted, markers and all. Then the
  *  list of tables, figures and appendices is built, last, once every caption is final. */
-export async function finishSafely(ctx: Pick<Ctx, 'prisma' | 'log'>, args: Parameters<typeof runFinishing>[1]): Promise<void> {
+export async function finishSafely(ctx: Pick<Ctx, 'prisma' | 'log'>, args: Parameters<typeof runFinishing>[1]): Promise<FinishFlags> {
+  let flagged: FinishFlags = new Map()
   try {
-    await runFinishing(ctx, args)
+    flagged = (await runFinishing(ctx, args))?.flagged ?? flagged
   } catch (err) {
     // Log the full error (bug G2/G3/G4 debugging): a 200-char UI message cuts
     // off Prisma validation details before the field name the user needs.
@@ -270,6 +274,7 @@ export async function finishSafely(ctx: Pick<Ctx, 'prisma' | 'log'>, args: Param
       }).catch(() => undefined)
   }
   await buildListOfTables(ctx, args)
+  return flagged
 }
 
 /**

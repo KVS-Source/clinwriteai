@@ -4,14 +4,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 // How long the "your part is submitted" notice stays before the panel closes itself.
 const PART_SUBMITTED_CLOSE_MS = 2500
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 import type { TFunction } from 'i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { RACI_META, STATUS_META, type Document, type DocumentStatus, type RACIRole, type TeamMember } from '@platform/types'
+import { RACI_META, STATUS_META, type Document, type DocumentStatus, type RACIRole } from '@platform/types'
 import { fromSQLEnum } from '../utils/enumConvert'
-import { documentsApi, projectsApi } from '../api'
+import { documentsApi } from '../api'
+import { raciApi } from '../api/raci'
 import { ApiError } from '../api/client'
 import { useDocumentStore } from '../store'
-import { SigningPasswordInput } from '../components/ui/SigningPasswordInput'
+import { SigningPasswordInput, RevealPasswordButton } from '../components/ui/SigningPasswordInput'
 import { lifecycleStageLabel, lifecycleStageOf } from '../utils/documentLabels'
 import { normalizeChecklistStage } from '../utils/checklistStage'
 
@@ -123,43 +125,26 @@ function ArrowRight() {
   )
 }
 
-function ReviewerRow({
-  member,
-  canRemove,
-  onRemove,
-}: {
-  member:   TeamMember
-  canRemove: boolean
-  onRemove: () => void
-}) {
+// A Reviewer (C) on the document's RACI. The list is read-only here: people are added and removed in RACI.
+interface Reviewer { userId: string; name: string; initials: string }
+
+const initialsOf = (name: string) =>
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('')
+
+function ReviewerRow({ reviewer, place }: { reviewer: Reviewer; place: number | null }) {
   const { t } = useTranslation()
   return (
-    // Two lines so the person's name is never squeezed by the role text in a narrow panel:
-    // who (avatar + name) on top, their role and what it means underneath.
-    <div className="flex items-start gap-2.5 border-b px-4 py-2.5 transition-colors hover:bg-slate-50" style={{ borderColor: '#F1F5F9' }}>
-      <span className="mt-0.5"><RACIBadge role={member.raci} /></span>
+    // Two lines so the person's name is never squeezed by the role text in a narrow panel.
+    <div className="flex items-start gap-2.5 border-b px-4 py-2.5" style={{ borderColor: '#F1F5F9' }} data-reviewer-row={reviewer.userId}>
+      {place != null && <span className="mt-0.5 w-4 flex-none text-[11px] font-semibold text-slate-500">{place}.</span>}
+      <span className="mt-0.5"><RACIBadge role="C" /></span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Avatar initials={member.initials} />
-          <p className="min-w-0 truncate text-[13px] font-semibold text-slate-900">{member.name}</p>
+          <Avatar initials={reviewer.initials} />
+          <p className="min-w-0 truncate text-[13px] font-semibold text-slate-900">{reviewer.name}</p>
         </div>
-        <p className="text-[11px] leading-snug text-slate-500">
-          <span className="font-semibold text-slate-600">{member.role}</span> · {t(RACI_DESCRIPTION_KEYS[member.raci])}
-        </p>
+        <p className="text-[11px] leading-snug text-slate-500">{t(RACI_DESCRIPTION_KEYS.C)}</p>
       </div>
-      {canRemove ? (
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={t('page.review_assignment_panel.remove_member_aria', { name: member.name })}
-          title={t('page.review_assignment_panel.remove_reviewer_title')}
-          className="mt-0.5 flex h-[22px] w-[22px] flex-none items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
-        >
-          ✕
-        </button>
-      ) : (
-        <div className="w-[22px] flex-none" aria-hidden="true" />
-      )}
     </div>
   )
 }
@@ -169,6 +154,7 @@ function ReviewerRow({
 export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props) {
   const { t } = useTranslation()
   const qc          = useQueryClient()
+  const navigate    = useNavigate()
   const setActiveDocument = useDocumentStore(s => s.setActiveDocument)
 
   const { data: document } = useQuery({
@@ -176,10 +162,11 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
     queryFn:  () => documentsApi.get(documentId),
     enabled:  !!documentId,
   })
-  const { data: project } = useQuery({
-    queryKey: ['project', projectId],
-    queryFn:  () => projectsApi.get(projectId),
-    enabled:  !!projectId,
+  // Who reviews is the document's RACI (the same list the server uses at submit). Same query key as the RACI panel.
+  const { data: raciRows = [] } = useQuery({
+    queryKey: ['document-raci', documentId],
+    queryFn:  () => raciApi.list(documentId),
+    enabled:  !!documentId,
   })
 
   // Open comments (approvals don't count) must be resolved by the Author before submitting.
@@ -208,11 +195,10 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
   const [reviewType, setReviewType] = useState<'parallel' | 'sequential'>('parallel')
   const [dueDate,    setDueDate]    = useState('')
   const [dateError,  setDateError]  = useState<string | null>(null)
-  const [reviewers,  setReviewers]  = useState<TeamMember[]>([])
   const [showPreview, setShowPreview] = useState(false)
   // Submitting signs the document as Author (Authored), so the Author confirms with their login password.
   const [password,    setPassword]    = useState('')
-  const [adding,      setAdding]      = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   // Set when this author's part is in but other authors (R) still have to submit theirs.
   const [waitingFor,  setWaitingFor]  = useState<string[] | null>(null)
 
@@ -227,20 +213,23 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
     return () => window.clearTimeout(timer)
   }, [waitingFor])
 
-  // Seed reviewers from project.team on first load
-  useEffect(() => {
-    if (project?.team && reviewers.length === 0) {
-      setReviewers(project.team)
-    }
-  }, [project, reviewers.length])
-
-  const owner = useMemo(() => reviewers.find(r => r.raci === 'R'), [reviewers])
-  const nonOwnerReviewers = useMemo(() => reviewers.filter(r => r.raci !== 'R'), [reviewers])
+  // One entry per Reviewer (C), however many sections they hold; in the order a sequential review asks them.
+  const activeRows = useMemo(() => raciRows.filter(r => !r.removedAt), [raciRows])
+  const reviewers = useMemo<Reviewer[]>(() => {
+    const ordered = activeRows.filter(r => r.letter === 'C').sort((x, y) =>
+      (x.approvalOrder ?? Number.MAX_SAFE_INTEGER) - (y.approvalOrder ?? Number.MAX_SAFE_INTEGER)
+      || x.assignedAt.localeCompare(y.assignedAt))
+    return [...new Map(ordered.map(r => {
+      const name = r.userName ?? r.userId
+      return [r.userId, { userId: r.userId, name, initials: initialsOf(name) }]
+    })).values()]
+  }, [activeRows])
+  const authorName = activeRows.find(r => r.letter === 'R')?.userName
 
   const submitMut = useMutation({
     mutationFn: () => documentsApi.submitForReview(documentId, {
       reviewType,
-      reviewers:  nonOwnerReviewers.map(r => ({ userId: r.userId, raci: r.raci })),
+      reviewers:  reviewers.map(r => ({ userId: r.userId, raci: 'C' })),
       dueDate,
       password,
       localTime:  new Date().toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
@@ -279,20 +268,6 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
     }
     setDateError(null)
     submitMut.mutate()
-  }
-
-  const removeReviewer = (userId: string) => {
-    setReviewers(prev => prev.filter(r => r.userId !== userId))
-  }
-
-  // Project team members who aren't on the list right now (removed earlier, or never seeded).
-  const availableToAdd = useMemo(
-    () => (project?.team ?? []).filter(m => !reviewers.some(r => r.userId === m.userId)),
-    [project, reviewers],
-  )
-  const addReviewer = (member: TeamMember) => {
-    setReviewers(prev => (prev.some(r => r.userId === member.userId) ? prev : [...prev, member]))
-    setAdding(false)
   }
 
   if (!document) {
@@ -382,59 +357,24 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
       <div>
         <div className="flex items-baseline justify-between px-4 pt-3 pb-1.5">
           <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">{t('page.review_assignment_panel.assign_reviewers')}</p>
-          <p className="text-[11px] text-slate-500">{t('page.review_assignment_panel.reviewer_count_plus_author', { count: nonOwnerReviewers.length })}</p>
+          <p className="text-[11px] text-slate-500">{t('page.review_assignment_panel.reviewer_count_plus_author', { count: reviewers.length })}</p>
         </div>
-        {reviewers.map(member => (
-          <ReviewerRow
-            key={member.userId}
-            member={member}
-            canRemove={member.raci !== 'R'}
-            onRemove={() => removeReviewer(member.userId)}
-          />
+        {reviewers.map((r, i) => (
+          <ReviewerRow key={r.userId} reviewer={r} place={reviewType === 'sequential' ? i + 1 : null} />
         ))}
         <div className="m-4">
+          {reviewers.length === 0 && (
+            <p className="mb-2 text-center text-[12px] text-slate-600" data-no-reviewers>{t('page.review_assignment_panel.no_reviewers')}</p>
+          )}
           <button
             type="button"
-            onClick={() => setAdding(a => !a)}
-            disabled={availableToAdd.length === 0}
-            aria-expanded={adding}
-            className="w-full rounded-md border border-dashed px-3 py-2 text-center text-[12px] text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-white"
+            onClick={() => { onClose(); navigate(`/projects/${projectId}/clinical-writing?raci=${documentId}`) }}
+            className="w-full rounded-md border border-dashed px-3 py-2 text-center text-[12px] text-slate-600 transition-colors hover:bg-slate-50"
             style={{ borderColor: '#CBD5E1', backgroundColor: '#FFFFFF' }}
-            data-add-reviewer
+            data-manage-reviewers
           >
-            {availableToAdd.length === 0
-              ? t('page.review_assignment_panel.all_assigned')
-              : adding ? t('button.cancel') : t('page.review_assignment_panel.add_reviewer_button')}
+            {t('page.review_assignment_panel.manage_in_raci')}
           </button>
-          {adding && availableToAdd.length > 0 && (
-            <ul
-              className="mt-2 max-h-56 overflow-y-auto rounded-md border border-slate-200 bg-white"
-              aria-label={t('page.review_assignment_panel.add_reviewer_list_aria')}
-              data-add-reviewer-list
-            >
-              {availableToAdd.map(m => (
-                <li key={m.userId}>
-                  <button
-                    type="button"
-                    onClick={() => addReviewer(m)}
-                    className="flex w-full items-start gap-2.5 border-b border-slate-100 px-3 py-2 text-left transition-colors hover:bg-slate-50"
-                  >
-                    <span className="mt-0.5"><RACIBadge role={m.raci} /></span>
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="flex min-w-0 items-center gap-2">
-                        <Avatar initials={m.initials} />
-                        <span className="min-w-0 truncate text-[13px] font-semibold text-slate-900">{m.name}</span>
-                      </span>
-                      <span className="text-[11px] leading-snug text-slate-500">
-                        <span className="font-semibold text-slate-600">{m.role}</span> · {t(RACI_DESCRIPTION_KEYS[m.raci])}
-                      </span>
-                    </span>
-                    <span className="mt-0.5 flex-none text-[11px] font-semibold text-blue-600">{t('button.add')}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       </div>
 
@@ -453,11 +393,11 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
         <div className="mt-1.5 flex flex-col gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-2.5">
           <p className="text-[12px] font-bold text-slate-900">{t('page.review_assignment_panel.preview_review_requested', { title: document.title })}</p>
           <p className="text-[11px] leading-[1.5] text-slate-500">
-            {t('page.review_assignment_panel.preview_body', { author: owner?.name ?? t('page.review_assignment_panel.the_author'), due: dueDateLabel })}
+            {t('page.review_assignment_panel.preview_body', { author: authorName ?? t('page.review_assignment_panel.the_author'), due: dueDateLabel })}
           </p>
           <div className="flex items-center gap-2">
             <div className="flex items-center">
-              {nonOwnerReviewers.map((r, i) => (
+              {reviewers.map((r, i) => (
                 <div
                   key={r.userId}
                   style={{ marginLeft: i === 0 ? 0 : -5, boxShadow: '0 0 0 2px #FFFFFF' }}
@@ -467,7 +407,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
                 </div>
               ))}
             </div>
-            <p className="text-[11px] text-slate-500">{t('page.review_assignment_panel.reviewer_count', { count: nonOwnerReviewers.length })}</p>
+            <p className="text-[11px] text-slate-500">{t('page.review_assignment_panel.reviewer_count', { count: reviewers.length })}</p>
           </div>
         </div>
         )}
@@ -509,13 +449,17 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-submit-signs>
             <p className="text-[12px] leading-snug text-slate-700">{t('page.review_assignment_panel.sign_notice')}</p>
             <label htmlFor="submit-sign-password" className="mt-2 block text-[12px] font-medium text-slate-800">{t('page.e_signature.password_label')}</label>
-            <SigningPasswordInput
-              id="submit-sign-password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder={t('page.e_signature.password_placeholder')}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            />
+            <div className="relative mt-1">
+              <SigningPasswordInput
+                id="submit-sign-password"
+                reveal={showPassword}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder={t('page.e_signature.password_placeholder')}
+                className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-2.5 pr-10 text-[13px] text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+              <RevealPasswordButton shown={showPassword} onToggle={() => setShowPassword(v => !v)} />
+            </div>
           </div>
         )}
         <div className="flex gap-2">

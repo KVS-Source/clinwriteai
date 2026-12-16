@@ -93,6 +93,45 @@ export const STANDARD_GLOSSARY: Readonly<Record<string, string>> = {
   BUN:    'blood urea nitrogen',
   COPD:   'chronic obstructive pulmonary disease',
   LVEF:   'left ventricular ejection fraction',
+  // Committees, agencies and rules (2026-12-16: these were reported as undefined)
+  WMA:    'World Medical Association',
+  CIOMS:  'Council for International Organizations of Medical Sciences',
+  ICMJE:  'International Committee of Medical Journal Editors',
+  ICMR:   'Indian Council of Medical Research',
+  CDSCO:  'Central Drugs Standard Control Organisation',
+  DCGI:   'Drugs Controller General of India',
+  CTRI:   'Clinical Trials Registry – India',
+  DPDPA:  'Digital Personal Data Protection Act',
+  PMDA:   'Pharmaceuticals and Medical Devices Agency',
+  ANVISA: 'Brazilian Health Regulatory Agency',
+  DMC:    'Data Monitoring Committee',
+  // Study conduct
+  GMP:    'Good Manufacturing Practice',
+  SDV:    'source data verification',
+  IVRS:   'interactive voice response system',
+  IWRS:   'interactive web response system',
+  TMF:    'trial master file',
+  ISF:    'investigator site file',
+  DSUR:   'development safety update report',
+  LAR:    'legally acceptable representative',
+  // Clinical
+  TB:     'tuberculosis',
+  NSAID:  'non-steroidal anti-inflammatory drug',
+  NYHA:   'New York Heart Association',
+  T2DM:   'type 2 diabetes mellitus',
+  EGFR:   'epidermal growth factor receptor',
+  AUC:    'area under the concentration-time curve',
+  IQR:    'interquartile range',
+  SBP:    'systolic blood pressure',
+  DBP:    'diastolic blood pressure',
+  LFT:    'liver function test',
+  CBC:    'complete blood count',
+  FBC:    'full blood count',
+  GI:     'gastrointestinal',
+  UPT:    'urine pregnancy test',
+  BID:    'twice daily',
+  TID:    'three times daily',
+  QD:     'once daily',
 }
 
 export const MEANINGS_BY_FIELD: Readonly<Record<string, readonly string[]>> = {
@@ -112,4 +151,6 @@ export const MEANINGS_BY_FIELD: Readonly<Record<string, readonly string[]>> = {
 /** Also any run of X ("XXXX"), a placeholder. */
 export const NOT_ABBREVIATIONS: ReadonlySet<string> = new Set([
   'DRAFT', 'FINAL', 'CONFIDENTIAL', 'NOTE', 'SIGN', 'MD', 'MBBS', 'PDF', 'TIFF', 'JPEG', 'PNG',
+  // Names: software, an ECG interval, the data-integrity principles ("ALCOA+").  ID: known to every reader.
+  'SAS', 'SPSS', 'NONMEM', 'QT', 'ALCOA', 'ID',
 ])

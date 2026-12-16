@@ -54,6 +54,9 @@ const STATE_TONE: Record<AiDraftState, { bg: string; fg: string }> = {
   blocked:    { bg: '#FFF1F2', fg: '#9F1239' },
 }
 
+/** Not a problem of its own: the AI stopped re-writing the section, so its other flags are for the author. */
+const REDRAFT_CAP = 'ai:regen_cap_reached'
+
 const FLAG_LABEL_KEYS: Record<string, string> = {
   'completeness:too_short': 'page.ai_drafting_report_panel.flag_too_short',
   'ai:self_critique':       'page.ai_drafting_report_panel.flag_needs_revision',
@@ -65,6 +68,7 @@ const FLAG_LABEL_KEYS: Record<string, string> = {
   'invented_citation':      'page.ai_drafting_report_panel.flag_invented_citation',
   'number_drift':           'page.ai_drafting_report_panel.flag_number_drift',
   'undefined_acronym':      'page.ai_drafting_report_panel.flag_undefined_acronym',
+  [REDRAFT_CAP]:            'page.ai_drafting_report_panel.flag_regen_cap_reached',
   // Module C FK regression (migration 105 Package C-5).
   'fk_score_raised':        'page.ai_drafting_report_panel.flag_fk_score_raised',
   // Module C MCQ + expiry (Packages D-3 + D-4).
@@ -289,7 +293,7 @@ export function AiDraftingReportPanel({ status, loading, documentId, sections }:
                         return (
                           <span
                             key={`${f}-${i}`}
-                            className="rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700"
+                            className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${f === REDRAFT_CAP ? 'border-slate-200 bg-slate-50 text-slate-600' : 'border-rose-200 bg-rose-50 text-rose-700'}`}
                             title={f}
                           >
                             {key ? t(key) : f}
@@ -300,7 +304,7 @@ export function AiDraftingReportPanel({ status, loading, documentId, sections }:
                   )}
                   {s.flags.length > 0 && (reasonsBySection.get(s.sectionId)?.length ?? 0) > 0 && (
                     <ul className="mt-1 flex flex-col gap-0.5 text-[11px] leading-snug text-slate-600" data-flag-reasons>
-                      {reasonsBySection.get(s.sectionId)!.map((r, i) => <li key={i}>{r}</li>)}
+                      {reasonsBySection.get(s.sectionId)!.map((r, i) => <li key={i}>{OLD_CAP_REASON.test(r) ? t('page.ai_drafting_report_panel.regen_cap_reason') : r}</li>)}
                     </ul>
                   )}
                 </div>
@@ -329,6 +333,9 @@ function ConfPill({ n }: { n: number }) {
     </span>
   )
 }
+
+/** How reports saved before 2026-12-16 word the re-write limit. */
+const OLD_CAP_REASON = /draft attempts — critique kept firing/
 
 /** sectionId → the reasons the most recent pass gave for its flags. */
 function latestReasons(passes: Array<{ passNumber: number; flagsJson: unknown }>): Map<string, string[]> {

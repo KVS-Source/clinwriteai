@@ -27,7 +27,7 @@ import { useSignatureAccess } from './useSignatureAccess'
 import { useCanEditDocument } from '../../hooks/useCanEditDocument'
 import { useDocumentTabAccess } from '../../hooks/useDocumentTabAccess'
 import { chooseActiveRole } from '../../config/activeRole'
-import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
+import { SigningPasswordInput, RevealPasswordButton } from '../../components/ui/SigningPasswordInput'
 import { PLATFORM_USER_ROLE_LABEL } from '@platform/types'
 
 // Signer avatar palette (matches Pattern 7). A signer's colour comes from their initials, so it is stable.
@@ -367,6 +367,7 @@ function YouPanel({ record, credential, onCredential, error }: {
   record: ChainRecord; credential: string; onCredential: (v: string) => void; error: string | null
 }) {
   const { t } = useTranslation()
+  const [showPassword, setShowPassword] = useState(false)
   return (
     <div className="flex flex-col gap-4">
       <p className="text-[12px] leading-relaxed text-slate-500">
@@ -381,15 +382,19 @@ function YouPanel({ record, credential, onCredential, error }: {
 
       <div className="flex flex-col gap-2">
         <label htmlFor="sig-password" className="text-xs font-semibold text-slate-500">{t('page.e_signature.password_label')}</label>
-        <SigningPasswordInput
-          id="sig-password"
-          value={credential}
-          onChange={e => onCredential(e.target.value)}
-          placeholder={t('page.e_signature.password_placeholder')}
-          className="h-10 rounded-md border px-3 text-sm outline-none focus:border-blue-600 focus:shadow-focus"
-          style={{ borderColor: '#E2E8F0' }}
-          data-credential-input
-        />
+        <div className="relative">
+          <SigningPasswordInput
+            id="sig-password"
+            reveal={showPassword}
+            value={credential}
+            onChange={e => onCredential(e.target.value)}
+            placeholder={t('page.e_signature.password_placeholder')}
+            className="h-10 w-full rounded-md border px-3 pr-10 text-sm outline-none focus:border-blue-600 focus:shadow-focus"
+            style={{ borderColor: '#E2E8F0' }}
+            data-credential-input
+          />
+          <RevealPasswordButton shown={showPassword} onToggle={() => setShowPassword(v => !v)} />
+        </div>
         <p className="text-[11px] leading-relaxed text-slate-500">
           {t('page.e_signature.password_help')}
         </p>

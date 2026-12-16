@@ -11,7 +11,7 @@ import { fromSQLEnum } from '../utils/enumConvert'
 import { documentsApi, projectsApi } from '../api'
 import { ApiError } from '../api/client'
 import { useDocumentStore } from '../store'
-import { SigningPasswordInput } from '../components/ui/SigningPasswordInput'
+import { SigningPasswordInput, RevealPasswordButton } from '../components/ui/SigningPasswordInput'
 import { lifecycleStageLabel, lifecycleStageOf } from '../utils/documentLabels'
 import { normalizeChecklistStage } from '../utils/checklistStage'
 
@@ -212,6 +212,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
   const [showPreview, setShowPreview] = useState(false)
   // Submitting signs the document as Author (Authored), so the Author confirms with their login password.
   const [password,    setPassword]    = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [adding,      setAdding]      = useState(false)
   // Set when this author's part is in but other authors (R) still have to submit theirs.
   const [waitingFor,  setWaitingFor]  = useState<string[] | null>(null)
@@ -509,13 +510,17 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-submit-signs>
             <p className="text-[12px] leading-snug text-slate-700">{t('page.review_assignment_panel.sign_notice')}</p>
             <label htmlFor="submit-sign-password" className="mt-2 block text-[12px] font-medium text-slate-800">{t('page.e_signature.password_label')}</label>
-            <SigningPasswordInput
-              id="submit-sign-password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder={t('page.e_signature.password_placeholder')}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            />
+            <div className="relative mt-1">
+              <SigningPasswordInput
+                id="submit-sign-password"
+                reveal={showPassword}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder={t('page.e_signature.password_placeholder')}
+                className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-2.5 pr-10 text-[13px] text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+              <RevealPasswordButton shown={showPassword} onToggle={() => setShowPassword(v => !v)} />
+            </div>
           </div>
         )}
         <div className="flex gap-2">

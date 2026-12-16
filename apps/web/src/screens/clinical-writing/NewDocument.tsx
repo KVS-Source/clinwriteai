@@ -35,6 +35,7 @@ import { platformApi, type DocumentTypePolicy } from '../../platform/api/platfor
 import { useAiReadiness, isAiReady, AiReadinessBanner } from '../../platform/ai-readiness'
 import { usePolicyDocTypes } from '../../hooks/usePolicyDocTypes'
 import { useSourceCategories } from './useSourceCategories'
+import { latestSources } from './latest-sources'
 
 // Fallback used only when /document-templates hasn't responded yet or
 // errors out. Keep in sync with apps/api/prisma/seeds/document-templates.ts
@@ -149,14 +150,15 @@ export function NewDocumentForm({
     queryFn:  () => documentsApi.listSources(projectId, { state: 'saved', sort: 'title', dir: 'asc', pageSize: 100 }),
   })
   const allSources = sourcePage?.items ?? []
-  const sources = useMemo(() => allSources.filter(aiCanRead), [allSources])
-  const hiddenNonPdfCount = allSources.length - sources.length
+  const readable = useMemo(() => allSources.filter(aiCanRead), [allSources])
+  const hiddenNonPdfCount = allSources.length - readable.length
   // What each source is for: evidence (this study's facts) or example (structure and wording only).
   // Set only when the file is uploaded; older uploads without one fall back to a guess from the file.
-  const roleOf = (id: string): SourceRole => {
-    const check = sources.find(s => s.id === id)?.check
-    return check?.sourceRole ?? (check?.looksLikeExample ? 'example' : 'evidence')
-  }
+  const roleOfSource = (s: SourceDocument | undefined): SourceRole => s?.check?.sourceRole ?? (s?.check?.looksLikeExample ? 'example' : 'evidence')
+  const roleOf = (id: string): SourceRole => roleOfSource(sources.find(s => s.id === id))
+  // Only the latest version of each document is offered; older versions and repeat uploads stay in Source Documents.
+  const sources = useMemo(() => latestSources(readable, roleOfSource, initialSourceIds), [readable, initialSourceIds])
+  const olderCount = readable.length - sources.length
 
   const toggleSource = (id: string) =>
     setSourceIds(cur => (cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]))
@@ -584,6 +586,12 @@ export function NewDocumentForm({
                   </span>
                 </div>
               </div>
+            )}
+
+            {olderCount > 0 && (
+              <p className="text-[11px] text-slate-500" data-older-sources-hidden>
+                {t('page.new_document.older_sources_hidden', { count: olderCount })}
+              </p>
             )}
 
             {sources.length > 0 && recommendedCategories && (

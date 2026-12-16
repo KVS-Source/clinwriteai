@@ -1250,6 +1250,8 @@
       "select_all": "Select all",
       "showing_count": "Showing {{shown}} of {{total}}",
       "no_sources_match": "No sources match",
+      "older_sources_hidden_one": "Latest versions only. {{count}} older or duplicate file is not shown.",
+      "older_sources_hidden_other": "Latest versions only. {{count}} older or duplicate files are not shown.",
       "clear_filters": "Clear search and filters",
       "suggested_sources": "For {{type}} type, {{categories}} documents are suggested.",
       "no_suggested_sources": "This project has no sources of the suggested types. Use the search or filters above to see all sources.",

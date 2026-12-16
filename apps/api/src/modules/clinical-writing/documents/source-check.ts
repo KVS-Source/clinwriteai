@@ -164,7 +164,10 @@ export function checkSources(docType: string, files: CheckedSource[]): SourceChe
   // What this type of document is drafted from. Without it the sections that need it come out as [TBD].
   if (evidence.length > 0) {
     for (const need of ESSENTIAL_SOURCES[docType.replace(/-/g, '_')] ?? []) {
-      if (!evidence.some(f => f.category === need.category)) {
+      // 2026-12-16 — an entry may accept any of several categories (e.g. a
+      // protocol's "product info" input is satisfied by EITHER an IB OR an
+      // SmPC; the latter is the marketed-product equivalent).
+      if (!evidence.some(f => need.categories.includes(f.category as SourceCategory))) {
         issues.push({ code: need.code, severity: 'warn', uploadIds: [], message: need.message })
       }
     }

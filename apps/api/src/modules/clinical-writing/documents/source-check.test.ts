@@ -152,6 +152,21 @@ describe('checkSources: the New Document source check', () => {
     expect(codes(checkSources('icf', [lab]))).toEqual(['warn:missing_input'])
     expect(codes(checkSources('safety_narrative', [lab]))).toEqual([])
   })
+
+  // 2026-12-16 — marketed-product studies have no IB; the SmPC covers the
+  // same role. Accepting either keeps the preflight honest.
+  it('accepts an SmPC as the IB-equivalent for a marketed product', () => {
+    const r = checkSources('protocol', [file('syn'), file('smpc', { category: 'smpc' })])
+    expect(r.ok).toBe(true)
+    expect(codes(r)).not.toContain('warn:missing_ib')
+  })
+  it('still warns when BOTH ib and smpc are absent', () => {
+    const r = checkSources('protocol', [file('syn'), file('lab', { category: 'lab_data' })])
+    expect(codes(r)).toContain('warn:missing_ib')
+    const msg = r.issues.find(i => i.code === 'missing_ib')?.message ?? ''
+    expect(msg).toContain('Investigator’s Brochure or SmPC')
+    expect(msg).toContain('For a marketed product')
+  })
 })
 
 describe('a Word source reaches the drafter with its structure', () => {

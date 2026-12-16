@@ -8,8 +8,27 @@
 // isn't supported (Firefox) it falls back to a normal password input, so the text is never shown in the clear.
 
 import { forwardRef, type CSSProperties, type InputHTMLAttributes } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const CAN_MASK = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('-webkit-text-security', 'disc')
+
+/** The eye button for a signing password box. Put it with the input in a `relative` wrapper, and give the input `pr-10`. */
+export function RevealPasswordButton({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={t(shown ? 'page.reviewer_view.identity_hide_password' : 'page.reviewer_view.identity_show_password')}
+      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:text-slate-700"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
+        {!shown && <line x1="3" y1="3" x2="21" y2="21" />}
+      </svg>
+    </button>
+  )
+}
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'autoComplete'> & {
   /** Show the characters (the eye button next to the box). */

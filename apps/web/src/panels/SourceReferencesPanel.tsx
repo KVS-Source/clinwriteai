@@ -80,7 +80,7 @@ export function SourceViewer({ projectId, documentId, source, page, locator, quo
   backLabel?: string
   /** true: a left arrow before the Back label (the editor's Sources panel) */
   backIcon?: boolean
-  /** false: view only, no Download button, and PDFs without the browser's toolbar (the editor's Sources panel, the Source Documents side panel) */
+  /** false: view only, no Download button, and PDFs without the browser's toolbar (the editor's Sources and Source References panels, the Source Documents side panel) */
   allowDownload?: boolean
 }) {
   const { t } = useTranslation()
@@ -340,7 +340,7 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
   if (viewer) {
     const src = sourceById.get(viewer.uploadId) ?? null
     return (
-      <SourceViewer projectId={projectId} documentId={documentId} source={src} page={viewer.page ?? null} locator={viewer.locator} quote={viewer.spanText} onBack={() => setViewer(null)} />
+      <SourceViewer projectId={projectId} documentId={documentId} source={src} page={viewer.page ?? null} locator={viewer.locator} quote={viewer.spanText} onBack={() => setViewer(null)} allowDownload={false} />
     )
   }
 

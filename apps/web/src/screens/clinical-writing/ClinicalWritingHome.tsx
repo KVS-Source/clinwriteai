@@ -639,7 +639,7 @@ export function ClinicalWritingHome() {
           closeOnOutsideClick
         >
           {protocolDoc && (
-            <ProtocolMetadataPanel documentId={protocolDoc.id} />
+            <ProtocolMetadataPanel documentId={protocolDoc.id} onOpenSources={() => navigate(`/projects/${projectId}/sources`)} />
           )}
         </SlidePanel>
       )}

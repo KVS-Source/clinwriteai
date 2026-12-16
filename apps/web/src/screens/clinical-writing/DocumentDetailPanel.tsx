@@ -10,7 +10,6 @@ import type { Document } from '@platform/types'
 import { SlidePanel, StatusPill } from '../../components/ui'
 import { documentsApi, type DocumentSourceLink } from '../../api/documents'
 import { useSourceCategories } from './useSourceCategories'
-import { downloadSourceFile, sourceErrorMessage } from '../../utils/openSource'
 import { SourceViewer } from '../../panels/SourceReferencesPanel'
 import { EyeIcon, MetaRow, MetaSection, fmtDate } from './detailPanelParts'
 import { PendingReminder } from './PendingReminder'
@@ -40,11 +39,10 @@ interface Props {
 export function DocumentDetailPanel({ projectId, doc, typeLabel, stageLabel, assigneeName, onClose, onOpen, onOpenRaci }: Props) {
   const { t } = useTranslation()
   const { label: sourceCategoryLabel } = useSourceCategories()
-  const [viewError, setViewError] = useState<string | null>(null)
-  const [downloading, setDownloading] = useState<string | null>(null)
-  // The source shown inside the panel (PDF / image) instead of the document's details
+  // The source shown inside the panel, view only, instead of the document's details. A type that can't be
+  // shown opens too: the viewer says so.
   const [viewing, setViewing] = useState<DocumentSourceLink | null>(null)
-  useEffect(() => { setViewing(null); setViewError(null) }, [doc?.id])
+  useEffect(() => { setViewing(null) }, [doc?.id])
 
   const canViewSources = useSourceAccess(projectId)?.canView === true
   const sources = useQuery({
@@ -80,22 +78,12 @@ export function DocumentDetailPanel({ projectId, doc, typeLabel, stageLabel, ass
     }))
     .filter(g => g.names.length > 0)
 
-
-  const view = async (s: DocumentSourceLink) => {
-    setViewError(null)
-    if (s.previewable) { setViewing(s); return }
-    setDownloading(s.uploadId)
-    try { await downloadSourceFile(projectId, { id: s.uploadId, fileName: s.fileName }) }
-    catch (e) { setViewError(sourceErrorMessage(e, s.fileName)) }
-    finally { setDownloading(null) }
-  }
-
   const items = sources.data?.items ?? []
 
   return (
     <SlidePanel
       open={!!doc}
-      onClose={() => { setViewError(null); onClose() }}
+      onClose={onClose}
       title={doc?.title ?? ''}
       subtitle={doc ? typeLabel : undefined}
       storageKey="panel-width-document-detail"
@@ -111,6 +99,7 @@ export function DocumentDetailPanel({ projectId, doc, typeLabel, stageLabel, ass
             page={null}
             backLabel={t('page.document_detail_panel.back_document')}
             onBack={() => setViewing(null)}
+            allowDownload={false}
           />
         </div>
       )}
@@ -195,12 +184,11 @@ export function DocumentDetailPanel({ projectId, doc, typeLabel, stageLabel, ass
                       </div>
                       <button
                         type="button"
-                        onClick={() => void view(s)}
-                        disabled={downloading === s.uploadId}
-                        className="flex-none rounded-md border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:text-slate-400"
-                        title={s.previewable ? t('page.document_detail_panel.view_source_tooltip') : t('page.document_detail_panel.download_source_tooltip')}
+                        onClick={() => setViewing(s)}
+                        className="flex-none rounded-md border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        title={t('page.document_detail_panel.view_source_tooltip')}
                       >
-                        {downloading === s.uploadId ? '…' : s.previewable ? t('page.document_detail_panel.action_view') : t('page.document_detail_panel.action_download')}
+                        {t('page.document_detail_panel.action_view')}
                       </button>
                     </div>
                     <div className="mt-2">
@@ -220,7 +208,6 @@ export function DocumentDetailPanel({ projectId, doc, typeLabel, stageLabel, ass
                   </li>
                 ))}
               </ul>
-              {viewError && <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="alert">{viewError}</div>}
             </MetaSection>
             )}
           </div>

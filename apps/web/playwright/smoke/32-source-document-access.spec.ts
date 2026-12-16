@@ -14,11 +14,11 @@ test.setTimeout(120_000)
 const PROJECT = 'PROJ-E2E-SRC'
 const DOC = 'DOC-E2E-SRC'
 
-async function setup(page: Page, access: { canView: boolean; canUpload: boolean }, role = 'contributor') {
-  await page.addInitScript(({ project, doc, access, role }) => {
+async function setup(page: Page, access: { canView: boolean; canUpload: boolean }, role = 'contributor', sources: object[] = []) {
+  await page.addInitScript(({ project, doc, access, role, sources }) => {
     const me = { id: 'u-e2e', email: 'e2e@example.com', name: 'E2E User', role, modules: ['A'], status: 'active', lastActiveAt: null, tenantId: null }
     const document = {
-      id: doc, projectId: project, type: 'csr-full', title: 'CSR Full', status: 'in-authoring', stage: 'study-start-up',
+      id: doc, projectId: project, type: 'protocol', title: 'Protocol', status: 'in-authoring', stage: 'study-start-up',
       version: 'v0.1', therapeuticArea: 'Oncology', assigneeId: 'u-other', updatedAt: '2026-11-04T09:00:00Z',
       sections: [{ id: 's1', number: '1', title: 'Synopsis', status: 'not-started', contentHtml: '<p>Draft text.</p>' }],
     }
@@ -34,8 +34,9 @@ async function setup(page: Page, access: { canView: boolean; canUpload: boolean 
       if (url.includes(`/projects/${project}/source-documents`) || url.includes(`/documents/${doc}/sources`) || url.includes(`/documents/${doc}/references`)) {
         calls.push(url)
         if (url.includes('/references')) return json({ projectId: project, items: [] })
-        if (url.includes('/sources')) return json({ documentId: doc, items: [] })
-        return json({ items: [], total: 0, page: 1, pageSize: 10, summary: { files: 2, saved: 2, rejected: 0 } })
+        if (url.includes('/sources')) return json({ documentId: doc, items: sources })
+        if (url.includes('/preview')) return new Response('<p>Source text</p>', { headers: { 'Content-Type': 'text/html' } })
+        return json({ items: sources, total: sources.length, page: 1, pageSize: 10, summary: { files: 2, saved: 2, rejected: 0 } })
       }
       if (new RegExp(`/projects/${project}/documents(\\?.*)?$`).test(url) && method === 'GET') return json([document])
       if (new RegExp(`/projects/${project}(\\?.*)?$`).test(url) && method === 'GET') {
@@ -48,12 +49,17 @@ async function setup(page: Page, access: { canView: boolean; canUpload: boolean 
       const res = await real(input, init)
       return res.status === 401 ? json({ error: 'e2e_no_session' }, 503) : res
     }
-  }, { project: PROJECT, doc: DOC, access, role })
+  }, { project: PROJECT, doc: DOC, access, role, sources })
 }
 
 const home = async (page: Page, path = '') => {
   await page.goto(`/projects/${PROJECT}/clinical-writing${path}`)
   await expect(page.locator(`[data-doc-row="${DOC}"]`).or(page.locator('[data-screen="source-documents"]'))).toBeVisible({ timeout: 60_000 })
+}
+// Row "⋯" menu → Details & comments
+const openDetails = async (page: Page) => {
+  await page.locator(`[data-doc-row="${DOC}"]`).getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Details & comments' }).click()
 }
 const uploadButton = (page: Page) => page.locator('[data-action="upload-source"]')
 const sourcesTab = (page: Page) => page.getByRole('button', { name: /^Source Documents/ })
@@ -93,7 +99,7 @@ test('Informed following a saved link to the tab lands on the documents list', a
 test('Informed: the document panel has no source section', async ({ page }) => {
   await setup(page, { canView: false, canUpload: false })
   await home(page)
-  await page.locator(`[data-doc-row="${DOC}"]`).click()
+  await openDetails(page)
   await expect(page.locator('[data-panel="document-detail"]')).toBeVisible()
   await expect(page.locator('[data-panel="document-detail"]')).not.toContainText('Source Documents')
   expect(await sourceCalls(page)).toEqual([])
@@ -102,8 +108,57 @@ test('Informed: the document panel has no source section', async ({ page }) => {
 test('a reviewer: the document panel lists sources', async ({ page }) => {
   await setup(page, { canView: true, canUpload: false })
   await home(page)
-  await page.locator(`[data-doc-row="${DOC}"]`).click()
+  await openDetails(page)
   await expect(page.locator('[data-empty-sources]')).toBeVisible()
+})
+
+const SOURCES = [
+  { name: 'brief.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', previewable: true },
+  { name: 'data.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', previewable: false },
+].map(({ name, ...s }) => ({ ...s, id: name, uploadId: name, title: name, fileName: name, category: 'protocol', origin: null, version: null, state: 'saved', categorySource: 'set', fileSizeBytes: 1024, virusScanStatus: 'clean', sections: [], usedIn: [], uploadedBy: { id: 'u-other', name: 'Other User', email: null }, uploadedAt: '2026-11-04T09:00:00Z' }))
+
+test('the document panel shows sources view only: no Download, also for a type that cannot be shown', async ({ page }) => {
+  await setup(page, { canView: true, canUpload: true }, 'contributor', SOURCES)
+  let downloads = 0
+  page.on('download', () => { downloads++ })
+  await home(page)
+  await openDetails(page)
+  const list = page.locator('[data-panel="document-detail"]')
+  const viewer = page.locator('[data-panel="source-viewer"]')
+  await expect(list.locator('[data-source-link]')).toHaveCount(2)
+  await expect(list.getByRole('button', { name: 'Download' })).toHaveCount(0)
+
+  await list.locator('[data-source-link="brief.docx"]').getByRole('button', { name: 'View' }).click()
+  await expect(viewer.locator('[data-viewer-converted]')).toBeVisible()
+  await expect(viewer.getByRole('button', { name: 'Download' })).toHaveCount(0)
+  await viewer.locator('[data-action="viewer-back"]').click()
+
+  await list.locator('[data-source-link="data.xlsx"]').getByRole('button', { name: 'View' }).click()
+  await expect(viewer.locator('[data-viewer-state="not-previewable"]')).toBeVisible()
+  await expect(viewer.getByRole('button', { name: 'Download' })).toHaveCount(0)
+  expect(downloads).toBe(0)
+})
+
+test('Protocol metadata: "View source library" opens the project source documents', async ({ page }) => {
+  await setup(page, { canView: true, canUpload: true }, 'contributor', SOURCES)
+  await home(page)
+  await page.locator(`[data-doc-row="${DOC}"]`).getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Protocol metadata' }).click()
+  await page.locator('[data-action="view-source-library"]').click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/sources$`))
+  await expect(page.locator('[data-screen="project-sources"]')).toBeVisible()
+  await expect(page.locator('[data-source-row]')).toHaveCount(2)
+  await expect(page.locator('[data-panel="protocol-metadata"]')).toHaveCount(0)
+})
+
+test('the editor Source References panel opens a source without a Download button', async ({ page }) => {
+  await setup(page, { canView: true, canUpload: true }, 'contributor', SOURCES)
+  await openEditor(page)
+  await page.locator('[data-reference-option="traceability"]').click()
+  await page.locator('[data-action="open-project-source"]').first().click()
+  const viewer = page.locator('[data-source-viewer]')
+  await expect(viewer.locator('[data-viewer-converted]')).toBeVisible()
+  await expect(viewer.getByRole('button', { name: 'Download' })).toHaveCount(0)
 })
 
 const openEditor = async (page: Page) => {

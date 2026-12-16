@@ -669,7 +669,7 @@
       "go_to_page":                    "ページへ移動",
       "locator_not_found":             "このファイル内に「{{locator}}」が見つからなかったため、先頭から表示しています。",
       "source_unavailable":            "このソース ドキュメントはプロジェクトに存在しなくなりました。",
-      "not_previewable":               "このファイル形式はここでは表示できません — PDF、画像、Word (.docx)、テキスト/CSV ファイルに対応しています。ダウンロードから開いてください。",
+      "not_previewable":               "このファイル形式はここでは表示できません — PDF、画像、Word (.docx)、テキスト/CSV ファイルに対応しています。",
 
       "references_locked":             "参照はロックされています",
       "references_locked_with_section":"参照はロックされています · {{section}}",
@@ -1672,9 +1672,7 @@
       "sources_load_failed": "リンクされているソース ドキュメントを読み込めませんでした。",
       "no_sources_linked": "リンクされているソース ドキュメントはありません。",
       "view_source_tooltip": "ソース ファイルを表示",
-      "download_source_tooltip": "このファイル形式はプレビューできないため、ダウンロードされます。",
       "action_view": "表示",
-      "action_download": "ダウンロード",
       "cited_in_sections": "引用されているセクション",
       "not_cited_yet": "まだどのセクションにも引用されていません。",
       "section_tooltip_one": "{{count}} 件の参照",

@@ -8,7 +8,7 @@
 //     Study Phase (read-only, from Project.phase via useQuery),
 //     Study Design (textarea), Target Population (textarea)
 //   - Regulatory: Regulatory Region (dropdown)
-//   - Source Documents: count + link to the Source References panel
+//   - Source Documents: count + link to the sources (where it goes is the caller's: onOpenSources)
 //
 // Save behaviour: onBlur autosave, per field. The mutation payload only
 // carries the one changed key so a server-side error on one field doesn't
@@ -23,11 +23,11 @@ import { documentsApi, type ProtocolMetadataPatch } from '../api/documents'
 import { useSourceAccess } from '../hooks/useSourceAccess'
 import { projectsApi } from '../api/projects'
 import { ApiError } from '../api/client'
-import { useDocumentStore } from '../store'
 
 interface Props {
   documentId: string
-  onOpenSources?: () => void
+  /** "View source library". Required: the editor opens its Source References panel, other screens have none to open. */
+  onOpenSources: () => void
 }
 
 type FieldKey = keyof ProtocolMetadataPatch
@@ -51,7 +51,6 @@ const REGION_LABEL_KEYS: Record<RegulatoryRegion, string> = {
 export function ProtocolMetadataPanel({ documentId, onOpenSources }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const setActivePanel = useDocumentStore(s => s.setActivePanel)
 
   const { data: doc, isLoading } = useQuery<Document>({
     queryKey: ['document', documentId],
@@ -310,7 +309,7 @@ export function ProtocolMetadataPanel({ documentId, onOpenSources }: Props) {
             </span>
             <button
               type="button"
-              onClick={() => (onOpenSources ?? (() => setActivePanel('traceability')))()}
+              onClick={onOpenSources}
               className="text-xs font-semibold text-blue-600 hover:text-blue-700"
               data-action="view-source-library"
             >

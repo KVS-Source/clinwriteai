@@ -412,15 +412,16 @@ test('View source opens the real PDF in the right panel at the cited page, with 
   await page.locator('[data-action="add-reference"]').click()
   await page.locator('[data-action="open-source"]').first().click()
 
-  const frame = page.locator('[data-viewer-frame]')
-  await expect(frame).toBeVisible({ timeout: 60_000 })
-  expect(await frame.getAttribute('src')).toMatch(/^blob:.*#page=3$/)
+  // view only: our own page viewer, and no Download button
+  const shownPage = page.locator('[data-protected-pdf] [data-pdf-page]')
+  await expect(shownPage).toContainText(/\b3\b.*\d/, { timeout: 60_000 })
+  await expect(page.locator('[data-action="viewer-download"]')).toHaveCount(0)
   await expect(page.locator('[data-viewer-quote]')).toContainText('Median progression-free survival')
   await expect(page.locator('[data-viewer-page]')).toHaveValue('3')
 
   // jump to another page
   await page.locator('[data-viewer-page]').fill('7')
-  await expect(frame).toHaveAttribute('src', /#page=7$/)
+  await expect(shownPage).toContainText(/\b7\b.*\d/)
 
   // the editor stays visible beside the viewer; Back returns to the list
   await expect(page.locator('[data-section-content]')).toContainText(SENTENCE)

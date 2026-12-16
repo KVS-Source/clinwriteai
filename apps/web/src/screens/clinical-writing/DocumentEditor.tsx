@@ -957,12 +957,13 @@ function DocumentEditorInner() {
             section content. */}
 
         {/* Title row */}
-        {/* Both groups wrap, so nothing overlaps when a docked panel (AI Debug) narrows the editor. */}
+        {/* A long title is cut with "…" (full text on hover) so the buttons stay on the first line. Both groups still wrap,
+            so nothing overlaps when a docked panel (AI Debug) narrows the editor. */}
         <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2">
 
           {/* Left: title + status + version chip */}
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="min-w-0 max-w-full truncate text-base font-bold tracking-tight text-slate-900">{document.title}</h1>
+          <div className="flex min-w-[min(100%,52rem)] flex-1 basis-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="min-w-0 max-w-max flex-1 basis-48 truncate text-base font-bold tracking-tight text-slate-900" title={document.title}>{document.title}</h1>
             <span className="flex-none"><StatusPill status={document.status} size="sm" /></span>
             <span className="contents" data-panel-trigger>
               <AiConfidenceChip

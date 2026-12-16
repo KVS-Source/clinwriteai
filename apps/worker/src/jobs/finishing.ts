@@ -16,7 +16,8 @@
 //     a different value is flagged (number_drift).
 
 import type { FactSheet, IndexedSource } from './fact-sheet.js'
-import { COMMON_ABBREVIATIONS, MEANINGS_BY_FIELD, NOT_ABBREVIATIONS, STANDARD_GLOSSARY } from './abbreviation-glossary.js'
+import { COMMON_ABBREVIATIONS, MEANINGS_BY_FIELD, STANDARD_GLOSSARY } from './abbreviation-glossary.js'
+import { blockText, findDefinitions, namesInCapitals, notAbbreviation, notAbbreviationHere, redactionMarks } from './abbreviations.js'
 import { checkCitations, type CitationCheckReport } from './citation-check.js'
 import { isListOfTablesTitle, numberedItems, type NumberedItem } from './list-of-tables.js'
 
@@ -56,6 +57,8 @@ export interface FinishResult {
   html:   Map<string, string>
   /** Flags to add, per section id. */
   flags:  Map<string, string[]>
+  /** What each flag is about, per section id, in words for the writer. */
+  reasons: Map<string, string[]>
   report: FinishReport
 }
 
@@ -247,57 +250,12 @@ function entryIn(pageText: string, author: string, year: string | null, listBefo
 
 // ---------------------------------------------------------------- abbreviations
 
-// "thyroid-stimulating hormone (TSH)" or "… [TSH]".
-const DEFINITION = /((?:\p{L}[\p{L}'’-]*[\s-]+){0,7}\p{L}[\p{L}'’-]*)\s+[([](\p{Lu}[\p{Lu}\p{N}-]{1,9}s?)[)\]]/gu
-// A list or table footnote: "TSH = thyroid-stimulating hormone".
-const DEFINITION_LIST = /(?<![\p{L}\p{N}])(\p{Lu}[\p{Lu}\p{N}-]{1,9})\s*=\s*(\p{L}[\p{L}'’-]*(?:[\s-]+\p{L}[\p{L}'’-]*){0,7})/gu
 const ACRONYM = /\b(\p{Lu}[\p{Lu}\p{N}]*\p{Lu}[\p{Lu}\p{N}]*)(s?)\b/gu
 const ALWAYS_OK = new Set(['TBD', 'REF', 'XREF', 'II', 'III', 'IV', 'VI', 'VII', 'VIII', 'IX', 'XI', 'XII', ...COMMON_ABBREVIATIONS])
-/** A word written in capitals, not an abbreviation: a placeholder ("XXXX"), a watermark, a degree, a file type. */
-const notAbbreviation = (a: string) => /^X{2,}$/.test(a) || NOT_ABBREVIATIONS.has(a)
 /** A placeholder still to fill ("[TBD: IND number]"): what it names is not yet text of the document. */
-const PLACEHOLDER_MARKER = /\[\s*(?:TBD|TBC)\b[^\]]*\]/gi
+const PLACEHOLDER_MARKER = /\[\s*(?:TBD|TBC|Redacted|Conflict|Information Required|Pending)\b[^\]]*\]/gi
 
 const plainWords = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
-const SMALL_WORDS = new Set(['of', 'and', 'for', 'the', 'in', 'to', 'with', 'on', 'or', 'a', 'an', 'by'])
-
-/** The last words of `before` whose first letters spell the abbreviation ("the" in front and small words inside are
- *  allowed), or null: without that the words before a bracket are not taken for its full form. */
-function fullFormFor(acronym: string, before: string): string | null {
-  const letters = acronym.toLowerCase()
-  if (!/^\p{L}{2,}$/u.test(letters)) return null
-  const words = [...before.matchAll(/\p{L}[\p{L}'’]*/gu)]
-  for (let n = letters.length; n <= Math.min(words.length, letters.length + 3); n++) {
-    const last = words.slice(-n)
-    const initials = (w: typeof last) => w.map(m => m[0]![0]!.toLowerCase()).join('')
-    if (SMALL_WORDS.has(last[0]![0]!.toLowerCase())) continue
-    if (initials(last) === letters || initials(last.filter(m => !SMALL_WORDS.has(m[0]!.toLowerCase()))) === letters) {
-      return before.slice(last[0]!.index!).replace(/\s+/g, ' ').trim()
-    }
-  }
-  return null
-}
-
-/** How the evidence sources themselves spell out an abbreviation. One they spell out in two ways is left out. */
-function definedInSources(sources: readonly IndexedSource[]): Map<string, string> {
-  const found = new Map<string, string | null>()
-  for (const src of sources) {
-    if (src.example) continue
-    for (const page of src.pages) {
-      for (const m of page.replace(/\s+/g, ' ').matchAll(DEFINITION)) {
-        const acronym = m[2]!.replace(/s$/, '')
-        const full = fullFormFor(acronym, m[1]!)
-        if (!full) continue
-        const earlier = found.get(acronym)
-        if (earlier === undefined) found.set(acronym, full)
-        // A plural is the same words ("adverse events (AEs)").
-        else if (earlier !== null && plainWords(earlier).trim().replace(/s$/, '') !== plainWords(full).trim().replace(/s$/, '')) found.set(acronym, null)
-        else if (earlier !== null && full.length < earlier.length) found.set(acronym, full)
-      }
-    }
-  }
-  return new Map([...found].flatMap(([a, f]) => (f ? [[a, f] as [string, string]] : [])))
-}
 
 /**
  * The section HTML with the first use of `acronym` spelled out ("RECIST" → "Response Evaluation Criteria in Solid
@@ -354,6 +312,8 @@ export function finishDocument(input: FinishInput): FinishResult {
   const html = new Map<string, string>()
   const flags = new Map<string, string[]>()
   const flag = (id: string, code: string) => flags.set(id, [...new Set([...(flags.get(id) ?? []), code])])
+  const reasons = new Map<string, string[]>()
+  const reason = (id: string, why: string) => reasons.set(id, [...new Set([...(reasons.get(id) ?? []), why])])
   const report: FinishReport = {
     crossReferences: { resolved: 0, broken: [] },
     references: { cited: 0, listed: 0, notFound: [] },
@@ -386,6 +346,7 @@ export function finishDocument(input: FinishInput): FinishResult {
         if (sub) { report.crossReferences.resolved++; return `Section ${sub}` }
         report.crossReferences.broken.push({ section: s.number, target })
         flag(s.id, 'dropped_cross_ref')
+        reason(s.id, `A cross-reference points to something this document doesn't have: ${target}.`)
         return `[TBD: cross-reference to “${escape(target)}”]`
       })
     }
@@ -403,6 +364,7 @@ export function finishDocument(input: FinishInput): FinishResult {
           if (!entry) {
             report.references.notFound.push({ section: s.number, citation })
             flag(s.id, 'invented_citation')
+            reason(s.id, `A citation was not found in the sources: ${citation}.`)
             return `[TBD: reference for “${escape(citation)}” — ${unmatchedReason(input.sources, citation, src)}]`
           }
           const key = norm(entry)
@@ -422,6 +384,7 @@ export function finishDocument(input: FinishInput): FinishResult {
   // Abbreviations: defined anywhere, used where.
   const defined = new Map<string, string>()
   const usedIn = new Map<string, Set<string>>()
+  const undefinedIn = new Map<string, string[]>()
   if (options.abbreviations) {
     // Names: a word of 4+ letters that the document or its sources also write in ordinary case (a brand or a
     // study name) is a name in capitals, not an abbreviation; so is a 4+ letter word of the document's or project's title.
@@ -435,22 +398,16 @@ export function finishDocument(input: FinishInput): FinishResult {
     for (const n of input.names ?? []) if (n) addNames(n, true)
     for (const s of drafted) addNames(text(current(s)), false)
     for (const src of input.sources) for (const page of src.pages) addNames(page, false)
+    const evidence = input.sources.filter(x => !x.example).flatMap(x => x.pages)
+    const blocks = new Map(drafted.map(x => [x.id, blockText(current(x)).replace(PLACEHOLDER_MARKER, ' ')]))
+    const own = findDefinitions([...blocks.values()])
+    for (const [acronym, full] of own.full) defined.set(acronym, full)
+    // Names in capitals and redaction marks: never reported as undefined (a full form, where there is one, still counts).
+    const notReported = new Set([...namesInCapitals([...blocks.values(), ...evidence]), ...redactionMarks([...evidence, ...drafted.map(x => text(current(x)))].join(' '))])
     for (const s of drafted) {
-      const t = text(current(s)).replace(PLACEHOLDER_MARKER, ' ')
-      for (const m of t.matchAll(DEFINITION)) {
-        const acronym = m[2]!.replace(/s$/, '')
-        // "an adverse event (AE)": the definition is about as many words as the abbreviation has letters.
-        const words = m[1]!.trim().split(/[\s-]+/)
-        const letters = acronym.replace(/[^\p{Lu}]/gu, '').length
-        if (!defined.has(acronym)) defined.set(acronym, words.slice(-Math.max(1, Math.min(words.length, letters))).join(' '))
-      }
-      for (const m of t.matchAll(DEFINITION_LIST)) {
-        // "TSH = thyroid-stimulating hormone; …": the full form is about as many words as the abbreviation has letters.
-        const acronym = m[1]!
-        const letters = acronym.replace(/[^\p{Lu}]/gu, '').length
-        const words = m[2]!.trim().split(/[\s-]+/)
-        if (!defined.has(acronym)) defined.set(acronym, words.slice(0, Math.max(1, Math.min(words.length, letters))).join(' '))
-      }
+      // The people and journals of a reference list are not abbreviations.
+      if (/\b(?:references|bibliography)\b/i.test(s.title)) continue
+      const t = blocks.get(s.id)!
       for (const m of t.matchAll(ACRONYM)) {
         const a = m[1]!
         if (a.length < 2 || a.length > 8 || ALWAYS_OK.has(a) || notAbbreviation(a) || names.has(a)) continue
@@ -466,20 +423,26 @@ export function finishDocument(input: FinishInput): FinishResult {
         const around = t.slice(Math.max(0, m.index! - 25), m.index! + a.length + 25)
         if ((around.match(/\b\p{Lu}{3,}\b/gu) ?? []).length > 1 && /\b\p{Lu}{4,}\s+\p{Lu}{4,}\b/u.test(around)) continue
         // A trial's name ("the EXAMPLE trial") or a regulation citation ("21 CFR Part 11") is not an abbreviation to define.
-        const rest = t.slice(m.index! + m[0]!.length, m.index! + m[0]!.length + 12)
+        const rest = t.slice(m.index! + m[0]!.length, m.index! + m[0]!.length + 40)
+        if (notAbbreviationHere(a, t.slice(Math.max(0, m.index! - 60), m.index!), rest)) continue
         if (/^\s+(?:trials?|stud(?:y|ies))\b/i.test(rest)) continue
         if (/\d\s$/.test(t.slice(Math.max(0, m.index! - 2), m.index!)) && /^\s+(?:Part|§)/.test(rest)) continue
         usedIn.set(a, new Set([...(usedIn.get(a) ?? []), s.id]))
       }
     }
-    const inSources = definedInSources(input.sources)
-    const evidenceText = plainWords(input.sources.filter(s => !s.example).flatMap(s => s.pages).join(' '))
+    const inSources = findDefinitions(evidence.map(x => x.replace(/\s+/g, ' ')), true).full
+    const evidenceText = plainWords(evidence.join(' '))
     for (const [acronym, ids] of usedIn) {
       if (defined.has(acronym)) continue
       // As the document's own evidence spells it out, else as the standard glossary does: at its first use, in
       // document order. One that means different things is used only when the evidence settles which.
       const meant = (MEANINGS_BY_FIELD[acronym] ?? []).filter(f => evidenceText.includes(plainWords(f)))
       const full = inSources.get(acronym) ?? STANDARD_GLOSSARY[acronym] ?? (meant.length === 1 ? meant[0] : undefined)
+      // Explained in words that don't spell it ("twice daily (BID)"): nothing to fix. Listed when the full form is known.
+      if (own.explained.has(acronym)) {
+        if (full) defined.set(acronym, full)
+        continue
+      }
       if (full) {
         for (const s of drafted.filter(x => ids.has(x.id))) {
           const out = spellOutFirstUse(current(s), acronym, full)
@@ -489,12 +452,17 @@ export function finishDocument(input: FinishInput): FinishResult {
         ;(inSources.has(acronym) ? report.abbreviations.fromSources : report.abbreviations.fromGlossary).push(acronym)
         continue
       }
+      if (notReported.has(acronym)) continue
       report.abbreviations.undefined.push({ acronym, sections: sections.filter(s => ids.has(s.id)).map(s => s.number) })
       // It needs spelling out once, at its first use: only that section is flagged (the report lists them all).
       const first = drafted.find(x => ids.has(x.id))
-      if (first) flag(first.id, 'undefined_acronym')
+      if (first) {
+        flag(first.id, 'undefined_acronym')
+        undefinedIn.set(first.id, [...(undefinedIn.get(first.id) ?? []), acronym])
+      }
     }
     report.abbreviations.defined = defined.size
+    for (const [id, list] of undefinedIn) reason(id, `Never spelled out in this document: ${list.join(', ')}. Write the full form once, at the first use.`)
   }
 
   // Fact consistency against the fact sheet.
@@ -520,6 +488,7 @@ export function finishDocument(input: FinishInput): FinishResult {
           if (found !== n) {
             report.mismatches.push({ section: s.number, fact: size!.label, expected: size!.value, found: m[0]!.trim() })
             flag(s.id, 'number_drift')
+            reason(s.id, `“${m[0]!.trim()}” differs from the study fact sheet (${size!.label}: ${size!.value}).`)
           }
         }
       }
@@ -529,6 +498,7 @@ export function finishDocument(input: FinishInput): FinishResult {
           if (norm(m[1]!).replace(/ /g, '') !== expected) {
             report.mismatches.push({ section: s.number, fact: protocol.label, expected: protocol.value, found: m[1]! })
             flag(s.id, 'number_drift')
+            reason(s.id, `“${m[1]!}” differs from the study fact sheet (${protocol.label}: ${protocol.value}).`)
           }
         }
       }
@@ -558,7 +528,7 @@ export function finishDocument(input: FinishInput): FinishResult {
     }
   }
 
-  return { html, flags, report }
+  return { html, flags, reasons, report }
 }
 
 /** What a section is told about markers when the plan's finishing uses them. */

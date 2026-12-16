@@ -39,7 +39,7 @@ import { createBlobReaderFromEnv } from '../blob-reader.js'
 import { buildSourceBlocks, inputUsage } from './source-blocks.js'
 import { asBuildPlan, headingNumbers } from './build-plan.js'
 import { asFactSheet, factSheetBlock, type FactSheet } from './fact-sheet.js'
-import { finishSafely } from './finishing-run.js'
+import { finishSafely, type FinishFlags } from './finishing-run.js'
 import { loadCostGuard, notifyCostLimitReached } from './cost-guard.js'
 import { EXAMPLE_SOURCES_RULE, isExample, readSourceText, SOURCE_ORDER, sourceKind } from './source-files.js'
 import { projectTenantId } from '../ai-engine-settings.js'
@@ -48,7 +48,7 @@ import { resolveAnthropicKey } from './resolve-anthropic-key.js'
 import { createStepLogger } from './ai-draft-step.js'
 import { recordAiCall } from './ai-call-record.js'
 import { CRITIQUE_OUTPUT_TOKENS } from '../token-limits.js'
-import { ANSWERABLE_TBD_CHECK } from './draft-rules.js'
+import { ANSWERABLE_TBD_CHECK, draftingDateLine, draftingTimeZone, isOwnVersionDate, notAProblemRules, quoteIsInSection } from './draft-rules.js'
 import { parsedSourceText } from './parsed-source-text.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 import type { JobHandler } from './types.js'
@@ -129,6 +129,9 @@ export function shouldStopLoop(a: { iteration: number; confidenceOverall: number
 // must have to count as "complete". Set deliberately low — the point is
 // to catch empty / near-empty sections, not to enforce page counts.
 const MIN_CONTENT_CHARS = 80
+
+/** Said once a section has been written as often as the cap allows and the check still finds something. */
+export const CAP_REASON = `The AI has written this section ${MAX_REDRAFTS_PER_SECTION} times and the check still finds a problem. Please correct it by hand.`
 
 function stripTags(html: string): string {
   return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
@@ -211,9 +214,20 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   const reasonsBySection = new Map<string, string[]>()
   for (const row of rows) {
     const carry = priorRedraft !== null && !priorRedraft.has(row.sectionId)
-      ? [...(Array.isArray(row.aiFlags) ? row.aiFlags as string[] : [])].filter(f => f !== 'completeness:too_short')
+      ? [...(Array.isArray(row.aiFlags) ? row.aiFlags as string[] : [])].filter(f => f !== 'completeness:too_short' && f !== 'ai:regen_cap_reached')
       : []
     flagsBySection.set(row.sectionId, carry)
+  }
+  // Their reasons too: a tag without its reason tells the writer nothing.
+  if (priorRedraft !== null) {
+    const before = await Promise.resolve(prisma.aiDraftingPass.findUnique?.({
+      where: { documentId_passNumber: { documentId, passNumber: iteration - 1 } }, select: { flagsJson: true },
+    })).catch(() => null)
+    for (const b of (Array.isArray(before?.flagsJson) ? before.flagsJson : []) as Array<{ sectionId?: unknown; reasons?: unknown }>) {
+      if (typeof b?.sectionId !== 'string' || !flagsBySection.get(b.sectionId)?.length || !Array.isArray(b.reasons)) continue
+      const kept = b.reasons.filter((r): r is string => typeof r === 'string' && !r.startsWith('content too short') && r !== CAP_REASON)
+      if (kept.length) reasonsBySection.set(b.sectionId, kept)
+    }
   }
 
   // --- 1. Completeness check (deterministic) ----------------------------
@@ -273,6 +287,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         select: { smePrompt: true, factSheet: true },
       })
       const aiInstructions = docRow?.smePrompt?.trim() || null
+      // The date the drafter was told to put beside this document's version: without it the check takes it for invented.
+      const timeZone = draftingTimeZone((await Promise.resolve(prisma.platformSettings?.findUnique({ where: { id: 'default' }, select: { localisation: true } })).catch(() => null))?.localisation)
       // Cost tracker (migration 117) — records the successful critique call into ai_call_records.
       // A failed call is recorded below with recordAiCall (the tracker only records answers).
       const tracker = createClaudeTracker({
@@ -297,6 +313,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         aiInstructions,
         factSheet: asFactSheet(docRow?.factSheet),
         tracker, documentId,
+        dateLine: draftingDateLine(passStartedAt, timeZone),
+        isOwnVersionDate: quote => isOwnVersionDate(quote, passStartedAt, timeZone),
         engine: draftEngine,
         // Anthropic's Batch API exists for Claude only.
         useBatchApi: job.data.useBatchApi === true && draftEngine.kind === 'anthropic',
@@ -385,13 +403,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 
   // --- Compute scores + persist per-section + build report snapshot -----
   const perSectionScores: number[] = []
-  const reportSnapshot: Array<{
-    sectionId: string
-    sectionNumber: string
-    confidence: number
-    flags: string[]
-    reasons: string[]
-  }> = []
+  const reportSnapshot: SectionReport[] = []
   const failingIds: string[] = []
   const cappedIds: string[] = []
 
@@ -401,7 +413,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
       const reasons = reasonsBySection.get(row.sectionId) ?? []
       if (flags.length > 0 && (traceCounts.get(row.sectionId) ?? 0) >= MAX_REDRAFTS_PER_SECTION) {
         flags.push('ai:regen_cap_reached')
-        reasons.push(`${traceCounts.get(row.sectionId)} draft attempts — critique kept firing; not enqueued for another re-draft`)
+        reasons.push(CAP_REASON)
         cappedIds.push(row.sectionId)
       }
       const confidence = scoreSection(flags)
@@ -444,7 +456,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 
   // The last pass: the build plan's finishing in code (cross-references, references, abbreviations, fact
   // consistency), before the document is marked complete so nobody edits a section while code rewrites it.
-  if (stop) await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, sourceUploadIds: job.data.sourceUploadIds, steps })
+  const finished: FinishFlags = stop ? await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, sourceUploadIds: job.data.sourceUploadIds, steps }) : new Map()
+  const finalSnapshot = withFinishFlags(reportSnapshot, finished)
 
   // --- Persist document roll-up + log this pass -------------------------
   // Paused or stopped while this pass ran: keep that state, and don't queue the re-draft. Resume re-drafts the
@@ -476,14 +489,14 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
         sectionsFlagged: failingIds.length,
         confidenceAfter: confidenceOverall,
         modelUsed,
-        flagsJson:       reportSnapshot as unknown as object,
+        flagsJson:       finalSnapshot as unknown as object,
       },
       update: {
         finishedAt:      passFinishedAt,
         sectionsFlagged: failingIds.length,
         confidenceAfter: confidenceOverall,
         modelUsed,
-        flagsJson:       reportSnapshot as unknown as object,
+        flagsJson:       finalSnapshot as unknown as object,
       },
     }),
   ])
@@ -524,7 +537,14 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   }
   if (toRedraft.length === 0) {
     log.info({ documentId, iteration }, 'ai_validation_pass: all failing sections at cap — skipping redraft, finishing run instead')
-    await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, sourceUploadIds: job.data.sourceUploadIds, steps })
+    const flagged = await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, sourceUploadIds: job.data.sourceUploadIds, steps })
+    // This pass is already saved: add what finishing flagged, so the report can say why.
+    if (flagged.size > 0) {
+      await Promise.resolve(prisma.aiDraftingPass.update?.({
+        where: { documentId_passNumber: { documentId, passNumber: iteration } },
+        data:  { flagsJson: withFinishFlags(reportSnapshot, flagged) as unknown as object },
+      })).catch(() => undefined)
+    }
     await prisma.document.update({
       where: { id: documentId },
       data:  { aiDraftState: 'complete' },
@@ -573,6 +593,16 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
     confidenceOverall,
     status:             'reworking',
   }
+}
+
+interface SectionReport { sectionId: string; sectionNumber: string; confidence: number; flags: string[]; reasons: string[] }
+
+/** The pass's report with what finishing flagged afterwards (an undefined abbreviation, a broken reference). */
+function withFinishFlags(report: SectionReport[], finished: FinishFlags): SectionReport[] {
+  return report.map(r => {
+    const f = finished.get(r.sectionId)
+    return f ? { ...r, flags: [...new Set([...r.flags, ...f.flags])], reasons: [...new Set([...r.reasons, ...f.reasons])] } : r
+  })
 }
 
 /** Collapse Claude's free-text reason into one of the weighted codes. */
@@ -651,6 +681,9 @@ async function loadSourcePdfsForJob(
   return out
 }
 
+/** Cut at a word, so the writer never reads half a one. */
+const shorten = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, '')}…`)
+
 interface AiCheckFlag {
   sectionId: string
   reason:    string
@@ -676,6 +709,9 @@ async function runLlmChecks(args: {
   sections:   Array<{ id: string; html: string }>
   sourcePdfs: SourcePdfPayload[]
   aiInstructions: string | null
+  /** Today's date as the drafter was given it, and whether a quote is only this document's own version and date. */
+  dateLine:   string
+  isOwnVersionDate: (quote: string) => boolean
   /** The study fact sheet the sections were drafted with, when there is one. */
   factSheet?: FactSheet | null
   /** Cost tracker (migration 117). Records the Claude call into ai_call_records. */
@@ -715,7 +751,8 @@ async function runLlmChecks(args: {
       ? [`  6. Study facts: a value that contradicts the STUDY FACT SHEET in the request, or a [TBD] fact filled in with a value, is an unsupported claim.`]
       : []),
     `  7. ${ANSWERABLE_TBD_CHECK}`,
-    `Return ONLY a JSON array of { "sectionId": "...", "reason": "short issue summary" } for sections that need revision.`,
+    notAProblemRules(args.dateLine),
+    `Return ONLY a JSON array of { "sectionId": "...", "quote": "the exact words of the section that are wrong, copied, at most 25 words; empty when something is missing", "reason": "one or two short, plain sentences: what is wrong, which source shows it, and how to fix it" } for sections that need revision.`,
     `Return an EMPTY array ("[]") if every section passes. No prose before or after. No code fences.`,
     authorBlock,
   ].join('\n')
@@ -798,15 +835,21 @@ async function runLlmChecks(args: {
   }
   if (!Array.isArray(parsed)) return { flags: [], inputTokens, outputTokens }
 
-  const validIds = new Set(args.sections.map(s => s.id))
+  const htmlById = new Map(args.sections.map(s => [s.id, s.html]))
   const out: AiCheckFlag[] = []
   for (const item of parsed) {
     if (!item || typeof item !== 'object') continue
-    const row = item as { sectionId?: unknown; reason?: unknown }
-    if (typeof row.sectionId !== 'string' || !validIds.has(row.sectionId)) continue
+    const row = item as { sectionId?: unknown; reason?: unknown; quote?: unknown }
+    if (typeof row.sectionId !== 'string' || !htmlById.has(row.sectionId)) continue
+    // A flag about words the section does not have, or about nothing but the version and drafting date, is a false alarm.
+    const quote = typeof row.quote === 'string' ? row.quote.trim() : ''
+    if (quote && (!quoteIsInSection(quote, htmlById.get(row.sectionId)!) || args.isOwnVersionDate(quote))) {
+      args.log?.info({ sectionId: row.sectionId, quote: quote.slice(0, 200) }, 'ai_validation_pass: false alarm dropped')
+      continue
+    }
     out.push({
       sectionId: row.sectionId,
-      reason:    typeof row.reason === 'string' ? row.reason.slice(0, 240) : 'needs revision',
+      reason:    typeof row.reason === 'string' && row.reason.trim() ? shorten(row.reason.trim(), 600) : 'needs revision',
     })
   }
   return { flags: out, inputTokens, outputTokens }

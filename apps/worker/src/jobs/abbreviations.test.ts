@@ -32,6 +32,11 @@ describe('the full form of an abbreviation', () => {
   })
 })
 
+it('a full form in brackets after the abbreviation keeps its last words', () => {
+  const d = findDefinitions(['Run by CDRP (Centre de Développement et Recherche Pharmaceutique — CDRP Biotech). Listed on CTRI (Clinical Trials Registry – India). MMRM = mixed model for repeated measures analysis'])
+  expect(Object.fromEntries(d.full)).toEqual({ CDRP: 'Centre de Développement et Recherche Pharmaceutique', CTRI: 'Clinical Trials Registry – India', MMRM: 'mixed model for repeated measures' })
+})
+
 describe('what is not an abbreviation', () => {
   it('placeholders, visit codes, guideline codes and emphasised words', () => {
     for (const a of ['XXXX', 'SXXXXX', 'C2D1', 'E2A', 'OR', 'SAS']) expect(notAbbreviation(a)).toBe(true)

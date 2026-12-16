@@ -82,11 +82,14 @@ export function fullFormBefore(acronym: string, before: string): FullForm | null
 /** The start of `after` that spells the abbreviation ("TSH = thyroid-stimulating hormone; …"), or null. */
 function fullFormAfter(acronym: string, after: string): FullForm | null {
   const phrase = after.split(/[;=()[\]¶]|\.\s|\.$/)[0]!.trim()
-  for (const m of phrase.matchAll(/[\p{L}\p{N}](?=$|[^\p{L}\p{N}'’])/gu)) {
-    const hit = fullFormBefore(acronym, phrase.slice(0, m.index! + 1))
-    if (hit && hit.start === 0) return hit
-  }
-  return null
+  const hits = [...phrase.matchAll(/[\p{L}\p{N}](?=$|[^\p{L}\p{N}'’])/gu)]
+    .map(m => fullFormBefore(acronym, phrase.slice(0, m.index! + 1)))
+    .filter((h): h is FullForm => h?.start === 0)
+  // The whole phrase when it spells it, or the part before a dash, so its last words are not cut off; else where each
+  // letter starts a word.
+  const size = (t: string) => t.replace(/[^\p{L}\p{N}]+$/u, '').length
+  const ends = [size(phrase), size(phrase.split(/\s[—–-]\s/)[0]!)]
+  return ends.map(n => hits.find(h => h.full.length === n)).find(Boolean) ?? hits.find(h => h.tier === 0) ?? hits[0] ?? null
 }
 
 export interface Definitions {

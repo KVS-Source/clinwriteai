@@ -162,6 +162,15 @@ export function ClinicalWritingHome() {
     if (project) setActiveProject(project)
   }, [project, setActiveProject])
 
+  // ?raci=<documentId> opens that document's RACI drawer here (from Submit for review), then leaves the URL.
+  const raciParam = searchParams.get('raci')
+  useEffect(() => {
+    if (!raciParam || isLoading) return
+    const doc = documents.find(d => d.id === raciParam)
+    if (doc) setRaciDoc(doc)
+    setParams({ raci: null })
+  }, [raciParam, isLoading, documents])
+
   // Source document summary query + upload drawer helpers retired
   // 2026-12-05 along with the per-module Source Documents tab. See
   // apps/web/src/screens/shell/ProjectSourcesPage.tsx for the

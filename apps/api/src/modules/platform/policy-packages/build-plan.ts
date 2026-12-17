@@ -27,7 +27,15 @@ const stageSchema = z.object({
   }).strict().optional(),
 }).strict()
 
-export const BUILT_BY_CODE_KINDS = ['references', 'abbreviations', 'toc'] as const
+export const BUILT_BY_CODE_KINDS = ['references', 'abbreviations', 'toc', 'tlf_index'] as const
+
+/** A code-built section: the standard three (toc / abbreviations / references) and tlf_index for CSR
+ *  sub-sections under section 14 whose content is a listing of TLF tables derived from body cross-refs. */
+const builtByCodeSchema = sectionRef.extend({
+  kind:  z.enum(BUILT_BY_CODE_KINDS),
+  /** For tlf_index: the drafted section numbers whose [TLF table X.Y.Z] markers should be aggregated here. */
+  scope: z.array(z.string().trim().min(1).max(20)).min(1).max(20).optional(),
+}).strict()
 
 /** Sections a document of this type is expected to have; a template without one gets a warning. */
 const expectedSectionSchema = z.object({
@@ -41,7 +49,7 @@ export const buildPlanSchema = z.object({
   docType:       z.string().trim().min(1).max(60),
   label:         z.string().trim().min(1).max(120),
   stages:        z.array(stageSchema).min(1).max(20),
-  builtByCode:   z.array(sectionRef.extend({ kind: z.enum(BUILT_BY_CODE_KINDS) }).strict()).max(20).default([]),
+  builtByCode:   z.array(builtByCodeSchema).max(20).default([]),
   /** Section number → the sections it is given, by number; '*' = every section drafted before it. */
   dependsOn:     z.record(z.union([z.literal('*'), z.array(z.string().trim().min(1).max(20)).max(200)])).default({}),
   expectedSections: z.array(expectedSectionSchema).max(30).default([]),
@@ -59,10 +67,18 @@ export const buildPlanSchema = z.object({
    * abbreviations are checked, and the fact-sheet values are compared across sections.
    */
   finishing: z.object({
-    crossReferences: z.boolean().optional(),
-    references:      z.boolean().optional(),
-    abbreviations:   z.boolean().optional(),
-    factConsistency: z.boolean().optional(),
+    crossReferences:       z.boolean().optional(),
+    references:            z.boolean().optional(),
+    abbreviations:         z.boolean().optional(),
+    factConsistency:       z.boolean().optional(),
+    /** CSR-only: body-text N / event / lab counts match the TLF totals (worker finishing-csr.ts, planned). */
+    numberReconciliation:  z.boolean().optional(),
+    /** CSR-only: every [TLF table X.Y.Z] marker in body text is listed under section 14. */
+    tlfCrossRef:           z.boolean().optional(),
+    /** CSR-only: all AE coding points to the stated MedDRA version. */
+    meddraConsistency:     z.boolean().optional(),
+    /** CSR-only: every death / SAE / significant AE narrative referenced in 12.3 has a matching entry in 12.3.2. */
+    narrativeCompleteness: z.boolean().optional(),
   }).strict().optional(),
   /**
    * Main headings (a number with sub-sections): 'template_only' keeps the template heading with no text; 'lead_in'

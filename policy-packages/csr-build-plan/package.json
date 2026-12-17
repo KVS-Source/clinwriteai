@@ -1,0 +1,14 @@
+{
+  "packageId": "csr-build-plan",
+  "packageVersion": 1,
+  "description": "CSR build plan (ICH E3): checked fact sheet first (actual-vs-planned Ns, primary endpoint with CI and p-value, MedDRA version), then ethics, introduction and objectives, investigational plan, study population, efficacy, safety, discussion and appendices, title page, synopsis last. Finished by code: TOC, abbreviations, references, TLF index, cross-refs, fact and N reconciliation, MedDRA consistency, narrative completeness.",
+  "audience": {
+    "installIds": ["*"]
+  },
+  "contents": [
+    {
+      "docType": "csr_full",
+      "buildPlan": "./build-plan.json"
+    }
+  ]
+}

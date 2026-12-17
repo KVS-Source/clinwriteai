@@ -1,0 +1,483 @@
+{
+  "schemaVersion": 1,
+  "docType": "csr_full",
+  "label": "CSR build plan v1",
+  "rules": { "temperature": 0 },
+  "headings": "lead_in",
+  "factSheet": {
+    "fields": [
+      {
+        "key": "study_title",
+        "label": "Study title",
+        "hint": "the full title as stated"
+      },
+      {
+        "key": "protocol_number",
+        "label": "Protocol number",
+        "hint": "the sponsor's protocol or study code"
+      },
+      {
+        "key": "registry_ids",
+        "label": "Registry and regulatory numbers",
+        "hint": "EU CT, EudraCT, NCT or IND numbers"
+      },
+      {
+        "key": "sponsor",
+        "label": "Sponsor"
+      },
+      {
+        "key": "phase",
+        "label": "Trial phase"
+      },
+      {
+        "key": "investigational_product",
+        "label": "Investigational product",
+        "hint": "name and code"
+      },
+      {
+        "key": "dose_regimen",
+        "label": "Dose and regimen",
+        "hint": "dose, frequency and duration of dosing"
+      },
+      {
+        "key": "route",
+        "label": "Route of administration"
+      },
+      {
+        "key": "comparator",
+        "label": "Comparator",
+        "hint": "placebo or active control"
+      },
+      {
+        "key": "indication",
+        "label": "Indication",
+        "hint": "the disease or condition studied"
+      },
+      {
+        "key": "population",
+        "label": "Study population",
+        "hint": "who is enrolled, including the age range"
+      },
+      {
+        "key": "sample_size",
+        "label": "Planned number of participants"
+      },
+      {
+        "key": "randomisation",
+        "label": "Randomisation",
+        "hint": "ratio and stratification factors"
+      },
+      {
+        "key": "blinding",
+        "label": "Blinding",
+        "hint": "for example open-label or double-blind"
+      },
+      {
+        "key": "design",
+        "label": "Overall design",
+        "hint": "for example parallel-group, multicentre"
+      },
+      {
+        "key": "treatment_duration",
+        "label": "Treatment duration",
+        "hint": "per participant"
+      },
+      {
+        "key": "study_duration",
+        "label": "Study duration",
+        "hint": "per participant, including screening and follow-up"
+      },
+      {
+        "key": "primary_objective",
+        "label": "Primary objective"
+      },
+      {
+        "key": "primary_endpoint",
+        "label": "Primary endpoint"
+      },
+      {
+        "key": "secondary_endpoints",
+        "label": "Key secondary endpoints"
+      },
+      {
+        "key": "countries_sites",
+        "label": "Countries and sites",
+        "hint": "countries and number of sites"
+      },
+      {
+        "key": "actual_n_screened",
+        "label": "Actual number screened",
+        "hint": "actual number of participants screened"
+      },
+      {
+        "key": "actual_n_randomised",
+        "label": "Actual number randomised",
+        "hint": "actual number randomised to a treatment group"
+      },
+      {
+        "key": "actual_n_treated",
+        "label": "Actual number treated",
+        "hint": "actual number who received at least one dose of study treatment"
+      },
+      {
+        "key": "actual_n_completed",
+        "label": "Actual number completed",
+        "hint": "actual number who completed the study per protocol"
+      },
+      {
+        "key": "actual_n_discontinued_by_reason",
+        "label": "Discontinuations by reason",
+        "hint": "discontinuations broken down by reason, matching the disposition flow in 10.1"
+      },
+      {
+        "key": "first_patient_enrolled_date",
+        "label": "First patient enrolled date",
+        "hint": "first-subject-in date"
+      },
+      {
+        "key": "last_patient_last_visit_date",
+        "label": "Last patient last visit date",
+        "hint": "last-subject-last-visit date, the end of study"
+      },
+      {
+        "key": "database_lock_date",
+        "label": "Database lock date",
+        "hint": "date the clinical database was locked for analysis"
+      },
+      {
+        "key": "csr_cut_off_date",
+        "label": "CSR cut-off date",
+        "hint": "data cut-off date for the results presented in this report"
+      },
+      {
+        "key": "primary_endpoint_actual",
+        "label": "Primary endpoint actual result",
+        "hint": "the actual primary endpoint result as a number with unit"
+      },
+      {
+        "key": "primary_endpoint_confidence_interval",
+        "label": "Primary endpoint 95% CI",
+        "hint": "the actual 95% confidence interval of the primary endpoint result"
+      },
+      {
+        "key": "primary_endpoint_p_value",
+        "label": "Primary endpoint p-value",
+        "hint": "the actual p-value from the primary endpoint analysis"
+      },
+      {
+        "key": "meddra_version",
+        "label": "MedDRA version",
+        "hint": "MedDRA dictionary version used for AE coding, for example 26.0"
+      },
+      {
+        "key": "n_adverse_events",
+        "label": "Number of adverse events",
+        "hint": "total count of AEs across the safety set"
+      },
+      {
+        "key": "n_serious_adverse_events",
+        "label": "Number of serious adverse events",
+        "hint": "total count of SAEs across the safety set"
+      },
+      {
+        "key": "n_deaths",
+        "label": "Number of deaths",
+        "hint": "total count of deaths during the study and follow-up"
+      },
+      {
+        "key": "n_ae_driven_discontinuations",
+        "label": "AE-driven discontinuations",
+        "hint": "treatment or study discontinuations attributed to an adverse event"
+      },
+      {
+        "key": "tlf_package_version",
+        "label": "TLF package version",
+        "hint": "version identifier or date of the final TLF package used to source results"
+      }
+    ]
+  },
+  "sourcePages": { "allBelowPages": 170, "budgetChars": 100000 },
+  "finishing": { "crossReferences": true, "references": true, "abbreviations": true, "factConsistency": true, "numberReconciliation": true, "tlfCrossRef": true, "meddraConsistency": true, "narrativeCompleteness": true },
+  "stages": [
+    {
+      "key": "ethics_administration",
+      "label": "Ethics and administration",
+      "sections": [
+        { "number": "5", "title": "Ethics" },
+        { "number": "5.1", "title": "Independent Ethics Committee (IEC) or Institutional Review Board (IRB)" },
+        { "number": "5.2", "title": "Ethical Conduct of the Study" },
+        { "number": "5.3", "title": "Patient Information and Consent" },
+        { "number": "6", "title": "Investigators and Study Administrative Structure" }
+      ]
+    },
+    {
+      "key": "introduction_objectives",
+      "label": "Introduction and objectives",
+      "sections": [
+        { "number": "7", "title": "Introduction" },
+        { "number": "8", "title": "Study Objectives" }
+      ]
+    },
+    {
+      "key": "investigational_plan",
+      "label": "Investigational plan",
+      "sections": [
+        { "number": "9.1", "title": "Overall Study Design and Plan — Description" },
+        { "number": "9.2", "title": "Discussion of Study Design, including the Choice of Control Groups" },
+        { "number": "9.3", "title": "Selection of Study Population" },
+        { "number": "9.3.1", "title": "Inclusion Criteria" },
+        { "number": "9.3.2", "title": "Exclusion Criteria" },
+        { "number": "9.3.3", "title": "Removal of Patients from Therapy or Assessment" },
+        { "number": "9.4", "title": "Treatments" },
+        { "number": "9.4.1", "title": "Treatments Administered" },
+        { "number": "9.4.2", "title": "Identity of Investigational Product(s)" },
+        { "number": "9.4.3", "title": "Method of Assigning Patients to Treatment Groups" },
+        { "number": "9.4.4", "title": "Selection of Doses in the Study" },
+        { "number": "9.4.5", "title": "Selection and Timing of Dose for Each Patient" },
+        { "number": "9.4.6", "title": "Blinding" },
+        { "number": "9.4.7", "title": "Prior and Concomitant Therapy" },
+        { "number": "9.4.8", "title": "Treatment Compliance" },
+        { "number": "9.5", "title": "Efficacy and Safety Variables" },
+        { "number": "9.5.1", "title": "Efficacy and Safety Measurements Assessed and Flow Chart" },
+        { "number": "9.5.2", "title": "Appropriateness of Measurements" },
+        { "number": "9.5.3", "title": "Primary Efficacy Variable(s)" },
+        { "number": "9.5.4", "title": "Drug Concentration Measurements" },
+        { "number": "9.6", "title": "Data Quality Assurance" },
+        { "number": "9.7", "title": "Statistical Methods Planned in the Protocol and Determination of Sample Size" },
+        { "number": "9.7.1", "title": "Statistical and Analytical Plans" },
+        { "number": "9.7.2", "title": "Determination of Sample Size" },
+        { "number": "9.8", "title": "Changes in the Conduct of the Study or Planned Analyses" }
+      ]
+    },
+    {
+      "key": "study_population",
+      "label": "Study population",
+      "sections": [
+        { "number": "10.1", "title": "Disposition of Patients" },
+        { "number": "10.2", "title": "Protocol Deviations" }
+      ]
+    },
+    {
+      "key": "efficacy",
+      "label": "Efficacy evaluation",
+      "sections": [
+        { "number": "11.1", "title": "Data Sets Analysed" },
+        { "number": "11.2", "title": "Demographic and Other Baseline Characteristics" },
+        { "number": "11.3", "title": "Measurements of Treatment Compliance" },
+        { "number": "11.4", "title": "Efficacy Results and Tabulations of Individual Patient Data" },
+        { "number": "11.4.1", "title": "Analysis of Efficacy" },
+        { "number": "11.4.2", "title": "Statistical/Analytical Issues" },
+        { "number": "11.4.2.1", "title": "Adjustments for Covariates" },
+        { "number": "11.4.2.2", "title": "Handling of Dropouts or Missing Data" },
+        { "number": "11.4.2.3", "title": "Interim Analyses and Data Monitoring" },
+        { "number": "11.4.2.4", "title": "Multicentre Studies" },
+        { "number": "11.4.2.5", "title": "Multiple Comparison/Multiplicity" },
+        { "number": "11.4.2.6", "title": "Use of an \"Efficacy Subset\" of Patients" },
+        { "number": "11.4.2.7", "title": "Active-Control Studies Intended to Show Equivalence" },
+        { "number": "11.4.2.8", "title": "Examination of Subgroups" },
+        { "number": "11.4.3", "title": "Tabulation of Individual Response Data" },
+        { "number": "11.4.4", "title": "Drug Dose, Drug Concentration, and Relationships to Response" },
+        { "number": "11.4.5", "title": "Drug-Drug and Drug-Disease Interactions" },
+        { "number": "11.4.6", "title": "By-Patient Displays" },
+        { "number": "11.4.7", "title": "Efficacy Conclusions" }
+      ]
+    },
+    {
+      "key": "safety",
+      "label": "Safety evaluation",
+      "sections": [
+        { "number": "12.1", "title": "Extent of Exposure" },
+        { "number": "12.2", "title": "Adverse Events (AEs)" },
+        { "number": "12.2.1", "title": "Brief Summary of Adverse Events" },
+        { "number": "12.2.2", "title": "Display of Adverse Events" },
+        { "number": "12.2.3", "title": "Analysis of Adverse Events" },
+        { "number": "12.2.4", "title": "Listing of Adverse Events by Patient" },
+        { "number": "12.3", "title": "Deaths, Other Serious Adverse Events, and Other Significant Adverse Events" },
+        { "number": "12.3.1", "title": "Listings of Deaths, Other Serious Adverse Events, and Other Significant Adverse Events" },
+        { "number": "12.3.1.1", "title": "Deaths" },
+        { "number": "12.3.1.2", "title": "Other Serious Adverse Events" },
+        { "number": "12.3.1.3", "title": "Other Significant Adverse Events" },
+        { "number": "12.3.2", "title": "Narratives of Deaths, Other Serious Adverse Events, and Certain Other Significant Adverse Events" },
+        { "number": "12.3.3", "title": "Analysis and Discussion of Deaths, Other Serious Adverse Events, and Other Significant Adverse Events" },
+        { "number": "12.4", "title": "Clinical Laboratory Evaluation" },
+        { "number": "12.4.1", "title": "Listing of Individual Laboratory Measurements by Patient (when required) and Each Abnormal Laboratory Value" },
+        { "number": "12.4.2", "title": "Evaluation of Each Laboratory Parameter" },
+        { "number": "12.4.2.1", "title": "Laboratory Values Over Time" },
+        { "number": "12.4.2.2", "title": "Individual Patient Changes" },
+        { "number": "12.4.2.3", "title": "Individual Clinically Significant Abnormalities" },
+        { "number": "12.5", "title": "Vital Signs, Physical Findings, and Other Observations Related to Safety" },
+        { "number": "12.6", "title": "Safety Conclusions" }
+      ]
+    },
+    {
+      "key": "discussion_appendices",
+      "label": "Discussion and appendices",
+      "sections": [
+        { "number": "13", "title": "Discussion and Overall Conclusions" },
+        { "number": "14", "title": "Tables, Figures and Graphs Referred to But Not Included in the Text" },
+        { "number": "16.1", "title": "Study Information" },
+        { "number": "16.1.1", "title": "Protocol and Protocol Amendments" },
+        { "number": "16.1.2", "title": "Sample Case Report Form (unique pages only)" },
+        { "number": "16.1.3", "title": "List of IECs/IRBs and List of Investigators" },
+        { "number": "16.1.4", "title": "List and Description of Investigators and Other Important Participants" },
+        { "number": "16.1.5", "title": "Signatures of Principal or Coordinating Investigator(s) or Sponsor's Responsible Medical Officer" },
+        { "number": "16.1.6", "title": "Listing of Patients Receiving Test Drug(s)/Investigational Product(s) from Specific Batches" },
+        { "number": "16.1.7", "title": "Randomisation Scheme and Codes" },
+        { "number": "16.1.8", "title": "Audit Certificates" },
+        { "number": "16.1.9", "title": "Documentation of Statistical Methods" },
+        { "number": "16.1.10", "title": "Documentation of Inter-Laboratory Standardisation Methods and Quality Assurance Procedures" },
+        { "number": "16.1.11", "title": "Publications Based on the Study" },
+        { "number": "16.1.12", "title": "Important Publications Referenced in the Report" },
+        { "number": "16.2", "title": "Patient Data Listings" },
+        { "number": "16.2.1", "title": "Discontinued Patients" },
+        { "number": "16.2.2", "title": "Protocol Deviations" },
+        { "number": "16.2.3", "title": "Patients Excluded from the Efficacy Analysis" },
+        { "number": "16.2.4", "title": "Demographic Data" },
+        { "number": "16.2.5", "title": "Compliance and/or Drug Concentration Data" },
+        { "number": "16.2.6", "title": "Individual Efficacy Response Data" },
+        { "number": "16.2.7", "title": "Adverse Event Listings (each patient)" },
+        { "number": "16.2.8", "title": "Listing of Individual Laboratory Measurements by Patient" },
+        { "number": "16.3", "title": "Case Report Forms" },
+        { "number": "16.3.1", "title": "CRFs for Deaths, Other Serious Adverse Events and Withdrawals for AE" },
+        { "number": "16.3.2", "title": "Other CRFs Submitted" },
+        { "number": "16.4", "title": "Individual Patient Data Listings" }
+      ]
+    },
+    {
+      "key": "title_front_matter",
+      "label": "Title page",
+      "sections": [
+        { "number": "i", "title": "Title Page" }
+      ]
+    },
+    {
+      "key": "summary",
+      "label": "Synopsis (last)",
+      "rules": { "noNewFacts": true },
+      "sections": [
+        { "number": "ii", "title": "Synopsis" }
+      ]
+    }
+  ],
+  "builtByCode": [
+    { "number": "iii", "title": "Table of Contents", "kind": "toc" },
+    { "number": "iv", "title": "List of Abbreviations and Definitions of Terms", "kind": "abbreviations" },
+    { "number": "15", "title": "Reference List", "kind": "references" },
+    { "number": "14.1", "title": "Demographic Data", "kind": "tlf_index", "scope": ["11.2"] },
+    { "number": "14.2", "title": "Efficacy Data", "kind": "tlf_index", "scope": ["11.4"] },
+    { "number": "14.3", "title": "Safety Data", "kind": "tlf_index", "scope": ["12.1", "12.2", "12.3", "12.4", "12.5"] },
+    { "number": "14.3.1", "title": "Displays of Adverse Events", "kind": "tlf_index", "scope": ["12.2.2"] },
+    { "number": "14.3.2", "title": "Listings of Deaths, Other Serious and Significant Adverse Events", "kind": "tlf_index", "scope": ["12.3.1"] },
+    { "number": "14.3.3", "title": "Narratives of Deaths, Other Serious and Certain Other Significant Adverse Events", "kind": "tlf_index", "scope": ["12.3.2"] },
+    { "number": "14.3.4", "title": "Abnormal Laboratory Value Listing (each patient)", "kind": "tlf_index", "scope": ["12.4.1"] }
+  ],
+  "dependsOn": {
+    "5.1": ["5"],
+    "5.2": ["5"],
+    "5.3": ["5"],
+    "6": ["5"],
+    "7": "*",
+    "8": ["7"],
+    "9.1": ["8"],
+    "9.2": ["9.1", "8"],
+    "9.3": ["9.1"],
+    "9.3.1": ["9.3"],
+    "9.3.2": ["9.3"],
+    "9.3.3": ["9.3", "9.3.1", "9.3.2"],
+    "9.4": ["9.1"],
+    "9.4.1": ["9.4"],
+    "9.4.2": ["9.4.1"],
+    "9.4.3": ["9.4", "9.1"],
+    "9.4.4": ["9.4.1"],
+    "9.4.5": ["9.4.1", "9.4.4"],
+    "9.4.6": ["9.4", "9.4.3"],
+    "9.4.7": ["9.3.2", "9.4.1"],
+    "9.4.8": ["9.4.1"],
+    "9.5": ["9.1", "8"],
+    "9.5.1": ["9.5"],
+    "9.5.2": ["9.5.1"],
+    "9.5.3": ["9.5", "8"],
+    "9.5.4": ["9.5", "9.4.1"],
+    "9.6": ["9.1"],
+    "9.7": ["9.1", "9.5", "8"],
+    "9.7.1": ["9.7"],
+    "9.7.2": ["9.7", "9.5.3"],
+    "9.8": ["9.1", "9.7"],
+    "10.1": ["9.1", "9.3", "9.4.3"],
+    "10.2": ["9.1", "9.3", "9.8"],
+    "11.1": ["10.1", "9.7.1"],
+    "11.2": ["11.1", "9.3"],
+    "11.3": ["11.1", "9.4.8"],
+    "11.4": ["11.1", "9.5.3", "9.7.1"],
+    "11.4.1": ["11.4"],
+    "11.4.2": ["11.4", "9.7.1"],
+    "11.4.2.1": ["11.4.2"],
+    "11.4.2.2": ["11.4.2", "10.1"],
+    "11.4.2.3": ["11.4.2", "9.8"],
+    "11.4.2.4": ["11.4.2"],
+    "11.4.2.5": ["11.4.2"],
+    "11.4.2.6": ["11.4.2", "11.1"],
+    "11.4.2.7": ["11.4.2"],
+    "11.4.2.8": ["11.4.2"],
+    "11.4.3": ["11.4"],
+    "11.4.4": ["11.4", "9.4.5"],
+    "11.4.5": ["11.4", "9.4.7"],
+    "11.4.6": ["11.4"],
+    "11.4.7": ["11.4.1", "11.4.2"],
+    "12.1": ["10.1", "9.4.1"],
+    "12.2": ["12.1"],
+    "12.2.1": ["12.2"],
+    "12.2.2": ["12.2.1"],
+    "12.2.3": ["12.2.2"],
+    "12.2.4": ["12.2"],
+    "12.3": ["12.2"],
+    "12.3.1": ["12.3"],
+    "12.3.1.1": ["12.3.1"],
+    "12.3.1.2": ["12.3.1"],
+    "12.3.1.3": ["12.3.1"],
+    "12.3.2": ["12.3.1"],
+    "12.3.3": ["12.3.1", "12.3.2"],
+    "12.4": ["12.1"],
+    "12.4.1": ["12.4"],
+    "12.4.2": ["12.4"],
+    "12.4.2.1": ["12.4.2"],
+    "12.4.2.2": ["12.4.2"],
+    "12.4.2.3": ["12.4.2"],
+    "12.5": ["12.1"],
+    "12.6": ["12.1", "12.2", "12.3", "12.4", "12.5"],
+    "13": ["11.4.7", "12.6", "8"],
+    "14": ["11.4", "12.2", "12.3", "12.4"],
+    "ii": "*",
+    "i": ["9.1", "9.4.1", "8", "6"],
+    "16.1.1": ["9.1", "9.8"],
+    "16.1.2": ["9.5.1"],
+    "16.1.3": ["5.1", "5.3"],
+    "16.1.4": ["6"],
+    "16.1.5": ["6"],
+    "16.1.6": ["9.4.2"],
+    "16.1.7": ["9.4.3"],
+    "16.1.8": ["9.6"],
+    "16.1.9": ["9.7.1"],
+    "16.1.10": ["9.6"],
+    "16.1.11": "*",
+    "16.1.12": ["7"],
+    "16.2.1": ["10.1"],
+    "16.2.2": ["10.2"],
+    "16.2.3": ["11.1"],
+    "16.2.4": ["11.2"],
+    "16.2.5": ["11.3", "9.5.4"],
+    "16.2.6": ["11.4.3"],
+    "16.2.7": ["12.2.4"],
+    "16.2.8": ["12.4.1"],
+    "16.3.1": ["12.3.1", "12.3.2"],
+    "16.3.2": "*",
+    "16.4": ["11.4.3", "12.2.4"]
+  },
+  "expectedSections": [
+    { "label": "title page", "matchAny": ["title page"] },
+    { "label": "synopsis", "matchAny": ["synopsis"] },
+    { "label": "list of abbreviations", "matchAny": ["abbreviation"] },
+    { "label": "table of contents", "matchAny": ["table of contents"] },
+    { "label": "reference list", "matchAny": ["reference list", "references"] }
+  ]
+}

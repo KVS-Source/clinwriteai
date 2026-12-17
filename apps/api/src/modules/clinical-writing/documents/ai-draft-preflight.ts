@@ -29,6 +29,7 @@ import { resolvePolicyAssets } from '../../platform/document-type-policy/resolve
 import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
 import { stubAllowed } from '../../platform/ai-gateway/service.js'
 import { requirementsOf } from '../../platform/document-type-policy/schema.js'
+import { resolveShadowUploads } from './resolve-shadow-uploads.js'
 import { sourceKind } from './source-inspect.js'
 
 export type PreflightIssueCode =
@@ -76,6 +77,22 @@ export async function computeDraftPreflight(
   })
   if (!doc || doc.deletedAt) {
     return { ok: false, issues: [] }
+  }
+
+  // Resolve-to-current pass for Master Library shadow uploads (2026-12-17).
+  // When the New Document wizard picked a Master Library doc that has since
+  // been superseded, this swaps the shadow upload's blobKey + title + version
+  // to the current LibrarySection before any source check runs. Idempotent
+  // + non-fatal — a failure leaves the shadow pointing at its original blob
+  // and the source checks below surface the mismatch.
+  if (doc.projectId) {
+    try {
+      await resolveShadowUploads(prisma, doc.projectId)
+    } catch (err) {
+      // Preflight is a read-side gate; a resolver failure must not block the
+      // user from seeing the rest of the preflight issues.
+      console.warn('[preflight] resolveShadowUploads failed', { documentId, err })
+    }
   }
 
   const issues: PreflightIssue[] = []

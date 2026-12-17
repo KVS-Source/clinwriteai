@@ -635,6 +635,18 @@ model DocumentUpload {
   // leave null.
   mwContentItemId      String?
 
+  // ---- Master Library source link (migration 136, 2026-12-17) ----
+  // Set when this upload is a "shadow" of a Master Library LibrarySection
+  // row — the New Document wizard's "Master Library" tab creates one of
+  // these per picked Master doc instead of re-uploading. blobKey points
+  // at the same bytes as the origin, so there's no copy; the PM saves
+  // the step of finding and re-uploading. Null for ordinary uploads.
+  //
+  // Resolve-to-current: the drafter preflight follows LibrarySection
+  // .supersededBy from this id to the current row and swaps blobKey to
+  // match. Not an FK at the SQL level — see migration header.
+  masterLibrarySourceId String?   @map("master_library_source_id")
+
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -645,6 +657,7 @@ model DocumentUpload {
   @@index([contentHash])
   @@index([sourceKind])
   @@index([mwContentItemId])
+  @@index([masterLibrarySourceId])
 }
 
 // --------------------------------------------------------------------------

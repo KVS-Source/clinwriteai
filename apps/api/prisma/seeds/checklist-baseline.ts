@@ -23,7 +23,7 @@
 
 import type { PrismaClient } from '@prisma/client'
 import { PROTOCOL_SME_CHECKLIST, PROTOCOL_SME_CHECKLIST_REASON } from './protocol-sme-checklist.js'
-import { CSR_SME_CHECKLIST_REASON, loadCsrSmeChecklist } from './csr-ich-e3.js'
+import { CSR_AI_PROMPT_VERSION, CSR_SME_CHECKLIST_REASON, loadCsrAiPrompt, loadCsrSmeChecklist } from './csr-ich-e3.js'
 
 export interface BaselineItem {
   text: string
@@ -310,4 +310,69 @@ export async function seedCsrSmeChecklist(
     })
     return { createdVersion: version, itemsCreated: items.length }
   }, { timeout: 60_000 })
+}
+
+// ---------------------------------------------------------------------------
+// The CSR AI drafter prompt (csr-ich-e3.ts loader + docs/csr/csr-ai-prompt-ich-e3.md
+// source). Mirrors how the Protocol AI prompt was shipped via migration 73 but as a
+// TS-loader pattern so the prompt body is reviewable in docs/csr/ alongside the
+// template + checklist, and admins can supersede it later via the Admin → AI Prompts
+// screen without a schema change.
+// ---------------------------------------------------------------------------
+
+export interface SeedCsrAiPromptReport {
+  /** The record version written, or null when the prompt was already loaded. */
+  createdVersion: number | null
+  bodyChars:      number
+}
+
+/** Load the SME-approved CSR AI prompt. Idempotent: a docType=csr_full, version=1,
+ *  status=approved row means it is already loaded, so later deploys are no-ops.
+ *  Earlier versions are preserved so document briefs can still back-reference them. */
+export async function seedCsrAiPrompt(
+  prisma: PrismaClient,
+  opts: SeedBaselineOptions,
+): Promise<SeedCsrAiPromptReport> {
+  const seed = loadCsrAiPrompt()
+
+  const loaded = await prisma.aiPromptRecord.findUnique({
+    where:  { docType_version: { docType: seed.docType, version: seed.version } },
+    select: { id: true, body: true },
+  }).catch(() => null)
+  if (loaded) return { createdVersion: null, bodyChars: seed.body.length }
+
+  // The uniqueness is on (docType, version); if version N doesn't exist, insert it.
+  // Demote any currently-approved csr_full row to superseded first so only one is
+  // "approved" at a time — matches how migration 73 seeds the Protocol prompt.
+  const now = new Date()
+  await prisma.$transaction(async (tx) => {
+    const current = await tx.aiPromptRecord.findFirst({
+      where:  { docType: seed.docType, status: 'approved' },
+      select: { id: true },
+    })
+    if (current) {
+      await tx.aiPromptRecord.update({
+        where: { id: current.id },
+        data:  { status: 'superseded', retiredAt: now, retireReason: `Superseded by v${seed.version} (CSR SME prompt seed)` },
+      })
+    }
+    await tx.aiPromptRecord.create({
+      data: {
+        id:                `csr_full-v${seed.version}`,
+        docType:           seed.docType,
+        version:           seed.version,
+        status:            seed.status,
+        body:              seed.body,
+        sectionRules:      seed.sectionRules,
+        crossCuttingRules: seed.crossCuttingRules,
+        effectiveDate:     now,
+        approvedBy:        opts.actorId,
+        approvedAt:        now,
+        createdBy:         opts.actorId,
+        updatedBy:         opts.actorId,
+      },
+    })
+  }, { timeout: 60_000 })
+
+  return { createdVersion: CSR_AI_PROMPT_VERSION, bodyChars: seed.body.length }
 }

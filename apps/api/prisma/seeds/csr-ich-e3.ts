@@ -113,3 +113,46 @@ export function loadCsrSmeChecklist(): CsrChecklistItem[] {
 export function loadCsrSmeChecklistProtocolShape(): SmeChecklistItem[] {
   return loadCsrSmeChecklist().map(({ stage, ownerRaci, autoCompleteOn, ...rest }) => rest)
 }
+
+// ---------- AI Prompt ----------
+//
+// The CSR AI drafter prompt. Parallels the Protocol prompt seeded by migration 73
+// (docType='protocol', status='approved'), but shipped via a TS loader so the prompt
+// body is reviewable alongside the other CSR artefacts under docs/csr/. Mirrors the
+// Protocol prompt's 10-section layout (0 Role … 10 Final Instructions), with CSR-
+// specific adaptations: ICH E3 primary + CORE Reference supplementary, results-
+// fabrication guards (§2B'), TLF cross-references (§3B), MedDRA + N-reconciliation
+// QC (§6), eCTD module 5.3.5 placement + CTD module cross-refs (§8), 7 SME
+// categories in Deliverable 3, and a CSR-specific [TLF Required] flag.
+
+export const CSR_AI_PROMPT_VERSION = 1
+
+export interface CsrAiPromptSeed {
+  docType:            string
+  version:            number
+  status:             string
+  body:               string
+  sectionRules:       Record<string, unknown>
+  crossCuttingRules:  unknown[]
+}
+
+/** Load the CSR AI prompt body from docs/csr/csr-ai-prompt-ich-e3.md. The body text is
+ *  the single source of truth and sits alongside the template + checklist; the seed
+ *  function in checklist-baseline.ts writes it to ai_prompt_records on first deploy. */
+export function loadCsrAiPrompt(): CsrAiPromptSeed {
+  const body = readFileSync(resolve(DOCS_CSR, 'csr-ai-prompt-ich-e3.md'), 'utf8')
+  return {
+    docType:           'csr_full',
+    version:           CSR_AI_PROMPT_VERSION,
+    status:            'approved',
+    body,
+    // sectionRules is the per-section override map; CSR v1 ships empty — the body
+    // already contains all guidance. Admins can add per-section overrides later via
+    // the Admin → AI Prompts screen.
+    sectionRules:      {},
+    // crossCuttingRules is the rules-everywhere array; CSR v1 ships empty to match
+    // the Protocol prompt's v2 state. Future product rules (e.g. a sponsor-wide
+    // style note) go here.
+    crossCuttingRules: [],
+  }
+}

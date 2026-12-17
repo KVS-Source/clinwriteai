@@ -164,7 +164,16 @@ export const adminConfigRoutes: FastifyPluginAsync = async (app) => {
     // DB-first key check so the Admin Panel reflects a key the admin
     // just pasted via Settings → AI engine, not only the server env.
     const aiConnected   = !!(await resolveEngine(app.prisma, engineOfModel(engine.default) ?? 'anthropic', user.tenantId ?? null))?.configured
-    const smtpConnected = (env.EMAIL_PROVIDER ?? '').toLowerCase() === 'smtp' && !!env.SMTP_HOST
+    // SMTP is reported connected when EITHER the IT admin saved a credential
+    // row via Settings → External APIs → Email SMTP, OR env vars are set.
+    // The admin UI then stamps the row as the authoritative source.
+    const smtpRow = await app.prisma.externalApiCredential.findFirst({
+      where:  { apiId: 'smtp' },
+      select: { apiKey: true, username: true, baseUrl: true },
+    }).catch(() => null)
+    const smtpConnectedDb  = !!(smtpRow?.apiKey && smtpRow.username && smtpRow.baseUrl)
+    const smtpConnectedEnv = (env.EMAIL_PROVIDER ?? '').toLowerCase() === 'smtp' && !!env.SMTP_HOST
+    const smtpConnected    = smtpConnectedDb || smtpConnectedEnv
 
     const notConfigured = (id: string, label: string, extra: Record<string, string> = {}) =>
       ({ id, label, status: 'not-configured', lastTested: null, ...extra })

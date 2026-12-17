@@ -16,18 +16,18 @@ const ME = {
   modules: ['A', 'B', 'C', 'D', 'E'], status: 'active', lastActiveAt: null, tenantId: null,
 }
 
-const u = (id: string, name: string, role: string, status: string, tenantId: string | null, lastActiveAt: string | null) => ({
+const u = (id: string, name: string, role: string, status: string, tenantId: string | null, lastActiveAt: string | null, createdAt: string) => ({
   id, name, email: `${name.toLowerCase().replace(' ', '.')}@example.com`, initials: null, role, modules: ['A'],
-  status, tenantId, lastActiveAt, createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z',
+  status, tenantId, lastActiveAt, createdAt, updatedAt: '2026-10-01T00:00:00Z',
 })
 
 // API order (newest first); every column has distinct values so sort order is unambiguous.
 const USERS = [
-  u('emp-1001', 'Alice Archer',  'contributor',     'active',        'tenant-b', '2026-11-03T10:00:00Z'),
-  u('emp-1002', 'Bruno Baker',   'tenant-admin',    'invited',       null,       null),
-  u('emp-1003', 'Chitra Chopra', 'auditor',         'suspended',     'tenant-a', '2026-10-01T10:00:00Z'),
-  u('emp-1004', 'Dev Desai',     'contributor',     'active',        'tenant-a', '2026-11-04T08:00:00Z'),
-  u('emp-1005', 'Esha Elango',   'clinical-writer', 'deprovisioned', null,       null),   // legacy role
+  u('emp-1001', 'Alice Archer',  'contributor',     'active',        'tenant-b', '2026-11-03T10:00:00Z', '2026-10-05T12:00:00Z'),
+  u('emp-1002', 'Bruno Baker',   'tenant-admin',    'invited',       null,       null,                   '2026-10-04T12:00:00Z'),
+  u('emp-1003', 'Chitra Chopra', 'auditor',         'suspended',     'tenant-a', '2026-10-01T10:00:00Z', '2026-09-12T12:00:00Z'),
+  u('emp-1004', 'Dev Desai',     'contributor',     'active',        'tenant-a', '2026-11-04T08:00:00Z', '2026-08-20T12:00:00Z'),
+  u('emp-1005', 'Esha Elango',   'clinical-writer', 'deprovisioned', null,       null,                   '2025-12-30T12:00:00Z'),   // legacy role
 ]
 
 async function openUserManagement(page: Page) {
@@ -160,12 +160,22 @@ test('Last active sorts newest first, with never-active users always last', asyn
   expect(await rowIds(page)).toEqual(['emp-1003', 'emp-1001', 'emp-1004', 'emp-1002', 'emp-1005'])
 })
 
-test('Status sorts in lifecycle order and Tenant sorts with blank tenants last', async ({ page }) => {
+test('Status sorts in lifecycle order', async ({ page }) => {
   await openUserManagement(page)
   await page.locator('[data-sort="status"]').click()
   expect(await rowIds(page)).toEqual(['emp-1001', 'emp-1004', 'emp-1002', 'emp-1003', 'emp-1005'])
-  await page.locator('[data-sort="tenant"]').click()
-  expect(await rowIds(page)).toEqual(['emp-1003', 'emp-1004', 'emp-1001', 'emp-1002', 'emp-1005'])
+})
+
+test('Creation date takes the place of Tenant: shown for every user, newest first, then oldest first', async ({ page }) => {
+  await openUserManagement(page)
+  await expect(page.locator('thead th')).toHaveText([/^User/, /^Role/, /^Creation date/, /^Status/, /^Last active/, /^Actions/])
+  const shown = await page.evaluate(iso => new Date(iso).toLocaleDateString(), '2026-09-12T12:00:00Z')
+  await expect(page.locator('[data-user-row="emp-1003"] [data-created]')).toHaveText(shown)
+
+  await page.locator('[data-sort="created"]').click()   // first click = newest first
+  expect(await rowIds(page)).toEqual(['emp-1001', 'emp-1002', 'emp-1003', 'emp-1004', 'emp-1005'])
+  await page.locator('[data-sort="created"]').click()
+  expect(await rowIds(page)).toEqual(['emp-1005', 'emp-1004', 'emp-1003', 'emp-1002', 'emp-1001'])
 })
 
 test('sorting applies to the filtered rows', async ({ page }) => {

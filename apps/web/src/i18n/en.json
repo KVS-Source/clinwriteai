@@ -2903,6 +2903,7 @@
       "col_user": "User",
       "col_role": "Role",
       "col_tenant": "Tenant",
+      "col_created": "Creation date",
       "col_status": "Status",
       "col_last_active": "Last active",
       "col_actions": "Actions",

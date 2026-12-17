@@ -26,8 +26,8 @@ import { UserDetailPanel } from './UserDetailPanel'
 // over the full /admin/users list (already scoped to the admin's tenant).
 // Tenant column was removed 2026-12-02 — the list is already tenant-scoped,
 // so the column always showed "—" for Tenant Admins (their users all
-// belong to their own tenant). Not useful; removed.
-type SortKey = 'name' | 'role' | 'status' | 'lastActive'
+// belong to their own tenant). Not useful; removed. The creation date took its place.
+type SortKey = 'name' | 'role' | 'created' | 'status' | 'lastActive'
 type SortDir = 'asc' | 'desc'
 
 const STATUS_ORDER: UserStatus[] = ['active', 'invited', 'suspended', 'deprovisioned']
@@ -169,6 +169,7 @@ export function UserManagementLive() {
       switch (sort) {
         case 'name':   c = byName(a, b); break
         case 'role':   c = roleLabelOf(a.role, t).localeCompare(roleLabelOf(b.role, t), undefined, { sensitivity: 'base' }); break
+        case 'created': c = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(); break
         case 'status': c = STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status); break
         case 'lastActive': {
           const av = a.lastActiveAt
@@ -186,7 +187,7 @@ export function UserManagementLive() {
 
   const toggleSort = (key: SortKey) => {
     if (sort === key) setDir(d => (d === 'asc' ? 'desc' : 'asc'))
-    else { setSort(key); setDir(key === 'lastActive' ? 'desc' : 'asc') }
+    else { setSort(key); setDir(key === 'lastActive' || key === 'created' ? 'desc' : 'asc') }
   }
 
   // A render helper (not a nested component) so headers don't remount on every render.
@@ -332,6 +333,7 @@ export function UserManagementLive() {
               <tr className="text-left text-[11px] font-semibold uppercase tracking-widest text-slate-500">
                 {th(t('page.user_management_live.col_user'), 'name')}
                 {th(t('page.user_management_live.col_role'), 'role')}
+                {th(t('page.user_management_live.col_created'), 'created')}
                 {th(t('page.user_management_live.col_status'), 'status')}
                 {th(t('page.user_management_live.col_last_active'), 'lastActive')}
                 {th(t('page.user_management_live.col_actions'), undefined, 'text-right')}
@@ -357,6 +359,9 @@ export function UserManagementLive() {
                     <p className="mt-0.5 font-mono text-[10px] text-slate-500" data-user-email>{maskEmail(u.email)}</p>
                   </td>
                   <td className="px-4 py-3 text-slate-700" data-user-roles>{rolesOfUser(u).map(r => roleLabelOf(r, t)).join(', ')}</td>
+                  <td className="px-4 py-3 text-[12px] text-slate-600" data-created>
+                    <span title={new Date(u.createdAt).toLocaleString()}>{new Date(u.createdAt).toLocaleDateString()}</span>
+                  </td>
                   <td className="px-4 py-3"><StatusChip status={u.status} /></td>
                   <td className="px-4 py-3 text-[12px] text-slate-600" data-last-active>
                     {u.lastActiveAt

@@ -224,16 +224,12 @@ test('clicking another row switches the panel; row actions don’t open it; Susp
   await expect(panel(page)).toHaveCount(0)
 })
 
-test('the Tenant column shows the typed Tenant ID when the user isn’t linked to a tenant, not a dash', async ({ page }) => {
+test('User Detail shows the typed Tenant ID when the user isn’t linked to a tenant, not a dash', async ({ page }) => {
   await open(page)
-  const typed = page.locator('[data-user-row="u-ref"] [data-tenant-cell]')
-  await expect(typed).toHaveText('12345')
-  await expect(typed.locator('[data-tenant-ref]')).toHaveCount(0)
-  // Linked tenant first; the typed ID underneath.
-  const both = page.locator('[data-user-row="u-both-ids"] [data-tenant-cell]')
-  await expect(both).toContainText('Acme Pharma')
-  await expect(both.locator('[data-tenant-ref]')).toHaveText('Tenant ID: ACME-7')
-  // Same in the User Detail panel.
+  // Linked tenant first; the typed ID underneath. (The table has no Tenant column.)
+  await openUser(page, 'u-both-ids')
+  await expect(panel(page).locator('[data-detail-tenant]')).toHaveText('Acme Pharma')
+  await expect(panel(page).locator('[data-detail-tenant] + p')).toHaveText('Tenant ID: ACME-7')
   await openUser(page, 'u-ref')
   await expect(panel(page).locator('[data-detail-tenant]')).toHaveText('12345')
   // QA: the Title field was labelled "User Detail" (its i18n key clashed with the panel title's).

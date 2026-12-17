@@ -3071,6 +3071,7 @@
       "col_user": "ユーザー",
       "col_role": "ロール",
       "col_tenant": "テナント",
+      "col_created": "作成日",
       "col_status": "ステータス",
       "col_last_active": "最終アクティブ",
       "col_actions": "操作",

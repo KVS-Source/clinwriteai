@@ -24,7 +24,10 @@ import { UserDetailPanel } from './UserDetailPanel'
 
 // Filter / sort state for the table. Filtering and sorting run client-side
 // over the full /admin/users list (already scoped to the admin's tenant).
-type SortKey = 'name' | 'role' | 'tenant' | 'status' | 'lastActive'
+// Tenant column was removed 2026-12-02 — the list is already tenant-scoped,
+// so the column always showed "—" for Tenant Admins (their users all
+// belong to their own tenant). Not useful; removed.
+type SortKey = 'name' | 'role' | 'status' | 'lastActive'
 type SortDir = 'asc' | 'desc'
 
 const STATUS_ORDER: UserStatus[] = ['active', 'invited', 'suspended', 'deprovisioned']
@@ -41,10 +44,6 @@ function formatLastActive(iso: string, t: (k: string, o?: Record<string, unknown
   return new Date(iso).toLocaleDateString()
 }
 
-// Tenant column: the tenant the account is linked to (CW-099); without one, the Tenant ID the user
-// typed when registering. When there are both, the typed ID is shown underneath.
-const tenantOf = (u: AdminUser) => u.tenantName || u.tenantId || u.tenantRef || null
-const linkedTenant = (u: AdminUser) => u.tenantName || u.tenantId || null
 
 // The invite form asks only for email + role. The API still needs a display
 // name, so derive one from the address: "jane.doe@acme.com" \u2192 "Jane Doe".
@@ -171,13 +170,12 @@ export function UserManagementLive() {
         case 'name':   c = byName(a, b); break
         case 'role':   c = roleLabelOf(a.role, t).localeCompare(roleLabelOf(b.role, t), undefined, { sensitivity: 'base' }); break
         case 'status': c = STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status); break
-        case 'tenant':
         case 'lastActive': {
-          const av = sort === 'tenant' ? tenantOf(a) : a.lastActiveAt
-          const bv = sort === 'tenant' ? tenantOf(b) : b.lastActiveAt
-          // Blank tenant / never-active rows always sink to the bottom.
+          const av = a.lastActiveAt
+          const bv = b.lastActiveAt
+          // Never-active rows always sink to the bottom.
           if (!av || !bv) return av === bv ? byName(a, b) : av ? -1 : 1
-          c = sort === 'tenant' ? av.localeCompare(bv) : new Date(av).getTime() - new Date(bv).getTime()
+          c = new Date(av).getTime() - new Date(bv).getTime()
           break
         }
       }
@@ -334,7 +332,6 @@ export function UserManagementLive() {
               <tr className="text-left text-[11px] font-semibold uppercase tracking-widest text-slate-500">
                 {th(t('page.user_management_live.col_user'), 'name')}
                 {th(t('page.user_management_live.col_role'), 'role')}
-                {th(t('page.user_management_live.col_tenant'), 'tenant')}
                 {th(t('page.user_management_live.col_status'), 'status')}
                 {th(t('page.user_management_live.col_last_active'), 'lastActive')}
                 {th(t('page.user_management_live.col_actions'), undefined, 'text-right')}
@@ -360,14 +357,6 @@ export function UserManagementLive() {
                     <p className="mt-0.5 font-mono text-[10px] text-slate-500" data-user-email>{maskEmail(u.email)}</p>
                   </td>
                   <td className="px-4 py-3 text-slate-700" data-user-roles>{rolesOfUser(u).map(r => roleLabelOf(r, t)).join(', ')}</td>
-                  <td className="px-4 py-3 text-[12px] text-slate-700" data-tenant-cell>
-                    <p>{tenantOf(u) ?? '—'}</p>
-                    {u.tenantRef && linkedTenant(u) && (
-                      <p className="mt-0.5 font-mono text-[10px] text-slate-500" data-tenant-ref>
-                        {t('page.user_management_live.tenant_ref_entered', { ref: u.tenantRef })}
-                      </p>
-                    )}
-                  </td>
                   <td className="px-4 py-3"><StatusChip status={u.status} /></td>
                   <td className="px-4 py-3 text-[12px] text-slate-600" data-last-active>
                     {u.lastActiveAt

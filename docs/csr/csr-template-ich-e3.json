@@ -1,0 +1,2052 @@
+{
+  "schemaVersion": 1,
+  "template": {
+    "type": "csr_full",
+    "label": "Clinical Study Report (ICH E3)",
+    "description": "Clinical Study Report — ICH E3-aligned working template for the integrated results of a completed clinical study.",
+    "framework": "ICH E3",
+    "documentStatusBanner": "DOCUMENT STATUS: DRAFT – NOT APPROVED FOR SUBMISSION"
+  },
+  "provenance": {
+    "guideline": "ICH E3 Structure and Content of Clinical Study Reports (1995)",
+    "builtBy": "ClinWrite",
+    "notes": "Full ICH E3 depth. Every subsection the guideline lists. Clients can customise, hide, or rename sections via the Admin → Templates screen."
+  },
+  "format": {
+    "titleBand": {
+      "fontSize": 20,
+      "bold": true,
+      "color": "#143453"
+    },
+    "bodyFont": {
+      "family": "Aptos",
+      "size": 9,
+      "lineSpacing": 1.15,
+      "spaceAfterPt": 10
+    },
+    "tableStyle": "Light Shading Accent 1"
+  },
+  "sections": [
+    {
+      "id": "e3-1",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Title Page",
+      "number": "i",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": true,
+      "seedContent": true,
+      "instructions": "Complete the title page with the full study title, study/protocol number, investigational product (INN and trade name where applicable), indication studied, study design in brief (phase, control, blinding), sponsor, study initiation and completion dates (first patient enrolled to last patient completed), principal/coordinating investigator, name of the responsible sponsor medical officer, report date and version, and a statement that the study was performed in compliance with Good Clinical Practice (GCP) including the archiving of essential documents. Include a confidentiality statement.",
+      "formatRules": "Title page: centred title block, Heading1 style for the main title; document metadata table immediately below. Keep the GCP compliance statement on the page.",
+      "tables": [
+        {
+          "role": "metadata",
+          "columns": [
+            {
+              "header": "Document metadata",
+              "widthIn": 3
+            },
+            {
+              "header": "Enter information",
+              "widthIn": 3
+            }
+          ],
+          "headerRow": [
+            "Document metadata",
+            "Enter information"
+          ],
+          "rows": [
+            [
+              "Full study title",
+              "[Information Required]"
+            ],
+            [
+              "Study / protocol number",
+              "[Information Required]"
+            ],
+            [
+              "Sponsor",
+              "[Information Required]"
+            ],
+            [
+              "Investigational product (INN / trade name)",
+              "[Information Required]"
+            ],
+            [
+              "Indication studied",
+              "[Information Required]"
+            ],
+            [
+              "Study phase",
+              "[Information Required]"
+            ],
+            [
+              "Study design (control / blinding)",
+              "[Information Required]"
+            ],
+            [
+              "Principal / coordinating investigator",
+              "[Information Required]"
+            ],
+            [
+              "Sponsor responsible medical officer",
+              "[Information Required]"
+            ],
+            [
+              "First patient enrolled (study initiation date)",
+              "[Information Required]"
+            ],
+            [
+              "Last patient completed (study completion date)",
+              "[Information Required]"
+            ],
+            [
+              "Report date / version",
+              "[Information Required]"
+            ],
+            [
+              "GCP compliance statement",
+              "This study was performed in compliance with Good Clinical Practice (GCP), including the archiving of essential documents."
+            ],
+            [
+              "Confidentiality statement",
+              "The information contained in this document is confidential and proprietary. It is intended only for the recipient and may not be reproduced or disclosed without prior written permission from the sponsor."
+            ]
+          ]
+        }
+      ],
+      "defaultContentHtml": "<p><strong>CLINICAL STUDY REPORT</strong></p><p>ICH E3-aligned template | Structure and content of clinical study reports</p><p><strong>DOCUMENT STATUS: DRAFT – NOT APPROVED FOR SUBMISSION</strong></p><table><tbody><tr><th><p>Document metadata</p></th><th><p>Enter information</p></th></tr><tr><td><p>Full study title</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Study / protocol number</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Sponsor</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Investigational product (INN / trade name)</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Indication studied</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Study phase</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Study design (control / blinding)</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Principal / coordinating investigator</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Sponsor responsible medical officer</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>First patient enrolled</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Last patient completed</p></td><td><p>[Information Required]</p></td></tr><tr><td><p>Report date / version</p></td><td><p>[Information Required]</p></td></tr></tbody></table><p>This study was performed in compliance with Good Clinical Practice (GCP), including the archiving of essential documents.</p><p><em>The information contained in this document is confidential and proprietary.</em></p>"
+    },
+    {
+      "id": "e3-2",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Synopsis",
+      "number": "ii",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": true,
+      "seedContent": true,
+      "instructions": "Provide a brief (typically three-page) summary of the study using the ICH E3 synopsis structure. Summarise the title, investigators, centres, publications, study period, phase, objectives, methodology, number of patients (planned and analysed), diagnosis and main inclusion criteria, test product/dose/route/batch, duration of treatment, reference therapy/dose/route/batch, criteria for evaluation (efficacy, safety, pharmacokinetics), statistical methods, summary of results and conclusions, and date of the report. Keep the synopsis consistent with the body of the report.",
+      "formatRules": "Table of ICH E3 synopsis sub-items; one row per sub-item. Keep to about three pages when exported.",
+      "tables": [
+        {
+          "role": "synopsis",
+          "columns": [
+            {
+              "header": "Item",
+              "widthIn": 2
+            },
+            {
+              "header": "Summary",
+              "widthIn": 4
+            }
+          ],
+          "headerRow": [
+            "Item",
+            "Summary"
+          ],
+          "rows": [
+            [
+              "Name of Sponsor / Company",
+              "[Information Required]"
+            ],
+            [
+              "Name of Finished Product",
+              "[Information Required]"
+            ],
+            [
+              "Name of Active Ingredient",
+              "[Information Required]"
+            ],
+            [
+              "Title of Study",
+              "[Information Required]"
+            ],
+            [
+              "Investigators",
+              "[Coordinating investigator and principal investigators by site]"
+            ],
+            [
+              "Study Centre(s)",
+              "[Number and location of centres]"
+            ],
+            [
+              "Publication (reference)",
+              "[List any publications arising from the study, or state 'None at time of report']"
+            ],
+            [
+              "Studied Period (years)",
+              "[First patient enrolled to last patient completed, and dates of any interim analyses]"
+            ],
+            [
+              "Phase of Development",
+              "[Information Required]"
+            ],
+            [
+              "Objectives",
+              "[Primary and secondary objectives as stated in the protocol]"
+            ],
+            [
+              "Methodology",
+              "[Design: randomised, controlled, blinded, parallel/crossover, dose levels, schedule]"
+            ],
+            [
+              "Number of Patients (planned and analysed)",
+              "[Planned sample size and numbers in each analysis set]"
+            ],
+            [
+              "Diagnosis and Main Criteria for Inclusion",
+              "[Indication plus key inclusion criteria]"
+            ],
+            [
+              "Test Product, Dose and Mode of Administration, Batch Number",
+              "[Information Required]"
+            ],
+            [
+              "Duration of Treatment",
+              "[Information Required]"
+            ],
+            [
+              "Reference Therapy, Dose and Mode of Administration, Batch Number",
+              "[Information Required]"
+            ],
+            [
+              "Criteria for Evaluation — Efficacy",
+              "[Primary and key secondary efficacy variables]"
+            ],
+            [
+              "Criteria for Evaluation — Safety",
+              "[AEs, labs, vitals, ECG, physical examination]"
+            ],
+            [
+              "Criteria for Evaluation — Pharmacokinetics (if applicable)",
+              "[PK sampling schedule and parameters]"
+            ],
+            [
+              "Statistical Methods",
+              "[Primary analysis method, sensitivity analyses, handling of missing data]"
+            ],
+            [
+              "Summary — Conclusions (Efficacy Results)",
+              "[Key efficacy findings]"
+            ],
+            [
+              "Summary — Conclusions (Safety Results)",
+              "[Key safety findings]"
+            ],
+            [
+              "Overall Conclusion",
+              "[Benefit/risk statement]"
+            ],
+            [
+              "Date of the Report",
+              "[Information Required]"
+            ]
+          ]
+        }
+      ],
+      "defaultContentHtml": "<p>Provide a concise synopsis of the study following the ICH E3 synopsis structure. The table below lists every synopsis sub-item; complete each row before finalising the report.</p>"
+    },
+    {
+      "id": "e3-3",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Table of Contents",
+      "number": "iii",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": true,
+      "seedContent": true,
+      "instructions": "Nothing to write here. The table of contents is generated automatically from the section headings when the document is exported. Include page numbers for every section and sub-section, and list every in-text table, figure, and appendix with its location.",
+      "formatRules": "Auto-generated from headings. In Microsoft Word: References → Table of Contents → Automatic Table. Update all fields after editing.",
+      "defaultContentHtml": "<p>The table of contents is generated automatically from the section headings when the document is exported.</p>"
+    },
+    {
+      "id": "e3-4",
+      "level": 1,
+      "style": "Heading1",
+      "title": "List of Abbreviations and Definitions of Terms",
+      "number": "iv",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": true,
+      "seedContent": true,
+      "instructions": "List every abbreviation, acronym, and specialised term used in the report with its definition. Include MedDRA version, laboratory units, and any study-specific terminology. The table starts with the most common ones.",
+      "formatRules": "Two-column table: Abbreviation, Definition. Add rows as needed and sort alphabetically before finalising.",
+      "tables": [
+        {
+          "role": "abbreviations",
+          "columns": [
+            {
+              "header": "Abbreviation",
+              "widthIn": 2
+            },
+            {
+              "header": "Definition",
+              "widthIn": 4
+            }
+          ],
+          "headerRow": [
+            "Abbreviation",
+            "Definition"
+          ],
+          "rows": [
+            [
+              "AE",
+              "Adverse event"
+            ],
+            [
+              "SAE",
+              "Serious adverse event"
+            ],
+            [
+              "ADR",
+              "Adverse drug reaction"
+            ],
+            [
+              "CI",
+              "Confidence interval"
+            ],
+            [
+              "CRF",
+              "Case report form"
+            ],
+            [
+              "CRO",
+              "Contract research organisation"
+            ],
+            [
+              "CSR",
+              "Clinical study report"
+            ],
+            [
+              "eCRF",
+              "Electronic case report form"
+            ],
+            [
+              "GCP",
+              "Good Clinical Practice"
+            ],
+            [
+              "ICH",
+              "International Council for Harmonisation"
+            ],
+            [
+              "IEC",
+              "Independent Ethics Committee"
+            ],
+            [
+              "IRB",
+              "Institutional Review Board"
+            ],
+            [
+              "ITT",
+              "Intent-to-treat"
+            ],
+            [
+              "MedDRA",
+              "Medical Dictionary for Regulatory Activities"
+            ],
+            [
+              "PK",
+              "Pharmacokinetics"
+            ],
+            [
+              "PP",
+              "Per protocol"
+            ],
+            [
+              "SAP",
+              "Statistical Analysis Plan"
+            ],
+            [
+              "SOC",
+              "System organ class"
+            ],
+            [
+              "PT",
+              "Preferred term"
+            ]
+          ]
+        }
+      ],
+      "defaultContentHtml": "<p>List every abbreviation and specialised term used in the report with its definition.</p>"
+    },
+    {
+      "id": "e3-5",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Ethics",
+      "number": "5",
+      "parentId": null,
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe how the study complied with ethical standards, including IEC/IRB review and approval, adherence to the Declaration of Helsinki and ICH GCP, and the informed consent process. Cross-reference to Appendix 16.1.3 (List of IECs/IRBs).",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-5-1",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Independent Ethics Committee (IEC) or Institutional Review Board (IRB)",
+      "number": "5.1",
+      "parentId": "e3-5",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Confirm that the study protocol and all amendments, the informed consent form, patient information materials, and any investigator recruitment materials were reviewed and approved by an IEC or IRB prior to initiation at each study site. State the name/location of each IEC/IRB and refer to Appendix 16.1.3 for the full list with approval dates.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-5-2",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Ethical Conduct of the Study",
+      "number": "5.2",
+      "parentId": "e3-5",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "State that the study was conducted in accordance with the ethical principles that have their origin in the Declaration of Helsinki, ICH Good Clinical Practice, and applicable local regulatory requirements. Note any deviations from these standards and the rationale.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-5-3",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Patient Information and Consent",
+      "number": "5.3",
+      "parentId": "e3-5",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe how written informed consent was obtained from each patient (or legally authorised representative) before any study-specific procedures were performed. Describe the consent process, re-consent procedures following protocol amendments, and consent for special sub-studies (e.g. genetic, PK). A sample ICF is provided in Appendix 16.1.3.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-6",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Investigators and Study Administrative Structure",
+      "number": "6",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the administrative structure of the study: coordinating investigator, principal investigators at each centre, steering committee, data monitoring committee, endpoint adjudication committee, sponsor's responsible medical officer, biostatistician, central laboratories, CRO(s), IVRS/IWRS provider, and clinical events committee. Refer to Appendix 16.1.4 for the full list of participants with CVs and roles.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-7",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Introduction",
+      "number": "7",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide a brief (1-2 page) introduction placing the study in the context of the development of the investigational product. Summarise the disease state, the unmet medical need, the scientific rationale for the study, relevant findings from nonclinical and prior clinical studies, and the regulatory basis for the trial (e.g. discussions with health authorities, IND/CTA number). Cite key references.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-8",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Study Objectives",
+      "number": "8",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "State the overall purpose of the study and the specific primary and secondary objectives exactly as they appeared in the protocol. If objectives were modified during the study, note the change, when it occurred, and the rationale, and cross-reference Section 9.8.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Investigational Plan",
+      "number": "9",
+      "parentId": null,
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the overall study design and the plan for conducting the study. This section mirrors the protocol; use the sub-sections below to cover design, population, treatments, variables, data quality, statistics, and any changes.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-1",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Overall Study Design and Plan — Description",
+      "number": "9.1",
+      "parentId": "e3-9",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Give a concise narrative of the study design: type (parallel, crossover, factorial), control (placebo, active, historical), blinding, randomisation, phase, duration, number of centres and countries, planned sample size, and treatment groups with doses and schedules. Include a schematic diagram showing study periods (screening, treatment, follow-up), visits, and key assessments.",
+      "formatRules": "Include a study-design flow diagram where available.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-2",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Discussion of Study Design, including the Choice of Control Groups",
+      "number": "9.2",
+      "parentId": "e3-9",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Discuss the specific design features chosen: rationale for the choice of control (placebo, active comparator, dose-response, or historical), the appropriateness of the primary endpoint, the choice of population, the duration of treatment, and any adaptive design elements. Address known limitations of the design and how they were mitigated.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-3",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Selection of Study Population",
+      "number": "9.3",
+      "parentId": "e3-9",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the target population and how patients were selected. Use the sub-sections to list inclusion and exclusion criteria and the rules for removing patients from therapy or assessment.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-3-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Inclusion Criteria",
+      "number": "9.3.1",
+      "parentId": "e3-9-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "List the inclusion criteria exactly as they appeared in the final protocol. Include age range, diagnosis and diagnostic criteria, disease severity, prior treatment requirements, laboratory and other baseline requirements, and informed consent.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-3-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Exclusion Criteria",
+      "number": "9.3.2",
+      "parentId": "e3-9-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "List the exclusion criteria exactly as they appeared in the final protocol, including contraindications, concomitant conditions, prohibited prior or concomitant medications, pregnancy/lactation, and any safety-related exclusions.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-3-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Removal of Patients from Therapy or Assessment",
+      "number": "9.3.3",
+      "parentId": "e3-9-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "State the criteria for withdrawing patients from study treatment and/or from the study altogether (e.g. AEs, lack of efficacy, consent withdrawal, protocol deviation, pregnancy, investigator decision). Describe the procedures for recording the reason for withdrawal, the follow-up performed after withdrawal, and whether patients were replaced. Cross-reference to Section 10.1.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Treatments",
+      "number": "9.4",
+      "parentId": "e3-9",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the treatments administered to each study group. Use the sub-sections to cover the products, assignment, dose selection, blinding, prior/concomitant therapy, and compliance.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Treatments Administered",
+      "number": "9.4.1",
+      "parentId": "e3-9-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe each treatment (test product, active comparator, placebo) administered to each group: dose, dosing regimen, route, timing, duration, and any dose titration or modification rules. Include details of any run-in or washout periods.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Identity of Investigational Product(s)",
+      "number": "9.4.2",
+      "parentId": "e3-9-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Identify each investigational product: manufacturer, formulation, strength(s), batch/lot numbers used in the study, expiry/retest dates, and a brief description of packaging and labelling. Describe storage conditions and any special handling. For biologics, include cell line and manufacturing summary where relevant.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Method of Assigning Patients to Treatment Groups",
+      "number": "9.4.3",
+      "parentId": "e3-9-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe how patients were assigned to treatment groups: randomisation scheme (simple, stratified, block, dynamic), stratification factors, allocation ratio, and the mechanism used (e.g. IVRS/IWRS). Reference Appendix 16.1.7 for the randomisation list and codes.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4-4",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Selection of Doses in the Study",
+      "number": "9.4.4",
+      "parentId": "e3-9-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Justify the dose(s), dosing interval(s), and route(s) of administration selected for the study, with reference to nonclinical data, prior clinical experience, pharmacokinetic/pharmacodynamic rationale, and regulatory guidance where applicable.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4-5",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Selection and Timing of Dose for Each Patient",
+      "number": "9.4.5",
+      "parentId": "e3-9-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe how the dose was selected and timed for each individual patient: fixed dose, weight-based or BSA-based dosing, titration rules, dose reductions for toxicity, re-escalation, and timing relative to meals or other drugs. Note any protocol-specified criteria for dose adjustment.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4-6",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Blinding",
+      "number": "9.4.6",
+      "parentId": "e3-9-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the blinding method used (single-blind, double-blind, or open-label), who was blinded (investigators, patients, monitors, sponsor personnel, analysts), how the blind was maintained (matched placebo, double-dummy, central randomisation), when and how unblinding could occur for medical emergencies, and any accidental unblinding during the study. Describe when the final study blind was broken.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4-7",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Prior and Concomitant Therapy",
+      "number": "9.4.7",
+      "parentId": "e3-9-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the rules regarding prior and concomitant therapies: which medications and non-pharmacological therapies were prohibited, permitted, or required; washout periods; and how concomitant medications were recorded and coded (e.g. WHO Drug Dictionary version). Provide a summary of the concomitant medications actually used; refer to Section 12 and the by-patient listings for details.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-4-8",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Treatment Compliance",
+      "number": "9.4.8",
+      "parentId": "e3-9-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe how treatment compliance was measured (pill counts, drug accountability, diary cards, drug concentrations, DOT) and the criteria for acceptable compliance. Summarise overall compliance; detailed by-patient data appear in Section 11.3 and Appendix 16.2.5.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-5",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Efficacy and Safety Variables",
+      "number": "9.5",
+      "parentId": "e3-9",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the efficacy and safety variables assessed, the schedule of assessments, and the appropriateness of the measurements chosen.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-5-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Efficacy and Safety Measurements Assessed and Flow Chart",
+      "number": "9.5.1",
+      "parentId": "e3-9-5",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "List all efficacy and safety variables measured, with the method, timing, and frequency of each assessment. Include a flow chart (study schedule of assessments) showing visits, time windows, and all assessments performed at each visit, including run-in, treatment, and follow-up periods.",
+      "formatRules": "Include the schedule-of-assessments flow chart as a table or figure.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-5-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Appropriateness of Measurements",
+      "number": "9.5.2",
+      "parentId": "e3-9-5",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Justify the use of any non-standard or novel measurement techniques or endpoints. For standard measurements, cite the relevant guidance or reference. For PRO instruments or imaging endpoints, describe the validation, training, and quality control procedures used.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-5-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Primary Efficacy Variable(s)",
+      "number": "9.5.3",
+      "parentId": "e3-9-5",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Identify the primary efficacy variable(s) exactly as pre-specified in the protocol and the statistical analysis plan, with the time point(s) of primary interest and the definition of success.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-5-4",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Drug Concentration Measurements",
+      "number": "9.5.4",
+      "parentId": "e3-9-5",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "If drug or metabolite concentrations were measured, describe the sampling schedule, the bioanalytical method, lower limits of quantitation, assay validation summary, and the PK parameters derived. Reference the bioanalytical report in Appendix 16.1.9 where applicable.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-6",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Data Quality Assurance",
+      "number": "9.6",
+      "parentId": "e3-9",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the quality assurance and quality control measures implemented: investigator training, monitoring plan and visit frequency, source data verification, central laboratories, data management procedures, electronic data capture validation, medical and safety review, independent adjudication committees, and audits. Reference Appendix 16.1.8 for audit certificates.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-7",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Statistical Methods Planned in the Protocol and Determination of Sample Size",
+      "number": "9.7",
+      "parentId": "e3-9",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Summarise the pre-specified statistical plan and the basis for the sample size.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-7-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Statistical and Analytical Plans",
+      "number": "9.7.1",
+      "parentId": "e3-9-7",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Summarise the statistical analysis plan as specified in the protocol and the SAP: analysis populations (ITT, PP, safety), hypotheses and significance levels, primary and secondary analysis methods, handling of multiplicity, pre-specified subgroup analyses, handling of missing data, and interim analysis plans. Reference the full SAP in Appendix 16.1.9.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-7-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Determination of Sample Size",
+      "number": "9.7.2",
+      "parentId": "e3-9-7",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the sample size calculation: assumed effect size, variability, power, significance level (one- or two-sided), allocation ratio, expected drop-out rate, and the resulting total and per-group sample sizes. State the source of the assumptions (prior data, literature).",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-9-8",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Changes in the Conduct of the Study or Planned Analyses",
+      "number": "9.8",
+      "parentId": "e3-9",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe every protocol amendment and every change to the planned analyses, including the date, the rationale, whether the change was made before or after the blind was broken, and the potential impact on the study results. Protocol amendments are reproduced in Appendix 16.1.1.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-10",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Study Patients",
+      "number": "10",
+      "parentId": null,
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Report the flow of patients through the study and all protocol deviations.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-10-1",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Disposition of Patients",
+      "number": "10.1",
+      "parentId": "e3-10",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Report the flow of patients through the study: screened, screen failures (with reasons), enrolled, randomised, treated, completed, and discontinued (with reasons by treatment group). Include a CONSORT-style flow diagram or table. Cross-reference to Appendix 16.2.1 for the by-patient listing of discontinuations.",
+      "formatRules": "Include a CONSORT-style flow diagram or summary table.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-10-2",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Protocol Deviations",
+      "number": "10.2",
+      "parentId": "e3-10",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe all important protocol deviations by category (eligibility, informed consent, prohibited medication, dosing, assessments, GCP). Summarise by treatment group and discuss any potential impact on the interpretation of efficacy or safety. Refer to Appendix 16.2.2 for the by-patient deviation listing.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Efficacy Evaluation",
+      "number": "11",
+      "parentId": null,
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present the efficacy results and the analyses that support them. Use the sub-sections to cover analysis sets, baseline characteristics, compliance, efficacy results and tabulations, individual data, dose-response, interactions, by-patient displays, and overall efficacy conclusions.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-1",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Data Sets Analysed",
+      "number": "11.1",
+      "parentId": "e3-11",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Define each analysis population (ITT, modified ITT, PP, safety, PK) and state the number of patients in each, by treatment group. Describe the rules for including and excluding patients from each analysis set, especially any exclusions decided after unblinding, with justification.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-2",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Demographic and Other Baseline Characteristics",
+      "number": "11.2",
+      "parentId": "e3-11",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Summarise demographic characteristics (age, sex, race/ethnicity, weight, height, BMI) and other baseline variables relevant to efficacy (disease severity, duration, prior therapy, concomitant conditions) by treatment group. Comment on comparability between groups and the implications of any imbalance. Refer to Appendix 16.2.4 for by-patient demographics.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-3",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Measurements of Treatment Compliance",
+      "number": "11.3",
+      "parentId": "e3-11",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Report overall treatment compliance by group (mean/median percent compliance, number and percentage of patients within the protocol-defined compliance window) and describe any patients excluded from analyses because of non-compliance. Cross-reference to Appendix 16.2.5.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Efficacy Results and Tabulations of Individual Patient Data",
+      "number": "11.4",
+      "parentId": "e3-11",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present the primary and secondary efficacy analyses with supporting tabulations, statistical issues, individual response data, dose-response and interaction findings, by-patient displays, and the overall efficacy conclusions.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Analysis of Efficacy",
+      "number": "11.4.1",
+      "parentId": "e3-11-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present the primary efficacy analysis as pre-specified, with the treatment effect estimate, confidence interval, and p-value. Follow with the secondary endpoints in the pre-specified hierarchy. Include summary tables by visit and treatment group. State whether the primary hypothesis was met.",
+      "formatRules": "Use summary tables showing n, mean/median, SD/IQR, 95% CI, treatment effect, and p-value by visit and group.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Statistical/Analytical Issues",
+      "number": "11.4.2",
+      "parentId": "e3-11-4",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Discuss any statistical or analytical issues that could affect the interpretation of the efficacy results. Use the sub-sections to cover covariate adjustment, missing data, interim analyses, multicentre studies, multiplicity, subsets, equivalence, and subgroups.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2-1",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Adjustments for Covariates",
+      "number": "11.4.2.1",
+      "parentId": "e3-11-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe any covariates included in the analysis (stratification factors, baseline value, centre), the reason for including them, and the impact of the adjustment on the treatment effect estimate. Present unadjusted and adjusted analyses side by side.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2-2",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Handling of Dropouts or Missing Data",
+      "number": "11.4.2.2",
+      "parentId": "e3-11-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the pre-specified method for handling missing data (e.g. multiple imputation, mixed-model repeated measures, LOCF) and the assumptions it makes. Report the amount and pattern of missing data by treatment group and the results of sensitivity analyses that assess the robustness of conclusions to the missing-data assumption.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2-3",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Interim Analyses and Data Monitoring",
+      "number": "11.4.2.3",
+      "parentId": "e3-11-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe any interim analyses performed: timing, stopping rules, who saw the results, alpha spending function, and any decisions made (continue, stop for futility or efficacy, sample-size re-estimation). Describe the composition and activities of the DMC.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2-4",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Multicentre Studies",
+      "number": "11.4.2.4",
+      "parentId": "e3-11-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "For multicentre studies, examine the consistency of the treatment effect across centres. Report treatment effects by centre (or pooled centre), test for centre-by-treatment interaction, and discuss any heterogeneity.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2-5",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Multiple Comparison/Multiplicity",
+      "number": "11.4.2.5",
+      "parentId": "e3-11-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the strategy used to control the family-wise type I error rate (e.g. hierarchical testing, Bonferroni, Hochberg, gatekeeping) across multiple endpoints, dose comparisons, and interim looks. Report adjusted and unadjusted p-values where relevant.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2-6",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Use of an \"Efficacy Subset\" of Patients",
+      "number": "11.4.2.6",
+      "parentId": "e3-11-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "If a subset of patients was used for the primary efficacy analysis (e.g. per-protocol set), describe how it was defined, how it compares with the full ITT set, and discuss the sensitivity of the primary conclusion to the choice of analysis set.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2-7",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Active-Control Studies Intended to Show Equivalence",
+      "number": "11.4.2.7",
+      "parentId": "e3-11-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "For equivalence or non-inferiority studies, state the pre-specified equivalence or non-inferiority margin, its clinical justification, the result relative to the margin (confidence interval), and the assay sensitivity considerations. Discuss the constancy assumption and the historical basis for the margin.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-2-8",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Examination of Subgroups",
+      "number": "11.4.2.8",
+      "parentId": "e3-11-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present the pre-specified subgroup analyses (age, sex, race, region, disease severity, baseline covariates) with a forest plot or table of treatment effects with confidence intervals. Distinguish pre-specified from post-hoc subgroups and interpret subgroup findings cautiously.",
+      "formatRules": "Use a forest plot for subgroup treatment effects where possible.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Tabulation of Individual Response Data",
+      "number": "11.4.3",
+      "parentId": "e3-11-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide a tabulation of individual patient efficacy data for the primary endpoint and key secondary endpoints, by treatment group, with baseline and on-treatment values. Full listings appear in Appendix 16.2.6.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-4",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Drug Dose, Drug Concentration, and Relationships to Response",
+      "number": "11.4.4",
+      "parentId": "e3-11-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Explore dose-response and exposure-response relationships for efficacy: graphical presentations and, where applicable, model-based analyses. Discuss whether the relationship supports the chosen dose and dosing interval.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-5",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Drug-Drug and Drug-Disease Interactions",
+      "number": "11.4.5",
+      "parentId": "e3-11-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Discuss any observed or expected drug-drug or drug-disease interactions that could affect efficacy, with reference to the study population's concomitant medications and comorbidities.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-6",
+      "level": 3,
+      "style": "Heading3",
+      "title": "By-Patient Displays",
+      "number": "11.4.6",
+      "parentId": "e3-11-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide by-patient displays (listings or graphs such as spaghetti plots, waterfall plots, swimmer plots) for the primary endpoint and clinically important secondary endpoints, especially for small studies or when the primary endpoint is novel.",
+      "formatRules": "Spaghetti, waterfall, or swimmer plots as appropriate.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-11-4-7",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Efficacy Conclusions",
+      "number": "11.4.7",
+      "parentId": "e3-11-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide an overall, balanced conclusion about efficacy that reflects the primary and key secondary analyses, sensitivity analyses, subgroup findings, and the limitations of the data. Do not overstate the findings.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Safety Evaluation",
+      "number": "12",
+      "parentId": null,
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present a comprehensive evaluation of safety covering exposure, adverse events, deaths and other SAEs, clinical laboratory evaluation, vital signs/physical findings, and overall safety conclusions.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-1",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Extent of Exposure",
+      "number": "12.1",
+      "parentId": "e3-12",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Summarise the extent of exposure by treatment group: number of patients exposed, duration of exposure (mean, median, maximum), total person-time, cumulative dose, and distribution of exposure categories (e.g. <1 month, 1-3 months, >6 months). Describe the demographic characteristics of the exposed population.",
+      "formatRules": "Table of exposure categories by group with person-time totals.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-2",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Adverse Events (AEs)",
+      "number": "12.2",
+      "parentId": "e3-12",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present a full analysis of adverse events. Use the sub-sections to cover a brief summary, displays of AEs by system organ class and preferred term, analyses of AEs, and by-patient listings.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-2-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Brief Summary of Adverse Events",
+      "number": "12.2.1",
+      "parentId": "e3-12-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide an overall summary of AEs by treatment group: number and percentage of patients with any AE, any SAE, any AE leading to discontinuation, any severe AE, and any drug-related AE. State the MedDRA version used.",
+      "formatRules": "Summary table of AE incidence categories by group.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-2-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Display of Adverse Events",
+      "number": "12.2.2",
+      "parentId": "e3-12-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Display AEs in tables by MedDRA system organ class and preferred term, with number and percentage of patients in each treatment group. Include tables for all AEs, AEs by severity, and AEs considered related to study drug. Refer to Section 14.3.1 for the full displays.",
+      "formatRules": "MedDRA SOC/PT tables by treatment group.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-2-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Analysis of Adverse Events",
+      "number": "12.2.3",
+      "parentId": "e3-12-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Analyse AEs considering treatment group, severity, causality (as judged by the investigator), time of onset and duration, relationship to dose, and relationship to demographic or baseline characteristics. Highlight AEs occurring more frequently in the test group than the control group.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-2-4",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Listing of Adverse Events by Patient",
+      "number": "12.2.4",
+      "parentId": "e3-12-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Reference the by-patient AE listing in Appendix 16.2.7, which gives, for each patient, each AE with onset, duration, severity, seriousness, action taken, outcome, and causality assessment.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-3",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Deaths, Other Serious Adverse Events, and Other Significant Adverse Events",
+      "number": "12.3",
+      "parentId": "e3-12",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe all deaths, SAEs, and other clinically significant AEs through listings, narratives, and an integrated discussion.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-3-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Listings of Deaths, Other Serious Adverse Events, and Other Significant Adverse Events",
+      "number": "12.3.1",
+      "parentId": "e3-12-3",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present listings of all deaths, all SAEs, and other AEs of special interest or leading to drug discontinuation. Use the sub-sections to separate the three categories.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-3-1-1",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Deaths",
+      "number": "12.3.1.1",
+      "parentId": "e3-12-3-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "List every death that occurred during the study, including deaths during the follow-up period. Give patient identifier, treatment group, day of death relative to first dose, cause of death, and whether the death was considered related to study drug.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-3-1-2",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Other Serious Adverse Events",
+      "number": "12.3.1.2",
+      "parentId": "e3-12-3-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "List every non-fatal SAE: patient identifier, treatment group, preferred term, onset day, duration, severity, seriousness criterion, action taken with study drug, outcome, and causality.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-3-1-3",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Other Significant Adverse Events",
+      "number": "12.3.1.3",
+      "parentId": "e3-12-3-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "List other significant AEs: marked haematological or other laboratory abnormalities and AEs that led to an intervention (dose reduction, discontinuation of study drug, concomitant therapy) even if not meeting SAE criteria. Give patient identifier, event, action taken, and outcome.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-3-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Narratives of Deaths, Other Serious Adverse Events, and Certain Other Significant Adverse Events",
+      "number": "12.3.2",
+      "parentId": "e3-12-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Write a brief narrative for each death, non-fatal SAE, and other significant AE that led to discontinuation. Each narrative should cover: patient identification (study/centre/patient number, age, sex), relevant medical history, event onset day relative to first dose and treatment group, clinical course, concomitant medications, intervention taken with study drug and other treatments, outcome, and the investigator's assessment of causality. Keep narratives factual and self-contained.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-3-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Analysis and Discussion of Deaths, Other Serious Adverse Events, and Other Significant Adverse Events",
+      "number": "12.3.3",
+      "parentId": "e3-12-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Integrate the deaths, SAEs, and other significant AEs into an overall safety picture. Compare incidence between treatment groups, examine whether events cluster by MedDRA SOC/PT, dose, duration of exposure, or patient subgroup, and discuss the implications for benefit-risk.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-4",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Clinical Laboratory Evaluation",
+      "number": "12.4",
+      "parentId": "e3-12",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe the clinical laboratory findings: listing of abnormal values, evaluation of each parameter, and the clinical significance of any trends or outliers.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-4-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Listing of Individual Laboratory Measurements by Patient (when required) and Each Abnormal Laboratory Value",
+      "number": "12.4.1",
+      "parentId": "e3-12-4",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Reference the by-patient laboratory listings in Appendix 16.2.8. In the body of the CSR, provide a listing of every abnormal laboratory value flagged as clinically significant, with patient identifier, parameter, value, reference range, and relationship to study drug.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-4-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Evaluation of Each Laboratory Parameter",
+      "number": "12.4.2",
+      "parentId": "e3-12-4",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "For each clinically relevant laboratory parameter, present changes over time, individual patient changes, and any clinically significant abnormalities.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-4-2-1",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Laboratory Values Over Time",
+      "number": "12.4.2.1",
+      "parentId": "e3-12-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present group mean/median values over time for each key laboratory parameter (haematology, chemistry, urinalysis) by treatment group, with graphical displays where helpful. Note any systematic trends.",
+      "formatRules": "Line plots of mean laboratory values by visit and group.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-4-2-2",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Individual Patient Changes",
+      "number": "12.4.2.2",
+      "parentId": "e3-12-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Present shift tables (normal/abnormal at baseline vs end of treatment) for each key laboratory parameter by treatment group. Use scatter plots of baseline vs maximum post-baseline value for the most important parameters (e.g. ALT, AST, bilirubin for hepatotoxicity).",
+      "formatRules": "Shift tables and baseline-vs-maximum scatter plots.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-4-2-3",
+      "level": 4,
+      "style": "Heading4",
+      "title": "Individual Clinically Significant Abnormalities",
+      "number": "12.4.2.3",
+      "parentId": "e3-12-4-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Describe each individual clinically significant laboratory abnormality: patient identifier, parameter, timing, magnitude, concurrent clinical findings, concomitant medications, resolution, and the investigator's assessment of its clinical relevance and causality. Address Hy's law cases explicitly.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-5",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Vital Signs, Physical Findings, and Other Observations Related to Safety",
+      "number": "12.5",
+      "parentId": "e3-12",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Summarise changes in vital signs (blood pressure, heart rate, temperature, respiratory rate), weight, ECG parameters (QTc, PR, QRS), physical examination findings, and any other safety observations (e.g. ophthalmic, immunogenicity). Report mean changes and number of patients with clinically significant changes by group.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-12-6",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Safety Conclusions",
+      "number": "12.6",
+      "parentId": "e3-12",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide an integrated conclusion about the safety profile: the overall AE pattern, the most important identified risks, special-population findings, and any safety signals that warrant further investigation or labelling. Avoid overstatement; state limitations.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-13",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Discussion and Overall Conclusions",
+      "number": "13",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Integrate the efficacy and safety findings into an overall benefit-risk discussion. Interpret the results in the context of prior clinical and nonclinical data, discuss the clinical relevance of the effect size, address consistency across subgroups and sensitivity analyses, acknowledge limitations, and state the overall conclusions of the study. Avoid repetition of results already presented; focus on interpretation.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-14",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Tables, Figures and Graphs Referred to But Not Included in the Text",
+      "number": "14",
+      "parentId": null,
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Collect the in-text tables and figures that support the body of the report but are too detailed to interrupt the narrative. Organise by demographic, efficacy, and safety displays.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-14-1",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Demographic Data",
+      "number": "14.1",
+      "parentId": "e3-14",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Include demographic summary tables and figures referenced from Section 11.2: age, sex, race/ethnicity, weight, baseline disease characteristics, concomitant conditions, and prior therapy by treatment group.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-14-2",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Efficacy Data",
+      "number": "14.2",
+      "parentId": "e3-14",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Include the full set of efficacy tables and figures referenced from Section 11.4: primary and secondary endpoint summaries, change-from-baseline analyses, time-to-event curves, subgroup forest plots, and sensitivity analyses.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-14-3",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Safety Data",
+      "number": "14.3",
+      "parentId": "e3-14",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Collect the safety displays, listings, narratives, and laboratory abnormal-value listings referenced from Section 12.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-14-3-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Displays of Adverse Events",
+      "number": "14.3.1",
+      "parentId": "e3-14-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Full AE display tables: incidence of AEs by MedDRA SOC and PT, by severity, by causality, by time of onset, and treatment-emergent AEs. Present by treatment group with n (%).",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-14-3-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Listings of Deaths, Other Serious and Significant Adverse Events",
+      "number": "14.3.2",
+      "parentId": "e3-14-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Patient-level listings of all deaths, SAEs, and other significant AEs (AEs leading to withdrawal, marked laboratory abnormalities), extending the summaries in Section 12.3.1.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-14-3-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Narratives of Deaths, Other Serious and Certain Other Significant Adverse Events",
+      "number": "14.3.3",
+      "parentId": "e3-14-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Collect the patient-level narratives from Section 12.3.2 in one place for ease of regulatory review.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-14-3-4",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Abnormal Laboratory Value Listing (each patient)",
+      "number": "14.3.4",
+      "parentId": "e3-14-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Per-patient listing of every abnormal laboratory value with parameter, visit, value, reference range flag, and clinical significance assessment. Full patient-level listings appear in Appendix 16.2.8.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-15",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Reference List",
+      "number": "15",
+      "parentId": null,
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide a list of all articles, textbook references, and regulatory documents cited in the report, using a standard citation style (e.g. Vancouver). Include DOI and PubMed ID where available. Cite ICH guidelines, applicable regulatory guidance, and prior clinical and nonclinical reports in the development programme.",
+      "formatRules": "Vancouver numeric style; include DOI/PMID where available.",
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16",
+      "level": 1,
+      "style": "Heading1",
+      "title": "Appendices",
+      "number": "16",
+      "parentId": null,
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "The appendices contain the supporting documentation for the study. The ICH E3 structure organises them into Study Information (16.1), Patient Data Listings (16.2), Case Report Forms (16.3), and Individual Patient Data Listings (16.4).",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Study Information",
+      "number": "16.1",
+      "parentId": "e3-16",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Documentation describing how the study was conducted: protocol, CRF template, ethics committees and investigators, signatures, product/batch information, randomisation, audit, statistical methods, laboratory standardisation, and publications.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Protocol and Protocol Amendments",
+      "number": "16.1.1",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Reproduce the final protocol as used at study close-out, with all approved amendments. Clearly label each amendment with version and date; include a summary of changes if not already in the amendment.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Sample Case Report Form (unique pages only)",
+      "number": "16.1.2",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Include an annotated blank CRF showing every unique page (or eCRF screen) used in the study, including all variants for different visits or sub-studies. Do not repeat identical pages used at multiple visits.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "List of IECs/IRBs and List of Investigators",
+      "number": "16.1.3",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide a tabular list of every IEC/IRB that reviewed the study, with name, address, and approval date(s), together with a list of every participating investigator with site number, name, and address. Also include a sample patient information sheet and informed consent form.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-4",
+      "level": 3,
+      "style": "Heading3",
+      "title": "List and Description of Investigators and Other Important Participants",
+      "number": "16.1.4",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide a list, with brief (one-paragraph) CVs, of the principal investigator at each centre, the coordinating investigator, the sponsor's responsible medical officer, the lead biostatistician, members of the DMC/steering/adjudication committees, and principal laboratory personnel. Include any necessary financial disclosure statements.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-5",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Signatures of Principal or Coordinating Investigator(s) or Sponsor's Responsible Medical Officer",
+      "number": "16.1.5",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": true,
+      "instructions": "Include signed and dated attestations from the principal or coordinating investigator(s) and/or the sponsor's responsible medical officer, confirming that the report accurately reflects the study conduct and results. Use the signature table below as the layout.",
+      "formatRules": "Approval signatures table: Role, Name, Title, Signature, Date.",
+      "tables": [
+        {
+          "role": "approvalSignatories",
+          "columns": [
+            {
+              "header": "Role",
+              "widthIn": 1.5
+            },
+            {
+              "header": "Name",
+              "widthIn": 1.5
+            },
+            {
+              "header": "Title / affiliation",
+              "widthIn": 1.5
+            },
+            {
+              "header": "Signature",
+              "widthIn": 1
+            },
+            {
+              "header": "Date",
+              "widthIn": 1
+            }
+          ],
+          "headerRow": [
+            "Role",
+            "Name",
+            "Title / affiliation",
+            "Signature",
+            "Date"
+          ],
+          "rows": [
+            [
+              "Coordinating investigator",
+              "[Information Required]",
+              "[Information Required]",
+              "[Pending]",
+              "[Pending]"
+            ],
+            [
+              "Principal investigator (site 01)",
+              "[Information Required]",
+              "[Information Required]",
+              "[Pending]",
+              "[Pending]"
+            ],
+            [
+              "Sponsor responsible medical officer",
+              "[Information Required]",
+              "[Information Required]",
+              "[Pending]",
+              "[Pending]"
+            ],
+            [
+              "Sponsor biostatistician",
+              "[Information Required]",
+              "[Information Required]",
+              "[Pending]",
+              "[Pending]"
+            ]
+          ]
+        }
+      ],
+      "defaultContentHtml": "<p>Signed and dated attestations confirming that the clinical study report accurately reflects the conduct and results of the study.</p><table><tbody><tr><th><p>Role</p></th><th><p>Name</p></th><th><p>Title / affiliation</p></th><th><p>Signature</p></th><th><p>Date</p></th></tr><tr><td><p>Coordinating investigator</p></td><td><p>[Information Required]</p></td><td><p>[Information Required]</p></td><td><p>[Pending]</p></td><td><p>[Pending]</p></td></tr><tr><td><p>Principal investigator (site 01)</p></td><td><p>[Information Required]</p></td><td><p>[Information Required]</p></td><td><p>[Pending]</p></td><td><p>[Pending]</p></td></tr><tr><td><p>Sponsor responsible medical officer</p></td><td><p>[Information Required]</p></td><td><p>[Information Required]</p></td><td><p>[Pending]</p></td><td><p>[Pending]</p></td></tr><tr><td><p>Sponsor biostatistician</p></td><td><p>[Information Required]</p></td><td><p>[Information Required]</p></td><td><p>[Pending]</p></td><td><p>[Pending]</p></td></tr></tbody></table>"
+    },
+    {
+      "id": "e3-16-1-6",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Listing of Patients Receiving Test Drug(s)/Investigational Product(s) from Specific Batches",
+      "number": "16.1.6",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Provide a listing of which patients received investigational product from which batch/lot, especially if more than one batch was used during the study. Include dates of administration if relevant to any safety or efficacy signal.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-7",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Randomisation Scheme and Codes",
+      "number": "16.1.7",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Include the randomisation list, randomisation seed and method, stratification factors, and a description of how the randomisation was generated and distributed to sites. Identify any patient-identifier codes used to link clinical data to study drug assignment.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-8",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Audit Certificates",
+      "number": "16.1.8",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Attach certificates from sponsor- or CRO-conducted audits confirming that an audit was performed. Do not include the audit reports themselves. Where no audit was performed, state so and justify.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-9",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Documentation of Statistical Methods",
+      "number": "16.1.9",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Include the final Statistical Analysis Plan and any amendments, along with any technical description of novel statistical methods used. Also include the bioanalytical report where drug concentrations were measured.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-10",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Documentation of Inter-Laboratory Standardisation Methods and Quality Assurance Procedures",
+      "number": "16.1.10",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "For studies using multiple laboratories or where inter-laboratory standardisation is important (e.g. imaging core lab, central vs local labs), document the standardisation and QA procedures, including reference ranges, calibration, and proficiency testing.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-11",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Publications Based on the Study",
+      "number": "16.1.11",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "List publications arising from the study (full papers, abstracts, posters). Include citations and, where applicable, copies of the full-text publications as attachments.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-1-12",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Important Publications Referenced in the Report",
+      "number": "16.1.12",
+      "parentId": "e3-16-1",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Attach copies of the most important publications referenced in the report, especially those that provide the basis for the study design, the choice of endpoints, the sample size assumptions, or the interpretation of the findings. Respect copyright and licensing.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Patient Data Listings",
+      "number": "16.2",
+      "parentId": "e3-16",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "By-patient data listings supporting the body of the report. One subsection per listing category.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Discontinued Patients",
+      "number": "16.2.1",
+      "parentId": "e3-16-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Listing of every patient who did not complete the study as planned: patient identifier, treatment group, date of discontinuation, visit/day of discontinuation, and primary reason for discontinuation (AE, lack of efficacy, consent withdrawn, protocol deviation, lost to follow-up, death, other).",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Protocol Deviations",
+      "number": "16.2.2",
+      "parentId": "e3-16-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "By-patient listing of every important protocol deviation: patient identifier, category of deviation (eligibility, informed consent, prohibited medication, dosing, visit window, GCP), description, and date.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2-3",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Patients Excluded from the Efficacy Analysis",
+      "number": "16.2.3",
+      "parentId": "e3-16-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Listing of patients excluded from the primary efficacy analysis (or from the PP population), with the reason for exclusion and the pre-specified rule invoked. Distinguish exclusions decided before and after unblinding.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2-4",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Demographic Data",
+      "number": "16.2.4",
+      "parentId": "e3-16-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "By-patient listing of demographic data: patient identifier, treatment group, age, sex, race/ethnicity, weight, height, and other baseline variables used in the efficacy and safety analyses.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2-5",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Compliance and/or Drug Concentration Data",
+      "number": "16.2.5",
+      "parentId": "e3-16-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "By-patient listing of compliance measurements (e.g. percent dose taken) and, where measured, individual drug concentration values with sampling day, nominal and actual sampling time relative to dose, and concentration.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2-6",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Individual Efficacy Response Data",
+      "number": "16.2.6",
+      "parentId": "e3-16-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "By-patient listing of efficacy responses for the primary endpoint and all key secondary endpoints at each scheduled visit, including baseline. Include derived variables (change from baseline, percent change, time to event).",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2-7",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Adverse Event Listings (each patient)",
+      "number": "16.2.7",
+      "parentId": "e3-16-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "By-patient listing of every adverse event: patient identifier, treatment group, verbatim term, MedDRA preferred term and SOC, start and stop day relative to first dose, severity, seriousness, action taken with study drug, outcome, and causality assessment by the investigator.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-2-8",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Listing of Individual Laboratory Measurements by Patient",
+      "number": "16.2.8",
+      "parentId": "e3-16-2",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "By-patient listing of every scheduled laboratory measurement: patient identifier, visit, parameter, value, unit, reference range flag, and clinically significant flag. Often presented in machine-readable form only, with abnormal values highlighted.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-3",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Case Report Forms",
+      "number": "16.3",
+      "parentId": "e3-16",
+      "hasSubsections": true,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Collected completed CRFs for events of special interest and other submissions required by health authorities.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-3-1",
+      "level": 3,
+      "style": "Heading3",
+      "title": "CRFs for Deaths, Other Serious Adverse Events and Withdrawals for AE",
+      "number": "16.3.1",
+      "parentId": "e3-16-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Include completed CRFs for every death, every SAE, and every withdrawal due to an AE. Redact personally identifying information as required by applicable privacy regulations.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-3-2",
+      "level": 3,
+      "style": "Heading3",
+      "title": "Other CRFs Submitted",
+      "number": "16.3.2",
+      "parentId": "e3-16-3",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Include any additional completed CRFs that regulatory authorities have specifically requested, or that the sponsor considers important for the interpretation of the study (e.g. CRFs for adjudicated events, immunogenicity-positive cases).",
+      "formatRules": null,
+      "defaultContentHtml": null
+    },
+    {
+      "id": "e3-16-4",
+      "level": 2,
+      "style": "Heading2",
+      "title": "Individual Patient Data Listings",
+      "number": "16.4",
+      "parentId": "e3-16",
+      "hasSubsections": false,
+      "frontMatter": false,
+      "seedContent": false,
+      "instructions": "Full individual patient data listings in machine-readable form, usually as electronic datasets (CDISC SDTM/ADaM). State the format, dataset structure, and location (e.g. m5.3.5.1 in an eCTD submission). Describe any data transformations relative to the raw source data.",
+      "formatRules": null,
+      "defaultContentHtml": null
+    }
+  ]
+}

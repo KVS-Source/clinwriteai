@@ -23,6 +23,7 @@
 
 import type { PrismaClient } from '@prisma/client'
 import { PROTOCOL_SME_CHECKLIST, PROTOCOL_SME_CHECKLIST_REASON } from './protocol-sme-checklist.js'
+import { CSR_SME_CHECKLIST_REASON, loadCsrSmeChecklist } from './csr-ich-e3.js'
 
 export interface BaselineItem {
   text: string
@@ -241,5 +242,72 @@ export async function seedProtocolSmeChecklist(
       })),
     })
     return { createdVersion: version, itemsCreated: PROTOCOL_SME_CHECKLIST.length }
+  }, { timeout: 60_000 })
+}
+
+// ---------------------------------------------------------------------------
+// The SME's CSR authoring + QC + approval checklist (csr-ich-e3.ts loader +
+// docs/csr/csr-checklist-ich-e3.json source). 182 items × 21 groups ×
+// 3 stages (authoring, qc, approval) × mixed RACI × 42 auto-complete triggers.
+// ---------------------------------------------------------------------------
+
+/**
+ * Load the SME's 182-check CSR authoring + QC + approval checklist as the next platform version
+ * of the csr_full checklist, current and locked. Idempotent: a platform csr_full template carrying
+ * CSR_SME_CHECKLIST_REASON means it is already loaded, so a later deploy is a no-op. Earlier
+ * versions are preserved (document instances may be referencing them).
+ */
+export async function seedCsrSmeChecklist(
+  prisma: PrismaClient,
+  opts: SeedBaselineOptions,
+): Promise<SeedSmeChecklistReport> {
+  const deliverableType = 'csr_full'
+  const items = loadCsrSmeChecklist()
+  const loaded = await prisma.checklistTemplate.findFirst({
+    where:  { deliverableType, projectId: null, changeReason: CSR_SME_CHECKLIST_REASON },
+    select: { id: true },
+  })
+  if (loaded) return { createdVersion: null, itemsCreated: 0 }
+
+  return prisma.$transaction(async (tx) => {
+    const latest = await tx.checklistTemplate.aggregate({
+      where: { deliverableType, projectId: null },
+      _max:  { version: true },
+    })
+    const version = (latest._max.version ?? 0) + 1
+    const now = new Date()
+    await tx.checklistTemplate.updateMany({
+      where: { deliverableType, projectId: null, isCurrent: true },
+      data:  { isCurrent: false },
+    })
+    const template = await tx.checklistTemplate.create({
+      data: {
+        deliverableType,
+        projectId: null,
+        version,
+        effectiveDate: now,
+        changeReason: CSR_SME_CHECKLIST_REASON,
+        isCurrent: true,
+        templateStatus: 'locked',
+        approvedBy: opts.actorId,
+        approvedAt: now,
+        createdBy: opts.actorId,
+      },
+    })
+    await tx.checklistTemplateItem.createMany({
+      data: items.map((item, i) => ({
+        templateId: template.id,
+        text: item.text,
+        framework: item.framework,
+        frameworkMandatory: item.mandatory,
+        ownerRaci: item.ownerRaci,
+        stage: item.stage,
+        autoCompleteOn: item.autoCompleteOn,
+        groupLabel: item.group,
+        itemNumber: item.number,
+        sortOrder: (i + 1) * 10,
+      })),
+    })
+    return { createdVersion: version, itemsCreated: items.length }
   }, { timeout: 60_000 })
 }

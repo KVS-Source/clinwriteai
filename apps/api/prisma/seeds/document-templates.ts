@@ -77,9 +77,20 @@ export function loadProtocolTemplateSeed(): TemplateSeed {
   }
 }
 
+// ---------- The CSR template ----------
+//
+// The ICH E3 CSR template: 119 sections across 16 top-level groups (title page, synopsis, TOC,
+// abbreviations, then the ICH E3 body + appendices with full subsection depth). Lives in docs/csr/
+// so the client-reviewable source and the deployed seed are the same file.
+
+import { loadCsrTemplateSeed } from './csr-ich-e3.js'
+
 // ---------- Full template seeds (type → everything) ----------
 
-export const DOCUMENT_TEMPLATE_SEEDS: TemplateSeed[] = [loadProtocolTemplateSeed()]
+export const DOCUMENT_TEMPLATE_SEEDS: TemplateSeed[] = [
+  loadProtocolTemplateSeed(),
+  loadCsrTemplateSeed(),
+]
 
 /**
  * The 18-section Protocol outline this seed used to ship (ids p1…p18, no spec). A current row that is still exactly

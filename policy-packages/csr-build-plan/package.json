@@ -1,0 +1,14 @@
+{
+  "packageId": "csr-build-plan",
+  "packageVersion": 1,
+  "description": "CSR build plan: a checked study fact sheet first (actual-vs-planned Ns, primary-endpoint value with CI and p-value, MedDRA version); then synopsis and front matter, methods (ethics, investigators, introduction, objectives, investigational plan), study population, efficacy evaluation, safety evaluation, discussion, TLF references and appendices; each main heading gets an introduction. Long sources: relevant pages per section. Finished by code: contents, abbreviations, cross-references, references from the evidence, fact checks, N-reconciliation, TLF cross-ref, MedDRA consistency, narrative completeness.",
+  "audience": {
+    "installIds": ["*"]
+  },
+  "contents": [
+    {
+      "docType": "csr_full",
+      "buildPlan": "./build-plan.json"
+    }
+  ]
+}

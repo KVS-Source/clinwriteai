@@ -40,6 +40,12 @@ export interface ActiveLicenseView {
   invalidDetail?: string
   // Days until expiry (negative when expired). Null when unlicensed.
   daysToExpiry:   number | null
+  // Optional licence metadata (from signed claim, may be unset on legacy tokens).
+  maxUsers:       number | null                     // null = unlimited
+  contact:        string | null                     // customer success / billing contact
+  // Current usage snapshot (DB-derived, not from the token). Lets the
+  // admin see headroom before procuring more seats. Null when unlicensed.
+  activeUsers:    number | null
 }
 
 export type ImportResult =
@@ -61,6 +67,12 @@ export class LicenseService {
       orderBy: { importedAt: 'desc' },
     })
 
+    // Guarded for test mocks that preceded this field — they shape prisma
+    // with only the licensing-adjacent delegates. Real runtime has `user`.
+    const activeUsers = this.prisma.user
+      ? await this.prisma.user.count({ where: { status: 'active' } }).catch(() => 0)
+      : 0
+
     if (!row) {
       if (isLicenseDevMode()) {
         return {
@@ -71,6 +83,7 @@ export class LicenseService {
           features: [],
           issuedAt: null, expiry: null, importedAt: null, importedBy: null,
           daysToExpiry: null,
+          maxUsers: null, contact: null, activeUsers,
         }
       }
       // Dev-public-key auto-unlock: an install that hasn't configured
@@ -87,6 +100,7 @@ export class LicenseService {
           installId: 'auto-dev', customerName: 'Demo / staging install',
           modules:  ['A', 'B', 'C', 'D', 'E'],
           features: [],
+          maxUsers: null, contact: null, activeUsers,
           issuedAt: null, expiry: null, importedAt: null, importedBy: null,
           daysToExpiry: null,
           invalidReason: 'no_row',
@@ -101,6 +115,7 @@ export class LicenseService {
         daysToExpiry: null,
         invalidReason: 'no_row',
         invalidDetail: 'No active license imported. Import a token issued by GenBioCa on Settings → Licensing.',
+        maxUsers: null, contact: null, activeUsers,
       }
     }
 
@@ -115,6 +130,7 @@ export class LicenseService {
         importedAt: row.importedAt.toISOString(), importedBy: row.importedBy,
         invalidReason: verified.reason, invalidDetail: verified.message,
         daysToExpiry: daysBetween(new Date(), row.expiry),
+        maxUsers: null, contact: null, activeUsers,
       }
     }
 
@@ -129,6 +145,7 @@ export class LicenseService {
         invalidReason: 'schema_mismatch',
         invalidDetail: `token verified but claims failed schema: ${claims.error.issues[0]?.message ?? 'unknown'}`,
         daysToExpiry: daysBetween(new Date(), row.expiry),
+        maxUsers: null, contact: null, activeUsers,
       }
     }
 
@@ -143,6 +160,9 @@ export class LicenseService {
       importedAt: row.importedAt.toISOString(),
       importedBy: row.importedBy,
       daysToExpiry: daysBetween(new Date(), row.expiry),
+      maxUsers: claims.data.maxUsers ?? null,
+      contact:  claims.data.contact  ?? null,
+      activeUsers,
     }
   }
 

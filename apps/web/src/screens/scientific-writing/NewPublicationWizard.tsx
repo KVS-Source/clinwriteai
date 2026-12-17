@@ -178,8 +178,11 @@ export function NewPublicationWizard({ onClose }: WizardProps = {}) {
   // Gating -------------------------------------------------------------------
 
   const step1Ready = !!selectedDocType && templateCheckQ.data?.ok !== false
-  const step2Ready = selectedDistillationIds.length > 0
-    && selectedDistillationIds.every(id => sourcePoolQ.data?.find(s => s.distillationId === id)?.status === 'approved')
+  // Sources are OPTIONAL (2026-12-02) — authors can start a publication
+  // without attached sources and add them later. Still enforce the quality
+  // rule for anything that IS selected: every selected source must be
+  // 'approved' (non-approved can't go through the drafter yet).
+  const step2Ready = selectedDistillationIds.every(id => sourcePoolQ.data?.find(s => s.distillationId === id)?.status === 'approved')
   const step3Ready = authors.length > 0 && authors.some(a => a.raci === 'R')
   const step4Ready = title.trim().length > 0 && (!targetSubmissionDate || !isPastDate(targetSubmissionDate))
   const step5Ready = aiInstructions.length <= 2000
@@ -546,10 +549,12 @@ function Step2Sources({
   const selectedCount = pool.filter(p => selected.includes(p.distillationId)).length
   return (
     <div>
-      <h3 className="mb-2 text-sm font-medium text-slate-900">Attach distilled sources</h3>
+      <h3 className="mb-2 text-sm font-medium text-slate-900">
+        Attach distilled sources <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">optional</span>
+      </h3>
       <p className="mb-4 text-sm text-slate-500">
         Every source goes through the distillation pipeline before the drafter sees it (facts stripped — style reference only).
-        Pick at least one <strong>approved</strong> source to continue.
+        Pick one or more <strong>approved</strong> sources now, or skip this step and attach them later. Only approved sources are selectable.
       </p>
       <div className="mb-2 text-xs text-slate-500" data-count="selected-sources">{selectedCount} of {pool.length} selected</div>
       <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white" role="list">

@@ -416,6 +416,10 @@ export interface CreateDocumentBody {
   description?: string
   /** Uploaded source documents (project library) the document is written from. */
   sourceUploadIds?: string[]
+  /** Master Library documents (tenant-wide reference docs — Protocol, IB, SmPC) attached
+   *  to this document. Each id is a LibrarySection row. The drafter reads both pools;
+   *  Master picks auto-track the LibrarySection's current version via supersededBy. */
+  masterLibraryItemIds?: string[]
   /** What each source is for: 'evidence' (this study's facts) or 'example' (structure and wording only). Default evidence. */
   sourceRoles?: Record<string, 'evidence' | 'example'>
   /** AI drafting cost limit in the install's currency; only used when the policy's cost estimate is on. */

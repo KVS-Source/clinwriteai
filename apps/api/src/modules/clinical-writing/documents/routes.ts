@@ -127,6 +127,12 @@ const createSchema = z.object({
   targetCompletionDate: z.string().datetime().optional(),
   // Source documents (uploads in this project) the document is written from.
   sourceUploadIds: z.array(z.string().min(1)).max(100).optional(),
+  // Master Library documents attached to this document (migration 137). Each id is a
+  // LibrarySection row (whole-document entry, type:document tag). The drafter reads both
+  // sourceUploadIds and these at draft time; preflight counts them together. A Master
+  // Library link stays tenant-scoped and auto-tracks the LibrarySection's current version
+  // via its supersededBy chain — no shadow DocumentUpload is created.
+  masterLibraryItemIds: z.array(z.string().min(1)).max(50).optional(),
   // What each source is for: evidence (this study's facts) or example (structure and wording only).
   // A source left out is evidence.
   sourceRoles: z.record(z.enum(SOURCE_ROLES)).optional(),
@@ -578,6 +584,28 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(422).send({ error: 'source_unusable', uploadId: bad, message: 'A selected source document is not in this project, not saved to the library, or failed the virus scan.' })
       }
     }
+    // Master Library picks: each id must be a whole-document LibrarySection the tenant can see,
+    // currently live (not retired), and carrying a doctype the drafter accepts (project-side TA
+    // is advisory — matched by the wizard's filter, not re-enforced here so a PM retains the
+    // option to pull a cross-TA reference in edge cases). supersededBy resolution happens at
+    // draft time so picks stay pinned to the LibrarySection row the PM selected.
+    const masterLibraryItemIds = [...new Set(parsed.data.masterLibraryItemIds ?? [])]
+    if (masterLibraryItemIds.length) {
+      const libRows = await app.prisma.librarySection.findMany({
+        where: {
+          id: { in: masterLibraryItemIds },
+          retiredAt: null,
+          tags: { has: 'type:document' },
+          OR: [{ tenantId: null }, ...(request.user!.tenantId ? [{ tenantId: request.user!.tenantId }] : [])],
+        },
+        select: { id: true },
+      })
+      const foundSet = new Set(libRows.map(r => r.id))
+      const badMaster = masterLibraryItemIds.find(id => !foundSet.has(id))
+      if (badMaster) {
+        return reply.code(422).send({ error: 'master_library_item_unavailable', librarySectionId: badMaster, message: 'A selected Master Library document is not accessible to this tenant, or has been retired.' })
+      }
+    }
     const roleOf = (uploadId: string): SourceRole => parsed.data.sourceRoles?.[uploadId] ?? 'evidence'
     // An AI draft starts only from sources it can use (the same check the wizard shows).
     if (parsed.data.aiDraft && sourceUploadIds.length) {
@@ -689,6 +717,19 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
         skipDuplicates: true,
       })
     }
+    if (masterLibraryItemIds.length) {
+      await app.prisma.documentMasterSource.createMany({
+        data: masterLibraryItemIds.map(librarySectionId => ({
+          documentId:       document.id,
+          librarySectionId,
+          linkedBy:         request.user!.id,
+          // Master Library picks are always evidence — they're approved docs the drafter grounds on.
+          // sourceRoles isn't keyed by LibrarySection id, so there's no per-master override today.
+          role:             'evidence' as const,
+        })),
+        skipDuplicates: true,
+      })
+    }
 
     // Auto-seed the assignee as the Responsible (R) RACI row. Without
     // this the newly-created doc has no owner in the unified RBAC table,
@@ -787,6 +828,7 @@ export const documentsProjectScopedRoutes: FastifyPluginAsync = async (app) => {
             projectId,
             type:            parsed.data.type,
             sourceUploadIds,
+            masterLibraryItemIds,
             assigneeId:      parsed.data.assigneeId,
             actorId:         request.user!.id,
           }, { jobId: `ai-initial-draft-${document.id}` })

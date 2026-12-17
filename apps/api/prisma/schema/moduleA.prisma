@@ -382,6 +382,27 @@ model DocumentSource {
   @@index([uploadId])
 }
 
+// Master Library sources attached to a Document — a Project Manager picks
+// a Master Document from the tenant library in the New Document wizard's
+// step 2 "Master Library" tab and the pick is persisted as one of these
+// rows. Parallels DocumentSource (project-local uploads). The drafter
+// reads both tables + merges; the Master Library side resolves the
+// LibrarySection's current blob at draft time so a new approved version
+// pushed between document-create and draft is automatically picked up.
+// Migration 137 (2026-12-17) replaces the migration-136 shadow-upload
+// design — a Master pick no longer creates a DocumentUpload row.
+model DocumentMasterSource {
+  documentId       String
+  librarySectionId String                                        // → library_sections.id (soft reference; see auto-push.ts)
+  linkedBy         String
+  role             String   @default("evidence")                 // evidence | example
+  createdAt        DateTime @default(now())
+
+  @@id([documentId, librarySectionId])
+  @@map("document_master_sources")
+  @@index([librarySectionId])
+}
+
 // --------------------------------------------------------------------------
 // 4.5 version_restore_jobs — async restore workflow
 // --------------------------------------------------------------------------
@@ -635,18 +656,6 @@ model DocumentUpload {
   // leave null.
   mwContentItemId      String?
 
-  // ---- Master Library source link (migration 136, 2026-12-17) ----
-  // Set when this upload is a "shadow" of a Master Library LibrarySection
-  // row — the New Document wizard's "Master Library" tab creates one of
-  // these per picked Master doc instead of re-uploading. blobKey points
-  // at the same bytes as the origin, so there's no copy; the PM saves
-  // the step of finding and re-uploading. Null for ordinary uploads.
-  //
-  // Resolve-to-current: the drafter preflight follows LibrarySection
-  // .supersededBy from this id to the current row and swaps blobKey to
-  // match. Not an FK at the SQL level — see migration header.
-  masterLibrarySourceId String?   @map("master_library_source_id")
-
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -657,7 +666,6 @@ model DocumentUpload {
   @@index([contentHash])
   @@index([sourceKind])
   @@index([mwContentItemId])
-  @@index([masterLibrarySourceId])
 }
 
 // --------------------------------------------------------------------------

@@ -103,12 +103,13 @@ export function NewDocumentForm({
   const [roleFilter,           setRoleFilter]           = useState<'all' | SourceRole>('all')
   const [sourceSearch,         setSourceSearch]         = useState('')
   // Step 2 — pick from this project's uploads or from the tenant's Master Library.
-  // "Master Library" shows approved whole-document entries tagged with a docType the
-  // drafter accepts as a source (Protocol, Protocol Amendment, SAP, IB, SmPC) and matching
-  // the project's TA. Picking one creates a shadow DocumentUpload (addSourcesFromMasterLibrary)
-  // that reuses the Master Library blob; it then appears on the "This project" tab as a
-  // normal source, with a "Master Library" origin label.
+  // "Master Library" shows approved whole-document entries tagged with a docType the drafter
+  // accepts as a source (Protocol, IB, SmPC) and matching the project's TA. A Master pick is
+  // persisted when the Document is created (POST body `masterLibraryItemIds`): no shadow row
+  // appears in the project's Source Documents, and the drafter resolves the LibrarySection's
+  // current version at draft time.
   const [sourceTab,            setSourceTab]            = useState<'project' | 'master-library'>('project')
+  const [masterLibraryIds,     setMasterLibraryIds]     = useState<string[]>([])
   // Optional AI cost limit, in the install's currency (only when the policy shows the cost estimate).
   const [costLimit,            setCostLimit]            = useState('')
   // Step 4 — every new document is drafted by AI from its sources (CW-056: there is
@@ -170,11 +171,11 @@ export function NewDocumentForm({
   const toggleSource = (id: string) =>
     setSourceIds(cur => (cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]))
 
-  // Master Library whole-document picks: every approved doc the tenant has in Master
-  // Documents that matches the project's TA AND has a docType the CSR drafter can
-  // ground on (protocol, protocol amendment, SAP, IB, SmPC). The server-side filter
-  // keeps the list short; the wizard surfaces them in the second tab of step 2.
-  const MASTER_DOC_TYPES_FOR_CSR = ['Protocol', 'Protocol Amendment', 'SAP', 'RAP', 'IB', "Investigator's Brochure", 'SmPC']
+  // Master Library whole-document picks for CSR drafting. Only three doc types are
+  // cross-project reusable — Protocol (approved baseline), IB (safety reference) and
+  // SmPC (marketed product). Trial-specific docs (Protocol Amendment, SAP, TLF,
+  // Deviations) live only in the project's Source Documents, never in Master Library.
+  const MASTER_DOC_TYPES_FOR_CSR = ['Protocol', 'IB', "Investigator's Brochure", 'SmPC']
   const { data: masterLibraryPage } = useQuery({
     queryKey: ['master-library', 'new-document', projectTherapeuticArea],
     queryFn:  () => platformApi.listLibraryPage({
@@ -189,20 +190,8 @@ export function NewDocumentForm({
     staleTime: 60_000,
   })
   const masterLibraryItems = masterLibraryPage?.items ?? []
-  // Master Library picks are added by a server round-trip (they create a shadow DocumentUpload row);
-  // once added, they appear in the "This project" tab's list with a "Master Library" origin label.
-  // We debounce multi-pick adds so a quick batch click only hits the server once.
-  const addFromMasterMutation = useMutation({
-    mutationFn: (ids: string[]) => documentsApi.addSourcesFromMasterLibrary(projectId, ids),
-    onSuccess: async (res) => {
-      // Preselect the newly-shadowed uploads so they're picked when the user moves to step 3.
-      const createdIds = [...res.created.map(c => c.id), ...res.skipped.filter(s => s.existingUploadId).map(s => s.existingUploadId!)]
-      setSourceIds(cur => [...new Set([...cur, ...createdIds])])
-      await qc.invalidateQueries({ queryKey: ['source-documents', projectId, 'picker'] })
-      setSourceTab('project')
-    },
-  })
-  const addFromMaster = (masterLibraryItemIds: string[]) => addFromMasterMutation.mutate(masterLibraryItemIds)
+  const toggleMasterLibraryPick = (id: string) =>
+    setMasterLibraryIds(cur => (cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]))
 
   // Categories recommended for the chosen document type, from its DocumentTemplate row (the only list of them).
   // null (not loaded yet, or the type lists none): every source is shown and none is suggested.
@@ -366,6 +355,7 @@ export function NewDocumentForm({
         targetCompletionDate: targetCompletionDate ? new Date(targetCompletionDate).toISOString() : undefined,
         description: description || undefined,
         sourceUploadIds: sourceIds.length ? sourceIds : undefined,
+        masterLibraryItemIds: masterLibraryIds.length ? masterLibraryIds : undefined,
         sourceRoles: sourceIds.length ? Object.fromEntries(sourcesWithRoles.map(s => [s.uploadId, s.role])) : undefined,
         aiCostLimit: costLimitOn && costLimit.trim() !== '' && costLimitValid ? { amount: costLimitAmount } : undefined,
         // AI drafting runs when the platform has an AI engine configured;
@@ -588,7 +578,7 @@ export function NewDocumentForm({
             {sourceTab === 'master-library' && (
               <div className="flex min-h-[200px] flex-1 flex-col gap-2" data-master-library-list>
                 <p className="text-[11px] text-slate-500">
-                  {t('page.new_document.master_library_hint', { defaultValue: 'Approved documents available tenant-wide for this therapeutic area. Picking one adds it as a source without re-uploading; the shadow upload tracks the Master Library version chain automatically.' })}
+                  {t('page.new_document.master_library_hint', { defaultValue: 'Approved, cross-project reference documents (Protocol, IB, SmPC). A pick is linked to this document at create time — no duplicate upload lands in Source Documents, and the drafter reads the current approved version at draft time.' })}
                 </p>
                 {masterLibraryItems.length === 0 ? (
                   <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-[12px] text-slate-600">
@@ -597,13 +587,13 @@ export function NewDocumentForm({
                 ) : (
                   <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto">
                     {masterLibraryItems.map(item => {
-                      const alreadyShadowed = allSources.some(s => s.title === item.name && s.origin === 'Master Library')
+                      const picked = masterLibraryIds.includes(item.id)
                       return (
                         <label key={item.id} className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 hover:bg-slate-50">
                           <input
                             type="checkbox"
-                            disabled={alreadyShadowed || addFromMasterMutation.isPending}
-                            onChange={e => { if (e.currentTarget.checked) addFromMaster([item.id]) }}
+                            checked={picked}
+                            onChange={() => toggleMasterLibraryPick(item.id)}
                             data-master-item-id={item.id}
                           />
                           <div className="flex-1 min-w-0">
@@ -614,22 +604,11 @@ export function NewDocumentForm({
                               <span>{item.ta.join(', ')}</span>
                               <span>·</span>
                               <span>v{item.version}</span>
-                              {alreadyShadowed && (
-                                <>
-                                  <span>·</span>
-                                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700">{t('page.new_document.master_library_added', { defaultValue: 'Added' })}</span>
-                                </>
-                              )}
                             </div>
                           </div>
                         </label>
                       )
                     })}
-                  </div>
-                )}
-                {addFromMasterMutation.isError && (
-                  <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
-                    {t('page.new_document.master_library_add_failed', { defaultValue: 'Adding from Master Library failed. Try again or upload the file directly.' })}
                   </div>
                 )}
               </div>

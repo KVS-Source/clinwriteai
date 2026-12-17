@@ -29,7 +29,6 @@ import { resolvePolicyAssets } from '../../platform/document-type-policy/resolve
 import { resolveAnthropicKey } from '../../platform/ai-gateway/resolve-anthropic-key.js'
 import { stubAllowed } from '../../platform/ai-gateway/service.js'
 import { requirementsOf } from '../../platform/document-type-policy/schema.js'
-import { resolveShadowUploads } from './resolve-shadow-uploads.js'
 import { sourceKind } from './source-inspect.js'
 
 export type PreflightIssueCode =
@@ -77,22 +76,6 @@ export async function computeDraftPreflight(
   })
   if (!doc || doc.deletedAt) {
     return { ok: false, issues: [] }
-  }
-
-  // Resolve-to-current pass for Master Library shadow uploads (2026-12-17).
-  // When the New Document wizard picked a Master Library doc that has since
-  // been superseded, this swaps the shadow upload's blobKey + title + version
-  // to the current LibrarySection before any source check runs. Idempotent
-  // + non-fatal — a failure leaves the shadow pointing at its original blob
-  // and the source checks below surface the mismatch.
-  if (doc.projectId) {
-    try {
-      await resolveShadowUploads(prisma, doc.projectId)
-    } catch (err) {
-      // Preflight is a read-side gate; a resolver failure must not block the
-      // user from seeing the rest of the preflight issues.
-      console.warn('[preflight] resolveShadowUploads failed', { documentId, err })
-    }
   }
 
   const issues: PreflightIssue[] = []
@@ -160,11 +143,20 @@ export async function computeDraftPreflight(
 
   // 5. Sources attached + at least one usable — only when required.
   if (requirements.requireSources) {
+    // Pool 1: project-local uploads (DocumentSource)
     const sourceLinks = await prisma.documentSource.findMany({
       where:  { documentId },
       select: { uploadId: true, role: true },
     })
-    if (sourceLinks.length === 0) {
+    // Pool 2: Master Library picks (DocumentMasterSource, migration 137). Guarded for the
+    // handful of unit-test mocks that still shape Prisma without the new delegate.
+    const masterLinks = prisma.documentMasterSource
+      ? await prisma.documentMasterSource.findMany({
+          where:  { documentId },
+          select: { librarySectionId: true, role: true },
+        })
+      : []
+    if (sourceLinks.length === 0 && masterLinks.length === 0) {
       issues.push({
         code:     'no_sources',
         severity: 'block',
@@ -172,20 +164,24 @@ export async function computeDraftPreflight(
         fixPath:  `/projects/${doc.projectId}/clinical-writing/documents/${documentId}#sources`,
       })
     } else {
-      const uploads = await prisma.documentUpload.findMany({
+      const uploads = sourceLinks.length ? await prisma.documentUpload.findMany({
         where:  { id: { in: sourceLinks.map(l => l.uploadId) } },
         select: {
           id: true, contentType: true, fileSizeBytes: true, fileName: true,
           status: true, virusScanStatus: true,
         },
-      })
+      }) : []
       // The drafter reads PDF, Word (.docx) and plain-text files.
-      const usable = uploads.some(u => {
+      const uploadUsable = uploads.some(u => {
         return u.status === 'confirmed'
             && u.virusScanStatus !== 'failed'
             && sourceKind(u.fileName ?? '', u.contentType) !== 'other'
             && u.fileSizeBytes <= MAX_SOURCE_BYTES
       })
+      // Master Library docs are always readable PDFs/Word when they were accepted by the library
+      // upload path (library/routes.ts rejects unparseable files up front); any master pick counts
+      // as a usable source for this check.
+      const usable = uploadUsable || masterLinks.length > 0
       if (!usable) {
         issues.push({
           code:     'all_sources_dropped',
@@ -193,13 +189,16 @@ export async function computeDraftPreflight(
           message:  'Every attached source was dropped by the drafter (not a PDF, Word or text file, too large, or not yet confirmed). Attach a usable source before drafting.',
           fixPath:  `/projects/${doc.projectId}/clinical-writing/documents/${documentId}#sources`,
         })
-      } else if (sourceLinks.every(l => l.role === 'example')) {
-        issues.push({
-          code:     'no_evidence_sources',
-          severity: 'block',
-          message:  'Every attached source is marked as an example, so the drafter has no facts about this study. Mark this study’s own documents as evidence.',
-          fixPath:  `/projects/${doc.projectId}/clinical-writing/documents/${documentId}#sources`,
-        })
+      } else {
+        const allExample = [...sourceLinks, ...masterLinks].every(l => l.role === 'example')
+        if (allExample) {
+          issues.push({
+            code:     'no_evidence_sources',
+            severity: 'block',
+            message:  'Every attached source is marked as an example, so the drafter has no facts about this study. Mark this study’s own documents as evidence.',
+            fixPath:  `/projects/${doc.projectId}/clinical-writing/documents/${documentId}#sources`,
+          })
+        }
       }
     }
   }

@@ -114,6 +114,11 @@ interface AiInitialDraftPayload {
   projectId:        string
   type:             string                                   // 'csr-full', 'protocol', …
   sourceUploadIds:  string[]
+  // Master Library LibrarySection ids attached to this document (migration 137).
+  // The drafter loads the current LibrarySection's blob for each at run time —
+  // supersededBy resolution picks up a newer approved version if one has
+  // landed since the Document was created.
+  masterLibraryItemIds?: string[]
   assigneeId:       string
   actorId:          string                                   // the user who clicked Create
   // When set, only these sections are (re)drafted. Used by the
@@ -553,6 +558,7 @@ interface Report {
 
 export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (job, { prisma, log, enqueue }) => {
   const { documentId, versionId, type, sourceUploadIds, targetSectionIds } = job.data
+  const masterLibraryItemIds = job.data.masterLibraryItemIds ?? []
   const run = job.data.run ?? String((job as { timestamp?: number }).timestamp ?? Date.now())
 
   // Fine-grained step log for the AI Debug panel's "Worker activity"
@@ -804,28 +810,59 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   }
 
   // --- Load the sources (metadata) --------------------------------------
-  // Pull the stored parse with the metadata. When the extract-upload-text worker has already parsed the file, we
-  // skip the blob read + parse entirely and send its text (parsed-source-text.ts) straight to buildSourceBlocks.
-  const sources: SourceSummary[] = sourceUploadIds.length === 0
-    ? []
-    : (await prisma.documentUpload.findMany({
-        where: { id: { in: sourceUploadIds } },
-        orderBy: [...SOURCE_ORDER],
-        select: {
-          id: true, title: true, fileName: true, sourceCategory: true,
-          blobKey: true, contentType: true, contentHash: true,
-          parsedContent: true,
-        },
-      })).map(u => ({
-        id: u.id,
-        title: u.title ?? '',
-        fileName: u.fileName,
-        category: u.sourceCategory,
-        blobKey: u.blobKey,
-        contentType: u.contentType,
-        contentHash: u.contentHash,
-        parsedContent: u.parsedContent,
-      }))
+  // Two pools fed into one SourceSummary[]:
+  //   1. project-local uploads (DocumentUpload rows the PM uploaded to this project)
+  //   2. Master Library picks (LibrarySection rows in the tenant library) — migration 137
+  // The Master Library side resolves its LibrarySection to the current version
+  // (follows supersededBy) so a newer approved version pushed between Document
+  // create and draft time lands automatically — SME-requested "resolve to current".
+  const uploadRows = sourceUploadIds.length === 0 ? [] : await prisma.documentUpload.findMany({
+    where: { id: { in: sourceUploadIds } },
+    orderBy: [...SOURCE_ORDER],
+    select: {
+      id: true, title: true, fileName: true, sourceCategory: true,
+      blobKey: true, contentType: true, contentHash: true,
+      parsedContent: true,
+    },
+  })
+  const uploadSources: SourceSummary[] = uploadRows.map(u => ({
+    id: u.id,
+    title: u.title ?? '',
+    fileName: u.fileName,
+    category: u.sourceCategory,
+    blobKey: u.blobKey,
+    contentType: u.contentType,
+    contentHash: u.contentHash,
+    parsedContent: u.parsedContent,
+  }))
+  type LibraryRow = Awaited<ReturnType<typeof prisma.librarySection.findUnique>>
+  const masterSources: SourceSummary[] = []
+  for (const sectionId of masterLibraryItemIds) {
+    let sec: LibraryRow = await prisma.librarySection.findUnique({ where: { id: sectionId } })
+    if (!sec || sec.retiredAt) continue
+    // Walk the supersededBy chain to current (bounded to 20 hops to avoid loops).
+    let hops = 0
+    while (sec && !sec.isCurrent && sec.supersededBy && hops++ < 20) {
+      const next: LibraryRow = await prisma.librarySection.findUnique({ where: { id: sec.supersededBy } })
+      if (!next || next.retiredAt) break
+      sec = next
+    }
+    if (!sec) continue
+    const fileTag = sec.tags.find(t => t.startsWith('file:'))?.slice('file:'.length)
+    const nameTag = sec.tags.find(t => t.startsWith('filename:'))?.slice('filename:'.length)
+    if (!fileTag) continue
+    masterSources.push({
+      id:            sec.id,
+      title:         sec.title,
+      fileName:      nameTag ?? `${sec.title}.pdf`,
+      category:      sec.framework.toLowerCase(),
+      blobKey:       fileTag,
+      contentType:   'application/pdf',
+      contentHash:   sec.contentHash,
+      parsedContent: null,
+    })
+  }
+  const sources: SourceSummary[] = [...uploadSources, ...masterSources]
 
   // --- Load source PDF bytes once (reused across every section call) ----
   // Non-PDF sources are skipped; the stub path doesn't need the bytes at
@@ -841,8 +878,17 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   if (apiKey && sources.length > 0) {
     const reader = createBlobReaderFromEnv()
     // What each source may be used for, as set at New Document (links made before roles existed are evidence).
-    const links = await prisma.documentSource.findMany({ where: { documentId }, select: { uploadId: true, role: true } }).catch(() => [])
-    const roleOf = (id: string): SourceRole => (links.find(l => l.uploadId === id)?.role === 'example' ? 'example' : 'evidence')
+    // Both pools are read so a Master Library pick carries its evidence|example role in the same way a
+    // project-local upload does. Default when unset: evidence. `documentMasterSource` is guarded because
+    // some unit-test mocks preceded migration 137 and don't define the delegate.
+    const uploadLinks = await prisma.documentSource.findMany({ where: { documentId }, select: { uploadId: true, role: true } }).catch(() => [])
+    const masterLinks = prisma.documentMasterSource
+      ? await prisma.documentMasterSource.findMany({ where: { documentId }, select: { librarySectionId: true, role: true } }).catch(() => [])
+      : []
+    const roleByUpload = new Map(uploadLinks.map(l => [l.uploadId,          l.role]))
+    const roleByMaster = new Map(masterLinks.map(l => [l.librarySectionId,  l.role]))
+    const roleOf = (id: string): SourceRole =>
+      (roleByUpload.get(id) ?? roleByMaster.get(id)) === 'example' ? 'example' : 'evidence'
     for (const src of sources) {
       const title = src.title || src.fileName
       const kind = sourceKind(src.fileName, src.contentType)

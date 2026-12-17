@@ -1,0 +1,30 @@
+{
+  "moduleKey": "A",
+  "publisherKind": "health_authority",
+  "publisherKey": "ema",
+  "name": "European Medicines Agency",
+  "formatRules": {
+    "i": "Title page must carry the EU CT number (and, for legacy records, the EudraCT number) issued through the Clinical Trials Information System (CTIS) under Regulation (EU) No 536/2014. State the sponsor's EU legal representative where the sponsor is established outside the EEA, as required by Article 74 of the Regulation.",
+    "ii": "Synopsis follows the ICH E3 synopsis layout and is published through CTIS in the layperson summary workflow set out in Article 37(4) and Annex V of Regulation (EU) No 536/2014; keep wording suitable for public disclosure and consistent with the lay summary.",
+    "5.1": "IEC/IRB section must list each Ethics Committee opinion issued under Article 8 of Regulation (EU) No 536/2014 and reference the single Member State decision communicated via CTIS; include opinion dates and any conditions imposed.",
+    "9.4.2": "Identity of the investigational medicinal product must be described in terms consistent with the IMP dossier (IMPD) referenced in the CTIS application, including the EU IMP code and the manufacturing authorisation holder under Directive 2001/83/EC.",
+    "10.2": "Protocol deviations must be tabulated with the EU CT number as the primary reference, distinguish serious breaches reported under Article 52 of Regulation (EU) No 536/2014 from other deviations, and cross-reference the notifications submitted through CTIS.",
+    "11.4.2": "Statistical issues section should follow the EU GCP Inspectors Working Group Q&A on statistical issues in CSRs and the EMA Reflection Paper on estimands aligned with ICH E9(R1); describe multiplicity handling, missing-data strategy, and the primary estimand explicitly.",
+    "12.2": "Adverse event tabulations must be presented at MedDRA System Organ Class and Preferred Term level in a form compatible with the EMA Good Pharmacovigilance Practices (GVP) Module VII PSUR aggregate-tabulation conventions, including treatment-emergent, drug-related and SAE subsets.",
+    "12.3.2": "Narratives of deaths and SAEs must be consistent with the SUSARs reported to EudraVigilance under Article 42 of Regulation (EU) No 536/2014 and ICH E2A terminology; include the EudraVigilance case reference number where available.",
+    "13": "Discussion section must present a structured benefit-risk assessment following the EMA Benefit-Risk Methodology effects table framework, separating favourable and unfavourable effects, their magnitude, and the uncertainties, to support the CHMP assessor's review.",
+    "14.1": "Demographic and baseline tables must disclose the MedDRA version used for coding and, where paediatric populations are included, align age stratification with the ICH E11(R1) age categories referenced in the Paediatric Investigation Plan.",
+    "16.1.9": "Documentation of statistical methods must reference the SAP version approved by the sponsor prior to database lock, consistent with the EU GCP Q&A expectations and Annex I to Regulation (EU) No 536/2014 for CSR appendices."
+  },
+  "wordCountCaps": {
+    "synopsis": 1500,
+    "discussion": 5000,
+    "narratives": 600,
+    "benefit_risk": 2000
+  },
+  "citationStyle": "vancouver",
+  "sectionOverrides": {},
+  "buildPlanDelta": {
+    "additionalGuidance": "EMA house-style overlay for ICH E3. The CSR is filed through CTIS under Regulation (EU) No 536/2014 (the EU Clinical Trials Regulation); the EU CT number (and legacy EudraCT where applicable) must appear on the title page. Section 13 Discussion must present a structured benefit-risk assessment using the EMA effects-table framework. Serious breaches follow Article 52; SUSARs follow Article 42 to EudraVigilance. The synopsis will feed the layperson summary workflow set by Article 37(4) and Annex V, so keep its wording suitable for public disclosure through CTIS."
+  }
+}

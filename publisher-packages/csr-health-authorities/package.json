@@ -1,0 +1,12 @@
+{
+  "packageId": "csr-health-authorities",
+  "packageVersion": 1,
+  "description": "Health-authority house-style overlays for the ICH E3 Clinical Study Report drafter: FDA (US), EMA (EU), CDSCO (India), PMDA (Japan). Each entry carries per-section formatting rules anchored to the HA's governing regulation (21 CFR for FDA; Regulation (EU) No 536/2014 for EMA; Schedule Y and NDCT Rules 2019 for CDSCO; PMD Act and J-GCP for PMDA) and a Vancouver citation style.",
+  "audience": { "installIds": ["*"] },
+  "entries": [
+    "./entries/fda.json",
+    "./entries/ema.json",
+    "./entries/cdsco.json",
+    "./entries/pmda.json"
+  ]
+}

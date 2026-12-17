@@ -376,3 +376,108 @@ export async function seedCsrAiPrompt(
 
   return { createdVersion: CSR_AI_PROMPT_VERSION, bodyChars: seed.body.length }
 }
+
+// ---------------------------------------------------------------------------
+// Wire the csr_full policy row to the just-seeded template + checklist + ICH
+// framework pins. Without this, the Admin → Policies screen shows csr_full
+// with "ICH: none" and no template/checklist attached — the seed would
+// create the artefacts in their own tables but never the FKs that join
+// them to the policy row the drafter actually reads.
+// ---------------------------------------------------------------------------
+
+/** SME-approved CSR guideline list (project_csr_sme_guidelines memory 2026-12-17).
+ *  Names are the RegulatoryFramework.name spellings; the seed filters to what's
+ *  present in the install's framework registry (ICH M4E(R2) is absent from the
+ *  live ICH-sync catalogue as of 2026-12, so it's listed but non-blocking). */
+export const CSR_SME_ICH_FRAMEWORKS = [
+  'ICH E3',
+  'ICH E3 Q&As (R1)',
+  'ICH E6(R3)',
+  'ICH E8(R1)',
+  'ICH E9',
+  'ICH E9(R1)',
+  'ICH E2A',
+  'ICH M4E(R2)',
+] as const
+
+export interface SeedCsrPolicyLinksReport {
+  /** The csr_full policy row's id, or null when no csr_full policy exists yet
+   *  (the admin creates one via the AI Prompts screen; the subsequent link
+   *  pass will then wire it). */
+  policyId:          string | null
+  templateIdAttached:        boolean
+  checklistTemplateIdAttached: boolean
+  ichFrameworkCount:          number
+  skippedIchNames:            string[]
+}
+
+/** Idempotent. Attaches templateId + checklistTemplateId + ichFrameworkNames
+ *  to the current csr_full DocumentTypePolicy row.
+ *
+ *  Only updates in-place when the current row is "virgin" (templateId AND
+ *  checklistTemplateId AND ichFrameworkNames all unset). If any of these are
+ *  already set, leaves them alone — an admin may have customised them. */
+export async function seedCsrPolicyLinks(
+  prisma: PrismaClient,
+  opts: SeedBaselineOptions,
+): Promise<SeedCsrPolicyLinksReport> {
+  const template = await prisma.documentTemplate.findFirst({
+    where:  { type: 'csr_full', isCurrent: true },
+    select: { id: true },
+  })
+  const checklist = await prisma.checklistTemplate.findFirst({
+    where:  { deliverableType: 'csr_full', isCurrent: true, projectId: null },
+    select: { id: true },
+  })
+  if (!template || !checklist) {
+    return { policyId: null, templateIdAttached: false, checklistTemplateIdAttached: false, ichFrameworkCount: 0, skippedIchNames: [] }
+  }
+
+  // Filter requested ICH frameworks to those present in the registry.
+  const matched = await prisma.regulatoryFramework.findMany({
+    where:  { name: { in: [...CSR_SME_ICH_FRAMEWORKS] }, retiredAt: null },
+    select: { name: true },
+  })
+  const matchedNames   = matched.map(f => f.name)
+  const skippedIchNames = CSR_SME_ICH_FRAMEWORKS.filter(n => !matchedNames.includes(n))
+
+  const policy = await prisma.documentTypePolicy.findFirst({
+    where:  { docType: 'csr_full', isCurrent: true, retiredAt: null },
+    select: { id: true, templateId: true, checklistTemplateId: true, ichFrameworkNames: true },
+  })
+  if (!policy) {
+    return { policyId: null, templateIdAttached: false, checklistTemplateIdAttached: false, ichFrameworkCount: 0, skippedIchNames }
+  }
+
+  const hasTemplate  = policy.templateId != null
+  const hasChecklist = policy.checklistTemplateId != null
+  const hasIch       = Array.isArray(policy.ichFrameworkNames) && policy.ichFrameworkNames.length > 0
+  const virgin = !hasTemplate && !hasChecklist && !hasIch
+  if (!virgin) {
+    return {
+      policyId: policy.id,
+      templateIdAttached:        hasTemplate,
+      checklistTemplateIdAttached: hasChecklist,
+      ichFrameworkCount:         policy.ichFrameworkNames?.length ?? 0,
+      skippedIchNames,
+    }
+  }
+
+  await prisma.documentTypePolicy.update({
+    where: { id: policy.id },
+    data: {
+      templateId:          template.id,
+      checklistTemplateId: checklist.id,
+      ichFramework:        'ICH E3',
+      ichFrameworkNames:   matchedNames,
+      updatedBy:           opts.actorId,
+    },
+  })
+  return {
+    policyId: policy.id,
+    templateIdAttached:        true,
+    checklistTemplateIdAttached: true,
+    ichFrameworkCount:         matchedNames.length,
+    skippedIchNames,
+  }
+}

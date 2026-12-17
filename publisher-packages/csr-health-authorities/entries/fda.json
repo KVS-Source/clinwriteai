@@ -1,0 +1,29 @@
+{
+  "moduleKey": "A",
+  "publisherKind": "health_authority",
+  "publisherKey": "fda",
+  "name": "U.S. Food and Drug Administration",
+  "formatRules": {
+    "i": "Title page must name the IND number and, if applicable, the NDA/BLA number, consistent with the sponsor's eCTD cover letter. The GCP compliance statement should mirror the attestations required under 21 CFR 312.23(a)(1)(iv) and the ICH E6(R3) GCP addendum adopted by FDA. Cite the CDER guidance 'Submission of Clinical Study Reports' when framing the report-level attestations.",
+    "ii": "Synopsis is placed in eCTD Module 5.3.5 at the head of the CSR and is the source for the Module 2.7.3 / 2.7.4 clinical summaries; keep the synopsis wording consistent with 2.7.3 (Summary of Clinical Efficacy) and 2.7.4 (Summary of Clinical Safety) per the eCTD Common Technical Document guidance. State the US indication studied exactly as proposed for labeling.",
+    "9.1": "Overall design must be described in a form that supports the FDA-required integrated efficacy and safety summaries under 21 CFR 314.50(d)(5); include Phase 1/2/3 classification and whether the study was conducted under a US IND.",
+    "9.4.2": "Identity of the investigational product must state the US drug name (established name and any proprietary name), strength and dosage form, together with the IND number, CMC lot/batch numbers, and, for biologics, the BLA identifier where held. Align with 21 CFR 312.23 submission content for the IND.",
+    "10.2": "Report protocol deviations with reference to IND protocol amendments submitted under 21 CFR 312.30, and flag any deviations that triggered a sponsor report to FDA (for example, deviations affecting subject safety).",
+    "11.2": "Demographic analyses should address the FDA Drug Trials Snapshot categories (sex, race, ethnicity, age) and the Demographic Rule analyses required under section 907 of FDASIA; if applicable, state how the US sub-population compares with the overall population.",
+    "11.4.2": "Statistical issues section should discuss multiplicity, estimand framing per ICH E9(R1), and any pre-specified sensitivity analyses in line with FDA guidance on adjusting for covariates and handling intercurrent events.",
+    "12.2.3": "Listing of serious adverse events must identify every event that met the IND safety reporting threshold under 21 CFR 312.32 (serious and unexpected suspected adverse reactions), and cross-reference the 7-calendar-day and 15-calendar-day reports submitted to FDA.",
+    "12.3.2": "Narratives of deaths, other serious adverse events, and certain other significant adverse events should include the sponsor's causality assessment consistent with 21 CFR 312.32(a), MedDRA preferred term and system organ class, and any follow-up information received before cut-off.",
+    "12.3.3": "If pregnancy or lactation outcomes were captured, present them in a framing consistent with the Pregnancy and Lactation Labeling Rule at 21 CFR 201.57(c)(9), including risk summary, clinical considerations, and data elements separately.",
+    "14.1": "MedDRA version used for coding must be stated explicitly on the first demographic/disposition table and in the List of Abbreviations; FDA expects the most current MedDRA version available at database lock to be used."
+  },
+  "wordCountCaps": {
+    "synopsis": 1500,
+    "discussion": 4000,
+    "narratives": 600
+  },
+  "citationStyle": "vancouver",
+  "sectionOverrides": {},
+  "buildPlanDelta": {
+    "additionalGuidance": "FDA house-style overlay for ICH E3. The CSR will be filed in eCTD Module 5.3.5 and is read in concert with the Module 2.7.3 Summary of Clinical Efficacy and Module 2.7.4 Summary of Clinical Safety; keep wording consistent across these. Cite 21 CFR 314.50(d)(5) framing for integrated efficacy and safety. Reflect 21 CFR 312.32 expedited IND safety-report thresholds when discussing SUSARs. Reference the CDER guidance 'Submission of Clinical Study Reports' for report-level attestations. State the MedDRA version at database lock on every coded table."
+  }
+}

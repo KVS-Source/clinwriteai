@@ -1,0 +1,29 @@
+{
+  "moduleKey": "A",
+  "publisherKind": "health_authority",
+  "publisherKey": "pmda",
+  "name": "Pharmaceuticals and Medical Devices Agency",
+  "formatRules": {
+    "i": "Title page must carry the jRCT trial registration number (or legacy JapicCTI number) and the PMDA consultation reference where held. State compliance with the Pharmaceuticals and Medical Devices Act (PMD Act) Article 14 and with J-GCP under MHLW Ordinance No. 28, 1997.",
+    "ii": "Synopsis must identify the study as a Japanese domestic, East-Asian, or global multiregional clinical trial (MRCT), and, where it is an MRCT, state the proportion of Japanese subjects and the position of the trial in the Japanese development package, consistent with MHLW/PMDA guidance on Basic Principles for MRCTs.",
+    "5.2": "IEC/IRB section must describe each IRB in accordance with J-GCP Articles 27 to 34 (institutional review board constitution, review scope, and record-keeping) under MHLW Ordinance No. 28, 1997, and state whether the IRB was institutional or a central IRB as permitted under the revised J-GCP.",
+    "5.3": "Patient information and consent must describe the informed-consent process as required under J-GCP Articles 50 to 55, including the written consent form, witness provisions, and the information to be provided to the subject or legal representative.",
+    "9.4.2": "Identity of the investigational product must state the brand name, non-proprietary name (JAN where assigned), content, dosage form, manufacturer, and the PMDA review division responsible; align with the format prescribed in MHLW Notification No. 571 on clinical study report format.",
+    "11.2": "Demographic analyses must address Japanese ethnic-factor considerations under ICH E5(R1) for intrinsic and extrinsic ethnic factors; for MRCTs, present the Japanese sub-population consistency analyses recommended by the PMDA 'Basic Principles on Global Clinical Trials' notification.",
+    "11.4.2": "Statistical issues section should describe the approach to demonstrating consistency of effect in the Japanese sub-population for MRCTs (Method 1 or Method 2 of the PMDA Basic Principles) and address any pre-specified Japanese-specific analyses in the SAP.",
+    "12.3.2": "SAE narratives must be consistent with the expedited reports submitted to the PMDA under PMD Act Article 68-10 (adverse drug reaction reporting), using the J-DRUG safety database case numbers and MedDRA/J coding at the Japanese-language preferred-term level.",
+    "13": "Discussion section must be structured in a form that supports the PMDA review report (shinsa-houkokusho) narrative, presenting the clinical rationale, efficacy, and safety in a way that the PMDA review division can mirror in its public review report; cross-reference the CTD Module 2.5 Clinical Overview.",
+    "14.1": "Demographic and baseline tables must disclose the MedDRA/J version used for coding and present Japanese-subject subtotals alongside the overall population; the first demographic table should permit side-by-side reading of Japanese and overall populations.",
+    "16.1.1": "Protocol appendix must include the Japanese-language protocol and, where the master protocol was in English, the certified Japanese translation reviewed by the IRB, consistent with J-GCP requirements for review documents."
+  },
+  "wordCountCaps": {
+    "synopsis": 1500,
+    "discussion": 4500,
+    "narratives": 600
+  },
+  "citationStyle": "vancouver",
+  "sectionOverrides": {},
+  "buildPlanDelta": {
+    "additionalGuidance": "PMDA house-style overlay for ICH E3. The CSR supports an NDA under PMD Act Article 14 and is submitted in the CTD format, with Module 2.5 Clinical Overview cross-referencing this report. Title page must carry the jRCT registration number (JapicCTI where legacy). Follow MHLW Notification No. 571 for clinical study report format. Follow J-GCP (MHLW Ordinance No. 28, 1997) throughout, in particular Articles 27-34 (IRB), 50-55 (informed consent). For MRCTs apply the PMDA 'Basic Principles on Global Clinical Trials' and present Japanese sub-population consistency analyses. Address ICH E5(R1) ethnic-factor considerations in Section 11.2 where relevant. Code adverse events using MedDRA/J."
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "moduleKey": "A",
+  "publisherKind": "health_authority",
+  "publisherKey": "cdsco",
+  "name": "Central Drugs Standard Control Organization",
+  "formatRules": {
+    "i": "Title page must carry the Clinical Trials Registry-India (CTRI) registration number, the DCGI permission letter number issued under the New Drugs and Clinical Trials Rules, 2019, and, where applicable, the sponsor's import licence reference. State that the study complied with Schedule Y of the Drugs and Cosmetics Rules, 1945 and with the NDCT Rules, 2019.",
+    "ii": "Synopsis must identify whether the study was a Phase I, II, III or IV trial as classified under the Second Schedule of the NDCT Rules, 2019, and whether it was conducted wholly or partly in India; keep the synopsis consistent with the CTRI public record.",
+    "5.1": "Ethics Committee section must list each Ethics Committee by its CDSCO registration number under Rule 7 of the NDCT Rules, 2019, together with the date of initial approval and the dates of any continuing review; reference Chapter III (Ethics Committee) of the Rules.",
+    "5.3": "Patient information and consent section must describe the informed consent process in accordance with the Third Schedule of the NDCT Rules, 2019, including provisions for audio-visual consent where applicable under Rule 25 and the compensation framework under Chapter VI.",
+    "9.1": "Overall design discussion must reference trial conduct requirements under Chapter V of the NDCT Rules, 2019 (Clinical Trial of New Drug or Investigational New Drug) and the Indian GCP guidelines issued by CDSCO.",
+    "9.4.2": "Identity of the investigational product must state the molecule, strength, dosage form, batch numbers, manufacturer, and, for imported products, the import licence (Form CT-16) or test-licence number granted by CDSCO; align with Schedule Y requirements for IP identity.",
+    "11.2": "Demographic analyses must disclose the Indian sub-population separately where the study was multinational, and, if pharmacogenetic sampling was conducted, discuss Indian pharmacogenetic considerations relevant to the molecule under the framework in Schedule Y Appendix I.",
+    "11.4": "Efficacy evaluation section for bioavailability or bioequivalence studies must additionally conform to the Second Schedule, Clause 4 requirements for BA/BE studies, including the specified crossover design elements, washout period, and analytical validation, as applicable.",
+    "12.2.3": "Serious adverse events must be tabulated alongside the reports submitted to the Licensing Authority under Rule 42 of the NDCT Rules, 2019 (within 14 calendar days of knowledge for SAEs other than death; within 24 hours for deaths with a 14-day narrative), and the Ethics Committee reports under Rule 41.",
+    "12.3.3": "SAEs resulting in death or disability must cross-reference the compensation determinations of the Expert Committee under Chapter VI of the NDCT Rules, 2019, and state whether any compensation was paid to the subject or legal heirs.",
+    "16.1.3": "Appendix listing IECs/IRBs must give each Ethics Committee's CDSCO registration number, registration validity, chairperson, and contact address, consistent with the public register maintained under Rule 7."
+  },
+  "wordCountCaps": {
+    "synopsis": 1500,
+    "discussion": 4000,
+    "narratives": 600
+  },
+  "citationStyle": "vancouver",
+  "sectionOverrides": {},
+  "buildPlanDelta": {
+    "additionalGuidance": "CDSCO house-style overlay for ICH E3. The CSR is filed under Schedule Y of the Drugs and Cosmetics Rules, 1945 and the New Drugs and Clinical Trials Rules, 2019 (NDCT Rules). Title page must display the CTRI registration number and the DCGI permission letter reference. Ethics Committees must be listed by their CDSCO registration number under Rule 7. SAE reporting follows Rule 42 timelines (24 hours for deaths; 14 days for other SAEs). For BA/BE studies, follow the Second Schedule Clause 4 additions. Where pharmacogenetic data are collected, address Indian population considerations in Section 11.2."
+  }
+}

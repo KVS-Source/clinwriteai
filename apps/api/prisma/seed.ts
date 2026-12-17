@@ -23,7 +23,7 @@ import { PrismaClient } from '@prisma/client'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { seedChecklistBaseline, seedCsrAiPrompt, seedCsrSmeChecklist, seedProtocolSmeChecklist } from './seeds/checklist-baseline.js'
+import { seedChecklistBaseline, seedCsrAiPrompt, seedCsrPolicyLinks, seedCsrSmeChecklist, seedProtocolSmeChecklist } from './seeds/checklist-baseline.js'
 import { seedDocumentTemplates } from './seeds/document-templates.js'
 
 const prisma = new PrismaClient()
@@ -1811,6 +1811,22 @@ async function seedSlideDeck() {
     + (templateReport.errors.length > 0 ? ` · ${templateReport.errors.length} errors` : ''),
   )
   for (const e of templateReport.errors) console.warn(`   ! ${e.type}: ${e.error}`)
+
+  // --------------------------------------------------------------
+  // Wire the csr_full policy row to the just-seeded template +
+  // checklist + SME-approved ICH framework pins. Pre-existing gap
+  // fixed in this seed: without it, the Admin → Policies screen
+  // shows csr_full with "ICH: none" and no template/checklist.
+  // --------------------------------------------------------------
+  const csrPolicyLinks = await seedCsrPolicyLinks(prisma, { actorId: baselineActor?.id ?? 'system' })
+  if (csrPolicyLinks.policyId) {
+    console.log(
+      `   csr_full policy wired: template=${csrPolicyLinks.templateIdAttached} · checklist=${csrPolicyLinks.checklistTemplateIdAttached} · ICH=${csrPolicyLinks.ichFrameworkCount}`
+      + (csrPolicyLinks.skippedIchNames.length ? ` (missing from registry: ${csrPolicyLinks.skippedIchNames.join(', ')})` : ''),
+    )
+  } else {
+    console.log('   csr_full policy wiring skipped — no current csr_full policy row (admin will create one via AI Prompts)')
+  }
 
   // --------------------------------------------------------------
   // TLF package — one validated T/L/F set for VELORA-301 so the

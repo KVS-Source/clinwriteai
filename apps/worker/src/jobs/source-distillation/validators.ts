@@ -95,7 +95,11 @@ export function validateSchema(raw: unknown): { value: DistilledRecord; report: 
     const number = typeof sec.number === 'string' ? sec.number.trim() : ''
     const title  = typeof sec.title  === 'string' ? sec.title.trim()  : ''
     if (!SECTION_ID_RE.test(id)) { errors.push(`${label}: id invalid — dropped`); continue }
-    if (number.length === 0)     { errors.push(`${label} (${id}): number empty — dropped`); continue }
+    // A non-empty title is required (we match the TOC on title when number is
+    // missing). The number itself is optional: front-matter sections (title
+    // page, TOC, abbreviations, protocol approval) legitimately carry no
+    // numeric section number in ICH E3 / M11 formats. Preserving them lets
+    // the drafter see them in the source outline + match by title.
     if (title.length === 0)      { errors.push(`${label} (${id}): title empty — dropped`); continue }
     if (seenIds.has(id))         { errors.push(`${label}: duplicate id ${id} — dropped`); continue }
     seenIds.add(id)

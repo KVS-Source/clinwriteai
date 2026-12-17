@@ -91,7 +91,10 @@ export function renderDistilledAsText(d: DistilledRecord, opts: RenderOptions): 
   const shardBlocks: string[] = []
   for (const sec of d.sections) {
     const lines: string[] = []
-    lines.push(`[${sec.number}] ${sec.title}`)
+    // Front-matter sections (title page, TOC, abbreviations) have no section
+    // number — render them as just the title with a bullet so the drafter sees
+    // them in the outline without an awkward leading `[]`.
+    lines.push(sec.number ? `[${sec.number}] ${sec.title}` : `• ${sec.title}`)
     if (kind === 'evidence') {
       if (sec.summary) lines.push(`  summary: ${sec.summary}`)
       if (sec.keyFacts && sec.keyFacts.length > 0) {

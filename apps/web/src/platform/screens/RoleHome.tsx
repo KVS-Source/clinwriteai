@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { PLATFORM_USER_ROLE_LABEL, type PlatformUserRole } from '@platform/types'
 import { usePlatformStore } from '../store'
-import { MODULE_LABELS, MODULE_SLUG_TO_KEY, isModuleEnabled, type ModuleSlug } from '../../config/modules'
+import { MODULE_COLOURS, MODULE_LABELS, MODULE_SLUG_TO_KEY, isModuleEnabled, type ModuleSlug } from '../../config/modules'
 import { isAdminRole, holdsRole } from '../../config/roles'
 
 interface QuickLink { labelKey: string; href: string; hintKey: string }
@@ -216,9 +216,25 @@ export function RoleHome() {
                 {t('page.role_home.no_modules')}
               </span>
             )}
-            {moduleEntries.map(([slug, name]) => (
-              <span key={slug} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">{name}</span>
-            ))}
+            {moduleEntries.map(([slug, name]) => {
+              // Brand-coloured chip per module — same colours used by the
+              // Projects list strip + legend so a user sees the same
+              // blue/purple/pink/orange/green mapping on every surface.
+              // Light tint background (~10% of the brand colour) + bold
+              // brand-coloured text — still reads as a pill, but the
+              // colour code makes the module list instantly scannable.
+              const colour = MODULE_COLOURS[slug as ModuleSlug]
+              return (
+                <span
+                  key={slug}
+                  className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                  style={{ backgroundColor: `${colour}1A`, color: colour }}
+                  data-module-chip={slug}
+                >
+                  {name}
+                </span>
+              )
+            })}
           </div>
         </header>
 

@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { platformApi, type LicenseView, type LicenseState } from '../api/platformApi'
 import { ApiError } from '../../api/client'
 import { PolicyPackageImport } from './PolicyPackageImport'
+import { MODULE_COLOURS, MODULE_KEY_TO_LABEL, MODULE_KEY_TO_SLUG, type ModuleKey } from '../../config/modules'
 
 const STATE_LABEL: Record<LicenseState, string> = {
   active:               'Active',
@@ -58,7 +59,7 @@ export function LicensingTab() {
     onSuccess:  (view) => {
       setImportDraft('')
       setImportMessage(view.customerName
-        ? `Imported licence for ${view.customerName} — modules ${view.modules.join(', ') || '(none)'}.`
+        ? `Imported licence for ${view.customerName} — modules ${view.modules.map(k => MODULE_KEY_TO_LABEL[k as ModuleKey] ?? k).join(', ') || '(none)'}.`
         : `Imported licence.`,
       )
       qc.invalidateQueries({ queryKey: ['license'] })
@@ -170,7 +171,28 @@ function LicenseCard({ view }: { view: LicenseView }) {
         <div>
           <dt className="font-medium text-slate-700">Modules</dt>
           <dd className="mt-0.5 text-slate-600">
-            {view.modules.length > 0 ? view.modules.join(', ') : <span className="text-slate-400">none</span>}
+            {view.modules.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {view.modules.map(key => {
+                  const k = key as ModuleKey
+                  const label = MODULE_KEY_TO_LABEL[k] ?? key
+                  const colour = MODULE_COLOURS[MODULE_KEY_TO_SLUG[k]] ?? '#64748B'
+                  return (
+                    <span
+                      key={key}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                      style={{ backgroundColor: `${colour}1A`, color: colour }}
+                      data-module-chip={key}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: colour }} />
+                      {label}
+                    </span>
+                  )
+                })}
+              </div>
+            ) : (
+              <span className="text-slate-400">none</span>
+            )}
           </dd>
         </div>
         <div>

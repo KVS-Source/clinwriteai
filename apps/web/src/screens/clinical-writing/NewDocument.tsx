@@ -102,6 +102,13 @@ export function NewDocumentForm({
   const [categoryFilter,       setCategoryFilter]       = useState<string>('all')
   const [roleFilter,           setRoleFilter]           = useState<'all' | SourceRole>('all')
   const [sourceSearch,         setSourceSearch]         = useState('')
+  // Step 2 — pick from this project's uploads or from the tenant's Master Library.
+  // "Master Library" shows approved whole-document entries tagged with a docType the
+  // drafter accepts as a source (Protocol, Protocol Amendment, SAP, IB, SmPC) and matching
+  // the project's TA. Picking one creates a shadow DocumentUpload (addSourcesFromMasterLibrary)
+  // that reuses the Master Library blob; it then appears on the "This project" tab as a
+  // normal source, with a "Master Library" origin label.
+  const [sourceTab,            setSourceTab]            = useState<'project' | 'master-library'>('project')
   // Optional AI cost limit, in the install's currency (only when the policy shows the cost estimate).
   const [costLimit,            setCostLimit]            = useState('')
   // Step 4 — every new document is drafted by AI from its sources (CW-056: there is
@@ -162,6 +169,40 @@ export function NewDocumentForm({
 
   const toggleSource = (id: string) =>
     setSourceIds(cur => (cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]))
+
+  // Master Library whole-document picks: every approved doc the tenant has in Master
+  // Documents that matches the project's TA AND has a docType the CSR drafter can
+  // ground on (protocol, protocol amendment, SAP, IB, SmPC). The server-side filter
+  // keeps the list short; the wizard surfaces them in the second tab of step 2.
+  const MASTER_DOC_TYPES_FOR_CSR = ['Protocol', 'Protocol Amendment', 'SAP', 'RAP', 'IB', "Investigator's Brochure", 'SmPC']
+  const { data: masterLibraryPage } = useQuery({
+    queryKey: ['master-library', 'new-document', projectTherapeuticArea],
+    queryFn:  () => platformApi.listLibraryPage({
+      module:   ['A'],
+      itemType: ['document'],
+      docType:  MASTER_DOC_TYPES_FOR_CSR,
+      ta:       projectTherapeuticArea ? [projectTherapeuticArea] : undefined,
+      sort:     'name-asc',
+      limit:    50,
+    }),
+    enabled: sourceTab === 'master-library' && !!projectTherapeuticArea,
+    staleTime: 60_000,
+  })
+  const masterLibraryItems = masterLibraryPage?.items ?? []
+  // Master Library picks are added by a server round-trip (they create a shadow DocumentUpload row);
+  // once added, they appear in the "This project" tab's list with a "Master Library" origin label.
+  // We debounce multi-pick adds so a quick batch click only hits the server once.
+  const addFromMasterMutation = useMutation({
+    mutationFn: (ids: string[]) => documentsApi.addSourcesFromMasterLibrary(projectId, ids),
+    onSuccess: async (res) => {
+      // Preselect the newly-shadowed uploads so they're picked when the user moves to step 3.
+      const createdIds = [...res.created.map(c => c.id), ...res.skipped.filter(s => s.existingUploadId).map(s => s.existingUploadId!)]
+      setSourceIds(cur => [...new Set([...cur, ...createdIds])])
+      await qc.invalidateQueries({ queryKey: ['source-documents', projectId, 'picker'] })
+      setSourceTab('project')
+    },
+  })
+  const addFromMaster = (masterLibraryItemIds: string[]) => addFromMasterMutation.mutate(masterLibraryItemIds)
 
   // Categories recommended for the chosen document type, from its DocumentTemplate row (the only list of them).
   // null (not loaded yet, or the type lists none): every source is shown and none is suggested.
@@ -515,7 +556,86 @@ export function NewDocumentForm({
               </p>
             </div>
 
-            {hiddenNonPdfCount > 0 && (
+            {/* Tab switcher — project uploads vs Master Library. "This project" is the historical path (files
+                uploaded directly). "Master Library" lists approved docs the tenant already has in Master Documents,
+                filtered to the project's TA + docTypes the CSR drafter accepts. Picking a Master Library doc
+                shadows it into the project (addSourcesFromMasterLibrary) and auto-selects it. */}
+            <div className="flex gap-1 border-b border-slate-200" role="tablist" data-source-tabs>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sourceTab === 'project'}
+                onClick={() => setSourceTab('project')}
+                className={`-mb-px border-b-2 px-3 py-1.5 text-[12px] font-semibold ${sourceTab === 'project' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+                data-tab="project"
+              >
+                {t('page.new_document.source_tab_project', { defaultValue: 'This project' })}
+                <span className="ml-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">{sources.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sourceTab === 'master-library'}
+                onClick={() => setSourceTab('master-library')}
+                className={`-mb-px border-b-2 px-3 py-1.5 text-[12px] font-semibold ${sourceTab === 'master-library' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+                data-tab="master-library"
+              >
+                {t('page.new_document.source_tab_master_library', { defaultValue: 'Master Library' })}
+                <span className="ml-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">{masterLibraryItems.length}</span>
+              </button>
+            </div>
+
+            {sourceTab === 'master-library' && (
+              <div className="flex min-h-[200px] flex-1 flex-col gap-2" data-master-library-list>
+                <p className="text-[11px] text-slate-500">
+                  {t('page.new_document.master_library_hint', { defaultValue: 'Approved documents available tenant-wide for this therapeutic area. Picking one adds it as a source without re-uploading; the shadow upload tracks the Master Library version chain automatically.' })}
+                </p>
+                {masterLibraryItems.length === 0 ? (
+                  <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-[12px] text-slate-600">
+                    {t('page.new_document.master_library_empty', { defaultValue: 'No Master Library documents available for this therapeutic area yet.' })}
+                  </div>
+                ) : (
+                  <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto">
+                    {masterLibraryItems.map(item => {
+                      const alreadyShadowed = allSources.some(s => s.title === item.name && s.origin === 'Master Library')
+                      return (
+                        <label key={item.id} className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 hover:bg-slate-50">
+                          <input
+                            type="checkbox"
+                            disabled={alreadyShadowed || addFromMasterMutation.isPending}
+                            onChange={e => { if (e.currentTarget.checked) addFromMaster([item.id]) }}
+                            data-master-item-id={item.id}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="truncate text-[13px] font-semibold text-slate-900">{item.name}</div>
+                            <div className="mt-0.5 flex gap-2 text-[11px] text-slate-500">
+                              <span>{item.docType}</span>
+                              <span>·</span>
+                              <span>{item.ta.join(', ')}</span>
+                              <span>·</span>
+                              <span>v{item.version}</span>
+                              {alreadyShadowed && (
+                                <>
+                                  <span>·</span>
+                                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700">{t('page.new_document.master_library_added', { defaultValue: 'Added' })}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </label>
+                      )
+                    })}
+                  </div>
+                )}
+                {addFromMasterMutation.isError && (
+                  <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                    {t('page.new_document.master_library_add_failed', { defaultValue: 'Adding from Master Library failed. Try again or upload the file directly.' })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {sourceTab === 'project' && hiddenNonPdfCount > 0 && (
               <div
                 className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
                 data-banner="non-pdf-hidden"
@@ -524,7 +644,7 @@ export function NewDocumentForm({
               </div>
             )}
 
-            {sources.length > 0 && (
+            {sourceTab === 'project' && sources.length > 0 && (
               <div className="flex flex-col gap-2">
                 {/* Always one row. Each dropdown is sized to show its own label in full ("Source type", "Source Role");
                     the search takes the rest, so it is the one that grows or shrinks as the panel is dragged. */}
@@ -588,13 +708,13 @@ export function NewDocumentForm({
               </div>
             )}
 
-            {olderCount > 0 && (
+            {sourceTab === 'project' && olderCount > 0 && (
               <p className="text-[11px] text-slate-500" data-older-sources-hidden>
                 {t('page.new_document.older_sources_hidden', { count: olderCount })}
               </p>
             )}
 
-            {sources.length > 0 && recommendedCategories && (
+            {sourceTab === 'project' && sources.length > 0 && recommendedCategories && (
               <div
                 className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
                 data-banner="suggested-sources"
@@ -606,7 +726,7 @@ export function NewDocumentForm({
               </div>
             )}
 
-            {filteredSources.length === 0 ? (
+            {sourceTab === 'project' && (filteredSources.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-5 text-center">
                 <p className="text-[12px] text-slate-600">
                   {sources.length === 0
@@ -638,7 +758,7 @@ export function NewDocumentForm({
                   />
                 ))}
               </div>
-            )}
+            ))}
 
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="text-rose-600">

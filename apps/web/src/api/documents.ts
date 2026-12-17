@@ -305,6 +305,17 @@ export const documentsApi = {
   saveSource: (projectId: string, uploadId: string, body: SaveSourceBody) =>
     api.post<{ id: string; title: string; category: string }>(
       `/projects/${projectId}/source-documents/${encodeURIComponent(uploadId)}/save`, body),
+  // Pick one or more Master Library documents and shadow them into the project as source
+  // documents (no byte copy — the shadow upload points at the same blob). Each pick creates a
+  // DocumentUpload row with status='confirmed' and `masterLibrarySourceId` set so the
+  // preflight's resolve-to-current pass can keep the shadow in step with the Master Library
+  // version chain. Dedup: a second pick of the same Master Library id for the same project
+  // returns `skipped` with the existing upload id.
+  addSourcesFromMasterLibrary: (projectId: string, masterLibraryItemIds: string[]) =>
+    api.post<{
+      created: Array<{ id: string; title: string; category: string | null; masterLibrarySourceId: string }>
+      skipped: Array<{ itemId: string; reason: string; existingUploadId?: string }>
+    }>(`/projects/${projectId}/sources/from-master-library`, { masterLibraryItemIds }),
   confirmClassification: (projectId: string, body: unknown) =>
     api.post<Document>(`/projects/${projectId}/documents/confirm-classification`, body),
   updateSection: (documentId: string, sectionId: string, body: UpdateSectionBody) =>

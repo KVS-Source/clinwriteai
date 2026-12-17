@@ -17,7 +17,6 @@ describe('validateSchema', () => {
       sections: [
         { id: 's1', number: '1', title: 'Introduction' },         // ok
         { id: 'bad id!', number: '2', title: 'Bad' },             // id fails regex
-        { id: 's2', number: '',  title: 'No num' },               // empty number
         { id: 's3', number: '3', title: '' },                     // empty title
         { id: 's1', number: '4', title: 'dup id' },               // duplicate
         null,                                                      // not an object
@@ -25,7 +24,26 @@ describe('validateSchema', () => {
     })
     expect(value.sections).toHaveLength(1)
     expect(report.ok).toBe(false)
-    expect(report.errors.length).toBeGreaterThanOrEqual(4)
+    expect(report.errors.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('keeps front-matter sections that have no numeric section number (title page, TOC, abbreviations)', () => {
+    // ICH E3 / M11 protocols and CSRs legitimately carry unnumbered front
+    // matter — "Title Page", "Protocol Approval", "Table of Contents",
+    // "Abbreviations". A distilled record that drops them loses the outline.
+    const { value, report } = validateSchema({
+      sections: [
+        { id: 'title_page',          number: '',  title: 'Title Page' },
+        { id: 'protocol_approval',   number: '',  title: 'Protocol Approval' },
+        { id: 'abbreviations',       number: '',  title: 'Abbreviations' },
+        { id: 's1',                  number: '1', title: 'Introduction' },
+      ],
+    })
+    expect(report.ok).toBe(true)
+    expect(report.errors).toEqual([])
+    expect(value.sections).toHaveLength(4)
+    expect(value.sections.map(s => s.id)).toEqual(['title_page', 'protocol_approval', 'abbreviations', 's1'])
+    expect(value.sections[0]!.number).toBe('')
   })
 
   it('returns a hard failure when the root is not an object', () => {
@@ -36,7 +54,7 @@ describe('validateSchema', () => {
 
   it('returns a hard failure when every section is invalid (no survivors)', () => {
     const { value, report } = validateSchema({
-      sections: [{ id: 'bad id!', number: '', title: '' }],
+      sections: [{ id: 'bad id!', number: '', title: 'x' }],
     })
     expect(value.sections).toHaveLength(0)
     expect(report.ok).toBe(false)

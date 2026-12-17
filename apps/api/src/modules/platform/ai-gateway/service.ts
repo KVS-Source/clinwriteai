@@ -98,6 +98,8 @@ export interface ChatResult {
   piiScrubbed: boolean
   piiCategories: string[]
   recordId: string
+  /** The answer reached its length limit, so its end is missing. */
+  stoppedAtLimit?: boolean
 }
 
 export class RateLimitedError extends Error {
@@ -158,6 +160,8 @@ export interface LlmSendResult {
   responseText: string
   inputTokens:  number
   outputTokens: number
+  /** The engine's own signal that the answer reached maxOutputTokens and stops part-way. */
+  stoppedAtLimit?: boolean
   /** The model that answered, when another engine took over from the one asked for (engine-failover.ts). */
   model?:       string
   /** The engines that failed before it answered, in order. */
@@ -369,6 +373,7 @@ export class AiGatewayService {
     let inputTokens = 0
     let outputTokens = 0
     let errorCode: string | null = null
+    let stoppedAtLimit = false
     // The model that answered: another engine's when the asked-for one failed and the next took over.
     let usedModel = args.model
     let failures: NonNullable<LlmSendResult['failures']> = []
@@ -384,6 +389,7 @@ export class AiGatewayService {
       responseText = r.responseText
       inputTokens = r.inputTokens
       outputTokens = r.outputTokens
+      stoppedAtLimit = r.stoppedAtLimit === true
       if (r.model) usedModel = r.model
       failures = r.failures ?? []
     } catch (err) {
@@ -446,7 +452,7 @@ export class AiGatewayService {
           documentId:        args.documentId ?? null,
           sectionId:         args.sectionId  ?? null,
           documentVersionId: args.documentVersionId ?? null,
-          promptMeta:        (args.promptMeta ?? undefined) as object | undefined,
+          promptMeta:        (stoppedAtLimit ? { ...args.promptMeta, stoppedAtLimit } : args.promptMeta ?? undefined) as object | undefined,
         },
       })
       // Attach record id so callers can log it alongside their own audit.
@@ -464,6 +470,7 @@ export class AiGatewayService {
       piiScrubbed: piiFound,
       piiCategories: categories,
       recordId,
+      stoppedAtLimit,
     }
   }
 }

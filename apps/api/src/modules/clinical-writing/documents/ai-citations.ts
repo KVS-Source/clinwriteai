@@ -13,22 +13,41 @@ const plain = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g,
 const norm = (s: string) => s.toLowerCase().replace(/\.(pdf|docx?|txt|csv)$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const isReferenceList = (title: string) => /^(list of )?references$/i.test(title.trim())
 
+const referenceList = <T extends Pick<CitingSection, 'sectionTitle' | 'contentHtml'>>(sections: T[]): T | undefined =>
+  sections.find(s => isReferenceList(s.sectionTitle) && /<ol[\s>]/i.test(s.contentHtml ?? ''))
+
+/** The References section's numbered entries as plain text: entry 1 first. Empty when the document has no such list. */
+export function referenceEntries(sections: Array<Pick<CitingSection, 'sectionTitle' | 'contentHtml'>>): string[] {
+  const ordered = /<ol[^>]*>([\s\S]*?)<\/ol>/i.exec(referenceList(sections)?.contentHtml ?? '')?.[1] ?? ''
+  return [...ordered.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map(li => plain(li[1]!).replace(/\s+/g, ' ').trim())
+}
+
+/** Reference number → the source file that entry names. */
+export function numberedSources(entries: string[], sources: CitableSource[]): Map<number, string> {
+  const byName = new Map<string, string>()
+  for (const s of sources) for (const name of s.names) if (name && !byName.has(norm(name))) byName.set(norm(name), s.uploadId)
+  return new Map(entries.flatMap((e, i) => { const id = byName.get(norm(e)); return id ? [[i + 1, id] as [number, string]] : [] }))
+}
+
+/** The reference numbers cited in a section's text: "[4]", "[1, 4]" and "[2-4]". */
+export function citedNumbers(html: string | null | undefined): number[] {
+  const out = new Set<number>()
+  for (const m of plain(html ?? '').matchAll(/\[\s*(\d{1,3}(?:\s*[,–-]\s*\d{1,3})*)\s*\]/g)) {
+    for (const part of m[1]!.split(',')) {
+      const [a, b] = part.split(/[–-]/).map(Number)
+      for (let n = a!; n <= Math.min(b ?? a!, a! + 50); n++) out.add(n)
+    }
+  }
+  return [...out].sort((x, y) => x - y)
+}
+
 /** uploadId → (sectionId → number of citations of that source in the section). */
 export function countNumberedCitations(sections: CitingSection[], sources: CitableSource[]): Map<string, Map<string, number>> {
   const out = new Map<string, Map<string, number>>()
-  const list = sections.find(s => isReferenceList(s.sectionTitle) && /<ol[\s>]/i.test(s.contentHtml ?? ''))
+  const list = referenceList(sections)
   if (!list) return out
 
-  const byName = new Map<string, string>()
-  for (const s of sources) {
-    for (const name of s.names) if (name && !byName.has(norm(name))) byName.set(norm(name), s.uploadId)
-  }
-  const ordered = /<ol[^>]*>([\s\S]*?)<\/ol>/i.exec(list.contentHtml!)?.[1] ?? ''
-  const sourceOf = new Map<number, string>()
-  Array.from(ordered.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)).forEach((li, i) => {
-    const uploadId = byName.get(norm(plain(li[1]!)))
-    if (uploadId) sourceOf.set(i + 1, uploadId)
-  })
+  const sourceOf = numberedSources(referenceEntries(sections), sources)
 
   for (const s of sections) {
     if (s === list) continue

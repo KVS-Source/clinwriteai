@@ -141,6 +141,7 @@ export class AnthropicLlmClient implements LlmClient {
       responseText,
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
+      stoppedAtLimit: response.stop_reason === 'max_tokens',
     }
   }
 }

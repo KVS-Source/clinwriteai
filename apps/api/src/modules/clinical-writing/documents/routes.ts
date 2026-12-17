@@ -99,9 +99,11 @@ import {
 } from '../checklist/gates.js'
 import { moveToReview } from './move-to-review.js'
 import { runAutocheckForDocument } from '../checklist/autocheck/runner.js'
-import { extractTextFromBlob } from './extract-text.js'
-import { shrinkImage } from './shrink-image.js'
-import { chunkPdfToFit } from './chunk-pdf.js'
+import { buildSectionSources, citedSourceIds, filesToSend, type SectionSources } from './section-sources.js'
+import { AI_ANSWER_INCOMPLETE, aiAnswerIncomplete, answerRecord, askForAnswer, manifestFor, rewriteOf, saveAnswerRecord, sectionPrompt, selectionPrompt, UnusableAnswer, type SectionAnswer } from './section-answer.js'
+import { acceptOnto, cleanHtml, splitBlocks } from './section-blocks.js'
+import { textCutOff } from './answer-checks.js'
+import { outputLimit, tooLongToRewrite } from './rewrite-limit.js'
 import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.js'
 import { DocumentBriefService, regenBriefInBackground } from '../document-brief/service.js'
 import { OpenFlagService } from '../document-brief/open-flags-service.js'
@@ -1132,6 +1134,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     if (parsed.data.aiDrafted && containsAiPlaceholder(parsed.data.contentHtml)) {
       return reply.code(422).send(AI_PLACEHOLDER_REFUSAL)
     }
+    // Nor does an AI answer that stopped part-way: saving it would delete the end of the section.
+    if (await aiAnswerIncomplete(app.prisma, parsed.data.aiCallRecordId)) return reply.code(422).send(AI_ANSWER_INCOMPLETE)
 
     const locked = await authoringLock(documentId)
     if (locked) return reply.code(409).send(locked)
@@ -3382,7 +3386,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // highlighted passage here. If present, the AI returns only the
     // revised passage (not the whole section) and the UI swaps it in
     // place. Keeps edits surgical and avoids collateral changes.
-    selectionText: z.string().max(50_000).optional(),
+    selectionText: z.string().max(200_000).optional(),
     // Context scope — user-chosen via the scope selector chip. Controls
     // which content the LLM sees for this prompt (one-shot, per prompt).
     // 'section' (default) — just this section's HTML
@@ -3397,6 +3401,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // linked SourceDocument on the doc). An empty array behaves like
     // scope='source' with no filter — same as the chip did.
     attachedSourceIds: z.array(z.string().min(1)).max(20).optional(),
+    // With attached files: also send the files this section cites (only the attached ones otherwise).
+    includeCitedSources: z.boolean().optional(),
     model: z.string().optional(),            // omitted -> the engine saved in Admin Panel -> AI Engine
   }).refine(b => b.intent !== 'edit' || !!b.customPrompt?.trim(), { message: 'Tell the AI what to change', path: ['customPrompt'] })
 
@@ -3426,261 +3432,61 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const sectionHeader = `${section.sectionNumber.startsWith('§') ? '' : '§'}${section.sectionNumber} ${section.sectionTitle}`
     const currentContent = (parsed.data.intent === 'edit' ? parsed.data.currentContent : undefined) ?? section.contentHtml ?? ''
 
-    // --- Scope-aware context attachment (sPM-ai-chat) ---------------------
-    // Default is 'section' (today's behaviour — only this section's HTML
-    // was already passed via currentContent). For 'document' and 'source'
-    // we expand what the LLM sees without changing the prompt wording;
-    // the base prompts (tighten/explain/edit/draft) already reference
-    // currentContent, so attaching extra context goes in a separate
-    // "Additional context" block the AI treats as reference-only.
-    // attachedSourceIds forces scope='source' + narrows to the picked
-    // uploads. Explicit attach beats the chip-era scope default.
-    //
-    // Reference auto-attach (FR-A-022 companion): source documents linked
-    // to THIS section via SourceReference are merged into the attached
-    // list regardless of the user's Scope toggle. The intent: when the
-    // author asks to edit a sentence that cites a source, or to pull a
-    // new fact into the section, AI must have the primary source to
-    // read from — otherwise it has to fabricate or guess. Removed
-    // references (SourceReferenceRemoval) are skipped. Silent fallback
-    // on query failure so AI edits still work even if the refs table
-    // query hiccups.
-    const explicitAttachedIds = parsed.data.attachedSourceIds ?? []
-    let sectionRefUploadIds: string[] = []
-    try {
-      const refs = await app.prisma.sourceReference.findMany({
-        where:  { documentId, sectionId: section.sectionId },
-        select: { id: true, uploadId: true },
-      })
-      const removedRows = await app.prisma.sourceReferenceRemoval
-        .findMany({
-          where:  { documentId, referenceId: { in: refs.map(r => r.id) } },
-          select: { referenceId: true },
-        })
-        .catch(() => [] as Array<{ referenceId: string }>)
-      const removed = new Set(removedRows.map(r => r.referenceId))
-      sectionRefUploadIds = Array.from(new Set(
-        refs.filter(r => !removed.has(r.id)).map(r => r.uploadId),
-      ))
-    } catch (err) {
-      app.log.warn({ err, documentId, sectionId: section.sectionId }, 'section references auto-attach: lookup failed')
-    }
-    const effectiveAttachedIds = Array.from(new Set([...explicitAttachedIds, ...sectionRefUploadIds]))
-    const hasAttachments = effectiveAttachedIds.length > 0
-    const scope = hasAttachments ? 'source' : (parsed.data.scope ?? 'section')
+    const isEdit = parsed.data.intent === 'edit'
+    const instruction = (parsed.data.customPrompt ?? '').trim()
+    const selectionText = isEdit && parsed.data.selectionText?.trim() ? parsed.data.selectionText : null
+
+    // --- Source documents (section-sources.ts) ----------------------------
+    // The files the author attached; with none attached, the files this section cites. An explanation is about the
+    // section's own text, so it only gets attached files. scope 'document' sends the other sections instead.
+    const attachedIds = parsed.data.attachedSourceIds ?? []
+    const cited = parsed.data.intent === 'explain'
+      ? { ids: [] as string[], numbers: new Map<number, string>() }
+      : await citedSourceIds(app.prisma, { documentId, versionId: doc.currentVersionId ?? null, section, html: currentContent }, app.log)
+    const wantsDocument = attachedIds.length === 0 && parsed.data.scope === 'document'
+    const sourceIds = wantsDocument ? [] : filesToSend(attachedIds, cited.ids, parsed.data.includeCitedSources === true)
+    const sectionRefUploadIds = sourceIds.filter(id => !attachedIds.includes(id))
+    const allSources = sourceIds.length === 0 && parsed.data.scope === 'source'
+    const scope = wantsDocument ? 'document' : sourceIds.length > 0 || allSources ? 'source' : 'section'
+    let sources: SectionSources = { context: '', images: [], documents: [], used: [], citations: [] }
     let additionalContext = ''
-    // Images attached as source documents travel out-of-band as vision
-    // inputs to the gateway rather than extracted-text in the prompt —
-    // multimodal models can see charts/diagrams/signatures directly.
-    const imageAttachments: Array<{ mediaType: string; data: Buffer; label?: string }> = []
-    // PDFs where pdf-parse found no text layer (scanned / image-only
-    // documents) fall back to Anthropic's native PDF-document support
-    // — the model reads both the text layer AND the images inside.
-    // Expensive (~1500-3000 tokens / page) so the limit is tighter
-    // than text extraction.
-    const documentAttachments: Array<{ mediaType: string; data: Buffer; label?: string }> = []
     if (scope === 'document') {
-      const allSections = doc.currentVersion?.sections ?? []
-      additionalContext = allSections
-        .filter(s => s.sectionId !== section.sectionId)                 // exclude the current section (already in currentContent)
+      additionalContext = (doc.currentVersion?.sections ?? [])
+        .filter(s => s.sectionId !== section.sectionId)                 // the current section is already in the prompt
         .map(s => `§${s.sectionNumber} ${s.sectionTitle}:\n${s.contentHtml ?? '(empty)'}`)
         .join('\n\n')
-    } else if (scope === 'source') {
-      // Fetch + extract text from the attached source documents so the
-      // LLM gets the real content, not just a title list.
-      //
-      // Pipeline per upload:
-      //   1. Load DocumentUpload row (blobKey + fileName + contentType)
-      //   2. app.blob.get → Buffer
-      //   3. extractTextFromBlob (text/md decode direct; pdf-parse for
-      //      PDF; mammoth for DOCX; everything else degrades to title)
-      //   4. Trim per-file to a share of the total budget so one big
-      //      file doesn't drown the others
-      //
-      // Hard cap: 60KB of text across every attachment combined. Beyond
-      // that the LLM context cost outweighs the signal. Per-file max is
-      // (60000 / sources.length) chars so attachments share the budget
-      // evenly. Users attaching 20 docs get ~3KB each — enough to pass
-      // a stub to the AI; attaching 1-2 docs gives richer context.
+    } else {
       try {
-        const sourceIdFilter = hasAttachments
-          ? { uploadId: { in: effectiveAttachedIds } }
-          : {}
-        const sources = await app.prisma.documentSource.findMany({
-          where:  { documentId, ...sourceIdFilter },
-          select: { uploadId: true },
+        sources = await buildSectionSources(app.prisma, app.blob, {
+          documentId,
+          uploadIds: allSources ? null : sourceIds,
+          numbers:   cited.numbers,
+          ask:       `${instruction} ${selectionText ?? ''}`,
+          about:     `${section.sectionTitle} ${(section as { templateGuidance?: string | null }).templateGuidance ?? ''} ${currentContent.replace(/<[^>]*>/g, ' ')}`,
         })
-        if (sources.length === 0) {
-          additionalContext = hasAttachments
-            ? 'The attached source documents could not be loaded (they may have been unlinked from this document).'
-            : 'No source documents are linked to this document.'
-        } else {
-          const uploads = await app.prisma.documentUpload.findMany({
-            where:  { id: { in: sources.map(s => s.uploadId) } },
-            select: { id: true, fileName: true, title: true, blobKey: true, contentType: true },
-          })
-
-          // Split: images go as vision attachments (max 5 per prompt);
-          // the rest go through text extraction with a budget split
-          // across them. Image count cap mirrors Anthropic's practical
-          // limit — more than 5 blows out the context and the cost.
-          const MAX_IMAGES = 5
-          const isImageType = (ct: string | null) =>
-            !!ct && ct.toLowerCase().startsWith('image/')
-
-          const imageUploads = uploads.filter(u => isImageType(u.contentType)).slice(0, MAX_IMAGES)
-          const droppedImages = uploads.filter(u => isImageType(u.contentType)).length - imageUploads.length
-          const textUploads  = uploads.filter(u => !isImageType(u.contentType))
-
-          // Fetch image blobs → image attachments (vision input).
-          // Each image is run through shrinkImage so phone-camera
-          // uploads (10-20MB) are resized / re-encoded to fit the 5MB
-          // vision cap instead of silently dropped. See shrink-image.ts.
-          const IMAGE_CAP_BYTES = 5 * 1024 * 1024
-          const imageShrinkNotes: string[] = []
-          await Promise.all(imageUploads.map(async u => {
-            try {
-              const blob = await app.blob.get('documents', u.blobKey)
-              const label = u.title ?? u.fileName
-              const original = { mediaType: u.contentType ?? 'image/png', data: blob.body as Buffer }
-              const shrunk = await shrinkImage(original, { maxBytes: IMAGE_CAP_BYTES })
-              if (!shrunk) {
-                // Could not get the image under the cap even at min
-                // quality — surface the drop in-context so the LLM
-                // knows an attachment was intended but is missing.
-                imageShrinkNotes.push(`${label}: dropped (${Math.round(original.data.length / 1024)}KB — could not shrink below the 5MB vision cap)`)
-                return
-              }
-              if (shrunk.shrunk.note !== 'no resize needed') {
-                imageShrinkNotes.push(`${label}: ${shrunk.shrunk.note} (${Math.round(shrunk.original.bytes / 1024)}KB → ${Math.round(shrunk.shrunk.bytes / 1024)}KB)`)
-              }
-              imageAttachments.push({
-                mediaType: shrunk.mediaType,
-                data:      shrunk.data,
-                label,
-              })
-            } catch { /* non-fatal: just skip */ }
-          }))
-
-          // Fetch non-image blobs → text extraction (budgeted share).
-          const TOTAL_BUDGET = 60_000
-          const perFileMax = textUploads.length > 0
-            ? Math.max(500, Math.floor(TOTAL_BUDGET / textUploads.length))
-            : 500
-
-          // Also need the blob bytes alongside the extract result so we
-          // can fall back to document attachment when text extraction
-          // returns zero text on a PDF (image-only / scanned).
-          const extracts = await Promise.all(textUploads.map(async u => {
-            try {
-              const blob = await app.blob.get('documents', u.blobKey)
-              const extract = await extractTextFromBlob(blob.body, u.contentType, { maxChars: perFileMax })
-              return { upload: u, extract, body: blob.body as Buffer }
-            } catch (err) {
-              return {
-                upload: u,
-                body: null,
-                extract: {
-                  ok: false,
-                  text: '',
-                  reason: `could not fetch blob: ${err instanceof Error ? err.message : String(err)}`,
-                  bytes: 0,
-                  returned: 0,
-                },
-              }
-            }
-          }))
-
-          // Scanned-PDF fallback: for every PDF whose extract failed
-          // because the file has no text layer, attach the raw PDF
-          // bytes as a document block (Anthropic reads it natively).
-          // Oversized PDFs are chunked to the first-N pages that fit
-          // under the byte + page cap, so a 200-page scanned Protocol
-          // becomes a readable first-50-pages PDF instead of being
-          // silently dropped.
-          const MAX_PDF_DOCS = 3
-          const MAX_PDF_BYTES = 25 * 1024 * 1024
-          const MAX_PDF_PAGES = 100
-          let scannedPdfPromoted = 0
-          for (const e of extracts) {
-            if (documentAttachments.length >= MAX_PDF_DOCS) break
-            if (e.extract.ok) continue
-            if (!e.body) continue
-            const isPdf = (e.upload.contentType ?? '').toLowerCase() === 'application/pdf'
-            if (!isPdf) continue
-            const reasonLower = e.extract.reason.toLowerCase()
-            // Promote when pdf-parse returned "no extractable text"
-            // (scanned / image-only) — not for genuine parse failures.
-            if (!reasonLower.includes('no extractable text')) continue
-
-            // Chunk if oversize; the fast-path returns as-is when the
-            // PDF already fits both caps.
-            const chunked = await chunkPdfToFit(e.body, {
-              maxBytes: MAX_PDF_BYTES,
-              maxPages: MAX_PDF_PAGES,
-            })
-            if (!chunked) {
-              // Can't even fit the first page under the cap — leave the
-              // extract as "text unavailable" so the mention renders
-              // that way.
-              continue
-            }
-
-            documentAttachments.push({
-              mediaType: 'application/pdf',
-              data:      chunked.data,
-              label:     e.upload.title ?? e.upload.fileName,
-            })
-            scannedPdfPromoted++
-            // Update the extract so the text-block mention flips to a
-            // "sent as PDF document" marker instead of the pdf-parse error.
-            e.extract.reason = chunked.pagesOmitted === 0
-              ? 'scanned / image-only PDF — sent as document attachment for vision reading'
-              : `scanned PDF — sent first ${chunked.pagesIncluded} of ${chunked.originalPages} pages as document attachment for vision reading`
-          }
-
-          const header = hasAttachments
-            ? 'User-attached source documents — content follows. Treat as reference material only; the primary edit target is the Section content above.'
-            : 'Linked source documents — content follows. Treat as reference material only.'
-
-          const textBlocks = extracts.map(({ upload, extract }) => {
-            const title = upload.title ?? upload.fileName
-            if (extract.ok) {
-              const note = extract.reason ? ` [${extract.reason}]` : ''
-              return `--- ${title}${note} ---\n${extract.text}`
-            }
-            // Scanned PDFs promoted to document attachments get a
-            // specific marker so the LLM knows to look at the vision
-            // input rather than expect text here.
-            const promotedToDoc = extract.reason.includes('document attachment')
-            return promotedToDoc
-              ? `--- ${title} (sent as PDF document attachment — read the attached PDF directly) ---`
-              : `--- ${title} (text unavailable: ${extract.reason}) ---`
-          })
-          void scannedPdfPromoted  // kept for future audit emission
-
-          // Reference the image attachments by label so the LLM can
-          // address them specifically ("per the Study Flow Diagram image
-          // attached, …"). The actual pixels are in the vision blocks.
-          const imageMentions = imageAttachments.map(img =>
-            `--- ${img.label ?? 'image'} (sent as image attachment) ---`,
-          )
-          if (droppedImages > 0) {
-            imageMentions.push(`--- (${droppedImages} additional image(s) dropped: only the first ${MAX_IMAGES} images per prompt are attached as vision input) ---`)
-          }
-          // Shrink/drop notes — surface in-context so the model knows an
-          // attachment was resized or couldn't be shrunk below the cap.
-          if (imageShrinkNotes.length > 0) {
-            imageMentions.push(`--- Image attachment notes:\n${imageShrinkNotes.map(n => `  • ${n}`).join('\n')} ---`)
-          }
-
-          const sections = [...textBlocks, ...imageMentions]
-          additionalContext = sections.length > 0
-            ? `${header}\n\n${sections.join('\n\n')}`
-            : header
-        }
-      } catch { additionalContext = '' }                                 // non-fatal if source-docs table shape differs
+      } catch (err) {
+        app.log.warn({ err, documentId, sectionId: section.sectionId }, 'section sources could not be read; asking without them')
+      }
     }
+
+    // A main heading (a number with sub-sections) is written from its sub-sections; see headingBlock below.
+    const writesWholeSection = parsed.data.intent !== 'explain' && !(parsed.data.selectionText ?? '').trim()
+    const headingSubs = writesWholeSection && doc.currentVersionId
+      ? await loadHeadingSubSections(app.prisma, { versionId: doc.currentVersionId, sectionNumber: section.sectionNumber }).catch(() => null)
+      : null
+    // Files were sent, or the AI is told there are none. Not for an explanation, nor a heading (its facts come from its sub-sections).
+    if (scope === 'source' || (scope === 'section' && isEdit && !headingSubs)) additionalContext = sources.context
+
+    // --- Length (rewrite-limit.ts) ------------------------------------------
+    // A whole section goes out as numbered blocks and only the changed ones come back, so a long section can be
+    // edited without the AI writing all of it again.
+    const tooLong = isEdit && tooLongToRewrite(selectionText ?? currentContent)
+    const split = isEdit && !selectionText && !headingSubs && !carryPromptEnabledFor(hyphenate(doc.type)) ? splitBlocks(currentContent) : null
+    const blocks = split && split.length > 1 ? split : null
+    if (tooLong && !blocks) {
+      return reply.code(422).send({ error: 'section_too_long', message: 'This text is too long for one AI answer. Select a smaller part and try again.' })
+    }
+    const answerLimit = parsed.data.intent === 'explain' ? 2048 : outputLimit(selectionText ?? currentContent, selectionText ? 'selection' : 'section')
 
     let prompt: string
     switch (parsed.data.intent) {
@@ -3697,42 +3503,14 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         prompt = `Section: ${sectionHeader}\n\nCurrent content:\n${currentContent}\n\nUser request:\n${parsed.data.customPrompt ?? ''}`
         break
       case 'edit':
-        if (parsed.data.selectionText && parsed.data.selectionText.trim().length > 0) {
-          // Selection-scoped edit: return ONLY the revised passage. UI will
-          // swap it into the selected range; the rest of the section stays
-          // untouched (no risk of collateral AI changes outside the selection).
-          prompt = [
-            `You are editing a highlighted passage inside the "${sectionHeader}" section of a regulated clinical document (${hyphenate(doc.type)}).`,
-            'Apply the instruction below to the passage and return ONLY the revised passage (not the whole section).',
-            'Return only HTML using these tags: p, h3, h4, strong, em, u, ul, ol, li, blockquote, table, thead, tbody, tr, th, td. No attributes, no explanations, no code fences.',
-            'If the instruction only requires inline text (no block tags), return just the revised text with no surrounding tags.',
-            'Do not invent data, numbers, dates, names or references that are not in the passage or the surrounding section. If the instruction needs information you do not have, insert a placeholder such as [TBD: what is needed].',
-            '',
-            `Instruction:\n${parsed.data.customPrompt!.trim()}`,
-            '',
-            `Highlighted passage:\n${parsed.data.selectionText}`,
-            '',
-            `Full section (for context only — do not include in the response):\n${currentContent || '(empty)'}`,
-          ].join('\n')
-        } else {
-          prompt = [
-            `You are editing the "${sectionHeader}" section of a regulated clinical document (${hyphenate(doc.type)}).`,
-            'Apply the instruction below to the current section content and return the COMPLETE revised section.',
-            'Return only HTML using these tags: p, h3, h4, strong, em, u, ul, ol, li, blockquote, table, thead, tbody, tr, th, td. No attributes, no explanations, no code fences.',
-            'Do not invent data, numbers, dates, names or references that are not in the current content. If the instruction needs information you do not have, insert a placeholder such as [TBD: what is needed].',
-            '',
-            `Instruction:\n${parsed.data.customPrompt!.trim()}`,
-            '',
-            `Current section content (HTML):\n${currentContent || '(empty)'}`,
-          ].join('\n')
-        }
+        prompt = selectionText
+          ? selectionPrompt({ header: sectionHeader, docType: hyphenate(doc.type), instruction, selection: selectionText, content: currentContent })
+          : sectionPrompt({ header: sectionHeader, docType: hyphenate(doc.type), instruction, content: currentContent, blocks, canReturnAll: !tooLong })
         break
     }
 
     // Append the scope context (if any) to whatever prompt the intent built.
-    const legacyPromptWithScope = additionalContext
-      ? `${prompt}\n\n----\nAdditional context (scope=${scope}):\n${additionalContext}`
-      : prompt
+    const withScope = (p: string) => additionalContext ? `${p}\n\n----\nAdditional context (scope=${scope}):\n${additionalContext}` : p
 
     // ----- DocumentTypePolicy (step 5 of policy wiring) -----------------
     // Pull the policy pinned at document creation time (or the current
@@ -3796,7 +3574,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // snapshot can lag behind body edits; the extractor is cheap). The
     // retry wrapper uses the SAME manifest downstream to diff the model's
     // output and catch dropped refs / invented citations.
-    const manifestBefore = extractManifest(currentContent)
+    // Only the text being rewritten: for a highlighted passage, the rest of the section is not in the answer.
+    const manifestBefore = isEdit ? manifestFor(selectionText ?? currentContent, instruction) : extractManifest(currentContent)
     const mustPreserveBlock = renderMustPreserve(manifestBefore)
 
     // ----- Carry-prompt opt-in (step B of sPM-carry-prompt) -------------
@@ -3816,10 +3595,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // A main heading (a number with sub-sections): the AI gets its sub-sections, the fact sheet and the introduction
     // rules, the same material the heading flag's Redraft uses (heading-intro.ts headingContextBlock), so both
     // buttons write the introduction from the sub-sections instead of inventing one. Not for Explain or a selection.
-    const writesWholeSection = parsed.data.intent !== 'explain' && !(parsed.data.selectionText ?? '').trim()
-    const headingSubs = writesWholeSection && doc.currentVersionId
-      ? await loadHeadingSubSections(app.prisma, { versionId: doc.currentVersionId, sectionNumber: section.sectionNumber }).catch(() => null)
-      : null
     const headingBlock = headingSubs
       ? headingContextBlock({
           heading:     { number: section.sectionNumber.trim().replace(/^§/, '') },
@@ -3833,11 +3608,16 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     //   templateGuidanceBlock     — new (Package 7): template instructions + guidance
     //   headingBlock              — main headings only: sub-sections + fact sheet + introduction rules
     //   mustPreserveBlock         — new (Package 7): extracted markers / refs / numbers that MUST survive
-    //   legacyPromptWithScope     — intent-templated prompt + current content + attachments context
-    const promptLayers = [scaffold, policyBlock, templateGuidanceBlock, headingBlock, mustPreserveBlock, legacyPromptWithScope]
+    //   withScope(prompt)         — intent-templated prompt + current content + attachments context
+    const layered = (p: string) => [scaffold, policyBlock, templateGuidanceBlock, headingBlock, mustPreserveBlock, withScope(p)]
       .map(s => s?.trim())
       .filter((s): s is string => !!s && s.length > 0)
-    let promptWithScope = promptLayers.join('\n\n')
+      .join('\n\n')
+    let promptWithScope = layered(prompt)
+    // When an answer in blocks can't be used, the second call asks for the complete section.
+    const fullPrompt = blocks && !tooLong
+      ? layered(sectionPrompt({ header: sectionHeader, docType: hyphenate(doc.type), instruction, content: currentContent, blocks: null, canReturnAll: true }))
+      : null
     let carryPromptUsed = false
     if (carryPromptEnabledFor(hyphenate(doc.type))) {
       try {
@@ -3913,6 +3693,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
             // (independent of the user's Scope toggle).
             autoAttachedRefUploads:    sectionRefUploadIds.length,
             autoAttachedRefUploadIds:  sectionRefUploadIds,
+            // Every source file handed to the AI and how much of it.
+            sources: sources.used.map(u => ({ uploadId: u.uploadId, how: u.how, chars: u.chars, totalChars: u.totalChars })),
             outcome,
             ...extra,
           },
@@ -3953,56 +3735,75 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
           })
         },
       }
-      let lastGatewayResult: Awaited<ReturnType<typeof app.aiGateway.chat>> | null = null
+      const answers: Array<SectionAnswer<Awaited<ReturnType<typeof app.aiGateway.chat>>>> = []   // one for each attempt
+      let calls = 0
       const validation = await callWithValidation({
         manifestBefore,
+        // Citations the AI may use: the ones of the source files it was sent, and those in the section or the instruction.
         attachedSources: {
-          // Conservative defaults: no author surnames / allowed tokens
-          // supplied, so ANY new author-year citation the AI introduces
-          // trips 'invented_citation'. Future workstream could mine
-          // SourceUpload metadata (first author, PMID) to populate these.
+          allowedTokens: [...sources.citations, ...extractManifest(currentContent).citationMarkers, ...extractManifest(instruction).citationMarkers],
         },
         steps:     stepsEmitter,
         sectionId: section.sectionId,
         call: async ({ prependPrompt, attempt }) => {
-          const effectivePrompt = prependPrompt
-            ? `${prependPrompt}\n\n----\n\n${promptWithScope}`
-            : promptWithScope
-          const r = await app.aiGateway.chat({
-            tenantId: request.user!.tenantId,
-            projectId: doc.projectId,
-            actorId: request.user!.id,
-            module: 'A',
-            intent: parsed.data.intent,
-            model,
-            prompt: effectivePrompt,
-            maxOutputTokens: parsed.data.intent === 'edit' ? 4096 : 2048,
-            images: imageAttachments.length > 0 ? imageAttachments : undefined,
-            documents: documentAttachments.length > 0 ? documentAttachments : undefined,
-            documentId,
-            sectionId:          section.sectionId,
-            documentVersionId:  doc.currentVersionId ?? undefined,
-            preCallSectionHtml: currentContent,
-            promptText:         attempt === 2 ? `${promptTextForHistory} · retry:validator_feedback` : promptTextForHistory,
-          })
-          lastGatewayResult = r
-          return { html: parsed.data.intent === 'edit' ? stripCodeFence(r.responseText) : r.responseText }
+          const send = (p: string, limit: number) => {
+            calls++
+            return app.aiGateway.chat({
+              tenantId: request.user!.tenantId,
+              projectId: doc.projectId,
+              actorId: request.user!.id,
+              module: 'A',
+              intent: parsed.data.intent,
+              model,
+              prompt: prependPrompt ? `${prependPrompt}\n\n----\n\n${p}` : p,
+              maxOutputTokens: limit,
+              images: sources.images.length > 0 ? sources.images : undefined,
+              documents: sources.documents.length > 0 ? sources.documents : undefined,
+              documentId,
+              sectionId:          section.sectionId,
+              documentVersionId:  doc.currentVersionId ?? undefined,
+              preCallSectionHtml: currentContent,
+              promptText:         attempt === 2 ? `${promptTextForHistory} · retry:validator_feedback` : promptTextForHistory,
+            })
+          }
+          if (!isEdit) {
+            const r = await send(promptWithScope, answerLimit)
+            const cutOff = parsed.data.intent !== 'explain' && r.stoppedAtLimit === true
+            answers.push({ html: r.responseText, edits: null, cutOff, cutOffAt: null, limit: answerLimit, result: r })
+            return { html: r.responseText, final: cutOff, cutOff }
+          }
+          try {
+            const got = await askForAnswer({
+              prompt: promptWithScope, fullPrompt, blocks, canReturnAll: !tooLong, content: currentContent, selection: !!selectionText,
+              sectionNumber: section.sectionNumber.replace(/^§/, ''), limit: answerLimit, callsLeft: attempt === 1 ? 2 : 1, tidy: stripCodeFence, send,
+            })
+            answers.push(got.answer)
+            return { html: got.answer.html, final: got.answer.cutOff || !got.timeForMore, cutOff: got.answer.cutOff }
+          } catch (err) {
+            // The second answer can't be used: the first one stays.
+            if (attempt === 2 && err instanceof UnusableAnswer) return { html: '', cutOff: true }
+            throw err
+          }
         },
       })
-      // lastGatewayResult is populated by at least one wrapper call above.
-      // Non-null for any successful path — null would mean the wrapper
-      // threw before invoking `call`, which propagates up to the outer
-      // try/catch as an AI failure.
-      const result = lastGatewayResult!
+      const answer = answers[validation.attempt - 1]!
+      const result = answer.result
+      const record = answerRecord({ answer, calls, content: currentContent, blocks, selectionText, sources: sources.used })
+      if (isEdit) {
+        await saveAnswerRecord(app.prisma, result.recordId, record)
+          .catch((err: unknown) => app.log.warn({ err, documentId, sectionId: section.sectionId }, 'AI answer details could not be saved'))
+      }
       // Score + persist aiConfidence / aiFlags on the section row so the
       // existing confidence badge + report panel surface the retry
       // outcome without any UI changes. Non-fatal on write failure.
       try {
-        const score = scoreSection(validation.flags)
-        await app.prisma.sectionContent.update({
-          where: { id: section.id },
-          data:  { aiConfidence: score, aiFlags: validation.flags },
-        })
+        // A cut-off answer can't reach the section, so it says nothing about it.
+        if (!answer.cutOff) {
+          await app.prisma.sectionContent.update({
+            where: { id: section.id },
+            data:  { aiConfidence: scoreSection(validation.flags), aiFlags: validation.flags },
+          })
+        }
       } catch (err) {
         app.log.warn({ err, documentId, sectionId: section.sectionId }, 'section confidence update failed (non-fatal)')
       }
@@ -4011,11 +3812,13 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       // Two rows: the user's turn + the assistant's turn. The dock + the
       // chat panel both read from here so every AI interaction is visible
       // regardless of where it was initiated.
-      const kind = parsed.data.intent === 'explain' ? 'explain' : 'suggest'
+      // 'incomplete': the answer stopped part-way. It is shown, and can't be accepted.
+      const kind = parsed.data.intent === 'explain' ? 'explain' : answer.cutOff ? 'incomplete' : 'suggest'
+      let messageId: string | null = null
       // validation.html already has stripCodeFence applied inside the wrapper
       // call for 'edit' intent; everything else matches r.responseText verbatim.
       // On a heading, a reference to a section that isn't one of its sub-sections becomes a TBD (as in Redraft).
-      const responseText = headingSubs ? checkSectionRefs(validation.html, new Set(headingSubs.map(s => s.number))) : validation.html
+      const responseText = headingSubs && !answer.cutOff ? checkSectionRefs(validation.html, new Set(headingSubs.map(s => s.number))) : validation.html
       try {
         await app.prisma.aiConversationMessage.create({
           data: {
@@ -4028,7 +3831,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
             intent:     parsed.data.intent,
           },
         })
-        await app.prisma.aiConversationMessage.create({
+        const message = await app.prisma.aiConversationMessage.create({
           data: {
             actorId:        request.user!.id,
             documentId,
@@ -4041,6 +3844,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
             aiModel:        result.model,
           },
         })
+        messageId = message?.id ?? null
       } catch { /* non-fatal — chat log shouldn't block the AI response */ }
 
       // ----- Carry-prompt flag parsing (step C of sPM-carry-prompt) ------
@@ -4081,6 +3885,12 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         aiCallRecordId: result.recordId,
         flagsSummary,
         flagsPersisted,
+        outputLimit:    answer.limit,
+        answerChars:    responseText.length,
+        aiCalls:        calls,
+        cutOff:         answer.cutOff,
+        answerMode:     isEdit ? record.mode : null,
+        changedBlocks:  answer.edits?.length ?? null,
         // Post-generation validator outcome (migration 104, Package 7).
         // Surfaces retry + validator flag history in the audit chain so
         // investigations can see when AI output was auto-corrected.
@@ -4098,8 +3908,15 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         return {
           ...result,
           responseText,
-          scope: parsed.data.selectionText ? 'selection' : 'section',
+          scope: selectionText ? 'selection' : 'section',
           flags: flagTokens,
+          messageId,
+          mode:     record.mode,
+          cutOff:   record.cutOff,
+          cutOffAt: record.cutOffAt,
+          changes:  record.changes,
+          warnings: record.warnings,
+          sources:  record.sources,
         }
       }
       return { ...result, ...(headingSubs ? { responseText } : {}), flags: flagTokens }
@@ -4109,6 +3926,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(429).send({ error: 'quota_reached', message: err.message })
       }
       await auditAiRequest('failed')
+      if (err instanceof UnusableAnswer) return reply.code(502).send({ error: err.code, message: err.message })
       throw err
     }
   })
@@ -4142,11 +3960,24 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       where:   { actorId: request.user!.id, documentId, sectionId: section.sectionId },
       orderBy: { createdAt: 'asc' },
     })
+    // How each answer came out (cut off, changed blocks, warnings, sources): kept on its AI call record.
+    const callIds = rows.flatMap(r => r.role === 'assistant' && r.aiCallRecordId ? [r.aiCallRecordId] : [])
+    const answerOf = new Map<string, ReturnType<typeof rewriteOf>>()
+    if (callIds.length > 0) {
+      try {
+        for (const r of await app.prisma.aiCallRecord.findMany({ where: { id: { in: callIds } }, select: { id: true, promptMeta: true } })) answerOf.set(r.id, rewriteOf(r.promptMeta))
+      } catch (err) { app.log.warn({ err, documentId }, 'AI answer details could not be read') }
+    }
+    const details = (recordId: string | null) => {
+      const a = recordId ? answerOf.get(recordId) : null
+      return a ? { mode: a.mode, cutOffAt: a.cutOffAt, changes: a.changes, warnings: a.warnings, sources: a.sources, selectionText: a.selectionText } : null
+    }
     return {
       documentId,
       sectionId:  section.sectionId,
       actorId:    request.user!.id,
       messages: rows.map(r => ({
+        answer:           r.role === 'assistant' ? details(r.aiCallRecordId) : null,
         id:               r.id,
         role:             r.role,
         content:          r.content,
@@ -4162,6 +3993,11 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     }
   })
 
+  const acceptMessageSchema = z.object({
+    /** The section as it is in the editor now, unsaved changes included. */
+    currentContent: z.string().optional(),
+  })
+
   app.post('/ai-chat-messages/:messageId/accept', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
     const { messageId } = request.params as { messageId: string }
     if (!actorCanUseAiChat(request.user!)) return reply.code(403).send(AI_CHAT_FORBIDDEN)
@@ -4174,6 +4010,28 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       const refusal = await sectionEditRefusal(request.user!, msg.documentId, msg.sectionId)
       if (refusal) return reply.code(refusal.code).send(refusal.body)
     }
+    const body = acceptMessageSchema.safeParse(request.body ?? {})
+    if (!body.success) return reply.code(400).send({ error: 'validation', issues: body.error.issues })
+
+    let call: { promptMeta: unknown; preCallSectionHtml: string | null } | null = null
+    try {
+      if (msg.aiCallRecordId) call = await app.prisma.aiCallRecord.findUnique({ where: { id: msg.aiCallRecordId }, select: { promptMeta: true, preCallSectionHtml: true } })
+    } catch (err) { app.log.warn({ err, messageId }, 'AI answer details could not be read') }
+    const rewrite = rewriteOf(call?.promptMeta)
+    // An answer from before cut-offs were recorded is judged by its text.
+    if (msg.kind === 'incomplete' || rewrite?.cutOff || (!rewrite && textCutOff(msg.content, true))) {
+      return reply.code(422).send(AI_ANSWER_INCOMPLETE)
+    }
+    // The suggestion put into the section as the author has it now. Refused when it would overwrite newer text.
+    let html = msg.content
+    const current = body.data.currentContent
+    if (rewrite && rewrite.mode !== 'selection' && current !== undefined && call?.preCallSectionHtml != null) {
+      const merged = acceptOnto({ base: call.preCallSectionHtml, current, edits: rewrite.edits, full: msg.content })
+      if (merged === null) {
+        return reply.code(409).send({ error: 'section_changed', message: 'The section changed after this suggestion was written, so it was not applied. Ask the AI again.' })
+      }
+      html = merged
+    } else if (!rewrite) html = cleanHtml(msg.content)
 
     const updated = await app.prisma.aiConversationMessage.update({
       where: { id: messageId },
@@ -4186,6 +4044,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       // The AI call that produced this message — the editor sends it with the save so
       // the audit entry and AI History link back to the prompt / model / cost.
       aiCallRecordId:   updated.aiCallRecordId ?? null,
+      html,
+      mode:             rewrite?.mode ?? null,
     }
   })
 

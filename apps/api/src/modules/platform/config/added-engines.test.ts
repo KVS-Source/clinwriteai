@@ -124,7 +124,7 @@ describe('the OpenAI-format client at an added engine’s address', () => {
     expect(content).toContain('<document title="IB.pdf">')
     expect(content).toContain('Moonazumab 150 mg every four weeks')
     expect(content).toContain('Summarise the attachment.')
-    expect(r).toEqual({ responseText: 'ok', inputTokens: 12, outputTokens: 1 })
+    expect(r).toEqual({ responseText: 'ok', inputTokens: 12, outputTokens: 1, stoppedAtLimit: false })
   })
 
   it('a self-hosted engine with no key still gets a call (the SDK’s placeholder key is ignored by it)', async () => {

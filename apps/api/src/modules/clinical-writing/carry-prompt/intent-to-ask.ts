@@ -15,6 +15,9 @@ export type CarrySuggestIntent =
   | 'custom'
   | 'edit'
 
+/** The HTML an edit may use. Merged cells, superscripts and links are part of the document, so they stay. */
+export const EDIT_TAGS = 'p, h3, h4, strong, em, u, ul, ol, li, blockquote, table, thead, tbody, tr, th, td, tfoot, caption, sup, sub, a. Keep colspan, rowspan and href where they are; no other attributes'
+
 export interface IntentToAskInputs {
   intent:        CarrySuggestIntent
   customPrompt?: string
@@ -41,7 +44,7 @@ export function intentToAsk(inputs: IntentToAskInputs): string {
       if (selection.length > 0) {
         return [
           'Edit only the highlighted passage below and return ONLY the revised passage.',
-          'Return HTML using only: p, h3, h4, strong, em, u, ul, ol, li, blockquote, table, thead, tbody, tr, th, td. No attributes, no explanations, no code fences.',
+          `Return HTML using only: ${EDIT_TAGS}, no explanations, no code fences.`,
           '',
           `Instruction: ${instruction}`,
           '',
@@ -50,7 +53,7 @@ export function intentToAsk(inputs: IntentToAskInputs): string {
       }
       return [
         'Apply the instruction below to the current section content and return the COMPLETE revised section.',
-        'Return HTML using only: p, h3, h4, strong, em, u, ul, ol, li, blockquote, table, thead, tbody, tr, th, td. No attributes, no explanations, no code fences.',
+        `Return HTML using only: ${EDIT_TAGS}, no explanations, no code fences.`,
         '',
         `Instruction: ${instruction}`,
       ].join('\n')

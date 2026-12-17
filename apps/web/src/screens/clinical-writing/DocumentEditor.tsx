@@ -20,6 +20,7 @@ import { SectionAutosaveStatus } from './SectionAutosaveStatus'
 import { useProjectPeople } from '../../hooks/useProjectPeople'
 import { StatusPill } from '../../components/ui'
 import { useDocumentStore, useProjectStore, useEditorStore } from '../../store'
+import { replacePassage } from './AiAnswer'
 import { SectionAIPrompt } from './SectionAIPrompt'
 import { SourceReferencesPanel } from '../../panels/SourceReferencesPanel'
 import {
@@ -1444,7 +1445,9 @@ function DocumentEditorInner() {
           {aiChatAllowed && activeSectionData && documentId && activePanel !== 'ai' && !authoringLock && (
             <div className="flex-none border-t border-slate-200 bg-white px-12 py-3" data-section-ai-prompt-dock>
               <div className="max-w-[760px]">
+                {/* key: a suggestion or a highlighted passage belongs to one section */}
                 <SectionAIPrompt
+                  key={activeSectionData.id}
                   documentId={documentId}
                   sectionId={activeSectionData.id}
                   currentHtml={draftContent}
@@ -1648,7 +1651,9 @@ function DocumentEditorInner() {
             )}
             {aiChatAllowed && activePanel === 'ai' && documentId && (
               <AIChatPanel
+                key={activeSection}
                 documentId={documentId}
+                currentHtml={draftContent}
                 sectionId={activeSection}
                 sectionLabel={activeSectionData ? `${withSectionMark(activeSectionData.number)} ${activeSectionData.title}` : undefined}
                 editor={editor}
@@ -1673,11 +1678,7 @@ function DocumentEditorInner() {
                   // instead of silently vanishing from the 2s debounce.
                   let next = html
                   if (range && editor && canEditSection) {
-                    const inline = !/<(p|h3|h4|ul|ol|li|blockquote|table|thead|tbody|tr|th|td)[>\s]/i.test(html)
-                    editor.chain().focus().setTextSelection(range)
-                      .deleteSelection()
-                      .insertContent(inline ? html.replace(/<\/?(p|br)\s*\/?>/gi, '').trim() : html)
-                      .run()
+                    replacePassage(editor, range, html)
                     next = editor.getHTML()
                   } else if (editor && canEditSection) {
                     // Whole-section accept — mirror SectionAIPrompt's path.

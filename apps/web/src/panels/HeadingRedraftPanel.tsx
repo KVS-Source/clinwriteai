@@ -9,8 +9,9 @@
 import { createElement, Fragment, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { documentsApi, type HeadingFlag, type HeadingFlagsResult } from '../api/documents'
+import { documentsApi, type AiAnswerDetails, type HeadingFlag, type HeadingFlagsResult } from '../api/documents'
 import { ApiError } from '../api/client'
+import { AiIncomplete } from '../screens/clinical-writing/AiAnswer'
 
 interface Props {
   documentId:  string
@@ -102,7 +103,7 @@ export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml,
   const qc = useQueryClient()
   const list = flags?.flags ?? []
   const flag: HeadingFlag | undefined = list.find(f => f.sectionId === sectionId) ?? (sectionId ? undefined : list[0])
-  const [preview, setPreview] = useState<{ sectionId: string; html: string; model: string; aiCallRecordId: string | null } | null>(null)
+  const [preview, setPreview] = useState<{ sectionId: string; html: string; model: string; aiCallRecordId: string | null; cutOff?: boolean; cutOffAt?: AiAnswerDetails['cutOffAt'] } | null>(null)
   const [error, setError] = useState<PanelError | null>(null)
   const shown = preview && flag && preview.sectionId === flag.sectionId ? preview : null
 
@@ -179,6 +180,7 @@ export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml,
         <div className="mt-3" data-heading-preview>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{t('component.heading_redraft.preview')}</p>
           <div className="mt-1 rounded border border-blue-200 bg-blue-50/40 p-3"><SafeHtml html={shown.html} /></div>
+          {shown.cutOff && <div className="mt-2"><AiIncomplete at={shown.cutOffAt ?? null} /></div>}
         </div>
       )}
 
@@ -188,10 +190,12 @@ export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml,
         <div className="mt-4 flex flex-wrap gap-2">
           {shown ? (
             <>
-              <button type="button" disabled={busy} onClick={() => accept.mutate(shown)} data-heading-accept
-                className="rounded bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
-                {accept.isPending ? t('component.heading_redraft.saving') : t('component.heading_redraft.accept')}
-              </button>
+              {!shown.cutOff && (
+                <button type="button" disabled={busy} onClick={() => accept.mutate(shown)} data-heading-accept
+                  className="rounded bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+                  {accept.isPending ? t('component.heading_redraft.saving') : t('component.heading_redraft.accept')}
+                </button>
+              )}
               <button type="button" disabled={busy} onClick={() => setPreview(null)} data-heading-discard
                 className="rounded border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                 {t('component.heading_redraft.discard')}

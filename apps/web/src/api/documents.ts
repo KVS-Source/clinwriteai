@@ -212,6 +212,16 @@ export interface HeadingFlag {
 }
 export interface HeadingFlagsResult { flags: HeadingFlag[]; drafting: boolean; canAct: boolean; locked: string | null }
 
+/** How an AI edit of a section came out (API section-answer.ts). */
+export interface AiAnswerDetails {
+  mode:          'blocks' | 'section' | 'selection'
+  cutOffAt:      { subsection: string | null; lastWords: string } | null
+  changes:       Array<{ op: 'replace' | 'insert' | 'delete'; id: string; before: string; after: string }>
+  warnings:      Array<{ code: 'much_shorter' | 'much_longer' | 'lost_table' | 'lost_heading' | 'no_change'; percent?: number; count?: number }>
+  sources:       Array<{ uploadId: string; title: string; how: 'text' | 'pdf' | 'image' | 'unread'; chars: number; totalChars: number; places: string[]; note: string | null }>
+  selectionText: string | null
+}
+
 export const documentsApi = {
   // Sources a document is based on
   listDocumentSources: (documentId: string) =>
@@ -277,7 +287,7 @@ export const documentsApi = {
     api.get<HeadingFlagsResult>(`/documents/${documentId}/heading-flags`),
   /** An AI introduction for a main heading, from its sub-sections. A preview: nothing is saved. */
   redraftHeading: (documentId: string, sectionId: string) =>
-    api.post<{ html: string; aiCallRecordId: string | null; model: string }>(`/documents/${documentId}/headings/${encodeURIComponent(sectionId)}/redraft`, {}),
+    api.post<{ html: string; aiCallRecordId: string | null; model: string; cutOff?: boolean; cutOffAt?: AiAnswerDetails['cutOffAt'] }>(`/documents/${documentId}/headings/${encodeURIComponent(sectionId)}/redraft`, {}),
   /** Save a previewed introduction as an AI-drafted edit (when the section isn't open in this editor). */
   acceptHeading: (documentId: string, sectionId: string, body: { html: string; aiCallRecordId?: string; model?: string }) =>
     api.post<{ ok: true; versionNumber: string }>(`/documents/${documentId}/headings/${encodeURIComponent(sectionId)}/accept`, body),
@@ -750,7 +760,10 @@ export const documentsApi = {
         role:             'user' | 'assistant' | 'system'
         content:          string
         scope:            'section' | 'document' | 'source' | null
-        kind:             'suggest' | 'explain' | null
+        /** 'incomplete': the answer stopped part-way; it can't be accepted. */
+        kind:             'suggest' | 'explain' | 'incomplete' | null
+        /** How a suggestion came out; null for other messages and for suggestions from before this was kept. */
+        answer?:          AiAnswerDetails | null
         intent:           string | null
         aiModel:          string | null
         aiCallRecordId:   string | null
@@ -762,9 +775,10 @@ export const documentsApi = {
   // Same /documents prefix caveat as revertSectionEdit above — the route is
   // registered inside documentsRoutes so the real path has the /documents
   // prefix even though the endpoint isn't scoped to any one document.
-  acceptAiChatMessage: (messageId: string) =>
-    api.post<{ id: string; appliedToSection: boolean; appliedAt: string | null; aiCallRecordId?: string | null }>(
-      `/documents/ai-chat-messages/${messageId}/accept`, {},
+  /** `currentContent`: the section as it is in the editor. Returns the section with the suggestion in it (or the revised passage). */
+  acceptAiChatMessage: (messageId: string, currentContent?: string) =>
+    api.post<{ id: string; appliedToSection: boolean; appliedAt: string | null; aiCallRecordId?: string | null; html?: string; mode?: AiAnswerDetails['mode'] | null }>(
+      `/documents/ai-chat-messages/${messageId}/accept`, currentContent === undefined ? {} : { currentContent },
     ),
   // Signatures
   // The API at /documents/:id/signature-chains returns SignatureChain[]

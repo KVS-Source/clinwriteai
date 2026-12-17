@@ -27,6 +27,8 @@ import { chooseModelFor } from '../../platform/config/ai-engine-settings.js'
 import { classifyAiError } from '../../platform/ai-gateway/ai-error.js'
 import { asCostLimit, documentSpend, limitReached } from './ai-cost.js'
 import { containsAiPlaceholder, AI_PLACEHOLDER_REFUSAL } from './ai-placeholder.js'
+import { outputLimit } from './rewrite-limit.js'
+import { AI_ANSWER_INCOMPLETE, aiAnswerIncomplete, answerRecord, askForAnswer, saveAnswerRecord, UnusableAnswer } from './section-answer.js'
 import { DocumentService } from './service.js'
 import { runAutocheckForDocument } from '../checklist/autocheck/runner.js'
 import { regenBriefInBackground } from '../document-brief/service.js'
@@ -322,30 +324,41 @@ export const documentsHeadingIntroRoutes: FastifyPluginAsync = async (app) => {
       subSections: found.subs.map(s => ({ number: s.sectionNumber.trim(), title: s.sectionTitle, html: s.contentHtml ?? '' })),
       facts: Array.isArray(facts) ? facts : null,
     })
-    let res: Awaited<ReturnType<typeof app.aiGateway.chat>>
+    const current = found.h.contentHtml ?? ''
+    const send = (text: string, maxOutputTokens: number) => app.aiGateway.chat({
+      tenantId: request.user!.tenantId, projectId: doc.projectId, actorId: request.user!.id, module: 'A',
+      intent: 'edit', model, prompt: text, maxOutputTokens, documentId,
+      sectionId, documentVersionId: doc.currentVersionId ?? undefined, preCallSectionHtml: current,
+    })
+    let got: Awaited<ReturnType<typeof askForAnswer<Awaited<ReturnType<typeof send>>>>>
     try {
-      res = await app.aiGateway.chat({
-        tenantId: request.user!.tenantId, projectId: doc.projectId, actorId: request.user!.id, module: 'A',
-        intent: 'edit', model, prompt, maxOutputTokens: 2048, documentId,
-        sectionId, documentVersionId: doc.currentVersionId ?? undefined, preCallSectionHtml: found.h.contentHtml ?? '',
+      got = await askForAnswer({
+        prompt, fullPrompt: null, blocks: null, canReturnAll: true, content: current, selection: false,
+        sectionNumber: found.h.sectionNumber, limit: outputLimit(current, 'section'), callsLeft: 2, tidy: stripFence, send,
       })
     } catch (err) {
+      if (err instanceof UnusableAnswer) return reply.code(502).send({ error: 'ai_empty', message: 'The AI returned no introduction. Try again.' })
       // The provider's raw error goes to the log; the writer gets what happened and who can fix it.
       const { status, body } = classifyAiError(err)
       app.log.warn({ err, documentId, sectionId, code: body.error }, 'heading introduction redraft: AI call failed')
       return reply.code(status).send(body)
     }
-    const html = checkSectionRefs(stripFence(res.responseText), new Set(found.subs.map(s => s.sectionNumber.trim())))
+    const { answer, calls } = got
+    const res = answer.result
+    await saveAnswerRecord(app.prisma, res.recordId, answerRecord({ answer, calls, content: current, blocks: null, selectionText: null, sources: [] }))
+      .catch((err: unknown) => app.log.warn({ err, documentId, sectionId }, 'AI answer details could not be saved'))
+    const html = answer.cutOff ? answer.html : checkSectionRefs(answer.html, new Set(found.subs.map(s => s.sectionNumber.trim())))
     if (!textOf(html) || containsAiPlaceholder(html)) {
       return reply.code(502).send({ error: 'ai_empty', message: 'The AI returned no introduction. Try again.' })
     }
     await app.audit.append({
       timestamp: new Date().toISOString(), actorId: request.user!.id, action: 'document.heading_intro_drafted',
       entityType: 'document', entityId: documentId,
-      details: { sectionId, sectionNumber: found.h.sectionNumber, aiCallRecordId: res.recordId ?? null, model: res.model ?? model },
+      details: { sectionId, sectionNumber: found.h.sectionNumber, aiCallRecordId: res.recordId ?? null, model: res.model ?? model, outputLimit: answer.limit, aiCalls: calls, cutOff: answer.cutOff },
       ipAddress: request.ip ?? null,
     })
-    return { html, aiCallRecordId: res.recordId ?? null, model: res.model ?? model }
+    // cutOff: shown, but it can't be accepted.
+    return { html, cutOff: answer.cutOff, cutOffAt: answer.cutOffAt, aiCallRecordId: res.recordId ?? null, model: res.model ?? model }
   })
 
   // ---- POST accept ---------------------------------------------------------------------------------
@@ -360,6 +373,7 @@ export const documentsHeadingIntroRoutes: FastifyPluginAsync = async (app) => {
     const locked = await authoringLock(doc)
     if (locked) return reply.code(409).send(locked)
     if (containsAiPlaceholder(parsed.data.html)) return reply.code(422).send(AI_PLACEHOLDER_REFUSAL)
+    if (await aiAnswerIncomplete(app.prisma, parsed.data.aiCallRecordId)) return reply.code(422).send(AI_ANSWER_INCOMPLETE)
     if (!textOf(parsed.data.html)) return reply.code(400).send({ error: 'validation', message: 'The introduction is empty.' })
     const found = headingOf(rows, sectionId)
     if (!found) return reply.code(422).send({ error: 'not_a_heading', message: 'This section has no sub-sections, so it has no introduction to draft.' })

@@ -56,7 +56,7 @@ export interface BlobLike {
 
 const WORD_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 /** Some browsers upload a file with a general type or none: its name then says what it is. */
-function typeOf(fileName: string, contentType: string | null): string {
+export function typeOf(fileName: string, contentType: string | null): string {
   if (/\.docx$/i.test(fileName)) return WORD_TYPE
   if (/\.pdf$/i.test(fileName)) return 'application/pdf'
   if (/\.(txt|csv|md|json)$/i.test(fileName)) return 'text/plain'
@@ -67,7 +67,7 @@ function typeOf(fileName: string, contentType: string | null): string {
 const PLAIN_TEXT_CAP = 100_000
 
 /** The text an upload's parse job stored. Word parses before format 2 lost their table columns: those are read again. */
-function storedText(type: string, parsed: unknown, plain: string | null): string {
+export function storedText(type: string, parsed: unknown, plain: string | null): string {
   return parsedText(type, parsed) || (type !== WORD_TYPE && plain && plain.length < PLAIN_TEXT_CAP ? plain.trim() : '')
 }
 function parsedText(type: string, parsed: unknown): string {
@@ -116,7 +116,8 @@ const STOP = new Set('of to in on or at by as be is it if no an the and for with
 const KIND_OF_VALUE = new Set('date day week month year time timeframe period duration number count amount percentage unit name title reference citation section page appendix table figure version detail item text description signature initials'.split(' '))
 /** What a TBD asks for, without its examples ("number of days, e.g., 60 days"). */
 const asked = (tbd: string) => words(tbd.replace(/\(?\b(?:e\.?\s?g\b|for example|such as).*$/i, ' '))
-const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []).filter(w => !STOP.has(w)).map(w => (w.length > 4 && w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w))
+/** A text's words for matching: no filler words, plurals as singular. */
+export const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []).filter(w => !STOP.has(w)).map(w => (w.length > 4 && w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w))
 
 interface Passage { source: number; at: number; text: string; counts: Set<string> }
 

@@ -97,6 +97,7 @@ export class GeminiLlmClient implements LlmClient {
       responseText,
       inputTokens: usage.promptTokenCount ?? 0,
       outputTokens: usage.candidatesTokenCount ?? 0,
+      stoppedAtLimit: response.response.candidates?.[0]?.finishReason === 'MAX_TOKENS',
     }
   }
 }

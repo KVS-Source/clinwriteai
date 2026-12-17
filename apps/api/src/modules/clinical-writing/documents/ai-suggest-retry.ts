@@ -38,7 +38,13 @@ import type { MustPreserveManifest } from './must-preserve.js'
 export type AiSuggestCall = (args: {
   prependPrompt?: string
   attempt:       1 | 2
-}) => Promise<{ html: string }>
+}) => Promise<{
+  html: string
+  /** Use this answer as it is: the caller already made its second call, or the answer stops part-way. */
+  final?: boolean
+  /** The answer stops part-way. On attempt 2 the complete first answer is kept instead. */
+  cutOff?: boolean
+}>
 
 export interface RetryTraceEntry {
   attempt:     1 | 2
@@ -51,6 +57,8 @@ export interface RetryResult {
   flags:   string[]                   // flag codes (ai-confidence FLAG_WEIGHTS keys) from the FINAL attempt
   retried: boolean
   trace:   RetryTraceEntry[]
+  /** Which attempt `html` comes from. */
+  attempt: 1 | 2
 }
 
 /** Optional step-log emitter. Shape-compatible with the worker's
@@ -116,9 +124,9 @@ export async function callWithValidation(args: {
     { attempt: 1, flags: firstFlags.map(f => ({ code: f.code, severity: f.severity })) },
   )
 
-  if (!hasHardFailure(firstFlags)) {
+  if (first.final || !hasHardFailure(firstFlags)) {
     trace.push({ attempt: 1, flags: firstFlags })
-    return { html: first.html, flags: flagCodes(firstFlags), retried: false, trace }
+    return { html: first.html, flags: flagCodes(firstFlags), retried: false, trace, attempt: 1 }
   }
 
   // Hard failure → one retry with structured feedback.
@@ -132,6 +140,8 @@ export async function callWithValidation(args: {
   )
 
   const second = await call({ prependPrompt: feedback, attempt: 2 })
+  // A second answer that stops part-way is worse than a complete first one with a flag.
+  if (second.cutOff) return { html: first.html, flags: flagCodes(firstFlags), retried: true, trace, attempt: 1 }
   const secondFlags = runAllValidators({
     before: manifestBefore, afterHtml: second.html, attached: attachedSources,
   })
@@ -147,6 +157,7 @@ export async function callWithValidation(args: {
     flags:   flagCodes(secondFlags),
     retried: true,
     trace,
+    attempt: 2,
   }
 }
 

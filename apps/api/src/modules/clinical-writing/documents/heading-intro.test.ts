@@ -89,7 +89,7 @@ const SECTIONS = [
   { sectionId: 's-5.1', sectionNumber: '5.1', sectionTitle: 'Inclusion', contentHtml: '<p>Adults</p>', lastEditedAt: t('2026-11-01T10:00:00Z'), templateInstructions: null, templateGuidance: null },
 ]
 
-async function build(opts: { userId?: string; doc?: Record<string, unknown> } = {}) {
+async function build(opts: { userId?: string; incomplete?: boolean; doc?: Record<string, unknown> } = {}) {
   const docUpdates: Array<Record<string, unknown>> = []
   const audit = vi.fn(async () => undefined)
   const chat = vi.fn(async () => ({ responseText: '```html\n<p>This section describes the population (see Section 5.1).</p>\n```', inputTokens: 10, outputTokens: 5, model: 'claude-sonnet-4-6', recordId: 'rec-1' }))
@@ -104,7 +104,11 @@ async function build(opts: { userId?: string; doc?: Record<string, unknown> } = 
     },
     sectionContent: { findMany: async () => SECTIONS },
     project: { findUnique: async () => ({ status: 'active' }) },
-    aiCallRecord: { updateMany: async () => ({ count: 1 }) },
+    aiCallRecord: {
+      updateMany: async () => ({ count: 1 }),
+      findUnique: async () => ({ promptMeta: opts.incomplete ? { stoppedAtLimit: true } : null }),
+      update:     async () => ({}),
+    },
     aiDraftStep: { findFirst: async () => null, findMany: async () => [] },
   } as never)
   app.decorate('audit', { append: audit } as never)
@@ -144,7 +148,7 @@ describe('heading routes', () => {
     const { app, chat, audit } = await build()
     const res = await app.inject({ method: 'POST', url: '/documents/d/headings/s-5/redraft' })
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({ html: '<p>This section describes the population (see Section 5.1).</p>', aiCallRecordId: 'rec-1', model: 'claude-sonnet-4-6' })
+    expect(res.json()).toEqual({ html: '<p>This section describes the population (see Section 5.1).</p>', aiCallRecordId: 'rec-1', model: 'claude-sonnet-4-6', cutOff: false, cutOffAt: null })
     expect(chat).toHaveBeenCalledWith(expect.objectContaining({ intent: 'edit', sectionId: 's-5', documentId: 'd' }))
     expect(chat.mock.calls[0]![0]).not.toHaveProperty('temperature')
     expect(updateSection).not.toHaveBeenCalled()
@@ -153,6 +157,19 @@ describe('heading routes', () => {
     expect(ok.statusCode).toBe(200)
     expect(updateSection).toHaveBeenCalledWith(expect.objectContaining({ sectionId: 's-5', aiDrafted: true, aiCallRecordId: 'rec-1', editorUserId: 'creator' }))
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'ai_draft_accepted', details: expect.objectContaining({ kind: 'heading_intro' }) }))
+  })
+
+  it('a cut-off introduction is asked for once more with a higher limit; still cut off, it cannot be accepted', async () => {
+    const { app, chat } = await build({ incomplete: true })
+    const cut = { responseText: '<p>This section describes', stoppedAtLimit: true, model: 'claude-sonnet-4-6', recordId: 'rec-1' }
+    chat.mockResolvedValueOnce(cut as never).mockResolvedValueOnce(cut as never)
+    const res = await app.inject({ method: 'POST', url: '/documents/d/headings/s-5/redraft' })
+    expect(res.json()).toMatchObject({ cutOff: true, cutOffAt: { lastWords: 'This section describes' } })
+    const limits = chat.mock.calls.map(c => (c as unknown as [{ maxOutputTokens: number }])[0].maxOutputTokens)
+    expect(limits).toEqual([8000, 16000])
+    const refused = await app.inject({ method: 'POST', url: '/documents/d/headings/s-5/accept', payload: { html: res.json().html, aiCallRecordId: 'rec-1' } })
+    expect(refused.statusCode).toBe(422)
+    expect(updateSection).not.toHaveBeenCalled()
   })
 
   it('only authors and the creator: anyone else gets 403 on redraft, accept and keep', async () => {

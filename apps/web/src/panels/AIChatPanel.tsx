@@ -26,7 +26,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Editor } from '@tiptap/react'
 import { api, ApiError } from '../api/client'
 import { documentsApi } from '../api'
-import { sanitizeAiHtml } from '../screens/clinical-writing/SectionAIPrompt'
+import { AiAnswerNotes, AiIncomplete, AiSuggestionBody, changesNothing, findPassage, IncludeCitedSources, needsLook, refusalKey, sanitizeAiHtml, SuggestionRefused } from '../screens/clinical-writing/AiAnswer'
 import { useDocumentStore } from '../store'
 import { useAiConfigured } from '../hooks/useAiConfigured'
 
@@ -34,6 +34,8 @@ interface Props {
   documentId: string
   sectionId: string | null
   sectionLabel?: string
+  /** The section as it is in the editor right now, unsaved changes included. */
+  currentHtml: string
   /** TipTap editor instance — needed to read the selection on mouseDown
    *  so a highlight isn't lost the moment the user clicks the chat input. */
   editor: Editor | null
@@ -71,6 +73,7 @@ interface AiResult {
   model: string
   recordId: string
   scope?: 'section' | 'selection'
+  messageId?: string | null
 }
 
 // Scope + intent are both inferred from the prompt — the chip rows at
@@ -131,7 +134,7 @@ export function classifyScope(prompt: string): 'section' | 'document' {
   return 'section'
 }
 
-export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcceptSuggestion, canEditSection = true, cannotEditReason }: Props) {
+export function AIChatPanel({ documentId, sectionId, sectionLabel, currentHtml, editor, onAcceptSuggestion, canEditSection = true, cannotEditReason }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   // No AI set up on the server: the composer is disabled with the reason (the thread stays readable).
@@ -141,6 +144,7 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
   // the request goes with scope='source' and attachedSourceIds[] so the
   // backend narrows the attached-source context to just these uploads.
   const [attachedSourceIds, setAttachedSourceIds] = useState<string[]>([])
+  const [includeCited, setIncludeCited] = useState(false)
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false)
   // Scope + intent are both inferred from the prompt text — the old
   // chip rows were cognitive overhead. classifyScope() picks 'document'
@@ -250,7 +254,7 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
   }, [prompt])
 
   const send = useMutation({
-    mutationFn: (vars: { instruction: string; intentValue: 'edit' | 'explain'; scopeValue: Scope; selectionText?: string; attachedSourceIds?: string[] }) => {
+    mutationFn: (vars: { instruction: string; intentValue: 'edit' | 'explain'; scopeValue: Scope; selectionText?: string; range?: { from: number; to: number }; attachedSourceIds?: string[] }) => {
       if (!sectionId) throw new Error('no_active_section')
       return api.post<AiResult>(
         `/documents/${documentId}/sections/${encodeURIComponent(sectionId)}/ai-suggest`,
@@ -258,43 +262,44 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
           intent:       vars.intentValue,
           customPrompt: vars.instruction,
           scope:        vars.scopeValue,
+          currentContent: currentHtml,
           ...(vars.selectionText ? { selectionText: vars.selectionText } : {}),
           ...(vars.attachedSourceIds && vars.attachedSourceIds.length > 0
-            ? { attachedSourceIds: vars.attachedSourceIds }
+            ? { attachedSourceIds: vars.attachedSourceIds, includeCitedSources: includeCited }
             : {}),
         },
       )
     },
-    onSuccess: async (_data, vars) => {
+    onSuccess: async (data, vars) => {
       setPrompt('')
-      // Refresh the thread + the open-findings strip. If this prompt had
-      // a selection, map the newest assistant message id to the captured
-      // range so Accept can replace just that span. Flags are query-
+      // Where the revised passage goes back to on Accept.
+      const { messageId } = data
+      if (messageId && vars.range) setRangesByMessageId(prev => ({ ...prev, [messageId]: vars.range! }))
+      // Refresh the thread + the open-findings strip. Flags are query-
       // driven via OpenFindingsStrip — invalidating that query is how
       // the AI's just-emitted findings appear in the UI.
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['ai-chat', documentId, sectionId] }),
         qc.invalidateQueries({ queryKey: ['open-flags', documentId] }),
       ])
-      if (vars.selectionText && savedSel) {
-        const latest = await documentsApi.getAiChat(documentId, sectionId!)
-        const assistant = [...latest.messages].reverse().find(m => m.role === 'assistant')
-        if (assistant) {
-          setRangesByMessageId(prev => ({ ...prev, [assistant.id]: { from: savedSel.from, to: savedSel.to } }))
-        }
-      }
       // Clear captured selection so stale ranges don't leak into the next prompt.
       setSavedSel(null)
     },
   })
 
   const accept = useMutation({
-    mutationFn: ({ messageId }: { messageId: string; html: string; model: string }) =>
-      documentsApi.acceptAiChatMessage(messageId),
-    onSuccess: (data, vars) => {
-      const range = rangesByMessageId[vars.messageId]
+    mutationFn: async (vars: { messageId: string; html: string; model: string; passage: string | null }) => {
+      // A revised passage goes back where it came from, or nowhere: it never replaces the whole section.
+      const find = () => (vars.passage === null ? undefined : editor ? findPassage(editor, vars.passage, rangesByMessageId[vars.messageId]) : null)
+      if (find() === null) throw new SuggestionRefused('selection_gone')
+      const before = editor?.getHTML()
+      const data = await documentsApi.acceptAiChatMessage(vars.messageId, currentHtml)
+      // Typed while the request was on its way: don't overwrite it. Accept again.
+      if (editor && editor.getHTML() !== before) throw new SuggestionRefused('section_changed')
       // Pass the AI call id on so the save's audit entry links to the prompt / model.
-      onAcceptSuggestion(vars.html, vars.model, range, data.aiCallRecordId ?? null)
+      onAcceptSuggestion(vars.passage === null ? data.html ?? vars.html : vars.html, vars.model, find() ?? undefined, data.aiCallRecordId ?? null)
+    },
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ai-chat', documentId, sectionId] })
     },
   })
@@ -314,6 +319,7 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
       intentValue:   classifyIntent(text),
       scopeValue:    hasAttachments ? 'source' : classifyScope(text),
       selectionText: savedSel?.text,
+      range:         savedSel ? { from: savedSel.from, to: savedSel.to } : undefined,
       attachedSourceIds: hasAttachments ? attachedSourceIds : undefined,
     })
     // Attachments persist across sends by default (user may want to run
@@ -330,8 +336,9 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
   }
 
   const messages = chatQ.data?.messages ?? []
+  const refusal = refusalKey(send.error)
   const errorText = send.isError
-    ? send.error instanceof ApiError
+    ? refusal ? t(refusal) : send.error instanceof ApiError
       ? send.error.status === 429 ? t('page.ai_chat_panel.err_quota')
         : send.error.status === 503 ? t('page.ai_chat_panel.err_unavailable')
           : t('page.ai_chat_panel.err_http', { status: send.error.status })
@@ -388,11 +395,17 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
                     them sanitised so the user sees proper paragraphs/lists.
                     Everything else (user turns, explain responses) renders
                     as pre-wrapped text. */}
-                {m.role === 'assistant' && m.kind === 'suggest' ? (
-                  <div
-                    className="prose prose-sm max-w-none text-[13px] leading-relaxed [&_h3]:mt-2 [&_h3]:text-[14px] [&_h3]:font-semibold [&_li]:ml-5 [&_ol]:list-decimal [&_p]:mb-2 [&_ul]:list-disc"
-                    dangerouslySetInnerHTML={{ __html: sanitizeAiHtml(m.content) }}
-                  />
+                {m.role === 'assistant' && (m.kind === 'suggest' || m.kind === 'incomplete') ? (
+                  <div>
+                    {m.kind === 'incomplete' && <div className="mb-2"><AiIncomplete at={m.answer?.cutOffAt ?? null} /></div>}
+                    {m.content.trim()
+                      ? <AiSuggestionBody html={m.content} answer={m.answer} />
+                      : <p className="italic text-slate-500">{t('component.ai_answer.passage_removed')}</p>}
+                    <AiAnswerNotes answer={m.answer} />
+                    {m.kind === 'suggest' && !m.answer && !m.appliedToSection && (
+                      <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900" data-ai-older>{t('component.ai_answer.older')}</p>
+                    )}
+                  </div>
                 ) : (
                   <p className="whitespace-pre-wrap">{m.content}</p>
                 )}
@@ -402,7 +415,7 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
                       {m.aiModel ?? 'ai'}
                       {m.appliedToSection ? ' · ' + t('page.ai_chat_panel.applied_marker') : ''}
                     </span>
-                    {m.kind === 'suggest' && !m.appliedToSection && (
+                    {m.kind === 'suggest' && !m.appliedToSection && !changesNothing(m.answer) && (
                       <div className="flex items-center gap-2">
                         {!canEditSection && (
                           <span className="text-[10px] italic text-amber-700" title={cannotEditReason}>
@@ -411,19 +424,19 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
                         )}
                         <button
                           type="button"
-                          onClick={() => accept.mutate({ messageId: m.id, html: sanitizeAiHtml(m.content), model: m.aiModel ?? 'ai' })}
+                          onClick={() => accept.mutate({ messageId: m.id, html: sanitizeAiHtml(m.content), model: m.aiModel ?? 'ai', passage: m.answer?.mode === 'selection' ? m.answer.selectionText ?? '' : null })}
                           disabled={accept.isPending || !canEditSection}
                           title={!canEditSection ? (cannotEditReason ?? t('page.ai_chat_panel.section_read_only')) : undefined}
                           className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                           data-action="accept-into-section"
                         >
-                          {accept.isPending ? t('page.ai_chat_panel.applying') : t('page.ai_chat_panel.accept_into_section')}
+                          {accept.isPending ? t('page.ai_chat_panel.applying') : t(needsLook(m.answer) || !m.answer ? 'component.ai_answer.accept_anyway' : 'page.ai_chat_panel.accept_into_section')}
                         </button>
                       </div>
                     )}
                     {accept.isError && accept.variables?.messageId === m.id && (
                       <p className="w-full text-[10px] text-rose-600" role="alert">
-                        {accept.error instanceof ApiError
+                        {refusalKey(accept.error) ? t(refusalKey(accept.error)!) : accept.error instanceof ApiError
                           ? accept.error.status === 423
                             ? t('page.ai_chat_panel.err_accept_locked')
                             : accept.error.status === 403
@@ -494,6 +507,7 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, editor, onAcc
                 className="ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
               >{t('button.clear')}</button>
             )}
+            <IncludeCitedSources checked={includeCited} onChange={setIncludeCited} />
           </div>
         )}
         <div

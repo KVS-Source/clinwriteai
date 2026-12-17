@@ -12,12 +12,12 @@
 //     doc-type-aware suggestions) which fills the prompt box on pick.
 //
 // API: POST /documents/:id/sections/:sectionId/ai-suggest
-//   { intent: 'edit', customPrompt, currentContent, selectionText? }
-//   returns { responseText, model, recordId, scope: 'selection' | 'section' }
+//   { intent: 'edit', customPrompt, currentContent, selectionText?, attachedSourceIds?, includeCitedSources? }
+//   returns the suggestion and how it came out (AiAnswer.tsx shows it).
+// Accept goes through POST /documents/ai-chat-messages/:id/accept, which puts the changed parts into the section as it
+// is now, and refuses an incomplete answer or one written for an older text.
 //
-// Selection-swap uses TipTap's command chain: delete the current range,
-// then insert the AI HTML. If the AI returns plain text we insert as
-// text to avoid wrapping it in a <p> that would break inline edits.
+// A revised passage replaces only the highlighted text, and only while that text is still there.
 
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -27,43 +27,17 @@ import { api, ApiError } from '../../api/client'
 import { documentsApi } from '../../api'
 import { useDocumentStore } from '../../store'
 import { useAiConfigured } from '../../hooks/useAiConfigured'
+import type { AiAnswerDetails } from '../../api/documents'
 import type { SuggestedPrompt } from '../../data/aiPromptLibrary'
+import { AiAnswerNotes, AiIncomplete, AiSuggestionBody, changesNothing, findPassage, IncludeCitedSources, needsLook, refusalKey, replacePassage, sanitizeAiHtml, SuggestionRefused } from './AiAnswer'
 
-interface AiEditResult {
+interface AiEditResult extends Partial<AiAnswerDetails> {
   responseText: string
   model: string
   recordId: string
   scope?: 'selection' | 'section'
-}
-
-// Headings H1/H2 are kept so AI output that starts with a top-level
-// heading isn't silently flattened. TipTap's Heading extension is
-// configured for levels 2-4 (see RichTextEditor.defaultExtensions);
-// H1 nodes will be downgraded by TipTap's schema rather than dropped
-// entirely, which is better than losing them.
-const ALLOWED_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'STRONG', 'B', 'EM', 'I', 'U', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'BR'])
-
-/** Keep only plain formatting tags, with no attributes. */
-export function sanitizeAiHtml(html: string): string {
-  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html')
-  const clean = (node: Node, out: Node) => {
-    node.childNodes.forEach(child => {
-      if (child.nodeType === Node.TEXT_NODE) { out.appendChild(document.createTextNode(child.textContent ?? '')); return }
-      if (child.nodeType !== Node.ELEMENT_NODE) return
-      const el = child as Element
-      if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'TEMPLATE'].includes(el.tagName)) return
-      if (ALLOWED_TAGS.has(el.tagName)) {
-        const copy = document.createElement(el.tagName.toLowerCase())
-        clean(el, copy)
-        out.appendChild(copy)
-      } else {
-        clean(el, out)
-      }
-    })
-  }
-  const container = document.createElement('div')
-  clean(doc.body.firstElementChild ?? doc.body, container)
-  return container.innerHTML.trim()
+  messageId?: string | null
+  cutOff?: boolean
 }
 
 interface Props {
@@ -83,12 +57,13 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
   const aiConfigured = useAiConfigured()
   const aiOff = !aiConfigured
   const [prompt, setPrompt] = useState('')
-  const [result, setResult] = useState<{ html: string; model: string; recordId: string; instruction: string; scope: 'selection' | 'section'; from?: number; to?: number } | null>(null)
+  const [result, setResult] = useState<{ html: string; model: string; recordId: string; instruction: string; scope: 'selection' | 'section'; range?: { from: number; to: number }; messageId: string | null; cutOff: boolean; answer: AiAnswerDetails } | null>(null)
   // Source attachments — paperclip picker. When any sources are selected
   // the request flips to scope='source' and the backend narrows the
   // attached-source context to just the chosen uploads. Replaces the
   // old section/document/source dropdown.
   const [attachedSourceIds, setAttachedSourceIds] = useState<string[]>([])
+  const [includeCited, setIncludeCited] = useState(false)
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const activePanel  = useDocumentStore(s => s.activePanel)
@@ -193,24 +168,26 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
           currentContent: currentHtml,
           scope:          hasAttachments ? 'source' : 'section',
           ...(vars.selectionText ? { selectionText: vars.selectionText } : {}),
-          ...(hasAttachments ? { attachedSourceIds } : {}),
+          ...(hasAttachments ? { attachedSourceIds, includeCitedSources: includeCited } : {}),
         },
       )
     },
     onSuccess: (data, vars) => {
       const scope = data.scope ?? (vars.selectionText ? 'selection' : 'section')
-      // Pull from/to from the saved selection (captured on mouseDown before
-      // focus moved) rather than the live editor state, which may have
-      // collapsed when the user clicked the textarea.
-      const range = vars.savedRange
       setResult({
         html:        sanitizeAiHtml(data.responseText),
         model:       data.model,
         recordId:    data.recordId,
         instruction: vars.instruction,
         scope,
-        from:        scope === 'selection' && range ? range.from : undefined,
-        to:          scope === 'selection' && range ? range.to   : undefined,
+        // Captured on mouseDown, before focus moved; the live selection may have collapsed since.
+        range:       scope === 'selection' ? vars.savedRange : undefined,
+        messageId:   data.messageId ?? null,
+        cutOff:      data.cutOff === true,
+        answer: {
+          mode: data.mode ?? scope, cutOffAt: data.cutOffAt ?? null, changes: data.changes ?? [], warnings: data.warnings ?? [],
+          sources: data.sources ?? [], selectionText: vars.selectionText ?? null,
+        },
       })
       // Server also wrote user+assistant turns to the chat thread for this
       // (user, section). Refresh the AIChatPanel so it reflects the new
@@ -239,31 +216,38 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
     const instruction = prompt.trim()
     if (!instruction || ask.isPending || aiOff) return
     setResult(null)
+    accept.reset()
     const sel = readSelection()
     ask.mutate({ instruction, selectionText: sel?.text, savedRange: sel ? { from: sel.from, to: sel.to } : undefined })
   }
 
-  const applyAccept = () => {
-    if (!result) return
-    if (result.scope === 'selection' && editor && result.from != null && result.to != null) {
-      // Replace just the stored range. If the AI returned pure inline text
-      // (no block tags), insert as plain text to avoid wrapping in <p>.
-      const html = result.html
-      const inline = !/<(p|h3|h4|ul|ol|li|blockquote|table|thead|tbody|tr|th|td)[>\s]/i.test(html)
-      editor.chain().focus().setTextSelection({ from: result.from, to: result.to })
-        .deleteSelection()
-        .insertContent(inline ? stripInlineTags(html) : html)
-        .run()
-      // Caller tracks AI model + call id for Part 11 provenance on the next Save.
-      onAccept(editor.getHTML(), result.model, result.recordId)
-    } else {
-      onAccept(result.html, result.model, result.recordId)
-    }
-    setResult(null)
-  }
+  const accept = useMutation({
+    mutationFn: async (r: NonNullable<typeof result>) => {
+      // A passage goes back where it came from, or nowhere.
+      const passage = r.scope === 'selection'
+      if (passage && (!editor || !findPassage(editor, r.answer.selectionText ?? '', r.range))) throw new SuggestionRefused('selection_gone')
+      const before = editor?.getHTML()
+      const done = r.messageId ? await documentsApi.acceptAiChatMessage(r.messageId, currentHtml) : null
+      // Typed while the request was on its way: don't overwrite it. Accept again.
+      if (editor && editor.getHTML() !== before) throw new SuggestionRefused('section_changed')
+      if (passage) {
+        const range = findPassage(editor!, r.answer.selectionText ?? '', r.range)
+        if (!range) throw new SuggestionRefused('selection_gone')
+        replacePassage(editor!, range, r.html)
+        onAccept(editor!.getHTML(), r.model, r.recordId)
+      } else {
+        onAccept(done?.html ?? r.html, r.model, r.recordId)
+      }
+    },
+    onSuccess: () => {
+      setResult(null)
+      qc.invalidateQueries({ queryKey: ['ai-chat', documentId, sectionId] })
+    },
+  })
 
+  const refusal = refusalKey(ask.error)
   const error = ask.isError
-    ? ask.error instanceof ApiError
+    ? refusal ? t(refusal) : ask.error instanceof ApiError
       ? ask.error.status === 429 ? t('page.section_ai_prompt.err_quota')
         : ask.error.status === 503 ? t('page.section_ai_prompt.err_unavailable')
           : t('page.section_ai_prompt.err_http', { status: ask.error.status })
@@ -287,19 +271,30 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
             </p>
             <span className="flex-none rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700">{t('page.section_ai_prompt.preview_badge')}</span>
           </div>
-          {result.html
-            ? <div className="max-h-80 overflow-y-auto px-4 py-3 text-[14px] leading-relaxed text-slate-800 [&_li]:ml-5 [&_ol]:list-decimal [&_p]:mb-2 [&_ul]:list-disc"
-                dangerouslySetInnerHTML={{ __html: result.html }} data-ai-edit-html />
-            : <p className="px-4 py-3 text-[13px] italic text-slate-500">{t('page.section_ai_prompt.no_content_returned')}</p>}
+          <div className="max-h-80 overflow-y-auto px-4 py-3 text-slate-800" data-ai-edit-html>
+            {result.cutOff && <div className="mb-2"><AiIncomplete at={result.answer.cutOffAt} /></div>}
+            {result.html
+              ? <AiSuggestionBody html={result.html} answer={result.answer} />
+              : <p className="text-[13px] italic text-slate-500">{t(result.scope === 'selection' && !result.cutOff ? 'component.ai_answer.passage_removed' : 'page.section_ai_prompt.no_content_returned')}</p>}
+            <AiAnswerNotes answer={result.answer} />
+          </div>
+          {accept.isError && (
+            <p role="alert" className="px-4 pb-2 text-xs text-red-700" data-ai-accept-error>
+              {t(refusalKey(accept.error) ?? 'component.ai_answer.err_accept')}
+            </p>
+          )}
           <div className="flex items-center justify-end gap-2 border-t border-blue-100 px-4 py-2">
-            <button type="button" onClick={() => { setResult(null); inputRef.current?.focus() }} data-action="ai-edit-discard"
+            <button type="button" onClick={() => { setResult(null); accept.reset(); inputRef.current?.focus() }} data-action="ai-edit-discard"
               className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
               {t('page.section_ai_prompt.discard')}
             </button>
-            <button type="button" disabled={!result.html} onClick={applyAccept} data-action="ai-edit-accept"
-              className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">
-              {result.scope === 'selection' ? t('page.section_ai_prompt.replace_selection') : t('page.section_ai_prompt.accept_into_editor')}
-            </button>
+            {!result.cutOff && !changesNothing(result.answer) && (
+              <button type="button" disabled={(!result.html && result.scope !== 'selection') || accept.isPending} onClick={() => accept.mutate(result)} data-action="ai-edit-accept"
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300 ${needsLook(result.answer) ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                {needsLook(result.answer) ? t('component.ai_answer.accept_anyway')
+                  : result.scope === 'selection' ? t('page.section_ai_prompt.replace_selection') : t('page.section_ai_prompt.accept_into_editor')}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -342,6 +337,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
               className="ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
             >{t('page.section_ai_prompt.clear')}</button>
           )}
+          <IncludeCitedSources checked={includeCited} onChange={setIncludeCited} />
         </div>
       )}
       {/* True single-row layout — textarea + buttons share one line. Still
@@ -471,11 +467,6 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
 // (no shared global state needed).
 export function pickPrompt(p: SuggestedPrompt): void {
   document.dispatchEvent(new CustomEvent('ai-prompt-pick', { detail: { prompt: p.prompt } }))
-}
-
-/** Strip <p>, <br>, etc. wrappers from inline AI text so it inserts clean. */
-function stripInlineTags(html: string): string {
-  return html.replace(/<\/?(p|br)\s*\/?>/gi, '').trim()
 }
 
 // Paperclip glyph — mirrors AIChatPanel's inline SVG so the two

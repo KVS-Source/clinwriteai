@@ -149,6 +149,7 @@ export class OpenAILlmClient implements LlmClient {
       responseText,
       inputTokens: usage.prompt_tokens,
       outputTokens: usage.completion_tokens,
+      stoppedAtLimit: response.choices[0]?.finish_reason === 'length',
     }
   }
 }

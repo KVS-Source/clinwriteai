@@ -20,6 +20,8 @@ interface Props {
   flags:       HeadingFlagsResult | undefined
   /** The heading's current text. */
   currentHtml: string
+  /** Another author has this heading open: nothing can be drafted or saved until they leave it. */
+  lockedReason?: string
   onSelect:    (sectionId: string) => void
   onClose:     () => void
   /**
@@ -98,7 +100,7 @@ function ErrorCard({ error, onRetry, busy }: { error: PanelError; onRetry?: () =
   )
 }
 
-export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml, onSelect, onClose, applyInEditor, onSaved }: Props) {
+export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml, lockedReason, onSelect, onClose, applyInEditor, onSaved }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const list = flags?.flags ?? []
@@ -184,14 +186,19 @@ export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml,
         </div>
       )}
 
-      {error && <ErrorCard error={error} busy={busy} onRetry={error.code ? () => redraft.mutate(flag.sectionId) : undefined} />}
+      {error && <ErrorCard error={error} busy={busy || !!lockedReason} onRetry={error.code ? () => redraft.mutate(flag.sectionId) : undefined} />}
 
+      {flags.canAct && lockedReason && (
+        <p role="status" className="mt-4 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" data-heading-locked>
+          {t('page.section_ai_prompt.locked_notice', { reason: lockedReason })}
+        </p>
+      )}
       {flags.canAct ? (
         <div className="mt-4 flex flex-wrap gap-2">
           {shown ? (
             <>
               {!shown.cutOff && (
-                <button type="button" disabled={busy} onClick={() => accept.mutate(shown)} data-heading-accept
+                <button type="button" disabled={busy || !!lockedReason} onClick={() => accept.mutate(shown)} data-heading-accept
                   className="rounded bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
                   {accept.isPending ? t('component.heading_redraft.saving') : t('component.heading_redraft.accept')}
                 </button>
@@ -203,7 +210,7 @@ export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml,
             </>
           ) : (
             <>
-              <button type="button" disabled={busy} onClick={() => redraft.mutate(flag.sectionId)} data-heading-redraft-ai
+              <button type="button" disabled={busy || !!lockedReason} onClick={() => redraft.mutate(flag.sectionId)} data-heading-redraft-ai
                 className="rounded bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
                 {redraft.isPending ? t('component.heading_redraft.drafting_one') : t('component.heading_redraft.redraft')}
               </button>

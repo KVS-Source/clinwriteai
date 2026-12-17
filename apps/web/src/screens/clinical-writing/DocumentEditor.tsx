@@ -372,6 +372,16 @@ function DocumentEditorInner() {
   const isLockedByUs      = sectionLock.mode === 'owned'
   const isLockedByOther   = sectionLock.mode === 'foreign'
   const canEditSection    = isLockedByUs && !authoringLock
+  // Shown wherever editing or AI is off for this section.
+  const cannotEditReason = !documentId || !activeSectionData
+    ? t('page.document_editor.cannot_edit_open_section_first')
+    : authoringLock
+      ? t('page.document_editor.cannot_edit_read_only', { short: authoringLock.short })
+      : isLockedByOther
+        ? t('page.document_editor.cannot_edit_named_user_editing', { name: (sectionLock.holder && usersById.get(sectionLock.holder.userId)?.name) || t('page.document_editor.another_writer') })
+        : sectionLock.mode === 'idle'
+          ? t('page.document_editor.cannot_edit_acquiring_lock')
+          : undefined
 
   // sPM-autosave — Autosave on debounce / blur / pagehide. Enabled only when
   // we hold the lock and the document isn't in review (where authoring is
@@ -1452,6 +1462,10 @@ function DocumentEditorInner() {
                   sectionId={activeSectionData.id}
                   currentHtml={draftContent}
                   editor={editor}
+                  canEditSection={canEditSection}
+                  cannotEditReason={cannotEditReason}
+                  lockedByOther={isLockedByOther}
+                  onLocked={sectionLock.reacquire}
                   onAccept={(html, model, aiCallRecordId) => {
                     // sPM-autosave — set content, flag AI model for the next
                     // autosave fire, and nudge the debounce. editable is
@@ -1658,17 +1672,7 @@ function DocumentEditorInner() {
                 sectionLabel={activeSectionData ? `${withSectionMark(activeSectionData.number)} ${activeSectionData.title}` : undefined}
                 editor={editor}
                 canEditSection={canEditSection}
-                cannotEditReason={
-                  !documentId || !activeSectionData
-                    ? t('page.document_editor.cannot_edit_open_section_first')
-                    : authoringLock
-                      ? t('page.document_editor.cannot_edit_read_only', { short: authoringLock.short })
-                      : isLockedByOther
-                        ? t('page.document_editor.cannot_edit_named_user_editing', { name: sectionLock.holder ? (usersById.get(sectionLock.holder.userId)?.name ?? t('page.document_editor.another_writer')) : t('page.document_editor.another_writer') })
-                        : sectionLock.mode === 'idle'
-                          ? t('page.document_editor.cannot_edit_acquiring_lock')
-                          : undefined
-                }
+                cannotEditReason={cannotEditReason}
                 onAcceptSuggestion={(html, model, range, aiCallRecordId) => {
                   // sPM-autosave — the editor is always editable when we hold
                   // the lock, so we can run the TipTap chain directly without
@@ -1743,6 +1747,7 @@ function DocumentEditorInner() {
                 documentId={documentId}
                 sectionId={headingPanelSection}
                 flags={headingFlagsQuery.data}
+                lockedReason={headingPanelSection === activeSection && isLockedByOther ? cannotEditReason : undefined}
                 currentHtml={(headingPanelSection === activeSection ? draftContent : undefined)
                   ?? document.sections.find(s => s.id === headingPanelSection)?.contentHtml ?? ''}
                 onSelect={(id) => { setHeadingPanelSection(id); setActiveSection(id) }}

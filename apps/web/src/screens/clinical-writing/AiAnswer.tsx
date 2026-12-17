@@ -80,7 +80,10 @@ export class SuggestionRefused extends Error {
   constructor(public readonly code: 'section_changed' | 'selection_gone') { super(code) }
 }
 
-const KNOWN = ['section_changed', 'selection_gone', 'section_too_long', 'ai_answer_incomplete', 'ai_answer_unusable'] as const
+const KNOWN = ['section_changed', 'selection_gone', 'section_too_long', 'ai_answer_incomplete', 'ai_answer_unusable', 'locked'] as const
+
+/** Another author holds the section (the API's 423 for a live section lock). */
+export const isLockedError = (err: unknown) => err instanceof ApiError && err.status === 423 && (err.body as { error?: unknown } | null)?.error === 'locked'
 
 /** The translation key for a refusal the author can act on, or null for any other error. */
 export function refusalKey(err: unknown): string | null {

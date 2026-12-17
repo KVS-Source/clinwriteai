@@ -17,6 +17,8 @@
 // Accept goes through POST /documents/ai-chat-messages/:id/accept, which puts the changed parts into the section as it
 // is now, and refuses an incomplete answer or one written for an older text.
 //
+// AI follows editing rights: while another author holds the section, the prompt and Accept are off, with the reason.
+//
 // A revised passage replaces only the highlighted text, and only while that text is still there.
 
 import { useEffect, useRef, useState } from 'react'
@@ -29,7 +31,7 @@ import { useDocumentStore } from '../../store'
 import { useAiConfigured } from '../../hooks/useAiConfigured'
 import type { AiAnswerDetails } from '../../api/documents'
 import type { SuggestedPrompt } from '../../data/aiPromptLibrary'
-import { AiAnswerNotes, AiIncomplete, AiSuggestionBody, changesNothing, findPassage, IncludeCitedSources, needsLook, refusalKey, replacePassage, sanitizeAiHtml, SuggestionRefused } from './AiAnswer'
+import { AiAnswerNotes, AiIncomplete, AiSuggestionBody, changesNothing, findPassage, IncludeCitedSources, isLockedError, needsLook, refusalKey, replacePassage, sanitizeAiHtml, SuggestionRefused } from './AiAnswer'
 
 interface AiEditResult extends Partial<AiAnswerDetails> {
   responseText: string
@@ -47,15 +49,25 @@ interface Props {
   currentHtml: string
   /** TipTap editor instance — needed to read selection + apply selection-swap. */
   editor: Editor | null
+  /** This user holds the section's lock. Without it nothing can be asked or accepted, as in the editor itself. */
+  canEditSection: boolean
+  /** Why it can't be edited right now. */
+  cannotEditReason?: string
+  /** Another author is in the section: the reason is shown next to the prompt. */
+  lockedByOther: boolean
+  /** The API says someone else has the section: check the lock again. */
+  onLocked: () => void
   /** Caller applies the accepted HTML to the editor + draft content. */
   onAccept: (html: string, model: string, aiCallRecordId?: string) => void
 }
 
-export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, onAccept }: Props) {
+export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, canEditSection, cannotEditReason, lockedByOther, onLocked, onAccept }: Props) {
   const { t } = useTranslation()
   // No AI set up on the server: the prompt stays visible but disabled, with the reason.
   const aiConfigured = useAiConfigured()
   const aiOff = !aiConfigured
+  const blocked = aiOff || !canEditSection
+  const readOnlyReason = cannotEditReason ?? t('page.ai_chat_panel.section_read_only')
   const [prompt, setPrompt] = useState('')
   const [result, setResult] = useState<{ html: string; model: string; recordId: string; instruction: string; scope: 'selection' | 'section'; range?: { from: number; to: number }; messageId: string | null; cutOff: boolean; answer: AiAnswerDetails } | null>(null)
   // Source attachments — paperclip picker. When any sources are selected
@@ -197,6 +209,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
       // Clear the saved selection so it doesn't leak into the next prompt.
       setSavedSel(null)
     },
+    onError: (err) => { if (isLockedError(err)) onLocked() },
   })
 
   // Prefer the mouseDown-captured range so a selection isn't lost the moment
@@ -214,7 +227,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
 
   const send = () => {
     const instruction = prompt.trim()
-    if (!instruction || ask.isPending || aiOff) return
+    if (!instruction || ask.isPending || blocked) return
     setResult(null)
     accept.reset()
     const sel = readSelection()
@@ -243,7 +256,17 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
       setResult(null)
       qc.invalidateQueries({ queryKey: ['ai-chat', documentId, sectionId] })
     },
+    onError: (err) => { if (isLockedError(err)) onLocked() },
   })
+
+  // The notice below says who has the section; an earlier "locked" refusal must not outlive it.
+  const askLocked = isLockedError(ask.error), acceptLocked = isLockedError(accept.error)
+  const resetAsk = ask.reset, resetAccept = accept.reset
+  useEffect(() => {
+    if (!lockedByOther) return
+    if (askLocked) resetAsk()
+    if (acceptLocked) resetAccept()
+  }, [lockedByOther, askLocked, acceptLocked, resetAsk, resetAccept])
 
   const refusal = refusalKey(ask.error)
   const error = ask.isError
@@ -289,7 +312,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
               {t('page.section_ai_prompt.discard')}
             </button>
             {!result.cutOff && !changesNothing(result.answer) && (
-              <button type="button" disabled={(!result.html && result.scope !== 'selection') || accept.isPending} onClick={() => accept.mutate(result)} data-action="ai-edit-accept"
+              <button type="button" disabled={(!result.html && result.scope !== 'selection') || accept.isPending || !canEditSection} title={canEditSection ? undefined : readOnlyReason} onClick={() => accept.mutate(result)} data-action="ai-edit-accept"
                 className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300 ${needsLook(result.answer) ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
                 {needsLook(result.answer) ? t('component.ai_answer.accept_anyway')
                   : result.scope === 'selection' ? t('page.section_ai_prompt.replace_selection') : t('page.section_ai_prompt.accept_into_editor')}
@@ -299,7 +322,12 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
         </div>
       )}
 
-      {savedSel && (
+      {lockedByOther && (
+        <p role="status" className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900" data-ai-prompt-locked>
+          {t('page.section_ai_prompt.locked_notice', { reason: readOnlyReason })}
+        </p>
+      )}
+      {savedSel && canEditSection && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-800" data-selection-badge>
           <span className="truncate">
             <strong>{t('page.section_ai_prompt.selected_label')}</strong> "{savedSel.text.length > 60 ? `${savedSel.text.slice(0, 60)}…` : savedSel.text}"
@@ -361,10 +389,10 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
           }}
           rows={1}
           maxLength={2000}
-          disabled={ask.isPending || aiOff}
-          placeholder={aiOff ? t('page.section_ai_prompt.ai_not_configured', { defaultValue: 'AI is not configured' }) : ask.isPending ? (hasSelection ? t('page.section_ai_prompt.placeholder_editing_selection') : t('page.section_ai_prompt.placeholder_editing_section')) : placeholder}
+          disabled={ask.isPending || blocked}
+          placeholder={aiOff ? t('page.section_ai_prompt.ai_not_configured', { defaultValue: 'AI is not configured' }) : !canEditSection ? readOnlyReason : ask.isPending ? (hasSelection ? t('page.section_ai_prompt.placeholder_editing_selection') : t('page.section_ai_prompt.placeholder_editing_section')) : placeholder}
           aria-label={t('page.section_ai_prompt.input_aria')}
-          title={aiOff ? t('page.section_ai_prompt.ai_not_configured_tooltip', { defaultValue: 'AI is not set up for this workspace. Contact your administrator.' }) : t('page.section_ai_prompt.input_tooltip')}
+          title={aiOff ? t('page.section_ai_prompt.ai_not_configured_tooltip', { defaultValue: 'AI is not set up for this workspace. Contact your administrator.' }) : !canEditSection ? readOnlyReason : t('page.section_ai_prompt.input_tooltip')}
           data-ai-off={aiOff ? 'true' : undefined}
           data-field="ai-edit-prompt"
           className="block max-h-40 min-h-[28px] flex-1 resize-none border-0 bg-transparent py-1 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-60"
@@ -376,7 +404,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
           <button
             type="button"
             onClick={() => setSourcePickerOpen(o => !o)}
-            disabled={availableSources.length === 0 || ask.isPending || aiOff}
+            disabled={availableSources.length === 0 || ask.isPending || blocked}
             aria-label={t('page.section_ai_prompt.attach_source_aria')}
             aria-expanded={sourcePickerOpen}
             title={
@@ -392,7 +420,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
           >
             <PaperclipIcon />
           </button>
-          {sourcePickerOpen && availableSources.length > 0 && (
+          {sourcePickerOpen && !blocked && availableSources.length > 0 && (
             <div
               className="absolute bottom-9 right-0 z-20 max-h-64 w-72 overflow-y-auto rounded-md border border-slate-200 bg-white p-2 shadow-lg"
               data-ai-prompt-source-picker
@@ -450,7 +478,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, on
             <circle cx="8" cy="11.6" r="0.4" fill="currentColor" />
           </svg>
         </button>
-        <button type="button" onClick={send} disabled={!prompt.trim() || ask.isPending || aiOff} aria-label={t('page.section_ai_prompt.send_to_ai_aria')} title={t('page.section_ai_prompt.send_tooltip')} data-action="ai-edit-send"
+        <button type="button" onClick={send} disabled={!prompt.trim() || ask.isPending || blocked} aria-label={t('page.section_ai_prompt.send_to_ai_aria')} title={!aiOff && !canEditSection ? readOnlyReason : t('page.section_ai_prompt.send_tooltip')} data-action="ai-edit-send"
           className="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-blue-600 text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">
           {ask.isPending
             ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true" />

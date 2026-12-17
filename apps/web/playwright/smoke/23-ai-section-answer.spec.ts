@@ -13,10 +13,11 @@ const ANSWER = { mode: 'section', cutOffAt: null, changes: [], warnings: [], sou
 type Json = Record<string, unknown>
 
 /** Opens the document as its author. `answer`: what ai-suggest returns; `accept`: what Accept returns. */
-async function open(page: Page, o: { answer?: Json; accept?: { status?: number; body: Json }; messages?: Json[] }) {
-  await page.addInitScript(({ html, answer, accept, messages }) => {
-    const w = window as unknown as { __sent: Array<{ what: string; body: Record<string, unknown> }> }
+async function open(page: Page, o: { answer?: Json; accept?: { status?: number; body: Json }; messages?: Json[]; lockedByOther?: boolean }) {
+  await page.addInitScript(({ html, answer, accept, messages, lockedByOther }) => {
+    const w = window as unknown as { __sent: Array<{ what: string; body: Record<string, unknown> }>; __lockedBy?: boolean; __askLocked?: boolean }
     w.__sent = []
+    w.__lockedBy = lockedByOther
     const me = { id: 'u-author', email: 'author@example.com', name: 'Cora Writer', role: 'contributor', modules: ['A'], status: 'active', lastActiveAt: null, tenantId: null }
     const section = (id: string, number: string, title: string, contentHtml: string) => ({ id, number, title, status: 'in-progress', contentHtml })
     const doc = {
@@ -38,6 +39,11 @@ async function open(page: Page, o: { answer?: Json; accept?: { status?: number; 
         const sub = m[1] ?? ''
         if (sub === '' && method === 'GET') return json(doc)
         if (sub === '/raci/can-edit') return json({ canEdit: true })
+        // __lockedBy: the other author in the section. __askLocked: they came in after this page last checked.
+        const other = { userId: 'u-other', acquiredAt: new Date().toISOString(), lastHeartbeatAt: new Date().toISOString(), expiresInSeconds: 60 }
+        if (/\/lock$/.test(sub) && method === 'POST') note('lock')
+        if (/\/lock$/.test(sub) && w.__lockedBy) return json({ error: 'locked', holder: other, staleSeconds: 60 }, 423)
+        if (/\/ai-suggest$/.test(sub) && w.__askLocked) { note('ask'); w.__lockedBy = true; return json({ error: 'locked', holder: other, staleSeconds: 60 }, 423) }
         if (/\/lock$/.test(sub)) return json({ outcome: 'acquired', holder: { userId: 'u-author', acquiredAt: new Date().toISOString(), lastHeartbeatAt: new Date().toISOString(), expiresInSeconds: 60 }, staleSeconds: 60 })
         if (sub === '/locks') return json({ documentId: doc.id, staleSeconds: 60, locks: [] })
         if (/\/ai-suggest$/.test(sub)) { note('ask'); return json({ model: 'claude-test', recordId: 'rec-1', messageId: 'm2', cutOff: false, scope: 'section', ...answer }) }
@@ -51,10 +57,10 @@ async function open(page: Page, o: { answer?: Json; accept?: { status?: number; 
       // Nothing else reaches a server; the app copes with a missing answer.
       return /\/(src|node_modules|@|assets)/.test(url) ? real(input, init) : json({ error: 'e2e_not_mocked' }, 503)
     }
-  }, { html: HTML, answer: o.answer ?? {}, accept: o.accept ?? null, messages: o.messages ?? [] })
+  }, { html: HTML, answer: o.answer ?? {}, accept: o.accept ?? null, messages: o.messages ?? [], lockedByOther: o.lockedByOther ?? false })
   await page.goto('/projects/PROJ-E2E-ANS/clinical-writing/documents/DOC-E2E-ANS')
   await expect(page.locator('.ProseMirror')).toContainText('Visit 1 is at Day 0.', { timeout: 60_000 })
-  await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
+  await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', o.lockedByOther ? 'false' : 'true')
 }
 
 const sent = (page: Page, what: string) =>
@@ -175,4 +181,49 @@ test('AI Chat: an incomplete answer has no Accept, an older suggestion warns, an
   await expect(rows.nth(2)).toContainText('nothing was replaced')
   expect(await sent(page, 'accept')).toEqual([])
   await expect(editor(page)).toContainText('Visit 1 is at Day 0.')
+})
+
+// ---- two authors in one section
+
+const prompt = (page: Page) => page.locator('[data-field="ai-edit-prompt"]')
+const lockNotice = (page: Page) => page.locator('[data-ai-prompt-locked]')
+const setLock = (page: Page, v: { __lockedBy?: boolean; __askLocked?: boolean }) => page.evaluate(x => { Object.assign(window, x) }, v)
+
+test('while another author is in the section the prompt is off, with the reason, and comes back when they leave', async ({ page }) => {
+  await page.clock.install()
+  await open(page, { lockedByOther: true, answer: { ...ANSWER, responseText: CHANGED } })
+  await expect(lockNotice(page)).toContainText('is editing this section. AI is available once they leave it.')
+  await expect(prompt(page)).toBeDisabled()
+  await expect(page.locator('[data-action="ai-edit-send"]')).toBeDisabled()
+  await expect(page.locator('[data-ai-prompt-attach-wrapper] > button')).toBeDisabled()
+  expect(await sent(page, 'ask')).toEqual([])
+
+  await setLock(page, { __lockedBy: false })
+  await page.clock.fastForward(31_000)   // the next lock check
+  await expect(lockNotice(page)).toHaveCount(0)
+  await expect(prompt(page)).toBeEnabled()
+  await ask(page)
+  await expect(acceptButton(page)).toBeEnabled()
+})
+
+test('another author comes in first: no HTTP error, the prompt goes off and keeps what was typed', async ({ page }) => {
+  await open(page, { answer: { ...ANSWER, responseText: CHANGED } })
+  await setLock(page, { __askLocked: true })
+  await prompt(page).fill('Add the window')
+  await page.locator('[data-action="ai-edit-send"]').click()
+  await expect(lockNotice(page)).toBeVisible()
+  await expect(page.locator('[data-ai-edit-error]')).toHaveCount(0)
+  await expect(prompt(page)).toBeDisabled()
+  await expect(prompt(page)).toHaveValue('Add the window')
+})
+
+test('a suggestion waiting when another author takes the section cannot be accepted', async ({ page }) => {
+  await page.clock.install()
+  await open(page, { answer: { ...ANSWER, responseText: CHANGED } })
+  await ask(page)
+  await setLock(page, { __lockedBy: true })
+  await page.clock.fastForward(31_000)
+  await expect(lockNotice(page)).toBeVisible()
+  await expect(acceptButton(page)).toBeDisabled()
+  expect(await sent(page, 'accept')).toEqual([])
 })

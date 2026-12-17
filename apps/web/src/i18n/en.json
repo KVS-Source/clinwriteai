@@ -1799,6 +1799,7 @@
       "anonymous": "Anonymous"
     },
     "section_ai_prompt": {
+      "locked_notice": "{{reason}}. AI is available once they leave it.",
       "ai_not_configured": "AI is not configured",
       "ai_not_configured_tooltip": "AI is not set up for this workspace. Contact your administrator.",
       "err_quota": "This tenant has reached its monthly AI budget. Ask an admin to raise the cap.",
@@ -5121,6 +5122,7 @@
       "source_unread": "could not be read",
       "include_cited": "Also use cited sources",
       "include_cited_tooltip": "The AI uses only the files you attached. Turn this on to also send the files this section cites.",
+      "err_locked": "Another author is editing this section, so nothing was changed. Try again when they leave it.",
       "err_section_changed": "The section changed after this suggestion was written, so it was not applied. Ask the AI again.",
       "err_selection_gone": "The text you highlighted has changed or cannot be found, so nothing was replaced. Highlight it and ask again.",
       "err_section_too_long": "This text is too long for one AI answer. Select a smaller part and try again.",

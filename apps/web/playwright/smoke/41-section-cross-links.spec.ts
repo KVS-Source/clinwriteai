@@ -56,6 +56,8 @@ async function setup(page: Page, access = { canView: true, canUpload: false }, r
       if (new RegExp(`/documents/${doc}/ai-draft-status`).test(url)) return json({ state: null, sections: [] })
       if (new RegExp(`/documents/${doc}/raci/can-edit`).test(url)) return json({ canEdit: false })
       if (new RegExp(`/documents/${doc}/raci(\\?.*)?$`).test(url)) return json([])
+      if (new RegExp(`/documents/${doc}/final(\\?.*)?$`).test(url) && method === 'GET') return json(document)
+      if (new RegExp(`/documents/${doc}/(signatures|signature-chain|compliance-summary)`).test(url)) return json(url.includes('compliance') ? { error: 'none' } : [], url.includes('compliance') ? 404 : 200)
       if (new RegExp(`/documents/${doc}(\\?.*)?$`).test(url) && method === 'GET') return json(document)
       const res = await real(input, init)
       return res.status === 401 ? json({ error: 'e2e_no_session' }, 503) : res
@@ -127,4 +129,49 @@ test('clicking plain text, or a reference to another document, stays in the sect
   await clickText(page, 'Section 5 of the IB')
   await clickText(page, 'another document')
   await expect(heading(page)).toContainText('1 Protocol Summary')
+})
+
+// ── The Final Document page: the same references scroll to their section ──
+
+const openFinal = async (page: Page) => {
+  await page.goto(`/projects/${PROJECT}/clinical-writing/documents/${DOC}/final`)
+  await expect(page.locator('[data-final-section="s3"] [data-final-section-body]')).toContainText('Back to Section 1.', { timeout: 60_000 })
+}
+const inView = (page: Page, id: string) => page.locator(`[data-final-section="${id}"] h2`).evaluate(h => {
+  const pane = document.querySelector('[data-final-scroll]')!.getBoundingClientRect()
+  const top = h.getBoundingClientRect().top
+  return top >= pane.top - 2 && top < pane.bottom - 40                          // on screen (a short page can't bring the last one to the top)
+})
+/** Clicks the middle of the first occurrence of `text` in section `id` of the Final Document. */
+async function clickFinalText(page: Page, id: string, text: string) {
+  const box = await page.evaluate(([sid, needle]) => {
+    const root = document.querySelector(`[data-final-section="${sid}"] [data-final-section-body]`)!
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const at = (n.nodeValue ?? '').indexOf(needle!)
+      if (at < 0) continue
+      const r = document.createRange(); r.setStart(n, at); r.setEnd(n, at + needle!.length)
+      const b = r.getBoundingClientRect()
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 }
+    }
+    return null
+  }, [id, text])
+  expect(box).not.toBeNull()
+  await page.mouse.click(box!.x, box!.y)
+}
+
+test('Final Document: every section’s references are underlined, and one click scrolls to that section', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 600 })
+  await setup(page, { canView: true, canUpload: false }, 'pm')   // a PM may always open the Final Document
+  await openFinal(page)
+  await expect.poll(() => linked(page)).toEqual(['Section 1.2', 'table 1', 'Section 1'])   // §1's two, then §1.2's link back
+  await clickFinalText(page, 's1', 'Section 1.2')
+  await expect.poll(() => inView(page, 's3')).toBe(true)
+  await expect(page.getByText('Section 1.2 Schema ·')).toBeVisible()
+  await clickFinalText(page, 's3', 'Section 1')
+  await expect.poll(() => inView(page, 's1')).toBe(true)
+  await expect(page.getByText('Section 1 Protocol Summary ·')).toBeVisible()
+  await clickFinalText(page, 's1', 'table 1')
+  await expect.poll(() => inView(page, 's2')).toBe(true)
+  await expect(page.getByText('Section 1.1 Synopsis ·')).toBeVisible()
 })

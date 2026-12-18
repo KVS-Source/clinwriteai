@@ -17,6 +17,8 @@ import { LibraryPushWarning, LibraryStatusLine, useLibraryAutoPush } from '../..
 import { AuditTrailPanel } from '../../panels/AuditTrailPanel'
 import { useSignatureAccess } from './useSignatureAccess'
 import { fillSignatureBlockHtml } from './signatureBlock'
+import { documentItems, sectionLinkRanges, showSectionLinks } from '../clinical-writing/sectionLinkHighlights'
+import { referenceAtPoint, type LinkedRange } from '../clinical-writing/referenceHighlights'
 
 // Avatar palette — matches design-system Pattern 7
 const AVATAR_COLOURS: Record<string, { bg: string; fg: string }> = {
@@ -66,7 +68,7 @@ function ShieldIcon({ size = 14, colour = '#15803D', stroke = 1.6 }: { size?: nu
 function FinalSectionBody({ html }: { html: string }) {
   const editor = useRichTextEditor({ content: html, editable: false })
   return (
-    <div className="mt-2 [&_.tiptap-editor]:min-h-0">
+    <div className="mt-2 [&_.tiptap-editor]:min-h-0" data-final-section-body>
       <EditorContent editor={editor} />
     </div>
   )
@@ -198,6 +200,37 @@ export function FinalDocument() {
     pane.addEventListener('scroll', onScroll, { passive: true })
     return () => pane.removeEventListener('scroll', onScroll)
   }, [document, setActiveSection])
+
+  // Cross-references ("see Section 8.1", "Table 2" in another section) are links: one click scrolls to that section, as
+  // a click in the section list does. Same rules as the editor and the PDF (sectionLinks.ts).
+  const sectionLinksRef = useRef<LinkedRange[]>([])
+  const linkSections = useMemo(() => (document?.sections ?? []).map(s => ({ id: s.id, number: s.number, title: s.title })), [document?.sections])
+  const linkItems = useMemo(() => documentItems(document?.sections ?? []), [document?.sections])
+  useEffect(() => {
+    const pane = scrollRef.current
+    if (!pane) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const apply = () => {
+      sectionLinksRef.current = [...pane.querySelectorAll<HTMLElement>('[data-final-section]')].flatMap(el => {
+        const body = el.querySelector('[data-final-section-body]')
+        return body ? sectionLinkRanges(body, linkSections, linkItems, el.dataset.finalSection ?? null) : []
+      })
+      showSectionLinks(sectionLinksRef.current)
+    }
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(apply, 120) }
+    schedule()
+    const observer = new MutationObserver(schedule)
+    observer.observe(pane, { childList: true, subtree: true, characterData: true })
+    return () => { clearTimeout(timer); observer.disconnect(); showSectionLinks([]); sectionLinksRef.current = [] }
+  }, [linkSections, linkItems])
+  const onContentClick = (e: React.MouseEvent) => {
+    if (!window.getSelection()?.isCollapsed) return
+    const id = referenceAtPoint(sectionLinksRef.current, e.clientX, e.clientY)
+    if (!id) return
+    if (id === useDocumentStore.getState().activeSection) {
+      scrollRef.current?.querySelector<HTMLElement>(`[data-final-section="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    } else setActiveSection(id)
+  }
 
   // "Link copied" notice that clears itself.
   useEffect(() => {
@@ -447,7 +480,8 @@ export function FinalDocument() {
             </div>
           )}
           {/* Content scroll */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto px-12 pt-6 pb-8" data-final-scroll>
+          <div ref={scrollRef} className="flex-1 overflow-y-auto px-12 pt-6 pb-8" data-final-scroll onClick={onContentClick}
+            onMouseMove={e => { e.currentTarget.style.cursor = referenceAtPoint(sectionLinksRef.current, e.clientX, e.clientY) ? 'pointer' : '' }}>
             <div className="flex max-w-[760px] flex-col">
 
               {/* "Signed" with no signature on record: say so instead of presenting it as signed */}

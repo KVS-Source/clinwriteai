@@ -595,12 +595,15 @@ function BuildPlanCard({ plan, source }: { plan: BuildPlanView | null; source: B
                 <span className="block text-[11px] text-slate-500">{stage.sections.map(s => `${s.number} ${s.title}`).join(' · ')}</span>
               </li>
             ))}
-            {plan.builtByCode.length > 0 && (
-              <li data-plan-stage="built-by-code">
-                <span className="font-medium text-slate-900">{plan.stages.length + 1}. Built by code after drafting</span>
-                <span className="block text-[11px] text-slate-500">{plan.builtByCode.map(s => `${s.number} ${s.title}`).join(' · ')}</span>
-              </li>
-            )}
+            {/* The package's code-built sections, as imported, then what code does for every document of the type: the
+                cross-references are linked when a document is shown (sectionLinks.ts), so this is not part of the package. */}
+            <li data-plan-stage="built-by-code">
+              <span className="font-medium text-slate-900">{plan.stages.length + 1}. Built by code after drafting</span>
+              {plan.builtByCode.length > 0 && <span className="block text-[11px] text-slate-500">{plan.builtByCode.map(s => `${s.number} ${s.title}`).join(' · ')}</span>}
+              <span className="block text-[11px] text-slate-500" data-plan-cross-links>
+                Cross-linking of sections: "Section 1.1", "Sections 1.2 and 1.3" and "§3" open that section; "Table 2" and "Figure 1" open the section the table or figure is in. Linked in the editor, the Final Document and its PDF. References to other documents (e.g. "Section 5 of the IB") stay plain.
+              </span>
+            </li>
           </ol>
         </>
       )}

@@ -1186,7 +1186,7 @@ function AiInstructionsField({ value, onChange, required = false, t }: { value: 
         rows={3}
         maxLength={AI_INSTRUCTIONS_MAX}
         placeholder={t('page.new_document.ai_instructions_placeholder')}
-        className="w-full resize-y rounded-md border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-100"
+        className="w-full resize-y rounded-md border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-900 outline-none placeholder:text-muted-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-100"
         data-ai-instructions-input
       />
       <div className="flex flex-wrap items-center gap-1.5">

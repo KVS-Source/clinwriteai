@@ -221,7 +221,7 @@ export function ContentBriefing() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold tracking-tight text-slate-900" style={{ margin: 0 }}>Content Briefing</h1>
-            <p className="font-mono text-xs font-medium" style={{ color: '#64748B' }}>Stage 1 · Strategic Input &amp; Briefing</p>
+            <p className="font-mono text-xs font-medium" style={{ color: '#1E293B' }}>Stage 1 · Strategic Input &amp; Briefing</p>
           </div>
           <div className="flex flex-none items-center gap-2">
             <span className="font-mono text-[11px] uppercase" style={{ letterSpacing: '0.1em', color: '#7C3AED' }}>Stage 1 of 6</span>
@@ -351,7 +351,7 @@ export function ContentBriefing() {
               <div className="flex items-center justify-between rounded-md px-3 py-2" style={mapLinked ? { backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0' } : { backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }} data-map-link data-linked={mapLinked || undefined}>
                 <span className="text-[13px] text-slate-800">Medical Affairs Plan · {mapLinked
                   ? <span style={{ color: '#15803D', fontWeight: 600 }}>Linked ✓</span>
-                  : <span style={{ color: '#94A3B8' }}>Not yet linked</span>}</span>
+                  : <span style={{ color: '#1E293B' }}>Not yet linked</span>}</span>
                 <div className="flex gap-2">
                   <button type="button" className="text-[12px] font-semibold text-slate-600 hover:underline">Link</button>
                   <button type="button" className="text-[12px] font-semibold text-slate-600 hover:underline">Create new</button>
@@ -361,7 +361,7 @@ export function ContentBriefing() {
               <div className="mt-2 flex items-center justify-between rounded-md px-3 py-2" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }} data-pp-link>
                 <span className="text-[13px] text-slate-500" data-pp-state={ppLinked ? 'linked' : 'none'}>Publication Plan · {ppLinked
                   ? <span style={{ color: '#15803D', fontWeight: 600 }}>Linked ✓</span>
-                  : <span style={{ color: '#94A3B8' }}>Not yet linked</span>}</span>
+                  : <span style={{ color: '#1E293B' }}>Not yet linked</span>}</span>
                 <div className="flex gap-2">
                   <button type="button" className="text-[12px] font-semibold text-slate-600 hover:underline">Link</button>
                   <button type="button" className="text-[12px] font-semibold text-slate-600 hover:underline">Create new</button>
@@ -459,12 +459,12 @@ export function ContentBriefing() {
               <h2 className="mb-3 text-[14px] font-bold text-slate-900">Scope Summary</h2>
 
               <div className="mb-3 grid gap-1">
-                <p className="text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>Source</p>
+                <p className="text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>Source</p>
                 <p className="text-[13px] text-slate-800" data-summary-source>{csrDoc ? `${csrDoc.title} ${ver(csrDoc.version)} · Clinical Writing` : `${sourceName} · Clinical Writing (no CSR yet)`}</p>
               </div>
 
               <div className="mb-3">
-                <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>Channels</p>
+                <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>Channels</p>
                 <div className="flex flex-wrap gap-1.5" data-summary-channels>
                   {channels.length > 0
                     ? channels.map(c => <Pill key={c} text={c} active />)
@@ -473,7 +473,7 @@ export function ContentBriefing() {
               </div>
 
               <div className="mb-3">
-                <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>Review tier</p>
+                <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>Review tier</p>
                 <div className="grid grid-cols-3 gap-2" data-summary-tiers>
                   {[1, 2, 3].map(t => {
                     const active = tier === t
@@ -500,7 +500,7 @@ export function ContentBriefing() {
               </div>
 
               <div className="mb-3">
-                <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>Applicable frameworks</p>
+                <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>Applicable frameworks</p>
                 <div className="flex flex-wrap gap-1.5" data-summary-frameworks>
                   {frameworks.length === 0
                     ? <span className="text-[13px] text-slate-400">Select a compliance track</span>
@@ -516,7 +516,7 @@ export function ContentBriefing() {
               </div>
 
               <div>
-                <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>Stage 2 readiness checklist</p>
+                <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>Stage 2 readiness checklist</p>
                 <div className="flex flex-col gap-1.5" data-readiness-checklist>
                   {checks.map(c => <CheckDot key={c.label} passed={c.passed} label={c.label} />)}
                 </div>

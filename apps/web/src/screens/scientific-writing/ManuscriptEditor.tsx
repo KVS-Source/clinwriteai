@@ -130,21 +130,21 @@ function TopBar() {
         >C</div>
         <div className="flex flex-col gap-px">
           <p className="text-sm font-extrabold leading-tight tracking-tight text-white">ClinWrite.AI</p>
-          <p className="font-mono text-[9px] font-medium uppercase tracking-widest leading-tight" style={{ color: '#64748B' }}>
+          <p className="font-mono text-[9px] font-medium uppercase tracking-widest leading-tight" style={{ color: '#1E293B' }}>
             AI-native authoring
           </p>
         </div>
       </div>
       <div className="flex flex-1 min-w-0 items-center gap-4" style={{ padding: '0 20px' }}>
         <div className="flex min-w-0 items-center gap-2 text-[13px]">
-          <span style={{ color: '#94A3B8' }}>Projects</span>
+          <span style={{ color: '#1E293B' }}>Projects</span>
           <span style={{ color: '#475569' }}>/</span>
           <span className="font-semibold text-white">VELORA-301</span>
           <span style={{ color: '#475569' }}>/</span>
           <span className="font-semibold text-white">Scientific Writing</span>
         </div>
         <div className="flex-1" />
-        <div className="flex items-center gap-2 text-xs" style={{ color: '#94A3B8' }}>
+        <div className="flex items-center gap-2 text-xs" style={{ color: '#1E293B' }}>
           <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: '#16A34A' }} />
           Autosaved 09:14 UTC
         </div>
@@ -155,7 +155,7 @@ function TopBar() {
           >MW</div>
           <div className="flex flex-col leading-tight">
             <p className="text-[13px] font-semibold text-white">Marcus Webb</p>
-            <p className="text-[11px]" style={{ color: '#94A3B8' }}>Lead medical writer</p>
+            <p className="text-[11px]" style={{ color: '#1E293B' }}>Lead medical writer</p>
           </div>
         </div>
       </div>
@@ -197,7 +197,7 @@ function IconRail() {
       <button
         type="button"
         className="flex items-center justify-center rounded-md"
-        style={{ width: 36, height: 36, color: '#94A3B8' }}
+        style={{ width: 36, height: 36, color: '#1E293B' }}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
           <circle cx="8" cy="8" r="5.4" />
@@ -221,7 +221,7 @@ function SectionNav({ activeSection, onSelect, onOpenConsort }: SectionNavProps)
       data-section-nav
     >
       <div className="flex-none" style={{ padding: '16px 16px 10px' }}>
-        <p className="font-mono text-[11px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
+        <p className="font-mono text-[11px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
           IMRAD structure
         </p>
       </div>
@@ -306,7 +306,7 @@ function SectionNav({ activeSection, onSelect, onOpenConsort }: SectionNavProps)
         })}
       </div>
       <div className="flex flex-none flex-col gap-2" style={{ padding: '12px 16px', borderTop: '1px solid #E2E8F0' }}>
-        <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
+        <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
           CONSORT 2010 · 18/25 items
         </p>
         <div className="h-1 overflow-hidden rounded-[2px]" style={{ backgroundColor: '#E2E8F0' }}>
@@ -349,21 +349,21 @@ function FootprintBody({ documentId, api }: { documentId: string; api: Resizable
             style={{ width: 92, height: 92 }}
           >
             <p className="text-[22px] font-bold" style={{ color: '#0D9488' }}>{total}%</p>
-            <p className="font-mono text-[9px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>AI</p>
+            <p className="font-mono text-[9px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>AI</p>
           </div>
         </div>
         <p className="text-[13px] font-semibold">{total}% AI-assisted · {100 - total}% human-authored</p>
       </div>
 
       <div className="flex flex-col gap-2">
-        <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
+        <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
           By section
         </p>
         {breakdown.map(row => (
           <div key={row.label} className="flex flex-col gap-1" data-footprint-row={row.label}>
             <div className="flex items-baseline justify-between">
               <p className="text-xs font-semibold">{row.label}</p>
-              <p className="font-mono text-[11px] font-medium" style={{ color: '#64748B' }}>
+              <p className="font-mono text-[11px] font-medium" style={{ color: '#1E293B' }}>
                 {row.aiPercent}% AI · {100 - row.aiPercent}% human
               </p>
             </div>
@@ -376,7 +376,7 @@ function FootprintBody({ documentId, api }: { documentId: string; api: Resizable
 
       <p
         className="font-mono text-[10px] leading-relaxed"
-        style={{ color: '#64748B', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 6, padding: 10 }}
+        style={{ color: '#1E293B', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 6, padding: 10 }}
       >
         AI footprint is immutable. To reduce AI%, edit AI-drafted passages and replace with human-authored text.
       </p>
@@ -388,10 +388,10 @@ function SuggestBody({ api, onAccept }: { api: ResizablePanelApi; onAccept: () =
   return (
     <PanelShell title="AI suggest" mode="suggest" api={api}>
       <div className="flex flex-col gap-1" data-suggest-body>
-        <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
+        <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
           Suggestion
         </p>
-        <p className="text-xs" style={{ color: '#94A3B8' }}>Generated 09:12 UTC · claude-sonnet-4</p>
+        <p className="text-xs" style={{ color: '#1E293B' }}>Generated 09:12 UTC · claude-sonnet-4</p>
       </div>
       <div
         className="text-[13px] leading-relaxed"
@@ -399,7 +399,7 @@ function SuggestBody({ api, onAccept }: { api: ResizablePanelApi; onAccept: () =
       >
         Sensitivity analysis restricted to patients with prior thoracic radiotherapy showed a consistent PFS benefit (HR 0.64; 95% CI 0.49–0.83). This subgroup finding supports the primary analysis.
       </div>
-      <p className="text-xs italic" style={{ color: '#64748B' }}>Sources: Table 14.2.3 · SAP v2.0 §6.3</p>
+      <p className="text-xs italic" style={{ color: '#1E293B' }}>Sources: Table 14.2.3 · SAP v2.0 §6.3</p>
       <div className="flex gap-2">
         <button
           type="button"
@@ -418,7 +418,7 @@ function SuggestBody({ api, onAccept }: { api: ResizablePanelApi; onAccept: () =
           Discard
         </button>
       </div>
-      <p className="text-[11px] leading-relaxed" style={{ color: '#94A3B8' }}>
+      <p className="text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>
         Accepting records AI provenance to the audit trail and updates the AI footprint.
       </p>
     </PanelShell>
@@ -429,7 +429,7 @@ function TLFBody({ api }: { api: ResizablePanelApi }) {
   return (
     <PanelShell title="TLF reference" mode="tlf" api={api}>
       {TLFS.length === 0 && (
-        <p className="text-xs leading-relaxed" style={{ color: '#64748B' }} data-tlf-empty>
+        <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }} data-tlf-empty>
           No TLFs linked yet. Open the TLF package in Clinical Writing to attach tables, listings or figures.
         </p>
       )}
@@ -456,7 +456,7 @@ function TLFBody({ api }: { api: ResizablePanelApi }) {
                 </span>
               )}
             </div>
-            <p className="text-[11px] leading-relaxed" style={{ color: '#64748B' }}>{t.title}</p>
+            <p className="text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>{t.title}</p>
             <span
               className="self-start font-mono text-[10px] font-medium"
               style={{ color: '#1E293B', backgroundColor: '#F8FAFC', borderRadius: 3, padding: '3px 6px' }}
@@ -478,10 +478,10 @@ function BalanceBody({ api }: { api: ResizablePanelApi }) {
     <PanelShell title="Fair balance" mode="balance" api={api}>
       <div className="flex items-baseline gap-2" data-balance-body>
         <p className="text-[22px] font-bold" style={{ color: '#B45309' }}>{FLAGS.length}</p>
-        <p className="text-xs" style={{ color: '#64748B' }}>advisory flags · none blocking</p>
+        <p className="text-xs" style={{ color: '#1E293B' }}>advisory flags · none blocking</p>
       </div>
       {FLAGS.length === 0 && (
-        <p className="text-xs leading-relaxed" style={{ color: '#64748B' }} data-balance-empty>
+        <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }} data-balance-empty>
           No fair-balance flags open on this manuscript.
         </p>
       )}
@@ -507,7 +507,7 @@ function BalanceBody({ api }: { api: ResizablePanelApi }) {
           </div>
         ))}
       </div>
-      <p className="text-[11px] leading-relaxed" style={{ color: '#94A3B8' }}>
+      <p className="text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>
         Fair-balance flags are advisory. They do not block submission for review, and each resolution is recorded in the audit trail.
       </p>
     </PanelShell>
@@ -518,7 +518,7 @@ function ConsortBody({ api }: { api: ResizablePanelApi }) {
   return (
     <PanelShell title="CONSORT 2010 items" mode="consort" api={api}>
       {CONSORT_ITEMS.length === 0 && (
-        <p className="text-xs leading-relaxed" style={{ color: '#64748B' }} data-consort-empty>
+        <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }} data-consort-empty>
           CONSORT checklist is unavailable for this manuscript. Open Submission Readiness to review the EQUATOR checks that run against the publication.
         </p>
       )}
@@ -542,7 +542,7 @@ function ConsortBody({ api }: { api: ResizablePanelApi }) {
               >
                 {item.done ? '✓' : '!'}
               </span>
-              <p className="font-mono text-[10px] font-medium" style={{ color: '#64748B' }}>Item {item.item}</p>
+              <p className="font-mono text-[10px] font-medium" style={{ color: '#1E293B' }}>Item {item.item}</p>
             </div>
             <p className="text-xs font-semibold leading-relaxed">{item.label}</p>
           </div>
@@ -760,11 +760,11 @@ export function ManuscriptEditor() {
                   }}
                   data-rev-menu
                 >
-                  <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B', padding: '4px 10px' }}>
+                  <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B', padding: '4px 10px' }}>
                     Revisions
                   </p>
                   {REVISIONS.length === 0 && (
-                    <p className="text-[11px]" style={{ color: '#94A3B8', padding: '4px 10px 8px' }} data-rev-empty>
+                    <p className="text-[11px]" style={{ color: '#1E293B', padding: '4px 10px 8px' }} data-rev-empty>
                       Revision history coming soon.
                     </p>
                   )}
@@ -781,7 +781,7 @@ export function ManuscriptEditor() {
                       >
                         <div className="flex min-w-0 flex-col items-start">
                           <p className="font-mono text-xs font-medium">{r.name}</p>
-                          <p className="text-[11px]" style={{ color: '#64748B' }}>{r.meta}</p>
+                          <p className="text-[11px]" style={{ color: '#1E293B' }}>{r.meta}</p>
                         </div>
                         <span
                           className="flex-none rounded-full text-[10px] font-semibold"
@@ -981,12 +981,12 @@ export function ManuscriptEditor() {
                   }}
                   data-more-menu
                 >
-                  <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B', padding: '6px 10px 4px' }}>
+                  <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B', padding: '6px 10px 4px' }}>
                     Document tools
                   </p>
                   <div className="flex items-center justify-between rounded-md text-[13px] hover:bg-slate-50" style={{ padding: '9px 10px' }}>
                     <span>Reference style</span>
-                    <span className="font-mono text-[10px] font-medium" style={{ color: '#64748B' }}>Vancouver ▾</span>
+                    <span className="font-mono text-[10px] font-medium" style={{ color: '#1E293B' }}>Vancouver ▾</span>
                   </div>
                   <button type="button" className="flex items-center rounded-md text-left text-[13px] hover:bg-slate-50" style={{ padding: '9px 10px' }}>
                     Add comment
@@ -1146,7 +1146,7 @@ export function ManuscriptEditor() {
                       <div className="flex-1" />
                       <button type="button" className="text-xs font-semibold" style={{ color: '#0F766E' }}>View source</button>
                     </div>
-                    <p className="text-xs" style={{ color: '#64748B' }}>TLF package v3 · Primary efficacy analysis · Clinical Writing</p>
+                    <p className="text-xs" style={{ color: '#1E293B' }}>TLF package v3 · Primary efficacy analysis · Clinical Writing</p>
                     <span
                       className="self-start font-mono text-xs"
                       style={{ color: '#1E293B', backgroundColor: '#F8FAFC', borderRadius: 4, padding: '4px 8px' }}
@@ -1159,7 +1159,7 @@ export function ManuscriptEditor() {
 
               {activeSectionDef.kind === 'empty' && (
                 <div className="flex flex-col gap-3">
-                  <p className="text-sm" style={{ color: '#94A3B8' }}>
+                  <p className="text-sm" style={{ color: '#1E293B' }}>
                     This section has not been started. {activeSectionDef.hint}
                   </p>
                   <div className="flex gap-2">
@@ -1190,11 +1190,11 @@ export function ManuscriptEditor() {
             style={{ backgroundColor: '#F8FAFC', borderTop: '1px solid #E2E8F0', padding: '10px 24px' }}
             data-provenance
           >
-            <p className="min-w-0 flex-1 text-xs" style={{ color: '#64748B' }}>
+            <p className="min-w-0 flex-1 text-xs" style={{ color: '#1E293B' }}>
               {activeSectionDef.label} · edits, provenance and audit trail follow this section.
             </p>
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: '#16A34A' }} />
-            <p className="text-xs" style={{ color: '#64748B' }}>All changes autosaved 09:14 UTC</p>
+            <p className="text-xs" style={{ color: '#1E293B' }}>All changes autosaved 09:14 UTC</p>
           </div>
 
           {/* Right panel (ResizablePanel absolute overlay) */}

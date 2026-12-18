@@ -130,7 +130,7 @@ export function PreMLRCheckPanel() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Pre-MLR Automated Check</h1>
-            <p className="font-mono text-xs" style={{ color: '#64748B' }}>Stage 4 · MLR submission · Automated quality checks before MLR review</p>
+            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>Stage 4 · MLR submission · Automated quality checks before MLR review</p>
           </div>
           <div className="flex flex-none items-center gap-2">
             <button
@@ -161,7 +161,7 @@ export function PreMLRCheckPanel() {
           <div><p className="font-mono text-[10px] uppercase text-slate-500">Word count</p><p className="text-[13px] font-semibold text-slate-800" data-summary-words>{summary.wordCount > 0 ? summary.wordCount.toLocaleString() : '—'}</p></div>
         </div>
 
-        <p className="font-mono text-[10px] uppercase tracking-widest" style={{ color: '#64748B' }}>
+        <p className="font-mono text-[10px] uppercase tracking-widest" style={{ color: '#1E293B' }}>
           Check results · sequential (pre-MLR → agentic)
         </p>
 
@@ -248,7 +248,7 @@ export function PreMLRCheckPanel() {
             <p className="font-mono text-[11px] uppercase" style={{ color: '#78350F', letterSpacing: '0.06em' }}>
               Label-grounding check · IFPMA/EFPIA/ABPI/PhRMA codes · Advisory only
             </p>
-            <p className="mt-1 font-mono text-[11px]" style={{ color: '#64748B' }} data-agentic-attribution>
+            <p className="mt-1 font-mono text-[11px]" style={{ color: '#1E293B' }} data-agentic-attribution>
               Generated {formatDateTime(agenticReport?.runAt)} · {agenticReport?.model ?? 'claude-sonnet-4-6'} · All findings logged to audit trail
             </p>
           </header>
@@ -281,7 +281,7 @@ export function PreMLRCheckPanel() {
           <div className="mt-2 flex gap-3 text-[12px]">
             <button type="button" onClick={() => flash('PDF export queued')} className="font-semibold text-violet-700 hover:underline">Download full agentic report (PDF)</button>
           </div>
-          <p className="mt-2 font-mono text-[10px]" style={{ color: '#94A3B8' }}>
+          <p className="mt-2 font-mono text-[10px]" style={{ color: '#1E293B' }}>
             Generation and all findings are logged to the audit trail.
           </p>
         </section>

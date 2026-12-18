@@ -170,7 +170,7 @@ export function FormattingAccessibility() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Formatting &amp; Accessibility</h1>
-            <p className="font-mono text-xs" style={{ color: '#64748B' }}>{project?.shortTitle ?? '…'} · <span data-format-stage>{stageLabel(fmtItem?.stage)}</span> · Format for distribution</p>
+            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>{project?.shortTitle ?? '…'} · <span data-format-stage>{stageLabel(fmtItem?.stage)}</span> · Format for distribution</p>
           </div>
           <div className="flex flex-none gap-2">
             <button
@@ -252,7 +252,7 @@ export function FormattingAccessibility() {
           <h2 className="mb-2 text-[14px] font-bold text-slate-900">WCAG 2.1 Level AA — Content Output Check</h2>
 
           {isRunning && (
-            <p className="text-[13px]" style={{ color: '#64748B' }} data-wcag-loading>Running WCAG 2.1 AA check…</p>
+            <p className="text-[13px]" style={{ color: '#1E293B' }} data-wcag-loading>Running WCAG 2.1 AA check…</p>
           )}
 
           {!isRunning && wcagResult && !wcagResult.passed && (
@@ -289,7 +289,7 @@ export function FormattingAccessibility() {
               <p className="mt-2 text-[12px]" style={{ color: '#78350F' }}>
                 After fixing, re-run the WCAG check to confirm.
               </p>
-              <p className="mt-1 font-mono text-[11px]" style={{ color: '#64748B' }} data-wcag-stamp>
+              <p className="mt-1 font-mono text-[11px]" style={{ color: '#1E293B' }} data-wcag-stamp>
                 Last run: {formatDateTime(wcagResult.runAt)}
               </p>
             </div>
@@ -311,7 +311,7 @@ export function FormattingAccessibility() {
         {/* Distribution Channels */}
         <section className="rounded-lg border border-slate-200 bg-white p-5" data-distribution-channels>
           <h2 className="text-[14px] font-bold text-slate-900">Distribution Channels</h2>
-          <p className="mt-1 text-[12px]" style={{ color: '#64748B' }}>Channel tags travel with the content item and its Master Library cards.</p>
+          <p className="mt-1 text-[12px]" style={{ color: '#1E293B' }}>Channel tags travel with the content item and its Master Library cards.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {CHANNEL_OPTIONS.map(c => {
               const active = channels[c.id]
@@ -351,7 +351,7 @@ export function FormattingAccessibility() {
                     style={{ backgroundColor: approved ? '#F0FDF4' : '#FFFBEB', color: approved ? '#166534' : '#B45309' }}
                   >{l.status}</span>
                   {l.affiliate && (
-                    <span className="text-[11px]" style={{ color: '#64748B' }}>Affiliate: {l.affiliate} · Assigned {l.assigned}</span>
+                    <span className="text-[11px]" style={{ color: '#1E293B' }}>Affiliate: {l.affiliate} · Assigned {l.assigned}</span>
                   )}
                 </div>
               )

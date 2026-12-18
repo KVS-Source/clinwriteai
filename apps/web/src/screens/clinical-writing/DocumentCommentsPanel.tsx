@@ -314,7 +314,7 @@ export function DocumentCommentsPanel({ doc, comments, isLoading, isError, onRet
             onChange={e => setSearch(e.target.value)}
             placeholder={t('page.document_comments_panel.search_placeholder')}
             aria-label={t('page.document_comments_panel.search_aria')}
-            className="h-8 min-w-[140px] flex-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-[12px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-600"
+            className="h-8 min-w-[140px] flex-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-[12px] text-slate-900 outline-none placeholder:text-muted-400 focus:border-blue-600"
           />
           <select
             value={severityFilter}

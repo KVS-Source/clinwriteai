@@ -79,7 +79,7 @@ export function AuthField({ id, label, type = 'text', value, onChange, autoCompl
         placeholder={placeholder}
         required={!optional}
         maxLength={maxLength}
-        className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-600 focus:shadow-focus transition-colors"
+        className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 outline-none placeholder:text-muted-400 focus:border-blue-600 focus:shadow-focus transition-colors"
       />
     </div>
   )

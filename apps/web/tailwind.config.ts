@@ -39,6 +39,12 @@ export default {
         'ai-bg':     '#F0F7FF',
         'ai-border': '#93C5FD',
       },
+      // Text only (2026-12-18): light and mid grey text reads as near-black on every screen. Borders and backgrounds
+      // keep their grey. Disabled buttons and placeholder hints use `muted`, which stays grey.
+      textColor: {
+        slate: { 400: '#1E293B', 500: '#1E293B' },
+        muted: { 300: '#CBD5E1', 400: '#94A3B8', 500: '#64748B' },
+      },
       fontFamily: {
         sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],
         mono: ['IBM Plex Mono', 'monospace'],

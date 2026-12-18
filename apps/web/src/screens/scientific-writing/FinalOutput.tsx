@@ -123,7 +123,7 @@ export function FinalOutput() {
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="flex flex-col gap-1.5">
               <h1 className="text-2xl font-bold tracking-tight" style={{ margin: 0 }}>Final publication record</h1>
-              <p className="font-mono text-xs font-medium" style={{ color: '#64748B' }}>
+              <p className="font-mono text-xs font-medium" style={{ color: '#1E293B' }}>
                 {data.journal} · Published {formattedPublishedDate}
               </p>
             </div>
@@ -187,7 +187,7 @@ export function FinalOutput() {
                     >
                       CrossRef registered ✓
                     </span>
-                    <span className="font-mono text-[11px]" style={{ color: '#94A3B8' }}>
+                    <span className="font-mono text-[11px]" style={{ color: '#1E293B' }}>
                       Registered {formattedDoiDate}
                     </span>
                   </div>
@@ -246,7 +246,7 @@ export function FinalOutput() {
                       </svg>
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <p className="text-[13px] font-semibold">{file.name}</p>
-                        <p className="text-xs" style={{ color: '#64748B' }}>{file.note}</p>
+                        <p className="text-xs" style={{ color: '#1E293B' }}>{file.note}</p>
                         {file.crossModule && (
                           <span
                             className="mt-1 inline-flex self-start items-center gap-1.5 rounded font-mono text-[10px] font-medium"
@@ -286,7 +286,7 @@ export function FinalOutput() {
                     {data.provenanceChain.sourceRecord.map((row, i) => (
                       <div key={i} className="flex items-center justify-between gap-3 py-1" data-source-row={i}>
                         <p className="text-xs font-semibold">{row.label}</p>
-                        <p className="font-mono text-[11px]" style={{ color: '#64748B' }}>{row.meta}</p>
+                        <p className="font-mono text-[11px]" style={{ color: '#1E293B' }}>{row.meta}</p>
                       </div>
                     ))}
                   </div>
@@ -299,7 +299,7 @@ export function FinalOutput() {
                     <polyline points="6,14 12,20 18,14" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
-                <p className="text-center font-mono text-[10px] uppercase" style={{ color: '#94A3B8', letterSpacing: '0.14em' }}>
+                <p className="text-center font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.14em' }}>
                   Linked under project VELORA-301
                 </p>
 
@@ -318,7 +318,7 @@ export function FinalOutput() {
                           data-milestone-dot={row.current ? 'published' : 'in-progress'}
                         />
                         <p className="min-w-0 flex-1 text-xs font-semibold">{row.label}</p>
-                        <p className="font-mono text-[11px]" style={{ color: '#64748B' }}>{row.meta}</p>
+                        <p className="font-mono text-[11px]" style={{ color: '#1E293B' }}>{row.meta}</p>
                       </div>
                     ))}
                   </div>
@@ -326,7 +326,7 @@ export function FinalOutput() {
 
                 <div
                   className="font-mono text-[10px] leading-relaxed"
-                  style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 6, padding: 10, color: '#64748B' }}
+                  style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 6, padding: 10, color: '#1E293B' }}
                   data-compliance-note
                 >
                   This audit chain is immutable and GPP 2022-compliant. Each row is signed and time-stamped in the 21 CFR Part 11 register.
@@ -357,7 +357,7 @@ export function FinalOutput() {
                       data-library-item={i}
                     >
                       <p className="text-xs font-semibold">{card.name}</p>
-                      <p className="text-[11px]" style={{ color: '#64748B' }}>{card.note}</p>
+                      <p className="text-[11px]" style={{ color: '#1E293B' }}>{card.note}</p>
                     </div>
                   ))}
                 </div>
@@ -404,12 +404,12 @@ export function FinalOutput() {
                       style={{ borderBottom: '1px solid #F1F5F9' }}
                       data-status-row={i}
                     >
-                      <span className="text-xs" style={{ color: '#64748B' }}>{row.label}</span>
+                      <span className="text-xs" style={{ color: '#1E293B' }}>{row.label}</span>
                       <span className="text-xs font-semibold" style={{ color: row.fg }}>{row.value}</span>
                     </div>
                   ))}
                 </div>
-                <p className="font-mono text-[11px] leading-relaxed" style={{ color: '#94A3B8' }}>
+                <p className="font-mono text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>
                   This record is read-only. Any correction requires a new publication event.
                 </p>
               </div>

@@ -428,7 +428,7 @@ export function ClinicalWritingHome() {
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   placeholder={t('page.clinical_writing_home.search_placeholder')}
-                  className="w-full border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                  className="w-full border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-muted-400"
                 />
               </div>
               <select
@@ -495,7 +495,7 @@ export function ClinicalWritingHome() {
             {docsFailed && (
               <div role="alert" className="flex flex-col items-center gap-2 px-5 py-12" data-documents-error>
                 <p className="text-sm font-semibold text-slate-900">{t('page.clinical_writing_home.load_failed')}</p>
-                <button onClick={() => void docsQuery.refetch()} disabled={docsQuery.isFetching} className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:text-slate-400" data-action="retry-documents">
+                <button onClick={() => void docsQuery.refetch()} disabled={docsQuery.isFetching} className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:text-muted-400" data-action="retry-documents">
                   {docsQuery.isFetching ? t('page.clinical_writing_home.loading') : t('page.clinical_writing_home.try_again')}
                 </button>
               </div>

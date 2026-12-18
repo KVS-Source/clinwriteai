@@ -30,7 +30,7 @@ const MODULE_LABEL_KEYS: Record<TabKey, string> = {
 
 // [Module]-[Category]-[Version]-[Date] naming convention (FR-PM-016).
 // Category may be multi-part (`CTD-Authoring`, `MHRA-OQ-D-008`); month, when present, is 01–12.
-const FIELD_CLS = 'rounded-md border border-slate-300 bg-white px-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200'
+const FIELD_CLS = 'rounded-md border border-slate-300 bg-white px-3 text-[13px] text-slate-900 placeholder:text-muted-400 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200'
 
 const NAMING_REGEX = /^(Module-([A-E])|Platform)-([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)-v(\d+(?:\.\d+)?)-(\d{4})(?:-(0[1-9]|1[0-2]))?$/
 

@@ -93,7 +93,7 @@ function AuthorRow({ author, isOpen, onToggle, onToggleCriterion, onAcknowledge,
             </div>
           </div>
         </td>
-        <td className="text-xs" style={{ padding: '14px 12px', color: '#64748B' }}>{author.role}</td>
+        <td className="text-xs" style={{ padding: '14px 12px', color: '#1E293B' }}>{author.role}</td>
         <td style={{ padding: '14px 12px' }}>
           <span
             className="flex flex-none items-center justify-center rounded font-mono font-bold"
@@ -165,7 +165,7 @@ function AuthorRow({ author, isOpen, onToggle, onToggleCriterion, onAcknowledge,
         <tr data-expanded-row={author.id} style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
           <td colSpan={7} style={{ padding: '4px 20px 20px' }}>
             <div className="flex flex-col gap-3">
-              <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
+              <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
                 ICMJE criteria — required for authorship
               </p>
               <div className="flex flex-col gap-2">
@@ -322,7 +322,7 @@ function Sidebar({ authors, acknowledged, lastDebarment, isChecking, onRunDebarm
         <p className="text-[13px] font-bold">RACI summary</p>
         {(['R', 'A', 'C', 'I'] as RACIRole[]).map(role => (
           <div key={role} className="flex items-center justify-between border-b py-1.5" style={{ borderColor: '#F1F5F9' }}>
-            <span className="text-xs" style={{ color: '#64748B' }}>{role}</span>
+            <span className="text-xs" style={{ color: '#1E293B' }}>{role}</span>
             <span className="text-xs font-bold">{raciCounts[role] ?? 0} assigned</span>
           </div>
         ))}
@@ -331,9 +331,9 @@ function Sidebar({ authors, acknowledged, lastDebarment, isChecking, onRunDebarm
       {/* Debarment */}
       <div className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-white p-4" data-sidebar-card="debarment">
         <p className="text-[13px] font-bold">Debarment check</p>
-        <p className="text-xs" style={{ color: '#64748B' }}>Last run · {lastDebarment}</p>
+        <p className="text-xs" style={{ color: '#1E293B' }}>Last run · {lastDebarment}</p>
         <p className="text-xs font-semibold" style={{ color: '#15803D' }}>4 checked · 0 matches</p>
-        <p className="font-mono text-[10px]" style={{ color: '#94A3B8' }}>Sources: FDA · OIG</p>
+        <p className="font-mono text-[10px]" style={{ color: '#1E293B' }}>Sources: FDA · OIG</p>
         <button
           type="button"
           onClick={onRunDebarment}
@@ -349,14 +349,14 @@ function Sidebar({ authors, acknowledged, lastDebarment, isChecking, onRunDebarm
       {/* ICMJE compliance */}
       <div className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-white p-4" data-sidebar-card="icmje">
         <p className="text-[13px] font-bold">ICMJE compliance</p>
-        <p className="text-xs" style={{ color: '#64748B' }}>
+        <p className="text-xs" style={{ color: '#1E293B' }}>
           {authors.length - pendingCount}/{authors.length} authors all criteria met
         </p>
         <p className="text-xs" style={{ color: pendingCount > 0 ? '#B45309' : '#94A3B8' }}>
           {pendingCount > 0 ? `${pendingCount} pending confirmation` : 'No outstanding criteria'}
         </p>
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-[11px]" style={{ color: '#64748B' }}>Stage 4 gate</span>
+          <span className="text-[11px]" style={{ color: '#1E293B' }}>Stage 4 gate</span>
           <span
             className="rounded-full text-[11px] font-semibold"
             style={{ padding: '3px 9px', backgroundColor: gateBg, color: gateFg }}
@@ -502,7 +502,7 @@ export function AuthorManagement() {
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="flex flex-col gap-1.5">
               <h1 className="text-2xl font-bold tracking-tight" style={{ margin: 0 }}>Author Management</h1>
-              <p className="font-mono text-xs font-medium" style={{ color: '#64748B' }}>
+              <p className="font-mono text-xs font-medium" style={{ color: '#1E293B' }}>
                 VELORA-301 manuscript · RACI chart 2 · ICMJE 2023
               </p>
             </div>

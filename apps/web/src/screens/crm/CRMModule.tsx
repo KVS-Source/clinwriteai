@@ -261,9 +261,9 @@ function PendingCard({ comment, onSelect }: { comment: Comment; onSelect: () => 
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-[9px] tracking-wider text-slate-500">{comment.id}</span>
-        <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: '#F1F5F9', color: '#94A3B8' }}>{cleanSectionRef(comment.sectionRef)}</span>
+        <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: '#F1F5F9', color: '#1E293B' }}>{cleanSectionRef(comment.sectionRef)}</span>
         <div className="flex-1" />
-        <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: '#F8FAFC', color: '#64748B', border: '1px solid #E2E8F0' }}>{t('page.crm_module.pending')}</span>
+        <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: '#F8FAFC', color: '#1E293B', border: '1px solid #E2E8F0' }}>{t('page.crm_module.pending')}</span>
       </div>
       <div className="flex items-center gap-2">
         <Avatar initials={comment.reviewerInitials} size={18} />

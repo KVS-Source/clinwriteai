@@ -124,7 +124,7 @@ function Field(props: { label: string; hint?: string; value: string; onChange: (
         value={props.value}
         onChange={e => props.onChange(e.target.value)}
         placeholder={props.placeholder}
-        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[13px] placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[13px] placeholder:text-muted-400 focus:border-blue-500 focus:outline-none"
       />
       {props.hint && <span className="mt-1 block text-[11px] text-slate-500">{props.hint}</span>}
     </label>

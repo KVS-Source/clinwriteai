@@ -130,8 +130,10 @@ export function useRichTextEditor({
     // with the first sync message.
     content: collab ? '' : content,
     editable,
-    onUpdate: ({ editor }) => onChange?.(editor.getHTML()),
-    onBlur:   ({ editor }) => onBlur?.(editor.getHTML()),
+    // A destroyed editor has no schema: getHTML() on it throws (it happens when the editor is
+    // rebuilt as the lock or the section changes).
+    onUpdate: ({ editor }) => { if (!editor.isDestroyed) onChange?.(editor.getHTML()) },
+    onBlur:   ({ editor }) => { if (!editor.isDestroyed) onBlur?.(editor.getHTML()) },
     editorProps: {
       attributes: {
         class: 'tiptap-editor prose prose-sm max-w-none focus:outline-none font-serif leading-[1.8] text-[15px] text-slate-900 min-h-[320px]',
@@ -143,7 +145,9 @@ export function useRichTextEditor({
   // Solo-mode-only hydration on external content change.
   const lastSetRef = useRef<string>(content)
   useEffect(() => {
-    if (!editor || collab) return
+    // `editor` can still be the old, destroyed one in the render where it is being rebuilt; the
+    // effect runs again with the new one.
+    if (!editor || editor.isDestroyed || collab) return
     if (lastSetRef.current === content) return
     if (editor.getHTML() === content) {
       lastSetRef.current = content

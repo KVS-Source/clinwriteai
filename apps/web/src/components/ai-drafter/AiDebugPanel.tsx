@@ -815,8 +815,11 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
               {/* PER-SECTION DRAFTING TRACE */}
               {(data.sectionDraftTraces?.length ?? 0) > 0 && (
                 <Section collapsible title={`Per-section drafting trace (${data.sectionDraftTraces!.length} commits)`}>
-                  <p className="mb-3 text-[11px] text-slate-500">
+                  <p className="mb-1 text-[11px] text-slate-500">
                     What the drafter was looking at each time it committed a section. Expand a section to see every commit, which source documents that section used, and how big the prompt + output were.
+                  </p>
+                  <p className="mb-3 text-[10px] text-slate-400">
+                    1 commit = drafted once and passed the checks. 2–3 commits = the AI's self-check flagged it and it was rewritten; the newest is shown.
                   </p>
                   <SectionDraftTraceList traces={data.sectionDraftTraces!} />
                 </Section>

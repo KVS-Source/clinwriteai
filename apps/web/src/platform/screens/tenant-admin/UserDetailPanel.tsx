@@ -1,7 +1,7 @@
 // User detail — the right-hand panel User Management opens when a row is clicked (as in Genrac).
 //
 //   Header   — name and status.
-//   Details  — email (masked), every role held, title, department, tenant, activated, last active, created.
+//   Details  — email (masked), every role held, title, department, activated, last active, created.
 //              Edit changes title and department (PATCH /admin/users/:id, audited); not for deprovisioned users.
 //   Roles    — the platform roles the user holds (at most 2; rights are the union). Slide to revoke
 //              one (never the last); "Add another role" adds one alongside the current role. Only the
@@ -168,11 +168,7 @@ export function UserDetailPanel({ user, onClose, onSuspend, onReactivate }: {
                 </div>
               </div>
             )}
-            <div>
-              <p className="text-[11px] text-slate-500">{t('page.user_management_live.col_tenant')}</p>
-              <p className="text-slate-900" data-detail-tenant>{user.tenantName || user.tenantId || user.tenantRef || '—'}</p>
-              {user.tenantRef && (user.tenantName || user.tenantId) && <p className="mt-0.5 font-mono text-[10px] text-slate-500">{t('page.user_management_live.tenant_ref_entered', { ref: user.tenantRef })}</p>}
-            </div>
+            {/* No Tenant field (removed 2026-12-18): the list is already the admin's own tenant, so it said nothing new. */}
             <div>
               <p className="text-[11px] text-slate-500">{t('page.user_management_live.detail_activated')}</p>
               <p className="text-slate-900" data-detail-activated>{fmt(user.termsAcceptedAt)}</p>

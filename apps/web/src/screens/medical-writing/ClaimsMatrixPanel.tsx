@@ -168,7 +168,7 @@ export function ClaimsMatrixPanel() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Claims Matrix</h1>
-            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>
+            <p className="font-mono text-xs" style={{ color: '#64748B' }}>
               {activeContent ? `${activeContent.title} · v${activeContent.version} · ` : ''}{gateStats.total} claims extracted · Auto-updated during authoring
             </p>
             {projectContent.length > 1 && (
@@ -250,7 +250,7 @@ export function ClaimsMatrixPanel() {
                   }}
                 >
                   {t.label}
-                  <span className="font-mono text-[11px]" style={{ color: '#1E293B' }}>{count}</span>
+                  <span className="font-mono text-[11px]" style={{ color: '#94A3B8' }}>{count}</span>
                 </button>
               )
             })}

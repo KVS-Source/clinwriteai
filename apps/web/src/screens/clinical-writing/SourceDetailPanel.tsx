@@ -128,7 +128,7 @@ export function SourceDetailPanel({ projectId, source, onClose, onOpenDoc }: Pro
                 onClick={() => void open()}
                 disabled={busy || blocked}
                 title={blocked ? t('page.source_detail_panel.blocked_open_tooltip') : source.previewable ? undefined : t('page.source_detail_panel.non_previewable_tooltip')}
-                className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-[13px] font-semibold text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-muted-400"
+                className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-[13px] font-semibold text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
                 data-action="open-source"
               >
                 <EyeIcon /> {t('page.source_detail_panel.open')}

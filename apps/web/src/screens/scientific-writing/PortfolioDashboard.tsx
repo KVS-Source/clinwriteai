@@ -172,7 +172,7 @@ export function PortfolioDashboard() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex flex-col gap-1.5">
             <h1 className="text-2xl font-bold tracking-tight" style={{ margin: 0 }}>Publications portfolio</h1>
-            <p className="font-mono text-xs font-medium" style={{ color: '#1E293B' }} data-header-subtitle>
+            <p className="font-mono text-xs font-medium" style={{ color: '#64748B' }} data-header-subtitle>
               GenBioCa Sciences · {scope} · {visiblePubs.length} publication{visiblePubs.length === 1 ? '' : 's'}
             </p>
           </div>
@@ -187,7 +187,7 @@ export function PortfolioDashboard() {
                 className="flex items-center gap-2 rounded-md bg-white text-[13px] font-semibold"
                 style={{ height: 36, padding: '0 12px', border: '1px solid #E2E8F0', color: '#1E293B' }}
               >
-                <span style={{ fontSize: 11, color: '#1E293B' }}>Scope:</span>
+                <span style={{ fontSize: 11, color: '#64748B' }}>Scope:</span>
                 <span>{scope}</span>
                 <svg width="9" height="9" viewBox="0 0 10 10"><polygon points="1,3 9,3 5,8" fill="#64748B" /></svg>
               </button>
@@ -246,7 +246,7 @@ export function PortfolioDashboard() {
             {stages.length === 0 ? (
               <div
                 className="rounded-lg bg-white p-8 text-center"
-                style={{ border: '1px solid #E2E8F0', color: '#1E293B' }}
+                style={{ border: '1px solid #E2E8F0', color: '#94A3B8' }}
                 data-empty
               >
                 No publications match the current scope.
@@ -298,11 +298,11 @@ export function PortfolioDashboard() {
                           >
                             {badge.label}
                           </span>
-                          <span className="font-mono text-[11px]" style={{ color: '#1E293B' }}>{project}</span>
+                          <span className="font-mono text-[11px]" style={{ color: '#94A3B8' }}>{project}</span>
                         </div>
                         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                           <p className="text-[15px] font-bold leading-tight" style={{ color: '#1E293B' }}>{pub.title}</p>
-                          <p className="text-[13px]" style={{ color: '#1E293B' }}>{pub.journal ?? pub.keyMessage ?? ''}</p>
+                          <p className="text-[13px]" style={{ color: '#64748B' }}>{pub.journal ?? pub.keyMessage ?? ''}</p>
                           <div className="flex flex-wrap items-center gap-1.5">
                             {pub.doi && (
                               <span
@@ -361,7 +361,7 @@ export function PortfolioDashboard() {
                               {pill.label}
                             </span>
                           )}
-                          <span className="font-mono text-[11px]" style={{ color: '#1E293B' }}>{pub.version}</span>
+                          <span className="font-mono text-[11px]" style={{ color: '#94A3B8' }}>{pub.version}</span>
                         </div>
                       </div>
                     )
@@ -376,24 +376,24 @@ export function PortfolioDashboard() {
 
             {/* GPP 2022 status */}
             <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4" data-sidebar-gpp>
-              <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
+              <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
                 GPP 2022 status
               </p>
               <div className="flex items-baseline justify-between py-1" style={{ borderBottom: '1px solid #F1F5F9' }}>
-                <span className="text-xs" style={{ color: '#1E293B' }}>Published</span>
+                <span className="text-xs" style={{ color: '#64748B' }}>Published</span>
                 <span className="text-xs font-bold" style={{ color: '#15803D' }}>{gppRows.published} complete</span>
               </div>
               <div className="flex items-baseline justify-between py-1" style={{ borderBottom: '1px solid #F1F5F9' }}>
-                <span className="text-xs" style={{ color: '#1E293B' }}>Submitted</span>
+                <span className="text-xs" style={{ color: '#64748B' }}>Submitted</span>
                 <span className="text-xs font-bold" style={{ color: '#B45309' }}>{gppRows.submitted} in flight</span>
               </div>
               <div className="flex items-baseline justify-between py-1">
-                <span className="text-xs" style={{ color: '#1E293B' }}>In progress</span>
+                <span className="text-xs" style={{ color: '#64748B' }}>In progress</span>
                 <span className="text-xs font-bold" style={{ color: '#475569' }}>{gppRows.progress} drafting</span>
               </div>
               <div className="mt-2 flex flex-col gap-1">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-[11px]" style={{ color: '#1E293B' }}>Compliance</span>
+                  <span className="text-[11px]" style={{ color: '#64748B' }}>Compliance</span>
                   <span className="text-xs font-bold" style={{ color: '#15803D' }}>{gppRows.gppPct}%</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-[3px]" style={{ backgroundColor: '#E2E8F0' }}>
@@ -404,7 +404,7 @@ export function PortfolioDashboard() {
 
             {/* Submission pipeline */}
             <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4" data-sidebar-pipeline>
-              <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
+              <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
                 Submission pipeline
               </p>
               <div className="flex flex-col" style={{ position: 'relative' }}>
@@ -442,7 +442,7 @@ export function PortfolioDashboard() {
                             </span>
                           )}
                         </div>
-                        <span className="font-mono text-[10px]" style={{ color: '#1E293B' }}>{event.when}</span>
+                        <span className="font-mono text-[10px]" style={{ color: '#94A3B8' }}>{event.when}</span>
                       </div>
                     </div>
                   )
@@ -452,11 +452,11 @@ export function PortfolioDashboard() {
 
             {/* Master library */}
             <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4" data-sidebar-library>
-              <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
+              <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
                 Master library
               </p>
               <p className="text-2xl font-bold" style={{ color: '#0D9488' }}>12</p>
-              <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }}>
+              <p className="text-xs leading-relaxed" style={{ color: '#64748B' }}>
                 content cards contributed · 3 projects reusing
               </p>
               <div className="flex flex-wrap gap-2">

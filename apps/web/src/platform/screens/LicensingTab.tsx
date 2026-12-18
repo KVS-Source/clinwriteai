@@ -96,7 +96,7 @@ export function LicensingTab() {
           onChange={e => { setImportDraft(e.target.value); setImportMessage(null) }}
           placeholder="eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9…"
           rows={6}
-          className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] placeholder:text-muted-400 focus:border-blue-500 focus:outline-none"
+          className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
           spellCheck={false}
           autoComplete="off"
         />

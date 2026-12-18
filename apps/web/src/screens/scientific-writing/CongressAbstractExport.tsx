@@ -168,7 +168,7 @@ export function CongressAbstractExport() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex flex-col gap-1.5">
             <h1 className="text-2xl font-bold tracking-tight" style={{ margin: 0 }}>Congress abstract export</h1>
-            <p className="font-mono text-xs font-medium" style={{ color: '#1E293B' }} data-header-subtitle>
+            <p className="font-mono text-xs font-medium" style={{ color: '#64748B' }} data-header-subtitle>
               {congress.name} · Structured abstract
             </p>
           </div>
@@ -203,7 +203,7 @@ export function CongressAbstractExport() {
             {/* Preview card */}
             <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white" style={{ padding: 24 }} data-preview-card>
               <div className="flex items-center justify-between gap-3">
-                <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
+                <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#94A3B8' }}>
                   {congress.short} · Formatted preview
                 </p>
                 <span
@@ -236,7 +236,7 @@ export function CongressAbstractExport() {
               >
                 <p className="text-base font-bold" style={{ lineHeight: 1.35 }}>{TITLE}</p>
                 <p className="text-sm" style={{ lineHeight: 1.5 }}>{AUTHORS}</p>
-                <p className="text-xs" style={{ lineHeight: 1.5, color: '#1E293B' }}>{AFFILIATIONS}</p>
+                <p className="text-xs" style={{ lineHeight: 1.5, color: '#64748B' }}>{AFFILIATIONS}</p>
                 {headings.map((heading, i) => (
                   <div key={heading} className="flex flex-col gap-1.5">
                     <div className="flex items-center gap-2">
@@ -263,7 +263,7 @@ export function CongressAbstractExport() {
                     <p className="text-sm" style={{ lineHeight: 1.55 }}>{bodies[i]}</p>
                   </div>
                 ))}
-                <p className="text-xs italic" style={{ lineHeight: 1.5, color: '#1E293B' }}>{DISCLOSURE}</p>
+                <p className="text-xs italic" style={{ lineHeight: 1.5, color: '#64748B' }}>{DISCLOSURE}</p>
               </div>
 
               <div className="h-px" style={{ backgroundColor: '#E2E8F0' }} />
@@ -339,7 +339,7 @@ export function CongressAbstractExport() {
                     >✓</span>
                     <div className="flex min-w-0 flex-1 flex-col">
                       <p className="text-xs font-semibold">{item.title}</p>
-                      <p className="text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>{item.note}</p>
+                      <p className="text-[11px] leading-relaxed" style={{ color: '#64748B' }}>{item.note}</p>
                     </div>
                   </div>
                 ))}
@@ -354,7 +354,7 @@ export function CongressAbstractExport() {
               >
                 Download export package (.zip)
               </button>
-              <p className="font-mono text-[10px] leading-relaxed" style={{ color: '#1E293B' }}>
+              <p className="font-mono text-[10px] leading-relaxed" style={{ color: '#94A3B8' }}>
                 Manual submission — paste or upload to{' '}
                 <span style={{ color: '#0F766E' }}>{congress.portal}</span>. Audit trail records the export event and the source provenance.
               </p>
@@ -384,7 +384,7 @@ export function CongressAbstractExport() {
           >
             <div className="flex items-start justify-between gap-3" style={{ padding: '20px 24px 0' }}>
               <div className="flex flex-col gap-1">
-                <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
+                <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
                   Change congress
                 </p>
                 <p className="text-base font-bold">Select a target congress</p>
@@ -418,7 +418,7 @@ export function CongressAbstractExport() {
                 {filteredCongresses.length === 0 ? (
                   <div
                     className="rounded-md bg-white p-4 text-center text-xs"
-                    style={{ border: '1px solid #E2E8F0', color: '#1E293B' }}
+                    style={{ border: '1px solid #E2E8F0', color: '#94A3B8' }}
                     data-switcher-empty
                   >
                     No congress matches that search. An administrator can add a congress.
@@ -442,10 +442,10 @@ export function CongressAbstractExport() {
                         <p className="min-w-0 flex-1 text-[13px] font-bold">{c.name}</p>
                         {isCurrent && <span className="text-sm font-bold" style={{ color: '#0D9488' }}>✓</span>}
                       </div>
-                      <p className="text-[11px]" style={{ color: '#1E293B' }}>
+                      <p className="text-[11px]" style={{ color: '#64748B' }}>
                         {c.deadline} · Limit {c.limit.toLocaleString()} chars · Keywords {c.keywords}
                       </p>
-                      <p className="font-mono text-[10px]" style={{ color: '#1E293B' }}>{c.portal}</p>
+                      <p className="font-mono text-[10px]" style={{ color: '#94A3B8' }}>{c.portal}</p>
                     </button>
                   )
                 })}
@@ -480,12 +480,12 @@ export function CongressAbstractExport() {
 function RuleRow({ label, ok, value }: { label: string; ok: boolean; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-2 border-b py-1.5" style={{ borderColor: '#F1F5F9' }}>
-      <span className="text-xs" style={{ color: '#1E293B' }}>{label}</span>
+      <span className="text-xs" style={{ color: '#64748B' }}>{label}</span>
       <span className="text-xs font-semibold" style={{ color: ok ? '#15803D' : '#B45309' }}>
         {ok ? '✓ Applied' : '⚠ '}{ok ? '' : value}
       </span>
       {ok && (
-        <span className="ml-1 text-xs" style={{ color: '#1E293B' }}>{value}</span>
+        <span className="ml-1 text-xs" style={{ color: '#94A3B8' }}>{value}</span>
       )}
     </div>
   )

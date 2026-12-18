@@ -281,7 +281,7 @@ export function JournalSubmissionReadiness() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex flex-col gap-1.5">
             <h1 className="text-2xl font-bold tracking-tight" style={{ margin: 0 }}>Submission readiness</h1>
-            <p className="font-mono text-xs font-medium" style={{ color: '#1E293B' }}>
+            <p className="font-mono text-xs font-medium" style={{ color: '#64748B' }}>
               {currentJournal
                 ? `${currentJournal.name} · Vancouver · ${currentJournal.wordLimit.toLocaleString()} word limit`
                 : 'Loading journal catalogue…'}
@@ -370,7 +370,7 @@ export function JournalSubmissionReadiness() {
                       {groupTone.mark}
                     </span>
                     <p className="min-w-0 flex-1 text-[13px] font-bold">{GROUP_LABELS[groupId]}</p>
-                    <span className="font-mono text-[11px] font-medium" style={{ color: '#1E293B' }}>
+                    <span className="font-mono text-[11px] font-medium" style={{ color: '#64748B' }}>
                       {groupPass}/{groupTotal}
                     </span>
                     <svg width="10" height="10" viewBox="0 0 10 10" style={{ transform: isOpen ? 'none' : 'rotate(-90deg)' }}>
@@ -470,7 +470,7 @@ export function JournalSubmissionReadiness() {
                   Current target
                 </p>
                 <p className="text-[15px] font-bold">{currentJournal.name}</p>
-                <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }}>{currentJournal.meta}</p>
+                <p className="text-xs leading-relaxed" style={{ color: '#64748B' }}>{currentJournal.meta}</p>
                 {currentJournal.score < 70 && (
                   <span
                     className="self-start rounded-full text-[11px] font-semibold"
@@ -497,7 +497,7 @@ export function JournalSubmissionReadiness() {
               </div>
             )}
 
-            <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
+            <p className="font-mono text-[10px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
               Ranked alternatives
             </p>
             {rankedAlternatives.map((j, idx) => {
@@ -514,11 +514,11 @@ export function JournalSubmissionReadiness() {
                   data-journal-alt={j.id}
                 >
                   <div className="flex items-baseline justify-between">
-                    <p className="font-mono text-[10px] font-medium" style={{ color: '#1E293B' }}>#{idx + 1}</p>
+                    <p className="font-mono text-[10px] font-medium" style={{ color: '#94A3B8' }}>#{idx + 1}</p>
                     <span className="font-mono text-[11px] font-medium" style={{ color: '#0F766E' }}>{j.score}%</span>
                   </div>
                   <p className="text-[13px] font-bold">{j.name}</p>
-                  <p className="text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>{j.meta}</p>
+                  <p className="text-[11px] leading-relaxed" style={{ color: '#64748B' }}>{j.meta}</p>
                   {j.rationale && (
                     <p className="text-[11px] italic leading-relaxed" style={{ color: '#475569' }}>{j.rationale}</p>
                   )}
@@ -539,7 +539,7 @@ export function JournalSubmissionReadiness() {
                 </div>
               )
             })}
-            <p className="font-mono text-[10px] italic leading-relaxed" style={{ color: '#1E293B' }}>
+            <p className="font-mono text-[10px] italic leading-relaxed" style={{ color: '#94A3B8' }}>
               Advisory — journal fit scores are informational and do not gate submission. Publication manager retains final choice.
             </p>
           </aside>

@@ -1734,7 +1734,7 @@ function FinishingDetails({ groups, sections, rewritten, onOpenSection }: {
                         onClick={() => id && onOpenSection?.(id)}
                         title={id ? `Open §${n} in the editor` : undefined}
                         data-finishing-section={n}
-                        className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700 hover:border-blue-400 hover:bg-blue-50 disabled:cursor-default disabled:text-muted-500 disabled:hover:border-slate-300 disabled:hover:bg-white"
+                        className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700 hover:border-blue-400 hover:bg-blue-50 disabled:cursor-default disabled:text-slate-500 disabled:hover:border-slate-300 disabled:hover:bg-white"
                       >
                         §{n}{stale && <span className="ml-1 font-normal text-slate-500" data-finishing-stale>· may be out of date</span>}
                       </button>

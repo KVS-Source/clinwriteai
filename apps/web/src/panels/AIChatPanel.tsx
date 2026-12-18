@@ -532,7 +532,7 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, currentHtml, 
             data-ai-off={aiOff ? 'true' : undefined}
             data-ai-chat-input
             aria-label={t('page.ai_chat_panel.input_aria')}
-            className="block max-h-40 min-h-[36px] w-full resize-none rounded-t-xl border-0 bg-transparent px-3 pt-2 text-[13px] text-slate-800 outline-none placeholder:text-muted-400 disabled:opacity-60"
+            className="block max-h-40 min-h-[36px] w-full resize-none rounded-t-xl border-0 bg-transparent px-3 pt-2 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-60"
           />
           <div className="flex items-center justify-between gap-2 px-2 pb-2">
             {/* Paperclip — attach a linked source document. Button is

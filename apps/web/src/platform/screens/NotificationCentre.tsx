@@ -186,7 +186,7 @@ export function NotificationCentre() {
           <div>
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>{t('page.notification_centre.title')}</h1>
             <p className="mt-1 max-w-[720px] text-[13px] text-slate-600">{t('page.notification_centre.subtitle')}</p>
-            <p className="mt-1 font-mono text-xs text-slate-500" data-current-user>
+            <p className="mt-1 font-mono text-xs text-[#1E293B]" data-current-user>
               {t('page.notification_centre.user_byline', { name: currentUser.name, role: roleLabel })}
             </p>
           </div>
@@ -215,7 +215,7 @@ export function NotificationCentre() {
         )}
 
         {feed.isLoading ? (
-          <p className="rounded-lg border border-slate-200 bg-white p-6 text-[13px] text-slate-500" data-state="loading">
+          <p className="rounded-lg border border-slate-200 bg-white p-6 text-[13px] text-[#1E293B]" data-state="loading">
             {t('page.notification_centre.loading')}
           </p>
         ) : feed.isError ? (
@@ -229,7 +229,7 @@ export function NotificationCentre() {
         ) : inbox.length === 0 ? (
           <div className="rounded-lg border border-slate-200 bg-white p-8 text-center" data-state="empty">
             <p className="text-[14px] font-semibold text-slate-800">{t('page.notification_centre.empty_inbox')}</p>
-            <p className="mt-1 text-[13px] text-slate-500">{t('page.notification_centre.empty_inbox_hint')}</p>
+            <p className="mt-1 text-[13px] text-[#1E293B]">{t('page.notification_centre.empty_inbox_hint')}</p>
           </div>
         ) : (
           <div className="grid gap-4" style={{ gridTemplateColumns: 'minmax(0, 420px) minmax(0, 1fr)' }}>
@@ -250,13 +250,13 @@ export function NotificationCentre() {
                 })}
                 <div className="flex-1" />
                 <button type="button" onClick={() => markAllRead.mutate()} disabled={unreadCount === 0 || markAllRead.isPending} data-mark-all-read
-                  className="text-[11px] font-semibold text-slate-500 hover:underline disabled:cursor-default disabled:opacity-50 disabled:no-underline">
+                  className="text-[11px] font-semibold text-[#1E293B] hover:underline disabled:cursor-default disabled:opacity-50 disabled:no-underline">
                   {t('page.notification_centre.mark_all_read')}
                 </button>
               </div>
 
               {filtered.length === 0 ? (
-                <p className="px-3 py-6 text-center text-[13px] text-slate-500" data-state="empty-filter">
+                <p className="px-3 py-6 text-center text-[13px] text-[#1E293B]" data-state="empty-filter">
                   {t('page.notification_centre.empty_unread')}
                 </p>
               ) : (
@@ -277,7 +277,7 @@ export function NotificationCentre() {
                             style={{ backgroundColor: sev.bg, color: sev.fg }} data-notif-type={n.kind}>
                             {kindLabel(n.kind)}
                           </span>
-                          <span className="font-mono text-[10px] text-slate-500" title={formatDateTime(n.createdAt)} data-notif-time>
+                          <span className="font-mono text-[10px] text-[#1E293B]" title={formatDateTime(n.createdAt)} data-notif-time>
                             {formatRelative(n.createdAt)}
                           </span>
                         </div>
@@ -288,7 +288,7 @@ export function NotificationCentre() {
                         )}
                         <p className={`text-[13px] text-slate-900 ${n.readAt ? 'font-medium' : 'font-semibold'}`} data-notif-title>{withActorRole(n.title, n.actor)}</p>
                         {n.context && (
-                          <p className="w-full truncate text-[11px] text-slate-500" data-notif-context>
+                          <p className="w-full truncate text-[11px] text-[#1E293B]" data-notif-context>
                             <span className="font-semibold text-slate-600">{n.context.projectName ?? t('page.notification_centre.project_unknown', { defaultValue: 'Project' })}</span>
                             <span className="mx-1 text-slate-300">›</span>
                             {n.context.documentTitle}
@@ -300,7 +300,7 @@ export function NotificationCentre() {
                 </div>
               )}
 
-              <p className="pt-2 font-mono text-[11px] text-slate-500" data-count-label>
+              <p className="pt-2 font-mono text-[11px] text-[#1E293B]" data-count-label>
                 {t('page.notification_centre.count_label', { total: filtered.length, unread: unreadCount })}
               </p>
             </section>
@@ -348,22 +348,22 @@ export function NotificationCentre() {
                     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-slate-50 px-3 py-2 text-[12px]" data-active-context>
                       {active.context && (
                         <>
-                          <dt className="font-semibold text-slate-500">{t('page.notification_centre.project_label', { defaultValue: 'Project' })}</dt>
+                          <dt className="font-semibold text-[#1E293B]">{t('page.notification_centre.project_label', { defaultValue: 'Project' })}</dt>
                           <dd className="text-slate-900" data-context-project>{active.context.projectName ?? '—'}</dd>
-                          <dt className="font-semibold text-slate-500">{t('page.notification_centre.document_label', { defaultValue: 'Document' })}</dt>
+                          <dt className="font-semibold text-[#1E293B]">{t('page.notification_centre.document_label', { defaultValue: 'Document' })}</dt>
                           <dd className="text-slate-900" data-context-document>{active.context.documentTitle}</dd>
                         </>
                       )}
                       {active.actor && (
                         <>
-                          <dt className="font-semibold text-slate-500">{t('page.notification_centre.from_label', { defaultValue: 'From' })}</dt>
+                          <dt className="font-semibold text-[#1E293B]">{t('page.notification_centre.from_label', { defaultValue: 'From' })}</dt>
                           <dd className="text-slate-900" data-context-from>{active.actor.name} ({active.actor.role})</dd>
                         </>
                       )}
                     </dl>
                   )}
                   <p className="whitespace-pre-line break-words text-[13px] leading-relaxed text-slate-700" data-active-body>{active.body}</p>
-                  <p className="font-mono text-[11px] text-slate-500" data-active-stamp>
+                  <p className="font-mono text-[11px] text-[#1E293B]" data-active-stamp>
                     {t('page.notification_centre.raised_label', { time: formatDateTime(active.createdAt) })}
                   </p>
 
@@ -375,14 +375,14 @@ export function NotificationCentre() {
                       </button>
                     )}
                     <button type="button" onClick={() => dismiss.mutate(active.id)} disabled={dismiss.isPending} data-dismiss
-                      className="text-[12px] font-semibold text-slate-500 hover:underline disabled:opacity-50">
+                      className="text-[12px] font-semibold text-[#1E293B] hover:underline disabled:opacity-50">
                       {t('page.notification_centre.dismiss')}
                     </button>
                   </div>
-                  <p className="font-mono text-[11px] text-slate-500" data-dismiss-note>{t('page.notification_centre.dismiss_note')}</p>
+                  <p className="font-mono text-[11px] text-[#1E293B]" data-dismiss-note>{t('page.notification_centre.dismiss_note')}</p>
                 </>
               ) : (
-                <p className="text-[13px] text-slate-500">{t('page.notification_centre.select_hint')}</p>
+                <p className="text-[13px] text-[#1E293B]">{t('page.notification_centre.select_hint')}</p>
               )}
             </aside>
           </div>

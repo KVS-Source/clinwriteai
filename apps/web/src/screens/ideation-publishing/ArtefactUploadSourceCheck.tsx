@@ -138,7 +138,7 @@ export function ArtefactUploadSourceCheck() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Artefact Upload &amp; Source Check</h1>
-            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>
+            <p className="font-mono text-xs" style={{ color: '#64748B' }}>
               Stage 1 · {project.title} · {project.compound}
             </p>
           </div>

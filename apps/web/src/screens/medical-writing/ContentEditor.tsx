@@ -262,7 +262,7 @@ export function ContentEditor() {
           <div className="flex-1" />
 
           <div className="flex items-center gap-2 text-[12px]" data-pre-mlr-status>
-            <span className="font-mono text-[11px]" style={{ color: '#1E293B' }} data-pre-mlr-summary>
+            <span className="font-mono text-[11px]" style={{ color: '#64748B' }} data-pre-mlr-summary>
               {preMlr
                 ? <>Pre-MLR check · Last run: {fmtTime(preMlrRunAt)} · <span style={{ color: '#B0200D' }}>{mustFixCount} must-fix</span> · <span style={{ color: '#B45309' }}>{shouldFixCount} should-fix</span></>
                 : <>Pre-MLR check · Not run yet</>}
@@ -328,7 +328,7 @@ export function ContentEditor() {
               placeholder demo still shows — the fixture will fade as
               the user generates slides. */}
           <aside className="rounded-lg border border-slate-200 bg-white p-3" data-slide-navigator>
-            <p className="mb-2 font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }} data-deck-count>
+            <p className="mb-2 font-mono text-[10px] uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }} data-deck-count>
               Slide deck · {totalSlides} slide{totalSlides === 1 ? '' : 's'}
               {deckData?.deck.status === 'generating' && ' · generating…'}
             </p>
@@ -369,7 +369,7 @@ export function ContentEditor() {
             </div>
 
             <div className="mt-4 border-t border-slate-200 pt-3" data-collaborators-strip>
-              <p className="font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>In this deck now</p>
+              <p className="font-mono text-[10px] uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>In this deck now</p>
               <div className="mt-2 flex flex-col gap-1">
                 {COLLABORATORS.map(c => (
                   <div key={c.userId} className="flex items-center gap-2 text-[12px] text-slate-800" data-collaborator={c.userId} data-collaborator-state={c.state}>
@@ -390,7 +390,7 @@ export function ContentEditor() {
           <section className="rounded-lg border border-slate-200 bg-white p-6" data-content-canvas>
             {activeLiveSlide ? (
               <>
-                <p className="font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }} data-slide-locator>
+                <p className="font-mono text-[10px] uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }} data-slide-locator>
                   Slide {activeLiveSlide.position} of {totalSlides}{activeLiveSlide.lastEditedAt ? ` · last edited ${fmtTime(activeLiveSlide.lastEditedAt)}` : ''}
                 </p>
                 <h2 className="mt-1 text-[20px] font-bold text-slate-900" data-slide-title>{activeLiveSlide.title}</h2>
@@ -431,23 +431,23 @@ export function ContentEditor() {
               {activeTab === 'content' && (
                 <div data-tab-content className="flex flex-col gap-2">
                   <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Slide title</span>
+                    <span className="font-mono text-[10px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Slide title</span>
                     <input key={`t-${activeLiveSlide?.id ?? 'none'}`} defaultValue={activeLiveSlide?.title ?? ''} placeholder="No slide selected" className="h-9 rounded-md border border-slate-300 px-3 text-[13px]" />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Body text</span>
+                    <span className="font-mono text-[10px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Body text</span>
                     <textarea key={`b-${activeLiveSlide?.id ?? 'none'}`} rows={5} defaultValue={textOf(activeLiveSlide?.bodyHtml)} className="rounded-md border border-slate-300 p-2 text-[12px]" />
                   </label>
                   <button type="button" className="self-start text-[12px] font-semibold text-violet-700 hover:underline" data-insert-figure>Insert figure from CSR →</button>
 
                   <div className="mt-2 rounded-md border border-slate-200 p-2" data-ai-refine>
-                    <p className="font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>AI refine</p>
+                    <p className="font-mono text-[10px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>AI refine</p>
                     <p className="mt-1 text-[11px] text-slate-500">Refinement applies to this text block only. It cannot introduce values not in grounded sources.</p>
                     <p className="mt-2 font-mono text-[10px] text-slate-400" data-ai-model>{aiModelLabel ? `${aiModelLabel} · grounded in the linked source documents` : 'Grounded in the linked source documents'}</p>
                   </div>
 
                   <div className="mt-2 rounded-md border border-slate-200 p-2" data-alt-text-input>
-                    <p className="font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Alt text — mandatory</p>
+                    <p className="font-mono text-[10px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Alt text — mandatory</p>
                     <input type="text" value={altText} onChange={(e) => setAltText(e.currentTarget.value)}
                       placeholder="Describe the figure for screen readers"
                       data-alt-input
@@ -501,9 +501,9 @@ export function ContentEditor() {
 
                   {aiSuggestionOpen && aiSuggestion ? (
                     <div className="rounded-md border border-slate-200 bg-slate-50 p-3" data-ai-suggestion>
-                      <p className="text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Suggested addition · {slideLocation}</p>
+                      <p className="text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Suggested addition · {slideLocation}</p>
                       <p className="mt-1 whitespace-pre-line text-[13px] text-slate-800" data-ai-suggestion-text>{aiSuggestion.responseText}</p>
-                      <p className="mt-2 font-mono text-[10px]" style={{ color: '#1E293B' }} data-ai-attribution>
+                      <p className="mt-2 font-mono text-[10px]" style={{ color: '#94A3B8' }} data-ai-attribution>
                         Generated {fmtTime(aiSuggestion.generatedAt)} · {aiSuggestion.aiModel}
                       </p>
                       <div className="mt-3 flex gap-2">
@@ -526,7 +526,7 @@ export function ContentEditor() {
 
               {activeTab === 'claims' && (
                 <div data-tab-claims>
-                  <p className="mb-2 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }} data-claim-counts>
+                  <p className="mb-2 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }} data-claim-counts>
                     {claimCounts.tracked} tracked · {claimCounts.approved} approved · {claimCounts.pending} pending
                   </p>
                   {slideClaims.length === 0 ? (
@@ -540,7 +540,7 @@ export function ContentEditor() {
                             <ClaimStatusPill status={c.approvalStatus} />
                           </div>
                           <p className="text-[13px] text-slate-800">{c.claimText}</p>
-                          <p className="mt-1 font-mono text-[11px]" style={{ color: '#1E293B' }}>
+                          <p className="mt-1 font-mono text-[11px]" style={{ color: '#64748B' }}>
                             Source: {c.sourceRef ?? 'unset'}
                           </p>
                         </div>
@@ -558,7 +558,7 @@ export function ContentEditor() {
 
               {activeTab === 'fk' && (
                 <div data-tab-fk>
-                  <p className="font-mono text-[10px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Latest recorded score · gate is grade 8 or lower</p>
+                  <p className="font-mono text-[10px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Latest recorded score · gate is grade 8 or lower</p>
                   {!isPatientFacing && (
                     <p className="mt-2 text-[12px] text-slate-500" data-fk-na>
                       This content type isn't patient-facing, so the reading-level gate doesn't apply.
@@ -581,7 +581,7 @@ export function ContentEditor() {
 
               {activeTab === 'a11y' && (
                 <div data-tab-a11y>
-                  <p className="mb-2 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }} data-wcag-header>
+                  <p className="mb-2 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }} data-wcag-header>
                     WCAG 2.1 AA · slide-level checks
                   </p>
                   <ul className="flex flex-col gap-1 text-[12px]">
@@ -590,7 +590,7 @@ export function ContentEditor() {
                     <li className="flex items-center gap-2" data-a11y-check="headings"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: '#15803D' }} />Heading order valid</li>
                     <li className="flex items-center gap-2" data-a11y-check="reading-level"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: '#D97706' }} />Reading level: grade 12</li>
                   </ul>
-                  <p className="mt-3 font-mono text-[10px]" style={{ color: '#1E293B' }} data-a11y-stage-note>
+                  <p className="mt-3 font-mono text-[10px]" style={{ color: '#64748B' }} data-a11y-stage-note>
                     Full remediation runs in Stage 5 — Formatting &amp; Accessibility. Accessibility is advisory at this stage; the hard gate activates at Stage 5.
                   </p>
                 </div>

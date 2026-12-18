@@ -388,7 +388,7 @@ function TeamRow({ member, isSelf, busy, onPatch, onRemove }: {
         type="button"
         onClick={onRemove}
         disabled={busy}
-        className="rounded border border-red-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:text-muted-300"
+        className="rounded border border-red-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:text-slate-300"
         data-action="remove-member"
       >
         {t('page.project_settings.remove')}

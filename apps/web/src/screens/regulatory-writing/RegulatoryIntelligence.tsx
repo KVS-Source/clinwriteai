@@ -108,7 +108,7 @@ export function RegulatoryIntelligence() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Regulatory Intelligence · Live Monitoring</h1>
-            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>DD-D-005: shared cross-module service · Regulatory Writing primary owner</p>
+            <p className="font-mono text-xs" style={{ color: '#64748B' }}>DD-D-005: shared cross-module service · Regulatory Writing primary owner</p>
           </div>
           <div className="flex flex-none items-center gap-2">
             {unread > 0 && (
@@ -128,7 +128,7 @@ export function RegulatoryIntelligence() {
               data-configure-monitoring
               title="Admin only"
               className="h-9 rounded-md border px-3 text-[13px] font-semibold"
-              style={{ backgroundColor: '#F1F5F9', color: '#1E293B', borderColor: '#E2E8F0', cursor: 'not-allowed' }}
+              style={{ backgroundColor: '#F1F5F9', color: '#94A3B8', borderColor: '#E2E8F0', cursor: 'not-allowed' }}
             >Configure monitoring →</button>
           </div>
         </div>

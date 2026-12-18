@@ -370,7 +370,7 @@ function Step1Type({ available, selected, onSelect, card, noPoliciesConfigured }
         onChange={e => { const v = e.target.value; if (v) onSelect(v as MedContentType) }}
         disabled={available.length === 0}
         data-type-select
-        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50 disabled:text-muted-400"
+        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
       >
         <option value="" disabled>Select a content type…</option>
         {available.map(t => (

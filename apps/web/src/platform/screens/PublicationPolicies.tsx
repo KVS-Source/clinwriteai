@@ -233,7 +233,7 @@ function AssociationsTable({
             value={search}
             onChange={e => onSearch(e.currentTarget.value)}
             placeholder="Search by doc type (e.g. manuscript, abstract, PRISMA)…"
-            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] placeholder:text-muted-400"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] placeholder:text-slate-400"
             data-field="search-pub-policies"
           />
         </div>

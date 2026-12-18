@@ -239,14 +239,14 @@ function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null 
             <div className="min-w-0 flex-1">
               <div className="truncate font-semibold">{buttonLabel}</div>
               {displayProject && (
-                <div className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-widest text-slate-400">
+                <div className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-widest text-slate-300">
                   {displayProject.status} · {displayProject.therapeuticArea}
                 </div>
               )}
             </div>
             <svg
               width="12" height="12" viewBox="0 0 12 12"
-              className={`flex-none text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+              className={`flex-none text-slate-300 transition-transform ${open ? 'rotate-180' : ''}`}
               aria-hidden="true"
             >
               <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -272,7 +272,7 @@ function ProjectsDropdown({ activeProjectId }: { activeProjectId: string | null 
                     }`}
                   >
                     <div className="truncate font-semibold">{p.shortTitle}</div>
-                    <div className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-widest text-slate-500">
+                    <div className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-widest text-slate-300">
                       {p.status} · {p.therapeuticArea}
                     </div>
                   </button>
@@ -338,7 +338,7 @@ function ProjectModulesMenu({ projectId }: { projectId: string }) {
             onClick={() => navigate(`/projects/${projectId}/${slug}`)}
             data-module-nav={slug}
             aria-current={open ? 'page' : undefined}
-            className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-slate-800 hover:text-white ${open ? 'font-semibold text-white' : 'text-slate-300'}`}
+            className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-slate-800 hover:text-white text-slate-300 ${open ? 'font-semibold' : ''}`}
           >
             <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ backgroundColor: colour }} />
             <span>{label}</span>
@@ -355,7 +355,7 @@ function ProjectModulesMenu({ projectId }: { projectId: string }) {
         onClick={() => navigate(`/projects/${projectId}/sources`)}
         data-project-sources-nav
         aria-current={isOpen(`/projects/${projectId}/sources`) ? 'page' : undefined}
-        className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-slate-800 hover:text-white ${isOpen(`/projects/${projectId}/sources`) ? 'font-semibold text-white' : 'text-slate-300'}`}
+        className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-slate-800 hover:text-white text-slate-300 ${isOpen(`/projects/${projectId}/sources`) ? 'font-semibold' : ''}`}
       >
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden className="flex-none">
           <path d="M2 3.5h5l1 1.3h2a.5.5 0 0 1 .5.5v3.7a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z" stroke="currentColor" strokeWidth="1.2" />
@@ -461,7 +461,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
           <button
             type="button" onClick={onToggle} data-sidebar-toggle
             aria-label={t('component.sidebar.toggle_open')} aria-expanded={false}
-            className={`${RAIL_BTN} text-slate-400 hover:bg-slate-800 hover:text-white`}
+            className={`${RAIL_BTN} text-slate-300 hover:bg-slate-800 hover:text-white`}
           >
             <ChevronsLeftIcon flip />
           </button>
@@ -470,7 +470,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
         <button
           type="button" onClick={onToggle} data-sidebar-toggle
           aria-label={t('component.sidebar.toggle_collapse')} aria-expanded
-          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
         >
           <ChevronsLeftIcon />
           <span>{t('component.sidebar.toggle_collapse')}</span>
@@ -585,7 +585,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
             `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
               isActive
                 ? 'bg-slate-700 font-semibold text-white'
-                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-slate-200'
             }`
           }
           data-nav="my-workspace"
@@ -605,7 +605,7 @@ export function Sidebar({ activeModule = 'clinical-writing', collapsed = false, 
               `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
                 isActive
                   ? 'bg-slate-700 font-semibold text-white'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-slate-200'
               }`
             }
           >

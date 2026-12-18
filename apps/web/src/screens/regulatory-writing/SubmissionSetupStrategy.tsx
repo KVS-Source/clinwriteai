@@ -158,7 +158,7 @@ export function SubmissionSetupStrategy() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Submission Setup &amp; Strategy</h1>
-            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>Stage 1 of 6 · Source linking + strategy + CMC readiness</p>
+            <p className="font-mono text-xs" style={{ color: '#64748B' }}>Stage 1 of 6 · Source linking + strategy + CMC readiness</p>
           </div>
           <button
             type="button"

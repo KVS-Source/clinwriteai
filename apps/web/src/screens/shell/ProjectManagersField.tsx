@@ -113,7 +113,7 @@ export function ProjectManagerPicker({ excludedIds, excludedEmails, busy, onPick
             type="button"
             disabled={busy || !looksLikeEmail(trimmed) || excludedEmails?.has(trimmed)}
             onClick={invite}
-            className="h-9 flex-none rounded-md border border-blue-600 bg-blue-600 px-4 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-muted-400"
+            className="h-9 flex-none rounded-md border border-blue-600 bg-blue-600 px-4 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
             data-pm-invite-submit
           >{t('page.project_managers.invite')}</button>
         </div>

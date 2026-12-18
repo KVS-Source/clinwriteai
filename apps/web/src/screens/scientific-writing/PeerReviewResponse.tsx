@@ -60,7 +60,7 @@ function TabBar({ active, counts, onChange }: TabBarProps) {
           }}
         >
           {TAB_LABELS[tab]}
-          <span className="font-mono text-[11px] font-medium" style={{ color: '#1E293B' }}>({counts[tab]})</span>
+          <span className="font-mono text-[11px] font-medium" style={{ color: '#94A3B8' }}>({counts[tab]})</span>
         </button>
       ))}
     </div>
@@ -302,7 +302,7 @@ export function PeerReviewResponse() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex flex-col gap-1.5">
             <h1 className="text-2xl font-bold tracking-tight" style={{ margin: 0 }}>Peer review response</h1>
-            <p className="font-mono text-xs font-medium" style={{ color: '#1E293B' }} data-header-subtitle>
+            <p className="font-mono text-xs font-medium" style={{ color: '#64748B' }} data-header-subtitle>
               NEJM submission #{round?.journalSubmissionRef ?? 'NEJM-2026-28471'} · Round {round?.roundNumber ?? 1} · {round?.reviewerCount ?? 3} reviewers
             </p>
           </div>
@@ -338,7 +338,7 @@ export function PeerReviewResponse() {
         {/* Progress bar */}
         <div className="flex flex-col gap-1.5" data-progress>
           <div className="flex items-baseline justify-between">
-            <p className="font-mono text-[11px] font-medium" style={{ color: '#1E293B' }}>
+            <p className="font-mono text-[11px] font-medium" style={{ color: '#64748B' }}>
               {doneCount} / {comments.length} comments responded
             </p>
             <p className="font-mono text-[11px] font-medium" style={{ color: '#0F766E' }}>
@@ -368,7 +368,7 @@ export function PeerReviewResponse() {
               />
             ))}
             {tabComments.length === 0 && (
-              <p className="text-xs" style={{ color: '#1E293B', padding: 12 }}>No comments in this tab.</p>
+              <p className="text-xs" style={{ color: '#94A3B8', padding: 12 }}>No comments in this tab.</p>
             )}
           </div>
         </div>
@@ -380,7 +380,7 @@ export function PeerReviewResponse() {
             {/* Letter header */}
             <div className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-white p-4" data-letter-header>
               <p className="text-[15px] font-bold">Response to Reviewers — VELORA-301 Manuscript</p>
-              <p className="text-xs" style={{ color: '#1E293B' }}>
+              <p className="text-xs" style={{ color: '#64748B' }}>
                 {round?.journalSubmissionRef ?? 'NEJM-2026-28471'} · Round {round?.roundNumber ?? 1}
               </p>
               <p className="font-mono text-[11px] font-medium" style={{ color: '#0F766E' }}>{letterVer}</p>
@@ -517,7 +517,7 @@ export function PeerReviewResponse() {
                       />
 
                       {isAi && (
-                        <p className="font-mono text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>
+                        <p className="font-mono text-[11px] leading-relaxed" style={{ color: '#94A3B8' }}>
                           AI-assisted draft grounded in the revised manuscript and TLF package. Accepting records AI provenance to the audit trail.
                         </p>
                       )}
@@ -530,7 +530,7 @@ export function PeerReviewResponse() {
                       {/* Footer actions */}
                       <div className="flex items-center gap-3" style={{ borderTop: '1px solid #F1F5F9', paddingTop: 12 }}>
                         {!draftText.trim() && !isDone && (
-                          <p className="text-xs" style={{ color: '#1E293B' }}>Draft a response before marking this comment complete.</p>
+                          <p className="text-xs" style={{ color: '#94A3B8' }}>Draft a response before marking this comment complete.</p>
                         )}
                         {draftText.trim() && !isDone && (
                           <button
@@ -576,7 +576,7 @@ export function PeerReviewResponse() {
                 style={{ padding: '12px 16px' }}
               >
                 <p className="min-w-0 flex-1 text-[13px] font-bold">Preview full letter</p>
-                <span className="font-mono text-[11px] font-medium" style={{ color: '#1E293B' }}>
+                <span className="font-mono text-[11px] font-medium" style={{ color: '#64748B' }}>
                   {doneCount} of {comments.length} assembled
                 </span>
                 <svg width="10" height="10" viewBox="0 0 10 10" style={{ transform: previewOpen ? 'rotate(0)' : 'rotate(-90deg)' }}>

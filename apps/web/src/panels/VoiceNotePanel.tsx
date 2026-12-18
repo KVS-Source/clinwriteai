@@ -580,7 +580,7 @@ export function VoiceNotePanel({ documentId, initialSectionId = null }: Props) {
                   type="button"
                   onClick={copyText}
                   disabled={!lastNote?.transcript}
-                  className="flex-1 rounded-md border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-900 transition-colors hover:bg-slate-50 disabled:text-muted-400"
+                  className="flex-1 rounded-md border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-900 transition-colors hover:bg-slate-50 disabled:text-slate-400"
                 >
                   {t('page.voice_note_panel.copy_text')}
                 </button>

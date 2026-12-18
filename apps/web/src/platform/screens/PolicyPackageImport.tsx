@@ -62,7 +62,7 @@ export function PolicyPackageImport() {
         onChange={e => reset(e.target.value)}
         placeholder="eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9…"
         rows={4}
-        className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] placeholder:text-muted-400 focus:border-blue-500 focus:outline-none"
+        className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
         spellCheck={false}
         autoComplete="off"
         data-field="policy-package"

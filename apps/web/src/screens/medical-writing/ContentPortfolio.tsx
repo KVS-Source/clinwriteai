@@ -129,7 +129,7 @@ export function ContentPortfolio() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Content Portfolio</h1>
-            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>
+            <p className="font-mono text-xs" style={{ color: '#64748B' }}>
               {SCOPES.find(s => s.id === scope)?.label ?? scope} · {taFilter === 'all' ? 'All TAs' : taFilter} · {filtered.length} items
             </p>
           </div>
@@ -287,7 +287,7 @@ export function ContentPortfolio() {
             <section className="rounded-lg border border-slate-200 bg-white p-4" data-master-library-summary>
               <p className="font-mono text-[11px] uppercase text-slate-500" style={{ letterSpacing: '0.08em' }}>Master library</p>
               <p className="mt-1 text-[20px] font-bold" style={{ color: '#7C3AED' }} data-library-count>{libraryCardCount == null ? '—' : libraryCardCount} approved Medical Writing entr{libraryCardCount === 1 ? 'y' : 'ies'}</p>
-              <p className="text-[11px]" style={{ color: '#1E293B' }}>In the Master Library</p>
+              <p className="text-[11px]" style={{ color: '#64748B' }}>In the Master Library</p>
               <button
                 type="button"
                 onClick={() => flash('Master Library view — Module-level dashboard.')}

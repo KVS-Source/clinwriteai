@@ -142,7 +142,7 @@ export function LocalisationTab() {
                 value={draft.usdRate ?? ''}
                 onChange={e => field('usdRate')(e.target.value === '' ? undefined : Number(e.target.value))}
                 placeholder="e.g. 84"
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[13px] placeholder:text-muted-400 focus:border-blue-500 focus:outline-none"
+                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[13px] placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
               />
               <span className="mt-1 block text-[11px] text-slate-500">
                 AI costs are billed in US dollars; this rate shows them in {draft.currency.toUpperCase()}. Without it they are shown in USD. Update it when the rate moves.
@@ -187,7 +187,7 @@ function AutocompleteField(props: {
         placeholder={props.placeholder}
         list={props.listId}
         maxLength={props.maxLength}
-        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[13px] placeholder:text-muted-400 focus:border-blue-500 focus:outline-none"
+        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[13px] placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
       />
       <datalist id={props.listId}>
         {props.options.map(o => <option key={o} value={o} />)}

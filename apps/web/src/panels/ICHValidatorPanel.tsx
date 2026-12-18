@@ -824,7 +824,7 @@ export function ICHValidatorPanel({ documentId }: Props) {
             onClick={() => void handleExport()}
             disabled={sections.length === 0 || exporting}
             data-ich-export
-            className="flex-1 rounded-md border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-900 hover:bg-slate-100 disabled:text-muted-400"
+            className="flex-1 rounded-md border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-900 hover:bg-slate-100 disabled:text-slate-400"
           >
             {exporting ? t('page.ich_validator_panel.exporting') : t('page.ich_validator_panel.export_report_pdf')}
           </button>
@@ -833,7 +833,7 @@ export function ICHValidatorPanel({ documentId }: Props) {
             onClick={handleExportCsv}
             disabled={sections.length === 0}
             data-ich-export-csv
-            className="flex-1 rounded-md border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-900 hover:bg-slate-100 disabled:text-muted-400"
+            className="flex-1 rounded-md border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-900 hover:bg-slate-100 disabled:text-slate-400"
           >
             {t('page.ich_validator_panel.export_csv')}
           </button>

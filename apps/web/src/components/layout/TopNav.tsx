@@ -345,12 +345,12 @@ export function TopNav() {
       <nav className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
         {crumbs.map((crumb, i) => (
           <span key={`${i}-${crumb.label}`} className="flex min-w-0 items-center gap-2">
-            {i > 0 && <span className="flex-none text-slate-500">/</span>}
+            {i > 0 && <span className="flex-none text-slate-300">/</span>}
             {crumb.href
               ? (
                 <button
                   onClick={() => navigate(crumb.href!)}
-                  className="flex-none text-sm font-medium text-slate-400 hover:text-white transition-colors"
+                  className="flex-none text-sm font-medium text-slate-300 hover:text-white transition-colors"
                 >
                   {crumb.label}
                 </button>
@@ -368,7 +368,7 @@ export function TopNav() {
       <div className="flex items-center gap-4">
 
         <button
-          className="relative flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+          className="relative flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
           onClick={() => navigate('/notifications')}
           title={t('component.top_nav.notifications_title')}
         >
@@ -397,12 +397,12 @@ export function TopNav() {
             >{initialsFor(currentUser.name)}</span>
             <div className="hidden text-left sm:block">
               <p className="text-sm font-semibold leading-tight text-white">{currentUser.name}</p>
-              <p className="text-xs leading-tight text-slate-400" data-current-role={currentUser.role}>
+              <p className="text-xs leading-tight text-slate-300" data-current-role={currentUser.role}>
                 {currentRoleLabel}
-                {heldRoles.length > 1 && <span className="ml-1 text-slate-500" title={t('component.top_nav.switch_role')} data-roles-held={heldRoles.length}>· {t('component.top_nav.roles_held', { count: heldRoles.length })}</span>}
+                {heldRoles.length > 1 && <span className="ml-1 text-slate-300" title={t('component.top_nav.switch_role')} data-roles-held={heldRoles.length}>· {t('component.top_nav.roles_held', { count: heldRoles.length })}</span>}
               </p>
             </div>
-            <span className="text-slate-400"><ChevronIcon /></span>
+            <span className="text-slate-300"><ChevronIcon /></span>
           </button>
 
           {/* Account menu — real sign-in replaces the demo persona switcher. */}

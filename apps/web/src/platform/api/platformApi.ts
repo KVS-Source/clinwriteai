@@ -1410,6 +1410,11 @@ export interface LicenseView {
   daysToExpiry:     number | null
   invalidReason?:   string
   invalidDetail?:   string
+  // Optional licence-claim metadata (null when the token doesn't carry them).
+  maxUsers:         number | null                                      // null = unlimited seats
+  contact:          string | null                                      // customer-success / billing contact string
+  // DB-derived usage snapshot — how many active users the install has right now.
+  activeUsers:      number | null
 }
 
 // --- Platform Settings — Branding + Localisation (migration 93) --------

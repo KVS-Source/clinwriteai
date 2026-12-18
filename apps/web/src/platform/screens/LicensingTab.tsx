@@ -202,8 +202,29 @@ function LicenseCard({ view }: { view: LicenseView }) {
           </dd>
         </div>
         <div>
+          <dt className="font-medium text-slate-700">Users</dt>
+          <dd className="mt-0.5 text-slate-600">
+            {renderUserUsage(view)}
+          </dd>
+        </div>
+        <div>
           <dt className="font-medium text-slate-700">Issued at</dt>
           <dd className="mt-0.5 text-slate-600">{view.issuedAt ? new Date(view.issuedAt).toLocaleString() : '—'}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-slate-700">Expires at</dt>
+          <dd className="mt-0.5 text-slate-600">
+            {view.expiry ? new Date(view.expiry).toLocaleString() : '—'}
+            {view.daysToExpiry !== null && (
+              <span className={`ml-1.5 text-[10px] font-semibold ${view.daysToExpiry < 0 ? 'text-rose-700' : view.daysToExpiry < 30 ? 'text-amber-700' : 'text-slate-500'}`}>
+                {view.daysToExpiry < 0
+                  ? `(expired ${Math.abs(view.daysToExpiry)}d ago)`
+                  : view.daysToExpiry < 30
+                    ? `(${view.daysToExpiry}d left)`
+                    : ''}
+              </span>
+            )}
+          </dd>
         </div>
         <div>
           <dt className="font-medium text-slate-700">Imported</dt>
@@ -212,7 +233,38 @@ function LicenseCard({ view }: { view: LicenseView }) {
             {view.importedBy && <span className="ml-1 font-mono text-[10px] text-slate-400">by {view.importedBy}</span>}
           </dd>
         </div>
+        {view.contact && (
+          <div className="col-span-2">
+            <dt className="font-medium text-slate-700">Customer contact</dt>
+            <dd className="mt-0.5 text-slate-600">{view.contact}</dd>
+          </div>
+        )}
       </dl>
     </section>
   )
+}
+
+/** Active-users / max-users line for the Users row. Highlights the ratio
+ *  when it crosses 80% of the cap (amber) or exceeds it (rose) — IT
+ *  admin's cue to procure more seats before a login is refused. */
+function renderUserUsage(view: LicenseView) {
+  const active = view.activeUsers
+  const cap = view.maxUsers
+  if (active == null && cap == null) return <span className="text-slate-400">—</span>
+  if (active != null && cap != null) {
+    const ratio = active / cap
+    const colour = active > cap ? 'text-rose-700' : ratio >= 0.8 ? 'text-amber-700' : 'text-slate-700'
+    return (
+      <span className={colour}>
+        <strong>{active.toLocaleString()}</strong>
+        <span className="text-slate-500"> / {cap.toLocaleString()} seats</span>
+        {active > cap && <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">over cap</span>}
+      </span>
+    )
+  }
+  if (cap == null) {
+    return <span className="text-slate-700"><strong>{active!.toLocaleString()}</strong><span className="text-slate-500"> active · unlimited seats</span></span>
+  }
+  // active == null (unlicensed states) but cap present — unusual but display gracefully
+  return <span className="text-slate-500">up to {cap.toLocaleString()} seats</span>
 }

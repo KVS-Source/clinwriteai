@@ -286,7 +286,17 @@ function ExternalApisTab({ config, onChange: _onChange }: { config: PlatformConf
         </table>
       </div>
 
-      {editing && activeConnector && (
+      {editing && activeConnector && activeConnector.id === 'smtp' && (
+        <SmtpCredentialsModal
+          initial={activeDraft}
+          existingApiKeyMasked={activeRow?.apiKeyMasked ?? null}
+          saving={saveMut.isPending}
+          error={saveError}
+          onCancel={closeConfig}
+          onSave={next => saveDraft(editing, next)}
+        />
+      )}
+      {editing && activeConnector && activeConnector.id !== 'smtp' && (
         <ApiCredentialsModal
           connector={activeConnector}
           initial={activeDraft}
@@ -466,6 +476,156 @@ function ApiCredentialsModal({
             disabled={!canSave || saving}
             className="rounded-md bg-blue-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >{saving ? t('page.admin_panel.saving') : t('page.admin_panel.save_credentials')}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Dedicated SMTP configuration modal — the generic one has only (host, user,
+// key, notes); SMTP needs port + from + TLS in a first-class form. Internally
+// the fields still map onto the same credential row:
+//   • host     → baseUrl
+//   • port     → notes.port   (JSON)
+//   • user     → username
+//   • password → apiKey
+//   • from     → notes.from   (JSON)
+//   • secure   → notes.secure (JSON)
+function SmtpCredentialsModal({
+  initial,
+  existingApiKeyMasked,
+  saving,
+  error,
+  onCancel,
+  onSave,
+}: {
+  initial:              ApiCredentialsDraft
+  existingApiKeyMasked: string | null
+  saving:               boolean
+  error:                string | null
+  onCancel:             () => void
+  onSave:               (next: ApiCredentialsDraft) => void
+}) {
+  const parsedNotes = (() => {
+    if (!initial.notes) return { port: 587 as number, secure: false, from: '' }
+    try {
+      const obj = JSON.parse(initial.notes) as { port?: unknown; secure?: unknown; from?: unknown }
+      const port = typeof obj.port === 'number' ? obj.port : typeof obj.port === 'string' ? Number.parseInt(obj.port, 10) : 587
+      const secure = typeof obj.secure === 'boolean' ? obj.secure : obj.secure === 'true'
+      const from = typeof obj.from === 'string' ? obj.from : ''
+      return { port: Number.isFinite(port) ? port : 587, secure, from }
+    } catch {
+      return { port: 587 as number, secure: false, from: '' }
+    }
+  })()
+
+  const [host, setHost]     = useState(initial.baseUrl  ?? '')
+  const [port, setPort]     = useState<number>(parsedNotes.port)
+  const [user, setUser]     = useState(initial.username ?? '')
+  const [pass, setPass]     = useState('')
+  const [from, setFrom]     = useState(parsedNotes.from)
+  const [secure, setSecure] = useState<boolean>(parsedNotes.secure)
+  const [reveal, setReveal] = useState(false)
+
+  const canSave =
+    (existingApiKeyMasked !== null || pass.trim().length > 0) &&
+    host.trim().length > 0 && user.trim().length > 0 && from.trim().length > 0 && Number.isFinite(port)
+
+  const handleSave = () => {
+    const notesPayload = JSON.stringify({ port, secure, from: from.trim() })
+    onSave({
+      baseUrl:  host.trim(),
+      username: user.trim(),
+      apiKey:   pass.trim() || undefined,                     // undefined = keep existing
+      notes:    notesPayload,
+    })
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-6"
+      onClick={onCancel}
+      data-modal="smtp-credentials"
+    >
+      <div
+        className="mt-16 w-full max-w-md rounded-lg bg-white shadow-xl"
+        onClick={e => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cfg-smtp-title"
+      >
+        <div className="flex items-start justify-between border-b border-slate-200 px-5 py-3">
+          <div>
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">Configure</p>
+            <h3 id="cfg-smtp-title" className="text-[16px] font-bold text-slate-900">Email SMTP</h3>
+            <p className="mt-1 text-[12px] text-slate-500">Outbound email for password resets, invitations, and Master Library share codes.</p>
+          </div>
+          <button type="button" onClick={onCancel} aria-label="Close" className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+        </div>
+
+        <div className="flex flex-col gap-3 px-5 py-4">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">SMTP host</span>
+            <input value={host} onChange={e => setHost(e.currentTarget.value)} placeholder="smtp.sendgrid.net"
+              className="h-9 rounded-md border border-slate-300 px-3 font-mono text-[13px]" data-field="host" />
+          </label>
+
+          <div className="grid grid-cols-3 gap-3">
+            <label className="col-span-1 flex flex-col gap-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Port</span>
+              <input type="number" value={port} onChange={e => setPort(Number.parseInt(e.currentTarget.value, 10) || 0)}
+                min={1} max={65535}
+                className="h-9 rounded-md border border-slate-300 px-3 font-mono text-[13px]" data-field="port" />
+            </label>
+            <label className="col-span-2 flex items-end gap-2">
+              <input type="checkbox" checked={secure} onChange={e => setSecure(e.currentTarget.checked)}
+                className="mb-2 h-4 w-4" data-field="secure" id="smtp-secure" />
+              <span className="mb-1.5 text-[12px] text-slate-700">
+                Use TLS (<code className="font-mono text-[11px]">secure: true</code>, port 465 — otherwise STARTTLS on 587)
+              </span>
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Username</span>
+            <input value={user} onChange={e => setUser(e.currentTarget.value)} placeholder="apikey"
+              autoComplete="off"
+              className="h-9 rounded-md border border-slate-300 px-3 font-mono text-[13px]" data-field="username" />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Password</span>
+            <div className="flex items-center gap-2">
+              <input type={reveal ? 'text' : 'password'} value={pass} onChange={e => setPass(e.currentTarget.value)}
+                placeholder={existingApiKeyMasked ? `Leave blank to keep ${existingApiKeyMasked}` : 'SMTP password or API key'}
+                autoComplete="new-password"
+                className="h-9 flex-1 rounded-md border border-slate-300 px-3 font-mono text-[13px]" data-field="password" />
+              <button type="button" onClick={() => setReveal(r => !r)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
+                {reveal ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">From address</span>
+            <input value={from} onChange={e => setFrom(e.currentTarget.value)} placeholder="noreply@yourorg.com"
+              className="h-9 rounded-md border border-slate-300 px-3 font-mono text-[13px]" data-field="from" />
+            <span className="text-[10px] text-slate-500">Appears in the From header of every password-reset, invite and share-code email.</span>
+          </label>
+
+          {error && (
+            <p className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] text-rose-800">{error}</p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-slate-200 px-5 py-3">
+          <button type="button" onClick={onCancel} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+          <button type="button" onClick={handleSave} disabled={!canSave || saving}
+            className="rounded-md px-3 py-1.5 text-[12px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+            style={{ backgroundColor: canSave ? PLATFORM_ACCENT.primary : '#94A3B8' }}>
+            {saving ? 'Saving…' : 'Save credentials'}
+          </button>
         </div>
       </div>
     </div>

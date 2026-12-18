@@ -347,6 +347,8 @@
       "cannot_edit_read_only":            "ドキュメントは読み取り専用です — {{short}}",
       "cannot_edit_named_user_editing":   "{{name}} がこのセクションを編集中です",
       "cannot_edit_acquiring_lock":       "編集ロックを取得中…",
+      "section_changed":                  "セクションが変更されました — 直前の編集は保存されていません。最新版を表示しています。",
+      "section_changed_by":               "{{name}} がセクションを変更しました — 直前の編集は保存されていません。最新版を表示しています。",
       "panel_title_heading_redraft": "セクションの導入文"
     },
 
@@ -2269,7 +2271,6 @@
       "ta_select": "治療領域を選択",
       "ta_none": "TA タグがありません — プロジェクトマネージャーが TA タグで追加します",
       "phase_label": "フェーズ *",
-      "indication_label": "適応",
       "reference_trial_label": "参照試験",
       "reference_trial_placeholder": "VELORA-301、STUDY-ABCD、…",
       "start_date_label": "開始日 *",
@@ -2301,7 +2302,6 @@
       "field_status": "ステータス",
       "field_phase": "フェーズ",
       "field_therapeutic_area": "治療領域",
-      "field_indication": "適応",
       "field_start_date": "開始日",
       "field_data_cutoff": "カットオフ日",
       "field_reference_trial": "参照試験",

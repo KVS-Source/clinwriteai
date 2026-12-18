@@ -232,7 +232,7 @@ export function ProjectDashboard() {
             </div>
             <div className="flex flex-wrap items-center gap-3.5 text-sm text-slate-500">
               {project.client && <><span>{project.client}</span><span className="text-slate-300">·</span></>}
-              <span>{phaseLabel}{project.indication ? ` · ${project.indication}` : ''}</span>
+              <span>{phaseLabel}</span>
               <span className="text-slate-300">·</span>
               <span>{t('page.project_dashboard.project_lead', { name: leadName })}</span>
               {daysSinceStart !== null && (

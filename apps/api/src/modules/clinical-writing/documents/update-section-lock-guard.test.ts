@@ -17,7 +17,7 @@ vi.mock('../../platform/document-raci/access.js', async (importOriginal) => ({
 const DOC = 'DOC-1'
 const SEC = 'sec-a'
 
-async function build(opts: { lock?: { userId: string; lastHeartbeatAt: Date }; callerId?: string; docStatus?: string; projectStatus?: string; crmHeldInAuthoring?: boolean } = {}) {
+async function build(opts: { lock?: { userId: string; lastHeartbeatAt: Date }; callerId?: string; docStatus?: string; projectStatus?: string; crmHeldInAuthoring?: boolean; sectionEditedAt?: Date } = {}) {
   const updates: Array<Record<string, unknown>> = []
   const chat = vi.fn()
   const projectUpdateMany = vi.fn(async () => ({ count: 0 }))
@@ -26,11 +26,12 @@ async function build(opts: { lock?: { userId: string; lastHeartbeatAt: Date }; c
     project: { findUnique: vi.fn(async () => ({ status: opts.projectStatus ?? 'ongoing' })), updateMany: projectUpdateMany },
     // A CRM meeting under way: held during authoring (editable) or in review (locked).
     crmMeeting: { findFirst: vi.fn(async () => (opts.crmHeldInAuthoring ? { id: 'm-1' } : null)) },
+    user: { findUnique: vi.fn(async () => ({ name: 'Raj' })) },
     document: {
       findUnique: vi.fn(async () => ({
         id: DOC, projectId: 'proj-1', type: 'dsur', status: opts.docStatus ?? 'in_authoring',
         currentVersion: { id: 'ver-1', versionNumber: 'v0.1', contentHash: 'h', sections: [
-          { id: 'row-1', sectionId: SEC, sectionNumber: '§1', sectionTitle: 'S', contentHtml: '<p>old</p>', ichStatus: 'in_progress', wordCount: 1, lastEditedBy: null, lastEditedAt: null, aiSpanCount: 0, humanSpanCount: 0 },
+          { id: 'row-1', sectionId: SEC, sectionNumber: '§1', sectionTitle: 'S', contentHtml: '<p>old</p>', ichStatus: 'in_progress', wordCount: 1, lastEditedBy: opts.sectionEditedAt ? 'u9' : null, lastEditedAt: opts.sectionEditedAt ?? null, aiSpanCount: 0, humanSpanCount: 0 },
         ] },
       })),
       update: vi.fn(async () => ({})),
@@ -120,6 +121,55 @@ describe('PATCH /documents/:docId/sections/:secId — lock precondition', () => 
       lock: { userId: 'u1', lastHeartbeatAt: new Date(Date.now() - 10 * 60_000) },
     })
     const res = await patch(app)
+    expect(res.statusCode).toBeLessThan(400)
+  })
+})
+
+// Two writers, one section: the second must not overwrite the first with a copy loaded before
+// the first one saved (QA, 2026-12-18: Abhishek's save wiped Raj's text).
+describe('PATCH /documents/:docId/sections/:secId — section changed since it was loaded', () => {
+  const savedAt = new Date('2026-12-18T05:23:42.000Z')
+  const send = (app: Awaited<ReturnType<typeof build>>['app'], baseLastEditedAt: string | null | undefined) =>
+    app.inject({
+      method: 'PATCH',
+      url: `/documents/${DOC}/sections/${SEC}`,
+      payload: { contentHtml: '<p>new</p>', ...(baseLastEditedAt === undefined ? {} : { baseLastEditedAt }) },
+    })
+
+  it('409 section_changed when someone saved after the editor loaded its copy, and nothing is saved', async () => {
+    const { app, append, updates } = await build({ sectionEditedAt: savedAt })
+    const res = await send(app, null)
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toMatchObject({ error: 'section_changed', lastEditedAt: savedAt.toISOString(), lastEditedByName: 'Raj' })
+    expect(append).not.toHaveBeenCalled()
+    expect(updates).toHaveLength(0)
+  })
+
+  it('409 when the editor loaded an older save than the current one', async () => {
+    const { app } = await build({ sectionEditedAt: savedAt })
+    const res = await send(app, new Date('2026-12-18T05:00:00.000Z').toISOString())
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toMatchObject({ error: 'section_changed' })
+  })
+
+  it('saves when the editor loaded the current copy', async () => {
+    const { app } = await build({ sectionEditedAt: savedAt })
+    expect((await send(app, savedAt.toISOString())).statusCode).toBeLessThan(400)
+  })
+
+  it('saves a never-edited section when the editor also loaded it as never edited', async () => {
+    const { app } = await build()
+    expect((await send(app, null)).statusCode).toBeLessThan(400)
+  })
+
+  it('saves when no base is sent (live-collab server, voice notes, older clients)', async () => {
+    const { app } = await build({ sectionEditedAt: savedAt })
+    expect((await send(app, undefined)).statusCode).toBeLessThan(400)
+  })
+
+  it('a save that changes nothing is not refused for a stale base', async () => {
+    const { app } = await build({ sectionEditedAt: savedAt })
+    const res = await app.inject({ method: 'PATCH', url: `/documents/${DOC}/sections/${SEC}`, payload: { contentHtml: '<p>old</p>', baseLastEditedAt: null } })
     expect(res.statusCode).toBeLessThan(400)
   })
 })

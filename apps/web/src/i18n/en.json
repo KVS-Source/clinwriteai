@@ -315,6 +315,8 @@
       "cannot_edit_read_only": "Document is read-only — {{short}}",
       "cannot_edit_named_user_editing": "{{name}} is editing this section",
       "cannot_edit_acquiring_lock": "Acquiring edit lock…",
+      "section_changed": "Section changed — your last edit was not saved. The latest version is now shown.",
+      "section_changed_by": "Section changed by {{name}} — your last edit was not saved. The latest version is now shown.",
       "panel_title_heading_redraft": "Section introductions"
     },
     "comments_panel": {
@@ -2118,7 +2120,6 @@
       "ta_select": "Select a therapeutic area",
       "ta_none": "No TA tags — a Project Manager adds them in TA Tags",
       "phase_label": "Phase *",
-      "indication_label": "Indication",
       "reference_trial_label": "Reference trial",
       "reference_trial_placeholder": "VELORA-301, STUDY-ABCD, …",
       "start_date_label": "Start date *",
@@ -2149,7 +2150,6 @@
       "field_status": "Status",
       "field_phase": "Phase",
       "field_therapeutic_area": "Therapeutic area",
-      "field_indication": "Indication",
       "field_start_date": "Start date",
       "field_data_cutoff": "Date cut off",
       "field_reference_trial": "Reference trial",

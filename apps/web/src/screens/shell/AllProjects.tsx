@@ -263,7 +263,7 @@ export function AllProjects() {
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   placeholder={t('page.all_projects.search_placeholder')}
-                  className="w-full border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                  className="w-full border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-muted-400"
                 />
                 {search && (
                   <button

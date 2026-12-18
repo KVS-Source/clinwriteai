@@ -168,7 +168,7 @@ export function MLRReview() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>{currentItem?.title ?? 'MLR Review'}</h1>
-            <p className="font-mono text-xs" style={{ color: '#64748B' }}>
+            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>
               v{currentItem?.version ?? '0.0'} · <span data-header-tier>{tierLabel(currentItem?.reviewTier)}</span> · IFPMA/EFPIA/ABPI/PhRMA
             </p>
           </div>
@@ -183,7 +183,7 @@ export function MLRReview() {
               style={{ backgroundColor: canSubmit ? '#7C3AED' : '#CBD5E1', cursor: canSubmit ? 'pointer' : 'not-allowed' }}
             >Submit MLR decision</button>
             {!isMLRLead && (
-              <span className="text-[11px]" style={{ color: '#64748B' }}>MLR Lead role required</span>
+              <span className="text-[11px]" style={{ color: '#1E293B' }}>MLR Lead role required</span>
             )}
           </div>
         </div>
@@ -302,7 +302,7 @@ export function MLRReview() {
                   <ReviewTierBadge tier={currentItem.reviewTier} overridden={!!currentItem.reviewTierOverriddenBy} />
                 )}
               </div>
-              <p className="mb-2 text-[11px]" style={{ color: '#64748B' }} data-reviewer-count>
+              <p className="mb-2 text-[11px]" style={{ color: '#1E293B' }} data-reviewer-count>
                 {submittedCount} of {reviewers.length} reviewers submitted{notSubmittedNames.length > 0 ? ` · waiting for ${joinNames(notSubmittedNames)}` : ''}
               </p>
               <div className="flex flex-col gap-1.5">
@@ -384,7 +384,7 @@ export function MLRReview() {
                   )
                 })}
               </div>
-              <p className="mt-3 text-[11px]" style={{ color: '#64748B' }}>
+              <p className="mt-3 text-[11px]" style={{ color: '#1E293B' }}>
                 Submitting this decision creates an immutable, 21 CFR Part 11-compliant record.
               </p>
 

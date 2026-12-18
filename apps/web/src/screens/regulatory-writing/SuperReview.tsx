@@ -139,7 +139,7 @@ export function SuperReview() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Super Review</h1>
-            <div className="flex items-center gap-2 font-mono text-xs" style={{ color: '#64748B' }}>
+            <div className="flex items-center gap-2 font-mono text-xs" style={{ color: '#1E293B' }}>
               <span>Stage 4 · Multi-disciplinary review</span>
               <span
                 className="inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold"
@@ -172,7 +172,7 @@ export function SuperReview() {
           {/* LEFT — RACI panel */}
           <aside className="rounded-lg border border-slate-200 bg-white p-3" data-raci-panel>
             <h3 className="mb-2 text-[13px] font-bold text-slate-900">RACI Sign-off</h3>
-            <p className="mb-3 text-[11px]" style={{ color: '#64748B' }} data-signoff-summary>
+            <p className="mb-3 text-[11px]" style={{ color: '#1E293B' }} data-signoff-summary>
               {signedCount} of {reviewers.length} signed{pendingNames.length > 0 ? ` · waiting for ${joinNames(pendingNames)}` : ''}
             </p>
             <div className="flex flex-col gap-1.5">
@@ -193,7 +193,7 @@ export function SuperReview() {
                 </div>
               ))}
             </div>
-            <p className="mt-3 text-[10px]" style={{ color: '#64748B' }}>
+            <p className="mt-3 text-[10px]" style={{ color: '#1E293B' }}>
               E-signature (21 CFR Part 11) required for final sign-off.
             </p>
           </aside>

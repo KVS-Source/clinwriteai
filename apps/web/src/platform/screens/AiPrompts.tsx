@@ -348,7 +348,7 @@ function PromptList({
             value={search}
             onChange={e => onSearch(e.currentTarget.value)}
             placeholder="Search by doc type (e.g. protocol, CSR)…"
-            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] placeholder:text-slate-400"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] placeholder:text-muted-400"
             data-field="search-prompts"
           />
         </div>
@@ -475,7 +475,7 @@ function PromptPanel({
       {approved ? (
         <ApprovedSummary row={approved} />
       ) : (
-        <div className="rounded-md border border-dashed border-amber-300 bg-amber-50 p-3 text-[12px] text-amber-900" data-no-approved>
+        <div className="rounded-md border border-dashed border-warning-300 bg-warning-50 p-3 text-[12px] text-warning-900" data-no-approved>
           No approved prompt for this doc type yet. The AI drafter falls back to the policy's
           legacy <code className="rounded bg-amber-100 px-1 font-mono text-[10px]">body</code> until a draft here is approved.
         </div>

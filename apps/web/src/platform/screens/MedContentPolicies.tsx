@@ -212,7 +212,7 @@ function AssociationsTable({
             value={search}
             onChange={e => onSearch(e.currentTarget.value)}
             placeholder="Search by content type (e.g. slide deck, PIL, CME)…"
-            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] placeholder:text-slate-400"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] placeholder:text-muted-400"
             data-field="search-med-policies"
           />
         </div>

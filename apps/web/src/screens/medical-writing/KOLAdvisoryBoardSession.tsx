@@ -200,7 +200,7 @@ export function KOLAdvisoryBoardSession() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>KOL Advisory Board Session</h1>
-            <p className="font-mono text-xs" style={{ color: '#64748B' }}>
+            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>
               Stage 2 · Drafting — KOL session · {formatDate(session?.sessionDate)} · {session?.attendees.length ?? 0} KOL attendees
             </p>
           </div>
@@ -228,7 +228,7 @@ export function KOLAdvisoryBoardSession() {
         <section className="rounded-lg border border-slate-200 bg-white p-5" data-panel="pre-meeting">
           <h2 className="mb-3 text-[14px] font-bold text-slate-900">Pre-Meeting</h2>
 
-          <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>Pre-read documents</p>
+          <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>Pre-read documents</p>
           <div className="mb-4 flex flex-wrap gap-2" data-pre-reads>
             {(session?.preReads ?? []).map(doc => (
               <span
@@ -242,12 +242,12 @@ export function KOLAdvisoryBoardSession() {
             ))}
           </div>
 
-          <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>Session objectives</p>
+          <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>Session objectives</p>
           <p className="mb-4 rounded-md border border-dashed border-slate-200 bg-slate-50 p-3 text-[13px] italic text-slate-500" data-agenda data-objectives-empty>
             No objectives set for this session. Add objectives when scheduling the advisory board.
           </p>
 
-          <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#64748B', letterSpacing: '0.1em' }}>KOL attendees</p>
+          <p className="mb-1 text-[11px] font-mono uppercase" style={{ color: '#1E293B', letterSpacing: '0.1em' }}>KOL attendees</p>
           <table className="w-full text-[13px]" data-attendees-table>
             <thead>
               <tr className="text-left text-[11px] font-mono uppercase text-slate-500" style={{ letterSpacing: '0.06em' }}>
@@ -314,13 +314,13 @@ export function KOLAdvisoryBoardSession() {
                     aria-label={`Remove ${n.label}`}
                   >Remove</button>
                 </div>
-                <p className="mb-2 font-mono text-[11px]" style={{ color: '#64748B' }}>
+                <p className="mb-2 font-mono text-[11px]" style={{ color: '#1E293B' }}>
                   {n.source === 'recorded' ? 'Recorded' : 'Uploaded'} · {formatClock(n.durationSec)} · {formatDateTime(n.createdAt)}
                 </p>
                 <audio controls src={n.url} className="w-full" />
               </div>
             ))}
-            <p className="text-[11px]" style={{ color: '#64748B' }}>
+            <p className="text-[11px]" style={{ color: '#1E293B' }}>
               Voice notes are kept in this browser tab only until server storage is available. They are lost when you refresh.
             </p>
             <button
@@ -394,7 +394,7 @@ export function KOLAdvisoryBoardSession() {
               {!insightsReady && !isGeneratingInsights && (
                 <div className="flex flex-col items-center gap-3 rounded-md bg-slate-50 py-10 text-center" data-insights-empty>
                   <p className="text-[15px] font-semibold text-slate-800">No insights report yet</p>
-                  <p className="max-w-[420px] text-[13px]" style={{ color: '#64748B' }}>
+                  <p className="max-w-[420px] text-[13px]" style={{ color: '#1E293B' }}>
                     Capture session notes, voice notes or a transcript, then generate the KOL insights report that feeds Stage 3 drafting.
                   </p>
                   <button
@@ -409,7 +409,7 @@ export function KOLAdvisoryBoardSession() {
               {isGeneratingInsights && (
                 <div className="flex flex-col items-center gap-3 rounded-md bg-slate-50 py-10 text-center" data-insights-loading>
                   <p className="text-[15px] font-semibold text-slate-800">Generating insights report…</p>
-                  <p className="max-w-[420px] text-[13px]" style={{ color: '#64748B' }}>
+                  <p className="max-w-[420px] text-[13px]" style={{ color: '#1E293B' }}>
                     Themes, unmet needs, evidence gaps.
                   </p>
                 </div>
@@ -417,7 +417,7 @@ export function KOLAdvisoryBoardSession() {
               {insightsReady && !isGeneratingInsights && (
                 <div data-insights-body>
                   <pre className="whitespace-pre-wrap rounded-md bg-slate-50 p-4 text-[13px] text-slate-800">{insightsReportText}</pre>
-                  <p className="mt-3 font-mono text-[11px]" style={{ color: '#64748B' }}>
+                  <p className="mt-3 font-mono text-[11px]" style={{ color: '#1E293B' }}>
                     This insights report and its AI generation are logged to the audit trail.
                   </p>
                 </div>
@@ -429,7 +429,7 @@ export function KOLAdvisoryBoardSession() {
             <>
               {!insightsReady ? (
                 <div className="rounded-md bg-slate-50 py-8 text-center" data-framework-empty>
-                  <p className="text-[13px]" style={{ color: '#64748B' }}>Messaging framework will populate once the insights report is generated.</p>
+                  <p className="text-[13px]" style={{ color: '#1E293B' }}>Messaging framework will populate once the insights report is generated.</p>
                 </div>
               ) : (
                 <table className="w-full text-[13px]" data-framework-table>
@@ -474,7 +474,7 @@ export function KOLAdvisoryBoardSession() {
             <CheckDot label="Messaging framework created"   passed={frameworkReady} />
             <CheckDot label="KOL quote approvals complete"  passed={quotesApprovedReady} softWarning={!quotesApprovedReady && insightsReady} />
           </div>
-          <p className="mt-3 text-[11px]" style={{ color: '#64748B' }}>
+          <p className="mt-3 text-[11px]" style={{ color: '#1E293B' }}>
             First three items are hard gates. Quote approvals are a soft warning — they do not block Stage 3.
           </p>
         </section>

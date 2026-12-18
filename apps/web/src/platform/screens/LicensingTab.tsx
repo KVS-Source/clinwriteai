@@ -96,7 +96,7 @@ export function LicensingTab() {
           onChange={e => { setImportDraft(e.target.value); setImportMessage(null) }}
           placeholder="eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9…"
           rows={6}
-          className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+          className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] placeholder:text-muted-400 focus:border-blue-500 focus:outline-none"
           spellCheck={false}
           autoComplete="off"
         />
@@ -121,7 +121,7 @@ export function LicensingTab() {
       <PolicyPackageImport />
 
       {licenseQ.data?.publicKeySource === 'dev_fallback' && (
-        <aside className="rounded-md border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-900">
+        <aside className="rounded-md border border-warning-300 bg-warning-50 p-3 text-[11px] text-warning-900">
           <p className="font-medium">Dev fallback public key in use</p>
           <p className="mt-1">
             <code>LICENSE_PUBLIC_KEY</code> env var is not set, so the embedded dev

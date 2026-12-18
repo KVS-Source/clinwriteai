@@ -323,7 +323,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, ca
       )}
 
       {lockedByOther && (
-        <p role="status" className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900" data-ai-prompt-locked>
+        <p role="status" className="mb-2 rounded-md border border-warning-200 bg-warning-50 px-2 py-1 text-[11px] text-warning-900" data-ai-prompt-locked>
           {t('page.section_ai_prompt.locked_notice', { reason: readOnlyReason })}
         </p>
       )}
@@ -395,7 +395,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, ca
           title={aiOff ? t('page.section_ai_prompt.ai_not_configured_tooltip', { defaultValue: 'AI is not set up for this workspace. Contact your administrator.' }) : !canEditSection ? readOnlyReason : t('page.section_ai_prompt.input_tooltip')}
           data-ai-off={aiOff ? 'true' : undefined}
           data-field="ai-edit-prompt"
-          className="block max-h-40 min-h-[28px] flex-1 resize-none border-0 bg-transparent py-1 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-60"
+          className="block max-h-40 min-h-[28px] flex-1 resize-none border-0 bg-transparent py-1 text-[13px] text-slate-800 outline-none placeholder:text-muted-400 disabled:opacity-60"
         />
         {/* Paperclip — attach a linked source document. Mirrors the chat
             composer so the two surfaces behave the same. Disabled when

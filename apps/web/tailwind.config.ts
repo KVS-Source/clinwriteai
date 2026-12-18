@@ -30,12 +30,20 @@ export default {
         violet: { 700: '#6D28D9', 600: '#7C3AED', 200: '#DDD6FE', 100: '#EDE9FE', 50: '#F5F3FF' },
         // Module D — Regulatory Writing (crimson) + amber
         amber:   { 600: '#D97706' },
+        // Warning boxes and banners: a brighter yellow than amber (2026-12-18). Use these, not amber, for a warning.
+        warning: { 50: '#FDE047', 100: '#FACC15', 200: '#EAB308', 300: '#CA8A04', 700: '#854D0E', 800: '#713F12', 900: '#422006' },
         crimson: { 700: '#B0200D', 200: '#FFC5C5', 100: '#FFE0E0', 50: '#FFF5F5' },
         // Module E — Ideation & Publishing
         rose: { 600: '#E11D48' },
         // AI content colours
         'ai-bg':     '#F0F7FF',
         'ai-border': '#93C5FD',
+      },
+      // Text only (2026-12-18): light and mid grey text reads as near-black on every screen. Borders and backgrounds
+      // keep their grey. Disabled buttons and placeholder hints use `muted`, which stays grey.
+      textColor: {
+        slate: { 400: '#1E293B', 500: '#1E293B' },
+        muted: { 300: '#CBD5E1', 400: '#94A3B8', 500: '#64748B' },
       },
       fontFamily: {
         sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],

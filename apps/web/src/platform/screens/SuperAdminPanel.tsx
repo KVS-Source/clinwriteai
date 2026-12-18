@@ -401,7 +401,7 @@ export function SuperAdminPanel() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div>
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>{t('page.super_admin_panel.title')}</h1>
-            <p className="mt-1 font-mono text-xs" style={{ color: '#64748B' }} data-current-user>
+            <p className="mt-1 font-mono text-xs" style={{ color: '#1E293B' }} data-current-user>
               {t('page.super_admin_panel.user_byline', { name: currentUser.name })}
             </p>
           </div>

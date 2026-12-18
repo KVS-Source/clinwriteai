@@ -85,7 +85,7 @@ export function MFAVerify() {
               placeholder={t('page.mfa_verify.code_placeholder')}
               autoComplete="one-time-code"
               autoFocus
-              className="mt-1.5 h-12 w-full rounded-lg border border-slate-200 px-4 text-center font-mono text-xl font-semibold tracking-[0.25em] text-slate-900 outline-none placeholder:text-slate-300 focus:border-blue-600 focus:shadow-focus transition-colors"
+              className="mt-1.5 h-12 w-full rounded-lg border border-slate-200 px-4 text-center font-mono text-xl font-semibold tracking-[0.25em] text-slate-900 outline-none placeholder:text-muted-300 focus:border-blue-600 focus:shadow-focus transition-colors"
             />
           </div>
 

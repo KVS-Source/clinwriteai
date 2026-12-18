@@ -180,7 +180,7 @@ export function ServicesDashboard() {
 
         {/* Whose figures these are, and what isn't connected yet. */}
         {!sub.hasSubscription && (
-          <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-900" data-no-plan-notice={sub.scope}>
+          <p className="rounded-md border border-warning-200 bg-warning-50 p-3 text-[12px] text-warning-900" data-no-plan-notice={sub.scope}>
             {sub.scope === 'platform'
               ? t('page.services_dashboard.platform_notice')
               : t('page.services_dashboard.no_plan_notice', { client })}

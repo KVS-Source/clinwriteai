@@ -328,7 +328,7 @@ export function RegulatoryWritingHome() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search submissions…"
                   data-search-input
-                  className="min-w-0 flex-1 border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                  className="min-w-0 flex-1 border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-muted-400"
                 />
               </div>
               <select

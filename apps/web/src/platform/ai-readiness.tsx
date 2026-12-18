@@ -44,7 +44,7 @@ export function AiReadinessBanner({
   const blockers = readiness.blockers.length > 0 ? readiness.blockers.join(', ') : 'credentials'
   return (
     <div
-      className="flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-[13px]"
+      className="flex items-center justify-between gap-3 rounded-md border border-warning-300 bg-warning-50 px-4 py-2.5 text-[13px]"
       data-ai-readiness-banner
       role="status"
     >

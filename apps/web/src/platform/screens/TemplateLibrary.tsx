@@ -424,7 +424,7 @@ function UnifiedTemplatePreview({ template }: { template: UnifiedTemplate }) {
   const sections = Array.isArray(template.sections) ? template.sections as Array<Record<string, unknown>> : []
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+      <div className="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-800">
         Read-only preview. Full editing for {MODULE_LABELS[template.moduleKey]} templates lands next — for now, use the module's wizard to make changes.
       </div>
       {template.description && (
@@ -857,7 +857,7 @@ function PlanCheckWarnings({ templateId, sectionCount }: { templateId: string; s
   })
   if (!check.data?.plan || check.data.warnings.length === 0) return null
   return (
-    <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-900" data-template-plan-warnings>
+    <div className="rounded-md border border-warning-200 bg-warning-50 p-3 text-[12px] text-warning-900" data-template-plan-warnings>
       <p className="font-semibold">Compared with the AI build plan “{check.data.plan.label}” (policy v{check.data.plan.policyVersion}):</p>
       <ul className="mt-1 list-disc pl-5">
         {check.data.warnings.map(w => <li key={w}>{w}</li>)}

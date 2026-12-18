@@ -155,7 +155,7 @@ export function SourceDocumentsTab({ projectId, onUpload }: Props) {
               placeholder={t('page.source_documents_tab.search_placeholder')}
               aria-label={t('page.source_documents_tab.search_aria')}
               data-filter="search"
-              className="w-full border-none bg-transparent text-[13px] text-slate-900 outline-none placeholder:text-slate-400"
+              className="w-full border-none bg-transparent text-[13px] text-slate-900 outline-none placeholder:text-muted-400"
             />
           </div>
           <div className="flex-1" />
@@ -394,7 +394,7 @@ function Row({ r, selected, onSelect, onOpenDoc, canDelete, onDelete }: { r: Sou
             type="button"
             onClick={onSelect}
             title={t('page.source_documents_tab.open_tooltip')}
-            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-900 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-white"
+            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-900 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-muted-400 disabled:hover:bg-white"
             data-action="open-source-row"
           >
             {t('page.source_documents_tab.open_label')}

@@ -322,7 +322,7 @@ function Step1Type({ selected, onSelect, policyDocTypes }: {
       </select>
 
       {noneConfigured && (
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <div className="mt-3 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-900">
           No Regulatory policies authored yet. A PM must add one in <strong>Master Library → Policies → Regulatory Writing</strong> before any submission can be created here.
         </div>
       )}

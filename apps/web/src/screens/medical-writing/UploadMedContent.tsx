@@ -320,7 +320,7 @@ export function UploadMedContent({ projectId, projectTA, onCreated, onCancel }: 
       data-form="upload-med-content-review"
     >
       {upload.classification.stub && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-800" role="status">
+        <div className="rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-[12px] text-warning-800" role="status">
           <strong>Classifier is in stub mode.</strong> Fields below are filename-based guesses — review each before confirming.
         </div>
       )}

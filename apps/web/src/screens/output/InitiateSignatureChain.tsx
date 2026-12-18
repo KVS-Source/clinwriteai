@@ -393,7 +393,7 @@ export function InitiateSignatureChain({ documentId, projectId, documentStatus }
         </p>
       )}
       {noApprovers && (
-        <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-[12px] text-amber-800" data-no-approvers>
+        <p className="rounded-md border border-warning-200 bg-warning-50 p-2 text-[12px] text-warning-800" data-no-approvers>
           {t('page.initiate_signature_chain.no_approvers')}
         </p>
       )}
@@ -415,7 +415,7 @@ export function InitiateSignatureChain({ documentId, projectId, documentStatus }
                   value={r.signerId}
                   onChange={e => setRow(i, { signerId: e.currentTarget.value })}
                   disabled={r.locked}
-                  className="h-9 min-w-0 flex-1 appearance-none rounded-md border border-slate-300 px-2 text-[13px] disabled:bg-slate-50 disabled:text-slate-500"
+                  className="h-9 min-w-0 flex-1 appearance-none rounded-md border border-slate-300 px-2 text-[13px] disabled:bg-slate-50 disabled:text-muted-500"
                   data-signer-select
                   title={help?.signer}
                 >
@@ -441,7 +441,7 @@ export function InitiateSignatureChain({ documentId, projectId, documentStatus }
                 value={r.meaning}
                 onChange={e => setRow(i, { meaning: e.currentTarget.value as Meaning })}
                 disabled={r.locked || !r.draft}
-                className={`h-9 w-52 flex-none rounded-md border border-slate-300 px-2 text-[13px] disabled:bg-slate-50 disabled:text-slate-500 ${r.locked || !r.draft ? 'appearance-none' : ''}`}
+                className={`h-9 w-52 flex-none rounded-md border border-slate-300 px-2 text-[13px] disabled:bg-slate-50 disabled:text-muted-500 ${r.locked || !r.draft ? 'appearance-none' : ''}`}
                 data-meaning-select
               >
                 {MEANINGS.map(m => <option key={m.value} value={m.value}>{t(m.labelKey)}</option>)}
@@ -455,7 +455,7 @@ export function InitiateSignatureChain({ documentId, projectId, documentStatus }
                   type="button"
                   onClick={() => setRow(i, { draft: false })}
                   disabled={!r.signerId}
-                  className="h-9 w-8 flex-none rounded-md border border-emerald-600 text-emerald-700 hover:bg-emerald-50 disabled:border-slate-200 disabled:text-slate-400"
+                  className="h-9 w-8 flex-none rounded-md border border-emerald-600 text-emerald-700 hover:bg-emerald-50 disabled:border-slate-200 disabled:text-muted-400"
                   aria-label={t('page.initiate_signature_chain.confirm_aria')}
                   title={r.signerId ? t('page.initiate_signature_chain.confirm_title') : t('page.initiate_signature_chain.confirm_choose_first')}
                   data-signer-confirm

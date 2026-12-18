@@ -465,7 +465,7 @@ function FileCard({ item, alone, locked, onEdit, onRemove }: {
       </section>
 
       {stub ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-800" role="status" data-classification-note="filename">
+        <div className="rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-[12px] text-warning-800" role="status" data-classification-note="filename">
           <strong>{t('page.upload_document.stub_warning_bold')}</strong>{' '}
           {fallbackReason === 'unreadable' ? t('page.upload_document.stub_unreadable') : t('page.upload_document.stub_ai_unavailable')}
         </div>
@@ -615,7 +615,7 @@ function SourceFileNotes({ classification: c }: { classification: Classification
         <li
           key={n.key}
           data-source-check={n.key}
-          className={`rounded-md border px-3 py-2 text-[12px] ${n.tone === 'red' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}
+          className={`rounded-md border px-3 py-2 text-[12px] ${n.tone === 'red' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-warning-200 bg-warning-50 text-warning-800'}`}
         >
           {n.text}
         </li>

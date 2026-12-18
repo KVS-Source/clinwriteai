@@ -62,7 +62,7 @@ export function PolicyPackageImport() {
         onChange={e => reset(e.target.value)}
         placeholder="eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9…"
         rows={4}
-        className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+        className="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-[11px] placeholder:text-muted-400 focus:border-blue-500 focus:outline-none"
         spellCheck={false}
         autoComplete="off"
         data-field="policy-package"
@@ -118,7 +118,7 @@ function PackagePreviewCard({ preview }: { preview: PolicyPackagePreview }) {
             </ol>
           )}
           {item.errors.map(e => <p key={e} className="mt-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-rose-800" data-package-error>{e}</p>)}
-          {item.warnings.map(w => <p key={w} className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800" data-package-warning>{w}</p>)}
+          {item.warnings.map(w => <p key={w} className="mt-1 rounded border border-warning-200 bg-warning-50 px-2 py-1 text-warning-800" data-package-warning>{w}</p>)}
         </div>
       ))}
       {!preview.ok && <p className="mt-3 font-medium text-rose-800">Nothing can be imported until the problems above are fixed in a new package.</p>}

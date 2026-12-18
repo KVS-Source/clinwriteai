@@ -482,7 +482,7 @@ export function RACIMatrix() {
         >
           <div className="flex flex-col gap-3 px-5 py-4" data-raci-edit-panel>
             {discardPrompt && (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-[12px] text-amber-900" role="alert" data-raci-discard-confirm>
+              <div className="rounded-md border border-warning-300 bg-warning-50 p-3 text-[12px] text-warning-900" role="alert" data-raci-discard-confirm>
                 <p>
                   {t('page.raci_matrix.discard_prompt', { count: dirtyTasks.size, what: discardPrompt.what })}
                 </p>

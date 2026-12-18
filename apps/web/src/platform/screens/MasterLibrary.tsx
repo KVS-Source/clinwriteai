@@ -779,7 +779,7 @@ function UploadPanel({ open, onClose, docTypes, onDone }: {
         </label>
         {failure && <p className="rounded-md bg-red-50 p-2 text-[12px] text-red-800" role="alert" data-upload-error>{failure}</p>}
         {duplicates.length > 0 && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-900" role="alert" data-upload-duplicate>
+          <div className="rounded-md border border-warning-200 bg-warning-50 p-2.5 text-[12px] text-warning-900" role="alert" data-upload-duplicate>
             <p className="font-semibold">{t('page.master_library.upload_duplicate_title')}</p>
             <ul className="my-1 list-disc pl-4">
               {duplicates.map((d, i) => <li key={i} className="[overflow-wrap:anywhere]">{d.name} · {d.docType} · {d.ta} · {d.version}</li>)}

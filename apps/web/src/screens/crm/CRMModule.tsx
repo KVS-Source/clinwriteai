@@ -795,7 +795,7 @@ export function CRMModule() {
 
       {/* A meeting left "in progress" for more than a day is probably finished: say so. */}
       {inProgress && meeting?.startedAt && Date.now() - new Date(meeting.startedAt).getTime() > STALE_MEETING_MS && (
-        <div role="status" className="flex-none border-b border-amber-200 bg-amber-50 px-8 py-2 text-[13px] text-amber-900" data-crm-stale>
+        <div role="status" className="flex-none border-b border-warning-200 bg-warning-50 px-8 py-2 text-[13px] text-warning-900" data-crm-stale>
           {t('page.crm_module.stale_warning', { days: Math.max(1, Math.floor((Date.now() - new Date(meeting.startedAt).getTime()) / 86_400_000)), chair: meeting.chair.name })}
         </div>
       )}

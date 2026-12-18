@@ -403,7 +403,7 @@ export function AIChatPanel({ documentId, sectionId, sectionLabel, currentHtml, 
                       : <p className="italic text-slate-500">{t('component.ai_answer.passage_removed')}</p>}
                     <AiAnswerNotes answer={m.answer} />
                     {m.kind === 'suggest' && !m.answer && !m.appliedToSection && (
-                      <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900" data-ai-older>{t('component.ai_answer.older')}</p>
+                      <p className="mt-2 rounded border border-warning-200 bg-warning-50 px-2.5 py-1.5 text-[11px] text-warning-900" data-ai-older>{t('component.ai_answer.older')}</p>
                     )}
                   </div>
                 ) : (
@@ -692,7 +692,7 @@ function OpenFindingsStrip({ documentId, sectionId }: { documentId: string; sect
     : 'page.ai_chat_panel.flags_heading_plural'
 
   return (
-    <div className="flex-none border-b border-amber-200 bg-amber-50/50 px-4 py-3" data-open-findings>
+    <div className="flex-none border-b border-warning-200 bg-warning-50/50 px-4 py-3" data-open-findings>
       <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-amber-800">
         ⚠ {t(headingKey, { count: forThisSection.length })}
       </p>

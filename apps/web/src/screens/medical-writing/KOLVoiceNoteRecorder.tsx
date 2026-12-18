@@ -192,7 +192,7 @@ export function VoiceNoteRecorder({ onSave }: { onSave: (note: LocalVoiceNote) =
 
   return (
     <div className="flex flex-col gap-4 p-5" data-voice-recorder>
-      <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-900" data-voice-local-notice>
+      <p className="rounded-md border border-warning-200 bg-warning-50 p-3 text-[12px] text-warning-900" data-voice-local-notice>
         <span className="font-semibold">Not saved to the server.</span> Voice notes stay in this browser tab only, are not
         transcribed, and are lost when you refresh or close the page.
       </p>

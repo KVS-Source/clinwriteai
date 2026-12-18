@@ -653,7 +653,7 @@ function NewTemplateModal({ deliverableTypeLabel, onCancel, onConfirm, submittin
             </p>
           )}
           {imported && imported.errors.length > 0 && (
-            <div className="mt-2 max-h-32 overflow-auto rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="alert" data-import-errors>
+            <div className="mt-2 max-h-32 overflow-auto rounded border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900" role="alert" data-import-errors>
               <p className="font-semibold">{t('page.checklist_templates_admin.new_import_fix', { defaultValue: 'Fix the file and choose it again:' })}</p>
               <ul className="mt-1 list-disc pl-4">{imported.errors.slice(0, 20).map(e => <li key={e}>{e}</li>)}</ul>
             </div>

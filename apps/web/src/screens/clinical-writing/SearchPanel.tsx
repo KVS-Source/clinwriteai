@@ -248,7 +248,7 @@ export function SearchPanel({ documentId, sections, canEdit, lockNote }: Props) 
           same amber note the TBDs tab uses; the server still refuses a replace from anyone else. */}
       {!canEdit ? (
         <div
-          className="flex-none border-t border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900"
+          className="flex-none border-t border-warning-200 bg-warning-50 px-3 py-2 text-[11px] text-warning-900"
           data-search-replace-unavailable
         >
           {lockNote
@@ -274,7 +274,7 @@ export function SearchPanel({ documentId, sections, canEdit, lockNote }: Props) 
         )}
         {confirming ? (
           // The same confirmation as the TBDs tab.
-          <div className="mt-2 flex flex-col gap-1.5 rounded border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900" data-search-confirm>
+          <div className="mt-2 flex flex-col gap-1.5 rounded border border-warning-300 bg-warning-50 p-2 text-[11px] text-warning-900" data-search-confirm>
             <p className="break-words">
               {replaceInSection
                 ? t('page.tbds_panel.confirm_section', { count: replaceable.count, section: activeSectionNumber, value: replacement })

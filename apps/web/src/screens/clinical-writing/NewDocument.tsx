@@ -437,7 +437,7 @@ export function NewDocumentForm({
       data-step={step}
     >
       {!aiReady && (
-        <div className="flex-none border-b border-amber-200 bg-amber-50 px-5 py-2.5">
+        <div className="flex-none border-b border-warning-200 bg-warning-50 px-5 py-2.5">
           <AiReadinessBanner
             readiness={aiReadiness}
             context="This document will be created, but drafting will be blocked until AI is set up. The editor will open AI Debug with a Continue button once the key is pasted."
@@ -616,7 +616,7 @@ export function NewDocumentForm({
 
             {sourceTab === 'project' && hiddenNonPdfCount > 0 && (
               <div
-                className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
+                className="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[11px] text-warning-800"
                 data-banner="non-pdf-hidden"
               >
                 {t('page.new_document.hidden_unreadable', { count: hiddenNonPdfCount })}
@@ -695,7 +695,7 @@ export function NewDocumentForm({
 
             {sourceTab === 'project' && sources.length > 0 && recommendedCategories && (
               <div
-                className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
+                className="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[11px] text-warning-800"
                 data-banner="suggested-sources"
               >
                 {t('page.new_document.suggested_sources', {
@@ -861,7 +861,7 @@ export function NewDocumentForm({
                 drafting today, so the author should decide now: wait for approval,
                 or proceed knowing the quality cost. */}
             {preflightBlocking && (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-[12px] text-slate-800" data-distillation-preflight="held">
+              <div className="rounded-md border border-warning-300 bg-warning-50 p-3 text-[12px] text-slate-800" data-distillation-preflight="held">
                 <p className="font-semibold text-amber-900">
                   {preflightHeld.length} example source{preflightHeld.length === 1 ? '' : 's'} on this project {preflightHeld.length === 1 ? 'is' : 'are'} not yet approved for AI drafting:
                 </p>
@@ -1112,7 +1112,7 @@ function SourceCheckPanel({ loading, failed, result }: {
             key={`${i.code}-${n}`}
             data-source-issue={i.code}
             data-severity={i.severity}
-            className={`rounded-md border px-3 py-2 text-[12px] ${i.severity === 'block' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}
+            className={`rounded-md border px-3 py-2 text-[12px] ${i.severity === 'block' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-warning-200 bg-warning-50 text-warning-800'}`}
           >
             {i.message}
           </li>

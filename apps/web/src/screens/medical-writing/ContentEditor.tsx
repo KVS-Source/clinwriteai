@@ -409,7 +409,7 @@ export function ContentEditor() {
             >{claims.length === 0 ? 'Claims matrix: no claims yet' : `Claims matrix: ${approvedClaims} of ${claims.length} approved`}</span>
 
             {showPAOAnnotations && (
-              <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3" data-pao-card>
+              <div className="mt-4 rounded-md border border-warning-200 bg-warning-50 p-3" data-pao-card>
                 <p className="text-[11px] font-mono uppercase" style={{ color: '#B45309', letterSpacing: '0.08em' }}>Patient advocate — advisory only</p>
                 <p className="mt-1 text-[13px] text-amber-900">"PD-L1 ≥50%" is jargon for lay audiences. Add a plain-language footnote if this deck is shared beyond specialists.</p>
               </div>

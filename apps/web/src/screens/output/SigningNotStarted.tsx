@@ -21,7 +21,7 @@ export function SigningNotStarted({ documentId }: { documentId: string }) {
       <p className="text-sm font-bold text-slate-900">{t('page.e_signature.not_started_title')}</p>
       {awaiting && data?.blocked ? (<>
         <p className="text-[13px] text-slate-700">{t('page.e_signature.not_started_blocked')}</p>
-        <p className="max-h-40 overflow-y-auto rounded-md border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-900" data-signing-blocked-reason={data.blocked.error}>
+        <p className="max-h-40 overflow-y-auto rounded-md border border-warning-200 bg-warning-50 p-3 text-[12px] text-warning-900" data-signing-blocked-reason={data.blocked.error}>
           {data.blocked.message}
         </p>
         <p className="text-[12px] text-slate-500">{t('page.e_signature.not_started_blocked_next')}</p>

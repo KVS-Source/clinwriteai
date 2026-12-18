@@ -617,7 +617,7 @@ export function ClinicalWritingHome() {
                   <ChecklistRow label={t('page.clinical_writing_home.checklist_pending')}  count={checklistSummary.pending}  colour={CHECKLIST_ROW_COLOURS.pending} />
                   <ChecklistRow label={t('page.clinical_writing_home.checklist_waived')}   count={checklistSummary.waived}   colour={CHECKLIST_ROW_COLOURS.waived} warn />
                   {checklistSummary.mandatoryPending > 0 && (
-                    <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[12px] font-semibold text-amber-900" data-mandatory-pending>
+                    <div className="rounded-md border border-warning-200 bg-warning-50 px-2.5 py-2 text-[12px] font-semibold text-warning-900" data-mandatory-pending>
                       {t('page.clinical_writing_home.checklist_mandatory_pending', { count: checklistSummary.mandatoryPending })}
                     </div>
                   )}

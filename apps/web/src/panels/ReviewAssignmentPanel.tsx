@@ -401,12 +401,12 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           </div>
         )}
         {openCommentCount > 0 && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="alert" data-open-comments-block>
+          <div className="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900" role="alert" data-open-comments-block>
             {t('page.review_assignment_panel.open_comments_block', { count: openCommentCount })}
           </div>
         )}
         {authoringPending > 0 && !waitingFor && (
-          <div className="flex items-start justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="status" data-checklist-reminder>
+          <div className="flex items-start justify-between gap-3 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900" role="status" data-checklist-reminder>
             <span>{t('page.review_assignment_panel.checklist_reminder', { count: authoringPending })}</span>
             <button
               type="button"

@@ -258,7 +258,7 @@ export function FormattingAccessibility() {
           {!isRunning && wcagResult && !wcagResult.passed && (
             <div>
               {wcagResult.failures.map(f => (
-                <div key={f.id} className="rounded-md border border-amber-200 bg-amber-50 p-3" data-wcag-failure={f.id}>
+                <div key={f.id} className="rounded-md border border-warning-200 bg-warning-50 p-3" data-wcag-failure={f.id}>
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[13px] font-semibold" style={{ color: '#78350F' }}>{f.criterion}</p>
                     <button

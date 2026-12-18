@@ -313,7 +313,7 @@ export function NotificationCentre() {
                     style={{ backgroundColor: PLATFORM_ACCENT.bgTint, color: PLATFORM_ACCENT.primary }}>
                     {kindLabel(active.kind)}
                   </span>
-                  <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3">
+                  <div className="rounded-md border border-warning-300 bg-warning-50 px-4 py-3">
                     <p className="text-[14px] font-bold text-amber-900">
                       {t('page.notification_centre.switch_title', { role: roleName(active.forRole!) })}
                     </p>

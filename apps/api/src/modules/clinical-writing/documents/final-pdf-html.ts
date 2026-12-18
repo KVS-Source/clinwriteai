@@ -12,6 +12,8 @@ export interface InlineRun {
   code?: boolean
   script?: 'sub' | 'sup'
   link?: string
+  /** A jump to a place in the same file: the named destination of a section ("see Section 1.1"). */
+  goTo?: string
 }
 
 export interface TableCell { text: string; bold: boolean; header: boolean; colSpan: number; rowSpan: number }

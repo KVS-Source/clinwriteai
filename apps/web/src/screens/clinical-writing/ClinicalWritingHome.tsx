@@ -320,8 +320,7 @@ export function ClinicalWritingHome() {
               <span className="h-2 w-2 flex-none rounded-full" style={{ backgroundColor: '#2563EB' }} />
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t('page.clinical_writing_home.title')}</h1>
             </div>
-            {/* Short like Scientific Writing's: the indication is left out (shown on hover) so the line fits beside the stepper. */}
-            <p className="text-sm text-slate-500" title={project?.indication ?? undefined}>
+            <p className="text-sm text-slate-500">
               {[
                 project?.shortTitle ?? '—',
                 project?.therapeuticArea ?? '—',

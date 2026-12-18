@@ -56,7 +56,6 @@ export function NewProjectForm({ onCreated, onCancel }: Props) {
   const [shortTitle,      setShortTitle]      = useState('')
   const { labels: taLabels, isLoading: tasLoading } = useTaLabels()
   const [therapeuticArea, setTherapeuticArea] = useState('')
-  const [indication,      setIndication]      = useState('')
   const [phase,           setPhase]           = useState(PHASES[2])
   const [startDate,       setStartDate]       = useState(() => new Date().toISOString().slice(0, 10))
   const [dataCutoff,      setDataCutoff]      = useState('')
@@ -79,7 +78,6 @@ export function NewProjectForm({ onCreated, onCancel }: Props) {
         name,
         shortTitle: shortTitle || name,
         therapeuticArea,
-        indication: indication || undefined,
         phase,
         startDate: new Date(startDate).toISOString(),
         dataCutoff: dataCutoff ? new Date(dataCutoff).toISOString() : undefined,
@@ -160,10 +158,6 @@ export function NewProjectForm({ onCreated, onCancel }: Props) {
             className="h-9 w-full rounded-md border border-slate-300 px-3 text-[13px]">
             {PHASES.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
-        </Field>
-        <Field label={t('page.new_project.indication_label')}>
-          <input value={indication} onChange={e => setIndication(e.currentTarget.value)}
-            className="h-9 w-full rounded-md border border-slate-300 px-3 text-[13px]" />
         </Field>
         <Field label={t('page.new_project.reference_trial_label')} wide>
           <input value={referenceTrial} onChange={e => setReferenceTrial(e.currentTarget.value)}

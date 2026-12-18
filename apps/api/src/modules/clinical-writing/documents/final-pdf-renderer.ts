@@ -17,6 +17,8 @@ import { dirname, join } from 'node:path'
 import PDFDocument from 'pdfkit'
 import type { ComplianceSummary } from '../checklist/compliance-summary.js'
 import { htmlToBlocks, type Block, type InlineRun, type TableCell } from './final-pdf-html.js'
+import { isListOfTablesTitle, numberedItems } from './list-of-tables.js'
+import { findSectionLinks, type LinkItem, type LinkSection } from './section-links.js'
 import { fillSignatureBlock, hasSignatureBlock } from './signature-block.js'
 
 export const DRAFT_WATERMARK = 'DRAFT — NOT SIGNED'
@@ -98,6 +100,37 @@ function drawable(text: string, missing: Set<string>): string {
 }
 
 /** Splits out Unicode sub/superscript digits, which the font lacks, so they're drawn as real ones. */
+/** Where a section's heading is in the file, for the links that jump to it. */
+export const sectionDestination = (i: number) => `section-${i}`
+
+/**
+ * A paragraph's runs with its cross-references ("see Section 1.1", "Table 2" in another section) made jumps to that
+ * section's heading. Sections are identified by their place in the file ("0", "1", …). A run that is already a web link
+ * keeps it.
+ */
+export function withSectionLinks(runs: InlineRun[], sections: readonly LinkSection[], items: readonly LinkItem[], fromSectionId: string | null): InlineRun[] {
+  const text = runs.map(r => r.text).join('')
+  const links = findSectionLinks(text, sections, items, fromSectionId)
+  if (!links.length) return runs
+  const out: InlineRun[] = []
+  let at = 0
+  for (const r of runs) {
+    const end = at + r.text.length
+    let cut = at
+    for (const l of links) {
+      if (r.link || l.end <= cut || l.start >= end) continue
+      const s = Math.max(l.start, cut)
+      const e = Math.min(l.end, end)
+      if (s > cut) out.push({ ...r, text: r.text.slice(cut - at, s - at) })
+      out.push({ ...r, text: r.text.slice(s - at, e - at), goTo: sectionDestination(Number(l.sectionId)), underline: true })
+      cut = e
+    }
+    if (cut < end) out.push({ ...r, text: r.text.slice(cut - at) })
+    at = end
+  }
+  return out
+}
+
 function splitScriptDigits(run: InlineRun): InlineRun[] {
   const out: InlineRun[] = []
   let buf = ''
@@ -249,13 +282,13 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
     const ensureRoom = (height: number) => { if (doc.y + height > bottomY()) startPage() }
     const gap = (points: number) => { doc.y += points }
 
-    const heading = (text: string, size: number, opts: { label?: string; outline?: boolean } = {}) => {
+    const heading = (text: string, size: number, opts: { label?: string; outline?: boolean; destination?: string } = {}) => {
       ensureRoom(size * 4)
       doc.x = left
       const page = currentPage()
       if (opts.label) nextLabels.set(opts.label, page)
       if (opts.outline) doc.outline.addItem(t(text))
-      doc.font(FONT.bold).fontSize(size).fillColor(INK).text(t(text), { width: contentWidth() })
+      doc.font(FONT.bold).fontSize(size).fillColor(INK).text(t(text), { width: contentWidth(), ...(opts.destination ? { destination: opts.destination } : {}) } as never)
       gap(size * 0.4)
     }
     const para = (text: string, opts: { size?: number; colour?: string; italic?: boolean; bold?: boolean; after?: number } = {}) => {
@@ -284,13 +317,14 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
         const script = r.script === 'sub' ? { baseline: -size * (FONT_ASCENT + 0.18) }
           : r.script === 'sup' ? { baseline: -size * (FONT_ASCENT - 0.34) }
           : {}
-        doc.font(fontOfRun(r)).fontSize(r.script ? size * 0.72 : size).fillColor(r.link ? '#1D4ED8' : colour)
+        doc.font(fontOfRun(r)).fontSize(r.script ? size * 0.72 : size).fillColor(r.link || r.goTo ? '#1D4ED8' : colour)
           .text(r.text, {
             continued: i < pieces.length - 1,
             lineGap: 2.5,
             underline: !!r.underline,
             strike: !!r.strike,
             ...(r.link ? { link: r.link } : { link: null }),
+            ...(r.goTo ? { goTo: r.goTo } : { goTo: null }),
             ...script,
           } as never)
       })
@@ -399,6 +433,11 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
 
     const HEADING_SIZE: Record<number, number> = { 1: 13.5, 2: 13, 3: 11.5, 4: 10.5, 5: 10, 6: 10 }
 
+    // The section being drawn and what its cross-references may open (set with the sections below).
+    let linkContext: { sections: LinkSection[]; items: LinkItem[]; from: string | null } = { sections: [], items: [], from: null }
+    const linked = (runs: InlineRun[]) =>
+      linkContext.from !== null && linkContext.sections.length ? withSectionLinks(runs, linkContext.sections, linkContext.items, linkContext.from) : runs
+
     const drawBlocks = (blocks: Block[], x: number) => {
       for (const b of blocks) {
         doc.x = x
@@ -408,14 +447,14 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
             ensureRoom(size * 4)
             doc.x = x
             gap(3)
-            drawRuns(b.runs.map(r => ({ ...r, bold: true })), size)
+            drawRuns(linked(b.runs).map(r => ({ ...r, bold: true })), size)
             gap(4)
             break
           }
           case 'paragraph':
             ensureRoom(24)
             doc.x = x
-            drawRuns(b.runs, 10)
+            drawRuns(linked(b.runs), 10)
             gap(6)
             break
           case 'pre':
@@ -504,6 +543,11 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
 
     const sections = orderSections(input.sections)
     const sectionBlocks = sections.map(s => htmlToBlocks(s.contentHtml))
+    // Cross-references jump to the section they name; sections are known here by their place in the file.
+    const linkSections: LinkSection[] = sections.map((s, i) => ({ id: String(i), number: s.number, title: s.title }))
+    const listSections = sections.map((s, i) => ({ id: String(i), number: s.number, title: s.title, html: s.contentHtml ?? '' }))
+    const linkItems: LinkItem[] = lib ? [] : numberedItems(listSections, listSections.find(s => isListOfTablesTitle(s.title))?.id ?? '')
+    linkContext = { sections: lib ? [] : linkSections, items: linkItems, from: null }
     // Where the template's own signature block is; -1 when it has none.
     const blockSection = lib ? -1 : sectionBlocks.findIndex(hasSignatureBlock)
     const orderedSignatures = [...(input.signatures ?? [])].sort((a, b) => a.step - b.step)
@@ -574,7 +618,8 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
     if (sections.length === 0) para('This document has no sections.', { italic: true, colour: MUTED })
     sections.forEach((s, i) => {
       if (i > 0) gap(10)
-      heading(sectionLabel(s), 15, { label: `section:${i}`, outline: true })
+      heading(sectionLabel(s), 15, { label: `section:${i}`, outline: true, destination: sectionDestination(i) })
+      linkContext.from = String(i)
       const blocks = sectionBlocks[i]!
       const filled = signed && i === blockSection
         ? fillSignatureBlock(blocks, orderedSignatures.map(x => ({
@@ -595,6 +640,7 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
       else if (blocks.length === 0) para('No content recorded for this section.', { italic: true, colour: MUTED })
       else drawBlocks(blocks, left)
     })
+    linkContext.from = null
 
     // --- Appendix: Compliance Summary -------------------------------------
     if (!lib && input.compliance) {

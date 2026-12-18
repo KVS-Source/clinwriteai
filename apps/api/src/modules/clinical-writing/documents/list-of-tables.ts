@@ -1,9 +1,11 @@
 // The list of tables, figures and appendices, and the titles above tables that have none (2026-12-11).
 // The worker builds the list when a draft is finished (finishing-run.ts buildListOfTables); the API rebuilds it when a
-// section is saved (documents/list-of-tables-refresh.ts). Pure functions, kept as two identical copies:
+// section is saved (documents/list-of-tables-refresh.ts); the editor uses it to find which section a table is in
+// (sectionLinks.ts). Pure functions, kept as three identical copies:
 //   apps/worker/src/jobs/list-of-tables.ts
 //   apps/api/src/modules/clinical-writing/documents/list-of-tables.ts
-// Change both; list-of-tables.test.ts (API) fails when they differ.
+//   apps/web/src/screens/clinical-writing/list-of-tables.ts
+// Change all three; list-of-tables.test.ts (API) fails when they differ.
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 

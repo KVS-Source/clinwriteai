@@ -24,7 +24,10 @@ describe('panelReferences', () => {
 
   it('a published work opens at the source that lists it; one listed nowhere does not open', () => {
     const listed = panelReferences(FILES, entries, targets()).listed
-    expect(listed[3]).toMatchObject({ source: null, target: { uploadId: 'c', quote: NADLER } })
+    expect(listed[3]).toMatchObject({ source: null, target: { uploadId: 'c', listedIn: true } })
+    // opens the listing file at its start, like a file entry: no page, no highlighted text
+    expect(listed[3]!.target).not.toHaveProperty('quote')
+    expect(listed[3]!.target).not.toHaveProperty('page')
     expect(listed[4]!.target).toBeNull()
   })
 

@@ -14,8 +14,9 @@ test.setTimeout(120_000)
 const PROJECT = 'PROJ-E2E-SRC'
 const DOC = 'DOC-E2E-SRC'
 
-async function setup(page: Page, access: { canView: boolean; canUpload: boolean }, role = 'contributor', sources: object[] = []) {
-  await page.addInitScript(({ project, doc, access, role, sources }) => {
+async function setup(page: Page, access: { canView: boolean; canUpload: boolean }, role = 'contributor', sources: object[] = [], docFailures = 0) {
+  await page.addInitScript(({ project, doc, access, role, sources, docFailures }) => {
+    let failuresLeft = docFailures
     const me = { id: 'u-e2e', email: 'e2e@example.com', name: 'E2E User', role, modules: ['A'], status: 'active', lastActiveAt: null, tenantId: null }
     const document = {
       id: doc, projectId: project, type: 'protocol', title: 'Protocol', status: 'in-authoring', stage: 'study-start-up',
@@ -38,7 +39,10 @@ async function setup(page: Page, access: { canView: boolean; canUpload: boolean 
         if (url.includes('/preview')) return new Response('<p>Source text</p>', { headers: { 'Content-Type': 'text/html' } })
         return json({ items: sources, total: sources.length, page: 1, pageSize: 10, summary: { files: 2, saved: 2, rejected: 0 } })
       }
-      if (new RegExp(`/projects/${project}/documents(\\?.*)?$`).test(url) && method === 'GET') return json([document])
+      if (new RegExp(`/projects/${project}/documents(\\?.*)?$`).test(url) && method === 'GET') {
+        if (failuresLeft > 0) { failuresLeft--; return json({ error: 'internal' }, 500) }
+        return json([document])
+      }
       if (new RegExp(`/projects/${project}(\\?.*)?$`).test(url) && method === 'GET') {
         return json({ id: project, name: 'E2E project', shortTitle: 'E2E', client: 'x', therapeuticArea: 'Oncology', phase: '1', status: 'ongoing', activeModules: ['A'], team: [] })
       }
@@ -49,7 +53,7 @@ async function setup(page: Page, access: { canView: boolean; canUpload: boolean 
       const res = await real(input, init)
       return res.status === 401 ? json({ error: 'e2e_no_session' }, 503) : res
     }
-  }, { project: PROJECT, doc: DOC, access, role, sources })
+  }, { project: PROJECT, doc: DOC, access, role, sources, docFailures })
 }
 
 const home = async (page: Page, path = '') => {
@@ -159,6 +163,26 @@ test('the editor Source References panel opens a source without a Download butto
   const viewer = page.locator('[data-source-viewer]')
   await expect(viewer.locator('[data-viewer-converted]')).toBeVisible()
   await expect(viewer.getByRole('button', { name: 'Download' })).toHaveCount(0)
+})
+
+test('documents that fail to load say so with Try again, instead of an empty table', async ({ page }) => {
+  // 1 first try + 3 automatic retries fail; Try again then gets the list
+  await setup(page, { canView: true, canUpload: true }, 'contributor', [], 4)
+  await page.goto(`/projects/${PROJECT}/clinical-writing`)
+  const error = page.locator('[data-documents-error]')
+  await expect(error).toBeVisible({ timeout: 60_000 })
+  await expect(error).toContainText('Could not load the documents')
+  await expect(page.getByText('No documents match these filters')).toHaveCount(0)
+  await error.locator('[data-action="retry-documents"]').click()
+  await expect(page.locator(`[data-doc-row="${DOC}"]`)).toBeVisible()
+  await expect(error).toHaveCount(0)
+})
+
+test('a document list that fails once loads by itself, with no error shown', async ({ page }) => {
+  await setup(page, { canView: true, canUpload: true }, 'contributor', [], 1)
+  await page.goto(`/projects/${PROJECT}/clinical-writing`)
+  await expect(page.locator(`[data-doc-row="${DOC}"]`)).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('[data-documents-error]')).toHaveCount(0)
 })
 
 const openEditor = async (page: Page) => {

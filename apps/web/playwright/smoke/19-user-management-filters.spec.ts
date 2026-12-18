@@ -40,6 +40,21 @@ async function openUserManagement(page: Page) {
       const method = (init?.method ?? 'GET').toUpperCase()
       if (/\/auth\/me(\?.*)?$/.test(url) && method === 'GET') return json(me)
       if (/\/admin\/users(\?.*)?$/.test(url) && method === 'GET') return json(users)
+      const life = url.match(/\/admin\/users\/([^/]+)\/(suspend|reactivate)$/)
+      const gone = url.match(/\/admin\/users\/([^/?]+)$/)
+      if ((life && method === 'POST') || (gone && method === 'DELETE')) {
+        const w = window as unknown as { __lifecycle?: string[] }
+        w.__lifecycle = [...(w.__lifecycle ?? []), `${method} ${new URL(url, location.href).pathname}`]
+      }
+      if (gone && method === 'DELETE') {
+        users.find(x => x.id === gone[1])!.status = 'deprovisioned'
+        return json({ ok: true })
+      }
+      if (life && life[2] === 'suspend' && method === 'POST') {
+        const u = users.find(x => x.id === life[1])!
+        u.status = 'suspended'
+        return json(u)
+      }
       const reactivate = url.match(/\/admin\/users\/([^/]+)\/reactivate$/)
       if (reactivate && method === 'POST') {
         const u = users.find(x => x.id === reactivate[1])!
@@ -282,4 +297,48 @@ test('the top bar says User Management (not Projects), and there is no "Admin > 
   const screen = page.locator('[data-screen="user-management-live"]')
   await expect(screen.locator('nav')).toHaveCount(0)
   expect((await screen.innerText()).trimStart().startsWith('User Management')).toBe(true)
+})
+
+// ── Suspend and Deprovision ask first, in the app's own Yes / No box (not the browser's OK / Cancel pop-up) ──
+
+const lifecycle = (page: Page) => page.evaluate(() => (window as unknown as { __lifecycle?: string[] }).__lifecycle ?? [])
+const confirmBox = (page: Page) => page.locator('[data-confirm-dialog]')
+
+for (const action of ['suspend', 'deprovision'] as const) {
+  const label = action === 'suspend' ? 'Suspend' : 'Deprovision'
+  const request = action === 'suspend' ? 'POST /admin/users/emp-1001/suspend' : 'DELETE /admin/users/emp-1001'
+
+  test(`${label} asks Yes / No in the app; No changes nothing, Yes ${action}s the user`, async ({ page }) => {
+    const nativeDialogs: string[] = []
+    page.on('dialog', d => { nativeDialogs.push(d.message()); void d.dismiss() })
+    await openUserManagement(page)
+    const row = page.locator('[data-user-row="emp-1001"]')                      // Alice Archer — active
+
+    await row.locator(`[data-action="${action}"]`).click()
+    await expect(confirmBox(page)).toBeVisible()
+    await expect(confirmBox(page).getByRole('heading')).toHaveText(new RegExp(`^${label} a`))   // email is masked
+    await expect(confirmBox(page).locator('[data-action="confirm-ok"]')).toHaveText('Yes')
+    await expect(confirmBox(page).locator('[data-action="confirm-cancel"]')).toHaveText('No')
+
+    await confirmBox(page).locator('[data-action="confirm-cancel"]').click()
+    await expect(confirmBox(page)).toHaveCount(0)
+    await expect(row).toContainText('Active')
+    expect(await lifecycle(page)).toEqual([])
+
+    await row.locator(`[data-action="${action}"]`).click()
+    await confirmBox(page).locator('[data-action="confirm-ok"]').click()
+    await expect(confirmBox(page)).toHaveCount(0)
+    await expect(row).toContainText(action === 'suspend' ? 'Suspended' : 'Deprovisioned')
+    expect(await lifecycle(page)).toEqual([request])
+    expect(nativeDialogs).toEqual([])                                           // the browser's pop-up never opened
+  })
+}
+
+test('Esc closes the Yes / No box without suspending', async ({ page }) => {
+  await openUserManagement(page)
+  await page.locator('[data-user-row="emp-1004"] [data-action="suspend"]').click()
+  await expect(confirmBox(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(confirmBox(page)).toHaveCount(0)
+  expect(await lifecycle(page)).toEqual([])
 })

@@ -1169,6 +1169,8 @@
       "col_quick_actions": "Actions",
       "col_comments": "Comments",
       "loading": "Loading documents…",
+      "load_failed": "Could not load the documents. Check your connection and try again.",
+      "try_again": "Try again",
       "empty_filters": "No documents match these filters",
       "showing_count": "Showing {{visible}} of {{total}} documents",
       "checklist_status": "Checklist status",
@@ -2927,7 +2929,12 @@
       "suspend": "Suspend",
       "reactivate": "Unsuspend",
       "deprovision": "Deprovision",
-      "confirm_deprovision": "Deprovision {{email}}? Their access will be revoked. Their audit entries and signatures remain intact.",
+      "confirm_suspend_title": "Suspend {{email}}?",
+      "confirm_suspend_message": "They will lose access until they are unsuspended. Their audit entries and signatures remain intact.",
+      "confirm_deprovision_title": "Deprovision {{email}}?",
+      "confirm_deprovision_message": "Their access will be revoked. Their audit entries and signatures remain intact.",
+      "confirm_yes": "Yes",
+      "confirm_no": "No",
       "detail_title": "User Detail",
       "detail_activated": "Activated",
       "detail_created": "Created",
@@ -5016,6 +5023,11 @@
       "tab_gateway": "Gateway",
       "tab_ha_response": "HA Response",
       "tab_final_output": "Final Output"
+    },
+    "project_access": {
+      "title": "This project isn’t available to you",
+      "body": "You aren’t a member of this project, or it no longer exists. It may be a link from someone else’s session or an old bookmark.",
+      "go_to_projects": "Go to my projects"
     },
     "auth_guard": {
       "loading_workspace": "Loading your workspace…"

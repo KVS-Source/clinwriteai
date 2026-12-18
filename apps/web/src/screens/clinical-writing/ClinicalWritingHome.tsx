@@ -152,11 +152,16 @@ export function ClinicalWritingHome() {
     enabled:  !!projectId,
   })
 
-  const { data: documents = [], isLoading } = useQuery({
+  // A failed load must not look like "no documents": it is tried a few more times by itself, and if it still
+  // fails the table says so, with Try again (it used to show an empty table until the page was reloaded).
+  const docsQuery = useQuery({
     queryKey: ['documents', projectId],
     queryFn:  () => documentsApi.list(projectId!),
     enabled:  !!projectId,
+    retry:    3,
   })
+  const { data: documents = [], isLoading } = docsQuery
+  const docsFailed = docsQuery.isError && !docsQuery.data
 
   useEffect(() => {
     if (project) setActiveProject(project)
@@ -488,7 +493,16 @@ export function ClinicalWritingHome() {
               <div className="p-12 text-center font-mono text-sm text-slate-400">{t('page.clinical_writing_home.loading')}</div>
             )}
 
-            {!isLoading && filtered.length === 0 && (
+            {docsFailed && (
+              <div role="alert" className="flex flex-col items-center gap-2 px-5 py-12" data-documents-error>
+                <p className="text-sm font-semibold text-slate-900">{t('page.clinical_writing_home.load_failed')}</p>
+                <button onClick={() => void docsQuery.refetch()} disabled={docsQuery.isFetching} className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:text-slate-400" data-action="retry-documents">
+                  {docsQuery.isFetching ? t('page.clinical_writing_home.loading') : t('page.clinical_writing_home.try_again')}
+                </button>
+              </div>
+            )}
+
+            {!isLoading && !docsFailed && filtered.length === 0 && (
               <div className="flex flex-col items-center gap-2 px-5 py-12">
                 <p className="text-sm font-semibold text-slate-900">{t('page.clinical_writing_home.empty_filters')}</p>
                 <button onClick={resetFilters} className="text-xs font-semibold text-blue-600 hover:text-blue-700">

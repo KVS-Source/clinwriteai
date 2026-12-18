@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { describeApiError } from '../../../api'
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
 import { SortIcon } from '../../../components/ui/SortIcon'
 import { maskEmail } from '../../../utils/maskEmail'
 import {
@@ -136,6 +137,8 @@ export function UserManagementLive() {
   const noticeRef = useRef<HTMLDivElement>(null)
   // The user whose details are open in the right-hand panel (always read from the fresh list).
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Suspend and Deprovision ask first, in the app's own Yes / No box (the browser's confirm() can't say Yes / No).
+  const [confirming, setConfirming] = useState<{ action: 'suspend' | 'deprovision'; user: AdminUser } | null>(null)
   const selectedUser = users.find(u => u.id === selectedId) ?? null
 
   // --- filters + sort ---------------------------------------------------
@@ -386,7 +389,7 @@ export function UserManagementLive() {
                         >{resendState?.id === u.id && resendState.phase === 'sending' ? t('page.user_management_live.sending') : t('page.user_management_live.resend')}</button>
                       )}
                       {u.status === 'active' && (
-                        <button type="button" onClick={() => wrap(usersApi.suspend(u.id))} className="text-[11px] text-amber-700 hover:underline" data-action="suspend">{t('page.user_management_live.suspend')}</button>
+                        <button type="button" onClick={() => setConfirming({ action: 'suspend', user: u })} className="text-[11px] text-amber-700 hover:underline" data-action="suspend">{t('page.user_management_live.suspend')}</button>
                       )}
                       {u.status === 'suspended' && (
                         <button type="button" onClick={() => wrap(usersApi.reactivate(u.id))} className="text-[11px] text-green-700 hover:underline" data-action="unsuspend">{t('page.user_management_live.reactivate')}</button>
@@ -394,11 +397,7 @@ export function UserManagementLive() {
                       {u.status !== 'deprovisioned' && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (confirm(t('page.user_management_live.confirm_deprovision', { email: maskEmail(u.email) }))) {
-                              wrap(usersApi.deprovision(u.id))
-                            }
-                          }}
+                          onClick={() => setConfirming({ action: 'deprovision', user: u })}
                           className="text-[11px] text-red-700 hover:underline"
                           data-action="deprovision"
                         >{t('page.user_management_live.deprovision')}</button>
@@ -426,8 +425,24 @@ export function UserManagementLive() {
       <UserDetailPanel
         user={selectedUser}
         onClose={() => setSelectedId(null)}
-        onSuspend={u => wrap(usersApi.suspend(u.id))}
+        onSuspend={u => setConfirming({ action: 'suspend', user: u })}
         onReactivate={u => wrap(usersApi.reactivate(u.id))}
+      />
+
+      <ConfirmDialog
+        open={!!confirming}
+        tone="danger"
+        title={confirming ? t(`page.user_management_live.confirm_${confirming.action}_title`, { email: maskEmail(confirming.user.email) }) : ''}
+        message={confirming ? t(`page.user_management_live.confirm_${confirming.action}_message`) : undefined}
+        confirmLabel={t('page.user_management_live.confirm_yes')}
+        cancelLabel={t('page.user_management_live.confirm_no')}
+        onConfirm={() => {
+          if (!confirming) return
+          const { action, user } = confirming
+          setConfirming(null)
+          if (action === 'suspend') wrap(usersApi.suspend(user.id)); else wrap(usersApi.deprovision(user.id))
+        }}
+        onCancel={() => setConfirming(null)}
       />
     </div>
   )

@@ -1,7 +1,12 @@
-// The entries of a document's References section, and where each one opens: the uploaded file it names, the place in a
-// source that lists it (a published work: GET'd from the API, reference-links.ts), or its own web address.
+// The entries of a document's References section, and where each one opens: the uploaded file it names, the source that
+// lists it (a published work: found by the API, reference-links.ts), or its own web address. A file opens at its start
+// either way, the same for every entry: no jump to the place that lists the work, and no highlight.
 
-export interface CitationTarget { uploadId?: string; page?: number | null; quote?: string; url?: string }
+export interface CitationTarget {
+  uploadId?: string; page?: number | null; quote?: string; url?: string
+  /** the entry is a published work listed in this file, not the file itself */
+  listedIn?: boolean
+}
 export interface ReferenceEntry { /** its number in the section's numbered list */ n: number | null; text: string; key: string }
 
 export const entryKey = (s: string) => s.toLowerCase().replace(/\.(pdf|docx?|txt|csv)$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -49,7 +54,7 @@ export function citationTargets(
     const listed = found.get(e.key)
     const url = entryUrl(e.text)
     if (file) out.set(e.key, { uploadId: file })
-    else if (listed) out.set(e.key, { uploadId: listed.uploadId, page: listed.page, quote: listed.quote })
+    else if (listed) out.set(e.key, { uploadId: listed.uploadId, listedIn: true })
     else if (url) out.set(e.key, { url })
   }
   return out

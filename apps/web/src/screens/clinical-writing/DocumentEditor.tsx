@@ -28,6 +28,7 @@ import {
   clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
 import { applyCitationHighlights } from './citationLinks'
+import { applySectionLinkHighlights, documentItems } from './sectionLinkHighlights'
 import { citationTargets, isReferenceList, referenceEntries, type CitationTarget } from './referenceEntries'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
@@ -700,6 +701,10 @@ function DocumentEditorInner() {
     () => canViewSources === true ? citationTargets(references, linkedSources?.items ?? [], referenceLinks?.items ?? []) : new Map<string, CitationTarget>(),
     [canViewSources, references, linkedSources, referenceLinks],
   )
+  // "see Section 1.1" and "Table 2" (in another section) open that section (see sectionLinks.ts).
+  const sectionLinkRangesRef = useRef<LinkedRange[]>([])
+  const linkSections = useMemo(() => (document?.sections ?? []).map(s => ({ id: s.id, number: s.number, title: s.title })), [document?.sections])
+  const linkItems = useMemo(() => documentItems(document?.sections ?? []), [document?.sections])
   const sectionReferences = useMemo(
     () => (referencesData?.items ?? []).filter(r => r.sectionId === activeSection),
     [referencesData, activeSection],
@@ -736,6 +741,21 @@ function DocumentEditorInner() {
     observer.observe(root, { childList: true, subtree: true, characterData: true })
     return () => { clearTimeout(timer); observer.disconnect(); applyCitationHighlights(root, new Map()); citationRangesRef.current = [] }
   }, [citationMap, references, activeSectionData?.contentHtml, activeSectionData?.title, canEditSection, document?.id])
+
+  useEffect(() => {
+    const root = sectionContentRef.current
+    if (!root) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const apply = () => {
+      const editorText = root.querySelector('[data-section-editor]')
+      sectionLinkRangesRef.current = editorText ? applySectionLinkHighlights(editorText, linkSections, linkItems, activeSection ?? null) : []
+    }
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(apply, 80) }
+    schedule()
+    const observer = new MutationObserver(schedule)
+    observer.observe(root, { childList: true, subtree: true, characterData: true })
+    return () => { clearTimeout(timer); observer.disconnect(); applySectionLinkHighlights(root, [], [], null); sectionLinkRangesRef.current = [] }
+  }, [linkSections, linkItems, activeSection, activeSectionData?.contentHtml, canEditSection, document?.id])
 
   useEffect(() => {
     const onSelection = () => {
@@ -888,6 +908,13 @@ function DocumentEditorInner() {
     const id = referenceAtPoint(linkedRangesRef.current, e.clientX, e.clientY)
     const ref = id ? sectionReferences.find(r => r.id === id) : undefined
     if (!ref) {
+      // A cross-reference opens that section, at its top.
+      const linked = referenceAtPoint(sectionLinkRangesRef.current, e.clientX, e.clientY)
+      if (linked && document?.sections.some(s => s.id === linked)) {
+        setActiveSection(linked)
+        sectionContentRef.current?.scrollTo({ top: 0 })
+        return
+      }
       const cited = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY)
       const target = cited ? citationMap.get(cited) : undefined
       if (target?.uploadId) { setCitedSource({ uploadId: target.uploadId, page: target.page, quote: target.quote }); setActivePanel('sources') }
@@ -1309,7 +1336,7 @@ function DocumentEditorInner() {
               the dock doesn't stretch under the chat panel. */}
           <div className="flex min-w-0 flex-1 flex-col">
           <div ref={sectionContentRef} onClick={onSectionContentClick}
-            onMouseMove={e => { e.currentTarget.style.cursor = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY) ? 'pointer' : '' }}
+            onMouseMove={e => { e.currentTarget.style.cursor = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY) || referenceAtPoint(sectionLinkRangesRef.current, e.clientX, e.clientY) ? 'pointer' : '' }}
             className="flex-1 overflow-y-auto px-12 pt-6 pb-8" data-section-content>
             <div className="flex max-w-[760px] flex-col">
               {activeSectionData ? (

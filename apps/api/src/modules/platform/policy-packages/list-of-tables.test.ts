@@ -244,9 +244,10 @@ ${T}`))).toBe(`
     })
   })
 
-  it('is the same code in the API and the worker', () => {
+  it('is the same code in the API, the worker and the web app', () => {
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
     expect(read('../../clinical-writing/documents/list-of-tables.ts')).toBe(read('../../../../../worker/src/jobs/list-of-tables.ts'))
+    expect(read('../../clinical-writing/documents/list-of-tables.ts')).toBe(read('../../../../../web/src/screens/clinical-writing/list-of-tables.ts'))
   })
 })
 

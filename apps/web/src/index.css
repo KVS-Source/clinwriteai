@@ -95,6 +95,13 @@
   text-underline-offset: 3px;
 }
 
+/* A cross-reference that opens another section ("see Section 1.1") — see sectionLinks.ts */
+::highlight(section-link) {
+  color: #1d4ed8;
+  text-decoration: underline #2563eb;
+  text-underline-offset: 3px;
+}
+
 /* Reference-linked text in a document section (FR-A-022) — see referenceHighlights.ts */
 ::highlight(source-ref) {
   background-color: #dbeafe;

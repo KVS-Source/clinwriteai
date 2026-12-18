@@ -653,7 +653,7 @@ function NewTemplateModal({ deliverableTypeLabel, onCancel, onConfirm, submittin
             </p>
           )}
           {imported && imported.errors.length > 0 && (
-            <div className="mt-2 max-h-32 overflow-auto rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="alert" data-import-errors>
+            <div className="mt-2 max-h-32 overflow-auto rounded border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900" role="alert" data-import-errors>
               <p className="font-semibold">{t('page.checklist_templates_admin.new_import_fix', { defaultValue: 'Fix the file and choose it again:' })}</p>
               <ul className="mt-1 list-disc pl-4">{imported.errors.slice(0, 20).map(e => <li key={e}>{e}</li>)}</ul>
             </div>
@@ -890,7 +890,7 @@ function TemplateDetailView(props: TemplateDetailViewProps) {
               type="button"
               onClick={props.onBumpDraft}
               disabled={props.bumping}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-900 hover:bg-slate-50 disabled:text-slate-400"
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-900 hover:bg-slate-50 disabled:text-muted-400"
               data-action="bump-draft"
               title={t('page.checklist_templates_admin.bump_draft_tooltip')}
             >
@@ -1077,14 +1077,14 @@ function ReadItemRow({ item, isLast, canEdit, canMoveUp, canMoveDown, onEdit, on
       </div>
       {canEdit && (
         <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
-          <button type="button" onClick={() => onMove('up')}   disabled={!canMoveUp   || busy} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 hover:bg-slate-50 disabled:text-slate-300" title={t('page.checklist_templates_admin.move_up')}   data-action="move-up">↑</button>
-          <button type="button" onClick={() => onMove('down')} disabled={!canMoveDown || busy} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 hover:bg-slate-50 disabled:text-slate-300" title={t('page.checklist_templates_admin.move_down')} data-action="move-down">↓</button>
-          <button type="button" onClick={onEdit} disabled={busy} className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:text-slate-300" data-action="edit-item">{t('page.checklist_templates_admin.edit')}</button>
+          <button type="button" onClick={() => onMove('up')}   disabled={!canMoveUp   || busy} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 hover:bg-slate-50 disabled:text-muted-300" title={t('page.checklist_templates_admin.move_up')}   data-action="move-up">↑</button>
+          <button type="button" onClick={() => onMove('down')} disabled={!canMoveDown || busy} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 hover:bg-slate-50 disabled:text-muted-300" title={t('page.checklist_templates_admin.move_down')} data-action="move-down">↓</button>
+          <button type="button" onClick={onEdit} disabled={busy} className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:text-muted-300" data-action="edit-item">{t('page.checklist_templates_admin.edit')}</button>
           <button
             type="button"
             onClick={onDelete}
             disabled={busy || item.frameworkMandatory}
-            className="rounded border border-red-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:border-slate-200 disabled:text-slate-300"
+            className="rounded border border-red-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:border-slate-200 disabled:text-muted-300"
             title={item.frameworkMandatory ? t('page.checklist_templates_admin.delete_mandatory_tooltip') : t('page.checklist_templates_admin.delete_item_tooltip')}
             data-action="delete-item"
           >

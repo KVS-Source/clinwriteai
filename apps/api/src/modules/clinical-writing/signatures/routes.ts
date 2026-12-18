@@ -45,7 +45,7 @@ import { afterWorkflowSigned, completeWorkflowChain, ensureFinalVersion as ensur
 import { nextCommentId } from '../comments/routes.js'
 import { APPROVE_DOCUMENT_REF } from './auto-start.js'
 import {
-  activeWorkflowChain, checkSignerCredential, hasSigned, nextRoundSigners, openCrmMeeting, recordWorkflowSignature, signatureAuditEntry,
+  activeWorkflowChain, authorReviewerEsignEnabled, checkSignerCredential, hasSigned, nextRoundSigners, openCrmMeeting, openWorkflowChain, recordWorkflowSignature, signatureAuditEntry,
   workflowSigningState, SIGNING_AUTH_METHOD, SIGNING_TIME_SOURCE, WORKFLOW_CHAIN_TYPE,
 } from './workflow-chain.js'
 
@@ -180,6 +180,7 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
       select: { id: true, title: true, department: true },
     })
     const profileOf = new Map(profiles.map(u => [u.id, u]))
+    // An Approver who is also an Author or Reviewer on this document: the signature says so.
     // Signed as work finishes: records are added as people sign, so the running chain also lists who is still
     // to sign, from the document's RACI as it is now.
     const running = chains.find(c => c.chainType === WORKFLOW_CHAIN_TYPE && (c.status === 'in_progress' || c.status === 'initiated'))
@@ -564,6 +565,10 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
         message: `The document isn't awaiting signature (status: ${doc.status}). Approvers sign once every Author and Reviewer has signed.`,
       })
     }
+    // With Author / Reviewer signing off nobody's signature has opened the chain; it opens here at the latest.
+    if (!authorReviewerEsignEnabled() && !(await activeWorkflowChain(app.prisma, documentId))) {
+      await openWorkflowChain(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
+    }
     const chain = await activeWorkflowChain(app.prisma, documentId)
     if (!chain) {
       return reply.code(409).send({ error: 'no_workflow_chain', message: 'This document signs Approvers first. Use Approve & E-sign on your signing step.' })
@@ -581,7 +586,9 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
       const waiting = before.pending.filter(p => p.meaning !== 'approved')
       return reply.code(409).send({
         error:   'signatures_pending',
-        message: `Approvers sign once every Author and Reviewer has signed. Still to sign: ${waiting.map(p => p.name).join(', ')}.`,
+        message: authorReviewerEsignEnabled()
+          ? `Approvers sign once every Author and Reviewer has signed. Still to sign: ${waiting.map(p => p.name).join(', ')}.`
+          : 'Approvers sign once every Author has submitted and every Reviewer has finished their review.',
         pending: waiting,
       })
     }

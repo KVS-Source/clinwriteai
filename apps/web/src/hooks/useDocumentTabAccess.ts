@@ -35,7 +35,8 @@ export function useDocumentTabAccess(documentId: string | undefined): DocumentTa
   const mine = new Set((rows ?? []).filter(r => r.userId === me?.id && !r.removedAt).map(r => r.letter))
   // Someone who is both Reviewer (or QC) and Approver is a Reviewer while the document is in review, and an
   // Approver once their own review is done and the document awaits signature. Only they need the status.
-  const reviewerAndApprover = mine.has('A') && !mine.has('R') && (mine.has('C') || mine.has('Q'))
+  // An Author who is also an Approver (2026-12-18) is an Author until the document awaits signature, then an Approver.
+  const reviewerAndApprover = mine.has('A') && (mine.has('R') || mine.has('C') || mine.has('Q'))
   const { data: doc } = useQuery({
     queryKey: ['document', documentId],
     queryFn:  () => documentsApi.get(documentId!),
@@ -45,7 +46,7 @@ export function useDocumentTabAccess(documentId: string | undefined): DocumentTa
   const reviewDone = doc?.status === 'pending-signature'
     && myReviewRows.length > 0
     && myReviewRows.every(r => r.reviewedAt !== null || r.rejectedAt !== null)
-  const access = tabAccessForLetters(mine, { pm: !!me && holdsRole(me, 'pm'), reviewDone })
+  const access = tabAccessForLetters(mine, { pm: !!me && holdsRole(me, 'pm'), reviewDone, awaitingSignature: doc?.status === 'pending-signature' })
   // An Approver-only person has the CRM tab while they are invited to a scheduled or running meeting.
   // (Not looked up when they already have it, e.g. a PM.)
   const needsInvite = !access.crm
@@ -64,7 +65,7 @@ export function useDocumentTabAccess(documentId: string | undefined): DocumentTa
 }
 
 /** The tab rule on its own, from a user's active RACI letters on the document (and whether they work as PM). */
-export function tabAccessForLetters(letters: ReadonlySet<string>, opts: { pm?: boolean; reviewDone?: boolean } = {}): DocumentTabAccess {
+export function tabAccessForLetters(letters: ReadonlySet<string>, opts: { pm?: boolean; reviewDone?: boolean; awaitingSignature?: boolean } = {}): DocumentTabAccess {
   const author = letters.has('R')
   const reviewSide = letters.has('C') || letters.has('Q') || letters.has('A')
   // An Approver (A) who is not also Author, Reviewer or QC: their tab is "Approver View"
@@ -72,7 +73,11 @@ export function tabAccessForLetters(letters: ReadonlySet<string>, opts: { pm?: b
   // while they are invited to an open meeting (useDocumentTabAccess adds that) or work as PM.
   // A Reviewer (or QC) who is also an Approver gets it too once their own review is done and the document
   // awaits signature (opts.reviewDone); until then theirs is the Reviewer View.
-  const approverOnly = letters.has('A') && !letters.has('R') && (opts.reviewDone === true || (!letters.has('C') && !letters.has('Q')))
+  // An Author who is also an Approver gets it the same way once the document awaits signature (opts.awaitingSignature):
+  // every Author has submitted by then.
+  const approverOnly = letters.has('A') && (letters.has('R')
+    ? opts.awaitingSignature === true
+    : (opts.reviewDone === true || (!letters.has('C') && !letters.has('Q'))))
   return {
     // A Project Manager keeps the Editor and CRM tabs even when they are on the document as Approver (e.g. a second
     // PM assigned as A): they run the project and the Comments Resolution Meeting. What they may change in the
@@ -83,6 +88,7 @@ export function tabAccessForLetters(letters: ReadonlySet<string>, opts: { pm?: b
     crm: author || !reviewSide || !!opts.pm,
     // Not for a PM: no "Approver View" tab or approve panel while working as PM.
     approverOnly: approverOnly && !opts.pm,
-    reviewSideOnly: reviewSide && !author && !opts.pm,
+    // (An Author who is also an Approver counts once the document awaits signature: their Approver View stays open.)
+    reviewSideOnly: reviewSide && (!author || (letters.has('A') && opts.awaitingSignature === true)) && !opts.pm,
   }
 }

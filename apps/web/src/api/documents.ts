@@ -690,6 +690,8 @@ export const documentsApi = {
       documentId: string
       sectionId: string
       currentVersionId: string | null
+      /** The viewer is an author but not the lead author, so Revert is not offered to them. */
+      revertLeadOnly?: boolean
       entries: Array<{
         id: string
         actorId: string

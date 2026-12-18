@@ -298,7 +298,7 @@ export function MedicalWritingHome() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search content items…"
                   data-search-input
-                  className="min-w-0 flex-1 border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                  className="min-w-0 flex-1 border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-muted-400"
                 />
               </div>
               <select

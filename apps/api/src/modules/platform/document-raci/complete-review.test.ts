@@ -3,10 +3,16 @@
 // (signing starts), whether or not a CRM meeting was held or is still open.
 
 import Fastify from 'fastify'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import type { AuthenticatedUser } from '../../../auth/rbac.js'
 import { documentRaciRoutes } from './routes.js'
 import { resetRaciRound } from './access.js'
+
+// These tests cover the sign-at-each-step flow (Authors sign at Submit, Reviewers at Mark review done). It is off by
+// default since 2026-12-18 (authorReviewerEsignEnabled); the off flow is in esign-approver-only.test.ts.
+beforeAll(() => { process.env.AUTHOR_REVIEWER_ESIGN_ENABLED = 'true' })
+afterAll(() => { delete process.env.AUTHOR_REVIEWER_ESIGN_ENABLED })
+
 
 // Submitting / marking a review done also signs the document (signatures/workflow-chain.ts, tested in
 // workflow-chain.test.ts). Here the signing step always succeeds and no new-flow chain is running yet.
@@ -20,6 +26,7 @@ const signing = vi.hoisted(() => ({
   })),
   signatureAuditEntry:     vi.fn(() => ({ action: 'signature_recorded', entityType: 'document', entityId: 'x', details: {} })),
   notifyApproversReady:    vi.fn(async () => undefined),
+  openWorkflowChain:       vi.fn(async () => ({ id: 'chain-new' })),
 }))
 vi.mock('../../clinical-writing/signatures/workflow-chain.js', async (importOriginal) => ({ ...(await importOriginal<object>()), ...signing }))
 
@@ -151,6 +158,34 @@ describe('the last person finishing', () => {
       expect(t.document.status).toBe('pending_signature')
       await t.app.close()
     } finally {
+      signing.activeWorkflowChain.mockResolvedValue(null)
+    }
+  })
+
+  // Only Approvers e-sign (2026-12-18): marking a review done asks for no password and adds no Reviewer signature.
+  it('with Reviewer e-sign off: marking the review done signs nothing, opens the chain for the Approvers and tells them', async () => {
+    delete process.env.AUTHOR_REVIEWER_ESIGN_ENABLED
+    startChain.mockClear()
+    signing.recordWorkflowSignature.mockClear()
+    signing.checkSignerCredential.mockClear()
+    signing.openWorkflowChain.mockClear()
+    signing.notifyApproversReady.mockClear()
+    signing.activeWorkflowChain.mockResolvedValue({ id: 'chain-new', records: [] } as never)
+    try {
+      const t = await build({ status: 'in_review', rows: lastOne() })
+      const res = await t.complete('r1')
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ transitioned: true })
+      expect(t.rows[0]!.reviewedAt).not.toBeNull()
+      expect(signing.checkSignerCredential).not.toHaveBeenCalled()
+      expect(signing.recordWorkflowSignature).not.toHaveBeenCalled()
+      expect(signing.openWorkflowChain).toHaveBeenCalled()
+      expect(signing.notifyApproversReady).toHaveBeenCalled()
+      expect(startChain).not.toHaveBeenCalled()
+      expect(t.document.status).toBe('pending_signature')
+      await t.app.close()
+    } finally {
+      process.env.AUTHOR_REVIEWER_ESIGN_ENABLED = 'true'
       signing.activeWorkflowChain.mockResolvedValue(null)
     }
   })

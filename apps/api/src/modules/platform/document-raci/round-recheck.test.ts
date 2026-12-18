@@ -2,7 +2,7 @@
 // to act moves the document on, at every stage. The steps it takes (into review, on to the Approvers, signed, back to
 // authoring) are the same ones the normal actions use, so they are stubbed here; only the decision is tested.
 
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterAll, beforeAll } from 'vitest'
 
 const m = vi.hoisted(() => ({
   moveToReview:       vi.fn(async () => ({})),
@@ -14,11 +14,13 @@ const m = vi.hoisted(() => ({
   completeWorkflowChain: vi.fn(async () => true),
   afterWorkflowSigned: vi.fn(async () => ({ finalVersionNumber: 'v1.0', finalSnapshotFailed: false, autoCompletedCount: 0 })),
   publishWorkflowSigned: vi.fn(async () => undefined),
+  openWorkflowChain:  vi.fn(async () => ({ id: 'chain-new' })),
 }))
 vi.mock('../../clinical-writing/documents/move-to-review.js', () => ({ moveToReview: m.moveToReview }))
 vi.mock('../../clinical-writing/signatures/auto-start.js', () => ({ startChainWhenReviewDone: m.startChainWhenReviewDone }))
 vi.mock('../../clinical-writing/signatures/workflow-chain.js', () => ({
   activeWorkflowChain: m.activeWorkflowChain, notifyApproversReady: m.notifyApproversReady, workflowSigningState: m.workflowSigningState,
+  openWorkflowChain: m.openWorkflowChain, authorReviewerEsignEnabled: () => process.env.AUTHOR_REVIEWER_ESIGN_ENABLED === 'true',
 }))
 vi.mock('../../clinical-writing/signatures/finish-workflow.js', () => ({
   completeWorkflowChain: m.completeWorkflowChain, afterWorkflowSigned: m.afterWorkflowSigned, publishWorkflowSigned: m.publishWorkflowSigned,
@@ -27,6 +29,12 @@ vi.mock('./return-to-authoring.js', async (original) => ({ ...(await original<ob
 vi.mock('../../projects/auto-status.js', () => ({ noteAuthoringStarted: vi.fn(async () => undefined) }))
 
 import { recheckRoundAfterRaciChange } from './round-recheck.js'
+
+// These tests cover the sign-at-each-step flow (Authors sign at Submit, Reviewers at Mark review done). It is off by
+// default since 2026-12-18 (authorReviewerEsignEnabled); the off flow is in esign-approver-only.test.ts.
+beforeAll(() => { process.env.AUTHOR_REVIEWER_ESIGN_ENABLED = 'true' })
+afterAll(() => { delete process.env.AUTHOR_REVIEWER_ESIGN_ENABLED })
+
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose in-memory Prisma double
 type Row = Record<string, any>

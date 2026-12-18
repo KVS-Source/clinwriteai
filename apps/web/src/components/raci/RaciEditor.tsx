@@ -165,7 +165,7 @@ export function RaciEditor({ projectId, documentId, documentStatus, editable: ed
       </header>
 
       {chainActive && (
-        <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-raci-chain-locked>
+        <div className="rounded border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-900" role="status" data-raci-chain-locked>
           {t('component.raci_editor.chain_locked')}
         </div>
       )}
@@ -284,12 +284,13 @@ export function RaciEditor({ projectId, documentId, documentStatus, editable: ed
   )
 
   // Users holding a different whole-document letter can't take this one too
-  // (one letter per person per document) — the picker greys them out. The one exception: a Reviewer (C) may also
-  // be an Approver (A), and the other way round (the API's canHoldTogether, document-raci/service.ts).
+  // (one letter per person per document) — the picker greys them out. The exception: an Approver (A) may also be a
+  // Reviewer (C) or an Author (R), and the other way round (the API's canHoldTogether, document-raci/service.ts).
   function heldElsewhere(letter: RaciLetter): Map<string, RaciLetter> {
     const out = new Map<string, RaciLetter>()
+    const together = (x: RaciLetter, y: RaciLetter) => (x === 'A' && (y === 'C' || y === 'R')) || (y === 'A' && (x === 'C' || x === 'R'))
     for (const l of LETTER_ORDER) {
-      if (l === letter || (l === 'A' && letter === 'C') || (l === 'C' && letter === 'A')) continue
+      if (l === letter || together(l, letter)) continue
       for (const r of byLetter[l]) if (r.sectionId === null) out.set(r.userId, l)
     }
     return out

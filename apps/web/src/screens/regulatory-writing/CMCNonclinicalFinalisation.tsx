@@ -80,7 +80,7 @@ export function CMCNonclinicalFinalisation() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h1 className="text-[22px] font-bold text-slate-900" style={{ margin: 0 }}>Modules 1 &amp; 3–5 Finalisation</h1>
-            <p className="font-mono text-xs" style={{ color: '#64748B' }}>Stage 3 of 6 · CMC + Nonclinical + Module 1 regional + Module 5 imported</p>
+            <p className="font-mono text-xs" style={{ color: '#1E293B' }}>Stage 3 of 6 · CMC + Nonclinical + Module 1 regional + Module 5 imported</p>
           </div>
           <button
             type="button"

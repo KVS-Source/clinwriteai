@@ -535,7 +535,7 @@ export function CommentsDashboard() {
         {/* Left — cards */}
         <div className="min-w-0 flex-1">
           {someFailed && (
-            <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">
+            <p className="mb-3 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-900" role="alert">
               {t('page.comments_dashboard.some_failed')}
             </p>
           )}

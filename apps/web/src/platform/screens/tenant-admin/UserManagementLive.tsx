@@ -291,7 +291,7 @@ export function UserManagementLive() {
               placeholder={t('page.user_management_live.search_placeholder')}
               aria-label={t('page.user_management_live.search_aria')}
               data-filter="search"
-              className="w-full border-none bg-transparent font-mono text-[12px] text-slate-900 outline-none placeholder:text-slate-400"
+              className="w-full border-none bg-transparent font-mono text-[12px] text-slate-900 outline-none placeholder:text-muted-400"
             />
           </div>
           {/* With no filter chosen, each box shows a grey placeholder ("All Status"), like the search box. The

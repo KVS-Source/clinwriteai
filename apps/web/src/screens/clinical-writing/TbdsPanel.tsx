@@ -141,7 +141,7 @@ export const TbdsPanel = memo(function TbdsPanel({ documentId, sections, canEdit
       </div>
 
       {lockNote && groups.length > 0 && (
-        <div className="flex-none border-b border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900" data-tbd-lock-note>
+        <div className="flex-none border-b border-warning-200 bg-warning-50 px-3 py-2 text-[11px] text-warning-900" data-tbd-lock-note>
           {lockNote}
         </div>
       )}
@@ -416,7 +416,7 @@ const TbdRow = memo(function TbdRow({ group, sections, documentId, canEdit, isEx
               </fieldset>
 
               {confirming ? (
-                <div className="flex flex-col gap-1.5 rounded border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900" data-tbd-confirm>
+                <div className="flex flex-col gap-1.5 rounded border border-warning-300 bg-warning-50 p-2 text-[11px] text-warning-900" data-tbd-confirm>
                   <p className="break-words">
                     {scope === 'section'
                         ? t('page.tbds_panel.confirm_section', { count: target.count, section: where, value: replacement.trim() })

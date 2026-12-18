@@ -15,7 +15,7 @@ import type { DocumentService } from '../../clinical-writing/documents/service.j
 import { canTransitionDocument, type DocumentStatus } from '../../clinical-writing/document-status.js'
 import { moveToReview } from '../../clinical-writing/documents/move-to-review.js'
 import { startChainWhenReviewDone } from '../../clinical-writing/signatures/auto-start.js'
-import { activeWorkflowChain, notifyApproversReady, workflowSigningState } from '../../clinical-writing/signatures/workflow-chain.js'
+import { activeWorkflowChain, authorReviewerEsignEnabled, notifyApproversReady, openWorkflowChain, workflowSigningState } from '../../clinical-writing/signatures/workflow-chain.js'
 import { afterWorkflowSigned, completeWorkflowChain, publishWorkflowSigned } from '../../clinical-writing/signatures/finish-workflow.js'
 import { noteAuthoringStarted } from '../../projects/auto-status.js'
 import { approvalRoundState, bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
@@ -110,6 +110,9 @@ export async function advanceReviewStage(app: FastifyInstance, svc: DocumentServ
     // Never fails the status move; the E-Signature tab shows why if a gate holds the chain back.
     if (evaluation.nextStatus === 'pending_signature') {
       try {
+        // With Author / Reviewer signing off no signature has opened the chain: open it now, empty, so the
+        // E-Signature tab and the Approvers' list have it.
+        if (!authorReviewerEsignEnabled()) await openWorkflowChain(app, { documentId, actorId: a.actorId, ipAddress: a.ip })
         if (await activeWorkflowChain(app.prisma, documentId)) {
           await notifyApproversReady(app, documentId, a.actorId)
         } else {

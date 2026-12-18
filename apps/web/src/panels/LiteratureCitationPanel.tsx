@@ -256,7 +256,7 @@ export function LiteratureCitationPanel({ publicationId, api }: Props) {
             {t('button.search')}
           </button>
         </div>
-        <p className="font-mono text-[10px] font-medium" style={{ color: '#64748B' }} data-lit-result-line>
+        <p className="font-mono text-[10px] font-medium" style={{ color: '#1E293B' }} data-lit-result-line>
           {resultLine}
         </p>
       </div>
@@ -269,7 +269,7 @@ export function LiteratureCitationPanel({ publicationId, api }: Props) {
         {tooShort && (
           <div
             className="text-xs leading-relaxed"
-            style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 6, padding: 16, color: '#64748B' }}
+            style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 6, padding: 16, color: '#1E293B' }}
             data-lit-short
           >
             {t('page.literature_citation_panel.too_short_hint')}
@@ -313,7 +313,7 @@ export function LiteratureCitationPanel({ publicationId, api }: Props) {
               <p className="text-[13px] font-semibold leading-relaxed" style={{ color: isInserted ? '#64748B' : '#1E293B' }}>
                 {record.title}
               </p>
-              <p className="text-xs leading-relaxed" style={{ color: '#64748B' }}>{record.source}</p>
+              <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }}>{record.source}</p>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
                   className="font-mono font-medium"
@@ -406,7 +406,7 @@ export function LiteratureCitationPanel({ publicationId, api }: Props) {
             data-lit-no-results
           >
             <p className="text-[13px] font-semibold">{t('page.literature_citation_panel.no_results_title')}</p>
-            <p className="text-xs leading-relaxed" style={{ color: '#94A3B8' }}>
+            <p className="text-xs leading-relaxed" style={{ color: '#1E293B' }}>
               {t('page.literature_citation_panel.no_results_hint')}
             </p>
             <button
@@ -428,7 +428,7 @@ export function LiteratureCitationPanel({ publicationId, api }: Props) {
             data-lit-list-toggle
             className="flex items-center gap-2 text-left"
           >
-            <span className="min-w-0 flex-1 font-mono text-[11px] font-medium uppercase tracking-widest" style={{ color: '#64748B' }}>
+            <span className="min-w-0 flex-1 font-mono text-[11px] font-medium uppercase tracking-widest" style={{ color: '#1E293B' }}>
               {t('page.literature_citation_panel.in_this_manuscript', { count: insertedCount })}
             </span>
             <svg
@@ -457,7 +457,7 @@ export function LiteratureCitationPanel({ publicationId, api }: Props) {
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <p className="text-xs leading-relaxed">{citation.shortRef}</p>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[10px] font-medium" style={{ color: '#94A3B8' }}>{citation.locus}</span>
+                        <span className="font-mono text-[10px] font-medium" style={{ color: '#1E293B' }}>{citation.locus}</span>
                         {citation.isSourceDocument && (
                           <SourceChip label={t('nav.clinical_writing')} dotColor="#0D9488" size="sm" />
                         )}
@@ -476,7 +476,7 @@ export function LiteratureCitationPanel({ publicationId, api }: Props) {
               })}
             </div>
           )}
-          <p className="text-[11px] leading-relaxed" style={{ color: '#94A3B8' }}>
+          <p className="text-[11px] leading-relaxed" style={{ color: '#1E293B' }}>
             {t('page.literature_citation_panel.audit_hint')}
           </p>
         </div>

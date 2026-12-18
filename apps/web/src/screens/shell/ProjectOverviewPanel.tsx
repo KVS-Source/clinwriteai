@@ -230,7 +230,7 @@ export function ProjectOverviewPanel({ open, onClose, project }: Props) {
                         className="inline-flex min-w-[24px] justify-center rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums"
                         style={
                           isZero
-                            ? { backgroundColor: '#F1F5F9', color: '#94A3B8' }
+                            ? { backgroundColor: '#F1F5F9', color: '#1E293B' }
                             : { backgroundColor: `${colour}14`, color: colour }
                         }
                       >

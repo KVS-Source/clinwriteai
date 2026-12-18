@@ -177,10 +177,10 @@ describe('validateRaciInsert — section rules', () => {
   it('rejects a second letter on the same (user, section)', async () => {
     const r = await validateRaciInsert(
       makePrisma({
-        user: { id: 'u-1', capabilities: ['can-author', 'can-approve'], role: 'contributor' },
+        user: { id: 'u-1', capabilities: ['can-author', 'can-review'], role: 'contributor' },
         existingRows: [{ letter: 'R', sectionId: 'sec-3' }],
       }),
-      { ...baseInput, letter: 'A', sectionId: 'sec-3', signatureRequired: true, signatureMeaning: 'Medical approval' },
+      { ...baseInput, letter: 'C', sectionId: 'sec-3' },
     )
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.failure.kind).toBe('duplicate_letter_on_section')
@@ -199,8 +199,22 @@ describe('validateRaciInsert — section rules', () => {
     }
   })
 
-  it('still keeps every other pair apart: an Author (R) or QC (Q) cannot also review or approve', async () => {
-    for (const [held, added] of [['R', 'A'], ['R', 'C'], ['Q', 'A'], ['Q', 'C'], ['I', 'C']] as const) {
+  // 2026-12-18: an Approver may also be an Author (they sign once, as Approver; the signature says what else they were).
+  it('lets an Author (R) also be an Approver (A), either way round, on the whole document', async () => {
+    for (const [held, added] of [['R', 'A'], ['A', 'R']] as const) {
+      const r = await validateRaciInsert(
+        makePrisma({
+          user: { id: 'u-1', capabilities: ['can-author', 'can-approve'], role: 'contributor' },
+          existingRows: [{ letter: held, sectionId: null }],
+        }),
+        { ...baseInput, letter: added, sectionId: null, ...(added === 'A' && { signatureRequired: true, signatureMeaning: 'Medical approval' }) },
+      )
+      expect(r.ok, `${held} + ${added}`).toBe(true)
+    }
+  })
+
+  it('still keeps every other pair apart: an Author (R) cannot also review, QC (Q) cannot also review or approve', async () => {
+    for (const [held, added] of [['R', 'C'], ['C', 'R'], ['Q', 'A'], ['Q', 'C'], ['I', 'C']] as const) {
       const r = await validateRaciInsert(
         makePrisma({
           user: { id: 'u-1', capabilities: ['can-author', 'can-review', 'can-approve', 'can-qc'], role: 'contributor' },

@@ -440,7 +440,7 @@ function Step1Type({
         onChange={e => { const v = e.target.value; if (v) onSelect(v) }}
         disabled={cards.length === 0}
         data-doctype-select
-        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
+        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50 disabled:text-muted-400"
       >
         <option value="" disabled>{cards.length === 0 ? 'No publication types configured' : 'Select a publication type…'}</option>
         {cards.map(c => (
@@ -451,7 +451,7 @@ function Step1Type({
       </select>
 
       {cards.length === 0 && (
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-empty="type-cards">
+        <div className="mt-3 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-900" data-empty="type-cards">
           No publication types are configured yet. An admin needs to add at least one Publication Type Policy via <strong>Master Library → Policies → Scientific Writing</strong> before you can create a publication here.
         </div>
       )}
@@ -754,7 +754,7 @@ function Step5Ai({
         <textarea value={aiInstructions} onChange={e => setAiInstructions(e.target.value)} rows={6} maxLength={2000}
           disabled={!aiDraft}
           placeholder="e.g. Use British English, keep abstract under 250 words, cite CONSORT 2010 for the Methods section."
-          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-slate-50 disabled:text-slate-400" />
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-slate-50 disabled:text-muted-400" />
         <div className={`mt-1 text-xs ${over ? 'text-amber-700' : 'text-slate-500'}`}>
           {aiInstructions.length} / 2000 characters
         </div>
@@ -768,7 +768,7 @@ function Step5Ai({
           value={useBatchValidation === null ? '' : useBatchValidation ? 'true' : 'false'}
           onChange={e => setUseBatchValidation(e.target.value === '' ? null : e.target.value === 'true')}
           disabled={!aiDraft}
-          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm disabled:bg-slate-50 disabled:text-slate-400"
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm disabled:bg-slate-50 disabled:text-muted-400"
         >
           <option value="">Use deployment default</option>
           <option value="true">Batch API — ~50% off, polls up to 30 min</option>

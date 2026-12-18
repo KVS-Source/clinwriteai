@@ -233,7 +233,7 @@ function AssociationsTable({
             value={search}
             onChange={e => onSearch(e.currentTarget.value)}
             placeholder="Search by doc type (e.g. manuscript, abstract, PRISMA)…"
-            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] placeholder:text-slate-400"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[12px] placeholder:text-muted-400"
             data-field="search-pub-policies"
           />
         </div>
@@ -615,7 +615,7 @@ function AssociationsPanel({
       </footer>
 
       {!aiReady && (
-        <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900">
+        <p className="rounded-md border border-warning-300 bg-warning-50 p-2 text-[11px] text-warning-900">
           AI isn't configured — approving a draft / running the distiller will 503 until an engine
           is set up in /admin.
         </p>

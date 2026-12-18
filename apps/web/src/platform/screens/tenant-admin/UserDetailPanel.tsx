@@ -215,7 +215,7 @@ export function UserDetailPanel({ user, onClose, onSuspend, onReactivate }: {
                   <div className="mt-2 flex gap-2">
                     <select id="add-role-select" value={selected} onChange={e => setSelected(e.currentTarget.value)}
                       disabled={busy || atCap || available.length === 0} data-input="add-role"
-                      className="h-10 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 text-[13px] text-slate-900 disabled:bg-slate-50 disabled:text-slate-400">
+                      className="h-10 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 text-[13px] text-slate-900 disabled:bg-slate-50 disabled:text-muted-400">
                       <option value="">{t('page.user_management_live.select_role')}</option>
                       {available.map(r => {
                         const ok = canCombine(roles, r)

@@ -14,6 +14,7 @@ import { isReadOnlyUser, rolesOf } from '../../config/roles'
 import { documentRaciKey } from './MyRaciRole'
 import { isSequentialReview, reviewersAhead } from './reviewTurn'
 import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
+import { AUTHOR_REVIEWER_ESIGN_ENABLED } from '../../config/esign'
 
 // Only Reviewers (C) are counted: QC is not part of the review.
 const REVIEW_LETTERS = new Set(['C'])
@@ -56,7 +57,8 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
     retry:    false,
     enabled:  myOpen.length > 0,
   })
-  const signsOnDone = !isQc && !!runningWorkflowChain(chains)
+  // (Only while Reviewer e-sign is on — config/esign.ts. Off since 2026-12-18: marking done asks for no password.)
+  const signsOnDone = AUTHOR_REVIEWER_ESIGN_ENABLED && !isQc && !!runningWorkflowChain(chains)
 
   // No Reviewer marks their review done while a comment is open (an approval isn't one; the server holds the same
   // rule, and lifts it once a Reviewer has returned the document). Said up front, before the pop-up and the

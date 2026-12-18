@@ -57,6 +57,8 @@ export interface HistoryResponse {
   entries: HistoryEntry[]
   /** Collapsed-into-sessions view (sPM-autosave). Panels default to this when present. */
   sessions?: HistoryEntry[]
+  /** The viewer is an author but not the lead author: Revert is the lead author's, so say so. */
+  revertLeadOnly?: boolean
 }
 
 export interface HistoryDiff {
@@ -183,6 +185,9 @@ export function EditHistoryPanel<R extends HistoryResponse = HistoryResponse>(pr
       <p className="mt-1 text-[13px] text-slate-700">
         {t('page.edit_history_panel.description', { subject })}
       </p>
+      {historyQ.data?.revertLeadOnly && !props.readOnly && (
+        <p className="mt-1 text-[11px] text-slate-500">{t('page.edit_history_panel.revert_lead_only')}</p>
+      )}
 
       {/* Scope toggle: My ↔ All */}
       <div className="mt-4 flex rounded-md border border-slate-200 bg-slate-100 p-0.5" data-section-history-scope>
@@ -388,7 +393,7 @@ export function EditHistoryPanel<R extends HistoryResponse = HistoryResponse>(pr
               {t('page.edit_history_panel.revert_confirm_body_suffix', { time: new Date(pending.createdAt).toLocaleString() })}
             </p>
             {pending.interveningCount > 0 && (
-              <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-800">
+              <div className="mt-3 rounded-md border border-warning-200 bg-warning-50 p-2.5 text-[12px] text-warning-800">
                 <p className="font-semibold">
                   {t('page.edit_history_panel.discard_later_edits', { count: pending.interveningCount })}
                 </p>

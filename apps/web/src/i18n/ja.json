@@ -945,6 +945,7 @@
     },
 
     "edit_history_panel": {
+      "revert_lead_only":        "元に戻せるのは筆頭著者のみです。",
       "subject_item_default":    "項目",
       "diff_failed_http":        "差分を読み込めませんでした (HTTP {{status}})",
       "diff_failed":             "差分を読み込めませんでした。",
@@ -1156,12 +1157,6 @@
       "due_not_set":                   "未設定",
       "status_in_review":              "レビュー中",
       "review_due_label":              "レビュー期限",
-      "review_type_label":             "レビュー タイプ",
-      "parallel_title":                "並列レビュー",
-      "parallel_subtitle":             "すべてのレビュアーに同時に送付",
-      "sequential_title":              "順次レビュー",
-      "sequential_subtitle":           "レビュアーに順番に通知",
-      "sequential_not_enforced": "レビュアーは一覧の順に1人ずつ依頼されます。前のレビュアーが完了するまで、次のレビュアーはレビューを完了できません。順番が来ると通知されます。",
       "assign_reviewers":              "レビュアーを割り当て",
       "reviewer_count_plus_author_one":"レビュアー {{count}} 名 + 著者",
       "reviewer_count_plus_author_other":"レビュアー {{count}} 名 + 著者",

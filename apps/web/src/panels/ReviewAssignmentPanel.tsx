@@ -16,6 +16,7 @@ import { useDocumentStore } from '../store'
 import { SigningPasswordInput, RevealPasswordButton } from '../components/ui/SigningPasswordInput'
 import { lifecycleStageLabel, lifecycleStageOf } from '../utils/documentLabels'
 import { normalizeChecklistStage } from '../utils/checklistStage'
+import { AUTHOR_REVIEWER_ESIGN_ENABLED } from '../config/esign'
 
 // Plain-language reason for a failed submit — never the server's internal wording
 // (e.g. "Invalid document transition: crm_in_progress → in_review").
@@ -192,8 +193,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
     i.status === 'pending' && (!i.stage || normalizeChecklistStage(i.stage) === 'authoring')).length
   const setActivePanel = useDocumentStore(s => s.setActivePanel)
 
-  const [reviewType, setReviewType] = useState<'parallel' | 'sequential'>('parallel')
-  const [dueDate,    setDueDate]    = useState('')
+  const [dueDate,   setDueDate]    = useState('')
   const [dateError,  setDateError]  = useState<string | null>(null)
   const [showPreview, setShowPreview] = useState(false)
   // Submitting signs the document as Author (Authored), so the Author confirms with their login password.
@@ -228,10 +228,12 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
 
   const submitMut = useMutation({
     mutationFn: () => documentsApi.submitForReview(documentId, {
-      reviewType,
+      // Every review goes to all Reviewers at once.
+      reviewType: 'parallel',
       reviewers:  reviewers.map(r => ({ userId: r.userId, raci: 'C' })),
       dueDate,
-      password,
+      // Submitting signs only while Author e-sign is on (config/esign.ts); otherwise no password is asked or sent.
+      ...(AUTHOR_REVIEWER_ESIGN_ENABLED ? { password } : {}),
       localTime:  new Date().toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
       deviceInfo: navigator.userAgent.slice(0, 200),
     }),
@@ -331,36 +333,14 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
         )}
       </div>
 
-      {/* ===== Review type selector ===== */}
-      <div className="flex flex-col gap-2 border-b border-slate-200 px-4 py-3">
-        <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">{t('page.review_assignment_panel.review_type_label')}</p>
-        <div className="flex flex-wrap gap-2">
-          <ReviewTypeCard
-            active={reviewType === 'parallel'}
-            title={t('page.review_assignment_panel.parallel_title')}
-            subtitle={t('page.review_assignment_panel.parallel_subtitle')}
-            onClick={() => setReviewType('parallel')}
-          />
-          <ReviewTypeCard
-            active={reviewType === 'sequential'}
-            title={t('page.review_assignment_panel.sequential_title')}
-            subtitle={t('page.review_assignment_panel.sequential_subtitle')}
-            onClick={() => setReviewType('sequential')}
-          />
-        </div>
-        {reviewType === 'sequential' && (
-          <p className="text-[11px] leading-snug text-amber-700" data-sequential-note>{t('page.review_assignment_panel.sequential_not_enforced')}</p>
-        )}
-      </div>
-
       {/* ===== Reviewers list ===== */}
       <div>
         <div className="flex items-baseline justify-between px-4 pt-3 pb-1.5">
           <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">{t('page.review_assignment_panel.assign_reviewers')}</p>
           <p className="text-[11px] text-slate-500">{t('page.review_assignment_panel.reviewer_count_plus_author', { count: reviewers.length })}</p>
         </div>
-        {reviewers.map((r, i) => (
-          <ReviewerRow key={r.userId} reviewer={r} place={reviewType === 'sequential' ? i + 1 : null} />
+        {reviewers.map(r => (
+          <ReviewerRow key={r.userId} reviewer={r} place={null} />
         ))}
         <div className="m-4">
           {reviewers.length === 0 && (
@@ -423,12 +403,12 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           </div>
         )}
         {openCommentCount > 0 && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="alert" data-open-comments-block>
+          <div className="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900" role="alert" data-open-comments-block>
             {t('page.review_assignment_panel.open_comments_block', { count: openCommentCount })}
           </div>
         )}
         {authoringPending > 0 && !waitingFor && (
-          <div className="flex items-start justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="status" data-checklist-reminder>
+          <div className="flex items-start justify-between gap-3 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900" role="status" data-checklist-reminder>
             <span>{t('page.review_assignment_panel.checklist_reminder', { count: authoringPending })}</span>
             <button
               type="button"
@@ -445,7 +425,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
             {submitErrorMessage(submitMut.error, statusMeta.label, t)}
           </div>
         )}
-        {!waitingFor && (
+        {AUTHOR_REVIEWER_ESIGN_ENABLED && !waitingFor && (
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-submit-signs>
             <p className="text-[12px] leading-snug text-slate-700">{t('page.review_assignment_panel.sign_notice')}</p>
             <label htmlFor="submit-sign-password" className="mt-2 block text-[12px] font-medium text-slate-800">{t('page.e_signature.password_label')}</label>
@@ -474,7 +454,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={submitMut.isPending || !dueDate || isPastDate(dueDate) || !!waitingFor || openCommentCount > 0 || !password}
+            disabled={submitMut.isPending || !dueDate || isPastDate(dueDate) || !!waitingFor || openCommentCount > 0 || (AUTHOR_REVIEWER_ESIGN_ENABLED && !password)}
             title={!dueDate ? t('page.review_assignment_panel.pick_due_first_title') : undefined}
             className="flex-1 rounded-md bg-blue-600 py-2.5 text-[13px] font-semibold text-white hover:bg-blue-700 transition-colors disabled:cursor-not-allowed disabled:bg-slate-300 disabled:hover:bg-slate-300"
           >
@@ -491,33 +471,3 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
   )
 }
 
-// --- Review type card ---
-
-function ReviewTypeCard({
-  active, title, subtitle, onClick,
-}: {
-  active: boolean; title: string; subtitle: string; onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="relative flex min-w-[140px] flex-1 flex-col gap-1 rounded-lg py-2.5 pl-3 pr-7 text-left transition-colors"
-      style={{
-        border:          active ? '2px solid #2563EB' : '1px solid #E2E8F0',
-        backgroundColor: active ? '#EFF6FF' : '#FFFFFF',
-      }}
-    >
-      <p className="text-[13px] font-bold" style={{ color: active ? '#1D4ED8' : '#1E293B' }}>{title}</p>
-      <p className="text-[11px] leading-tight" style={{ color: active ? '#475569' : '#64748B' }}>{subtitle}</p>
-      {active && (
-        <div
-          className="absolute right-2 top-2 flex h-[15px] w-[15px] items-center justify-center rounded-full font-mono text-[9px] font-extrabold text-white"
-          style={{ backgroundColor: '#2563EB' }}
-        >
-          ✓
-        </div>
-      )}
-    </button>
-  )
-}

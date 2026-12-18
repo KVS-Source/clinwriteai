@@ -609,7 +609,7 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
     // How a signer is printed: the function is their department (the role label when they have none); the name
     // carries their job title underneath.
     const signerFunction = (s: FinalPdfSignature) => s.signerDepartment?.trim() || s.signerRole
-    const signerNameTitle = (s: FinalPdfSignature) => (s.signerTitle?.trim() ? `${s.signerName}\n${s.signerTitle.trim()}` : s.signerName)
+    const signerNameTitle = (s: FinalPdfSignature) => [s.signerName, s.signerTitle?.trim()].filter(Boolean).join('\n')
     const SIGNED_NOTE ='Each person below signed this document electronically. Their name, the meaning of the signature and its date and time are the record of that signature (21 CFR Part 11 §11.50).'
 
     // --- Sections --------------------------------------------------------

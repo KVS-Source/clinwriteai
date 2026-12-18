@@ -428,7 +428,7 @@ export function ClinicalWritingHome() {
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   placeholder={t('page.clinical_writing_home.search_placeholder')}
-                  className="w-full border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                  className="w-full border-none bg-transparent text-sm text-slate-900 outline-none placeholder:text-muted-400"
                 />
               </div>
               <select
@@ -495,7 +495,7 @@ export function ClinicalWritingHome() {
             {docsFailed && (
               <div role="alert" className="flex flex-col items-center gap-2 px-5 py-12" data-documents-error>
                 <p className="text-sm font-semibold text-slate-900">{t('page.clinical_writing_home.load_failed')}</p>
-                <button onClick={() => void docsQuery.refetch()} disabled={docsQuery.isFetching} className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:text-slate-400" data-action="retry-documents">
+                <button onClick={() => void docsQuery.refetch()} disabled={docsQuery.isFetching} className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:text-muted-400" data-action="retry-documents">
                   {docsQuery.isFetching ? t('page.clinical_writing_home.loading') : t('page.clinical_writing_home.try_again')}
                 </button>
               </div>
@@ -617,7 +617,7 @@ export function ClinicalWritingHome() {
                   <ChecklistRow label={t('page.clinical_writing_home.checklist_pending')}  count={checklistSummary.pending}  colour={CHECKLIST_ROW_COLOURS.pending} />
                   <ChecklistRow label={t('page.clinical_writing_home.checklist_waived')}   count={checklistSummary.waived}   colour={CHECKLIST_ROW_COLOURS.waived} warn />
                   {checklistSummary.mandatoryPending > 0 && (
-                    <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[12px] font-semibold text-amber-900" data-mandatory-pending>
+                    <div className="rounded-md border border-warning-200 bg-warning-50 px-2.5 py-2 text-[12px] font-semibold text-warning-900" data-mandatory-pending>
                       {t('page.clinical_writing_home.checklist_mandatory_pending', { count: checklistSummary.mandatoryPending })}
                     </div>
                   )}

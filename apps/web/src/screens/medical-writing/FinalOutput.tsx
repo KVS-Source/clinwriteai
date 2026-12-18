@@ -116,25 +116,25 @@ export function FinalOutput() {
           data-status-banner
         >
           <p className="text-[13px] font-semibold text-slate-800" data-final-status>{item?.stage === 6 ? 'This content is MLR-approved and locked for distribution.' : 'This content is not MLR-approved yet.'}</p>
-          <p className="text-[11px]" style={{ color: '#64748B' }}>{stageLabel(item?.stage)} · 21 CFR Part 11 record · Expires {fmtDay(expiryDate)}</p>
+          <p className="text-[11px]" style={{ color: '#1E293B' }}>{stageLabel(item?.stage)} · 21 CFR Part 11 record · Expires {fmtDay(expiryDate)}</p>
           <button type="button" onClick={() => flash('Distribution log opened.')} className="mt-1 text-[11px] font-semibold text-violet-700 hover:underline">View distribution log →</button>
         </div>
 
         {/* Final Output Record */}
         <section className="rounded-lg border border-slate-200 bg-white p-5" data-final-output-record>
           <h2 className="text-[16px] font-bold text-slate-900" data-final-title>{item?.title ?? '…'}</h2>
-          <p className="text-[11px]" style={{ color: '#64748B' }} data-final-subtitle>
+          <p className="text-[11px]" style={{ color: '#1E293B' }} data-final-subtitle>
             {approvedAtIso ? `MLR Approved ${fmtDay(approvedAtIso)}` : 'Not MLR-approved yet'} · Distribution: {item && item.channels.length > 0 ? item.channels.join(', ') : 'no channels set'}
           </p>
 
           {/* MLR sign-off */}
           <div className="mt-3 rounded-md bg-slate-50 p-3" data-mlr-signoff>
-            <p className="font-mono text-[11px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>MLR sign-off</p>
+            <p className="font-mono text-[11px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>MLR sign-off</p>
             {decision || approval ? (
               <>
                 <p className="mt-1 text-[13px] font-semibold text-slate-800" data-signoff-name>{decision?.decidedByName ?? approval?.name} (MLR Lead)</p>
                 {decision?.meaning && <p className="text-[12px] text-slate-700" data-signoff-meaning>Meaning: "{decision.meaning}"</p>}
-                <p className="text-[11px]" style={{ color: '#64748B' }} data-signoff-time>{fmtDayTime(decision?.timestampUtc ?? approval?.decidedAt)} · e-signature recorded · 21 CFR Part 11 record</p>
+                <p className="text-[11px]" style={{ color: '#1E293B' }} data-signoff-time>{fmtDayTime(decision?.timestampUtc ?? approval?.decidedAt)} · e-signature recorded · 21 CFR Part 11 record</p>
               </>
             ) : (
               <p className="mt-1 text-[12px] text-slate-500" data-signoff-none>No MLR sign-off recorded yet.</p>
@@ -143,7 +143,7 @@ export function FinalOutput() {
 
           {/* Distribution package */}
           <div className="mt-4" data-distribution-package>
-            <p className="font-mono text-[11px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Distribution package</p>
+            <p className="font-mono text-[11px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Distribution package</p>
             <button
               type="button"
               onClick={() => flash(`Download initiated. ${filesInPackage.length} files packaged.`)}
@@ -171,7 +171,7 @@ export function FinalOutput() {
         {/* Compliance Provenance */}
         <section className="rounded-lg border border-slate-200 bg-white p-5" data-compliance-provenance>
           <h2 className="text-[14px] font-bold text-slate-900">Compliance Provenance</h2>
-          <p className="text-[11px]" style={{ color: '#64748B' }}>Cross-module 21 CFR Part 11 audit chain</p>
+          <p className="text-[11px]" style={{ color: '#1E293B' }}>Cross-module 21 CFR Part 11 audit chain</p>
 
           <div className="mt-3 rounded-md bg-slate-50 p-3">
             <p className="font-mono text-[11px] uppercase" style={{ color: '#1D4ED8', letterSpacing: '0.08em' }}>Clinical Writing · source project {sourceProject ? (sourceProject.shortTitle || sourceProject.name) : '—'}</p>
@@ -198,7 +198,7 @@ export function FinalOutput() {
           </div>
 
           <div className="mt-3">
-            <p className="font-mono text-[11px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Compliance frameworks applied</p>
+            <p className="font-mono text-[11px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Compliance frameworks applied</p>
             <div className="mt-1 flex flex-wrap gap-1.5" data-frameworks-applied>
               {frameworksApplied.map(f => (
                 <span key={f} className="rounded-md px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #E2E8F0' }}>{f}</span>
@@ -212,23 +212,23 @@ export function FinalOutput() {
           <h2 className="text-[14px] font-bold text-slate-900">Content Expiry</h2>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             <div>
-              <p className="font-mono text-[11px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Expiry date</p>
+              <p className="font-mono text-[11px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Expiry date</p>
               <p className="text-[13px] font-semibold text-slate-800" data-expiry-date>{fmtDay(expiryDate)}</p>
             </div>
             <div>
-              <p className="font-mono text-[11px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>60-day alert</p>
+              <p className="font-mono text-[11px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>60-day alert</p>
               <p className="text-[13px] text-slate-800" data-alert-60>
                 {expiryDate ? fmtDay(shift(expiryDate, 60)) : '—'} <span className="text-slate-500">· not yet sent</span>
               </p>
             </div>
             <div>
-              <p className="font-mono text-[11px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>30-day alert</p>
+              <p className="font-mono text-[11px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>30-day alert</p>
               <p className="text-[13px] text-slate-800" data-alert-30>
                 {expiryDate ? fmtDay(shift(expiryDate, 30)) : '—'} <span className="text-slate-500">· not yet sent</span>
               </p>
             </div>
             <div>
-              <p className="font-mono text-[11px] uppercase" style={{ color: '#64748B', letterSpacing: '0.08em' }}>Alert recipients</p>
+              <p className="font-mono text-[11px] uppercase" style={{ color: '#1E293B', letterSpacing: '0.08em' }}>Alert recipients</p>
               <p className="text-[13px] text-slate-800" data-alert-recipients>{ownerName ? `${ownerName} (content owner)` : 'Content owner'}</p>
             </div>
           </div>
@@ -250,7 +250,7 @@ export function FinalOutput() {
             {libraryCards.map(c => (
               <div key={c.id} className="rounded-md border border-slate-200 p-3" data-library-card={c.id}>
                 <p className="text-[13px] font-semibold text-slate-800">{c.name}</p>
-                <p className="font-mono text-[10px]" style={{ color: '#64748B', letterSpacing: '0.06em' }}>{c.tags}</p>
+                <p className="font-mono text-[10px]" style={{ color: '#1E293B', letterSpacing: '0.06em' }}>{c.tags}</p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {MODULE_CHIPS.map(m => (
                     <span
@@ -285,7 +285,7 @@ export function FinalOutput() {
             </div>
           </div>
 
-          <p className="mt-3 text-[11px]" style={{ color: '#64748B' }}>Expiry: {fmtDay(expiryDate)} applies to all cards from this item.</p>
+          <p className="mt-3 text-[11px]" style={{ color: '#1E293B' }}>Expiry: {fmtDay(expiryDate)} applies to all cards from this item.</p>
           <button type="button" onClick={() => navigate('/library')} className="mt-2 text-[12px] font-semibold text-violet-700 hover:underline">View in Master Library →</button>
         </section>
       </div>

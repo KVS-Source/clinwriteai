@@ -261,9 +261,9 @@ function PendingCard({ comment, onSelect }: { comment: Comment; onSelect: () => 
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-[9px] tracking-wider text-slate-500">{comment.id}</span>
-        <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: '#F1F5F9', color: '#94A3B8' }}>{cleanSectionRef(comment.sectionRef)}</span>
+        <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: '#F1F5F9', color: '#1E293B' }}>{cleanSectionRef(comment.sectionRef)}</span>
         <div className="flex-1" />
-        <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: '#F8FAFC', color: '#64748B', border: '1px solid #E2E8F0' }}>{t('page.crm_module.pending')}</span>
+        <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: '#F8FAFC', color: '#1E293B', border: '1px solid #E2E8F0' }}>{t('page.crm_module.pending')}</span>
       </div>
       <div className="flex items-center gap-2">
         <Avatar initials={comment.reviewerInitials} size={18} />
@@ -795,7 +795,7 @@ export function CRMModule() {
 
       {/* A meeting left "in progress" for more than a day is probably finished: say so. */}
       {inProgress && meeting?.startedAt && Date.now() - new Date(meeting.startedAt).getTime() > STALE_MEETING_MS && (
-        <div role="status" className="flex-none border-b border-amber-200 bg-amber-50 px-8 py-2 text-[13px] text-amber-900" data-crm-stale>
+        <div role="status" className="flex-none border-b border-warning-200 bg-warning-50 px-8 py-2 text-[13px] text-warning-900" data-crm-stale>
           {t('page.crm_module.stale_warning', { days: Math.max(1, Math.floor((Date.now() - new Date(meeting.startedAt).getTime()) / 86_400_000)), chair: meeting.chair.name })}
         </div>
       )}

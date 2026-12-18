@@ -20,6 +20,7 @@ import { htmlToBlocks, type Block, type InlineRun, type TableCell } from './fina
 import { isListOfTablesTitle, numberedItems } from './list-of-tables.js'
 import { findSectionLinks, type LinkItem, type LinkSection } from './section-links.js'
 import { fillSignatureBlock, hasSignatureBlock } from './signature-block.js'
+import { stripNumberedCitations } from './strip-citations.js'
 
 export const DRAFT_WATERMARK = 'DRAFT — NOT SIGNED'
 
@@ -766,7 +767,9 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
 }
 
 /** Drawn twice: the first pass finds which page each section lands on, for the contents page. */
-export async function renderFinalDocumentPdf(input: FinalPdfInput): Promise<FinalPdfResult> {
+export async function renderFinalDocumentPdf(raw: FinalPdfInput): Promise<FinalPdfResult> {
+  // The exported document carries no bracketed citations ("[1]") in any section.
+  const input = { ...raw, sections: raw.sections.map(s => ({ ...s, contentHtml: stripNumberedCitations(s.contentHtml) })) }
   const first = await renderOnce(input, new Map())
   const { pdf, pageCount, undrawableCharacters } = await renderOnce(input, first.labels)
   return { pdf, pageCount, undrawableCharacters }

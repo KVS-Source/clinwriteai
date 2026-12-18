@@ -5,7 +5,7 @@
 
 import bcrypt from 'bcryptjs'
 import Fastify from 'fastify'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 
 vi.mock('../../platform/library/auto-push.js', () => ({ autoPushSignedDocument: vi.fn(async () => ({ state: 'pushed' })) }))
 vi.mock('../checklist/auto-complete.js', () => ({ fireAutoComplete: vi.fn(async () => ({ completedCount: 0 })) }))
@@ -17,6 +17,12 @@ vi.mock('../../platform/document-raci/return-to-authoring.js', async (original) 
 
 import { signatureRoutes } from './routes.js'
 import { recordWorkflowSignature, workflowSigningState, WORKFLOW_CHAIN_TYPE } from './workflow-chain.js'
+
+// These tests cover the sign-at-each-step flow (Authors sign at Submit, Reviewers at Mark review done). It is off by
+// default since 2026-12-18 (authorReviewerEsignEnabled); the off flow is in esign-approver-only.test.ts.
+beforeAll(() => { process.env.AUTHOR_REVIEWER_ESIGN_ENABLED = 'true' })
+afterAll(() => { delete process.env.AUTHOR_REVIEWER_ESIGN_ENABLED })
+
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose in-memory Prisma double
 type Row = Record<string, any>

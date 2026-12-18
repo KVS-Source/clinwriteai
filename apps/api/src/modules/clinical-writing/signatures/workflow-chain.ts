@@ -26,6 +26,17 @@ import { requiredSigners, type SignatureMeaning } from './access.js'
 
 export const WORKFLOW_CHAIN_TYPE = 'as_work_finishes'
 
+/**
+ * Whether Authors sign at Submit for review and Reviewers sign at Mark review done. OFF since 2026-12-18: only
+ * Approvers e-sign (Approve & E-sign). Submitting and marking a review done are still recorded (submittedAt /
+ * reviewedAt, audit trail); they just ask for no password and add no signature. The Approvers' gate becomes "every
+ * Author has submitted and every Reviewer has finished" (workflowSigningState). Turning this back on restores the
+ * sign-at-each-step flow described at the top of this file. Set AUTHOR_REVIEWER_ESIGN_ENABLED=true to turn it back on; the web build
+ * needs VITE_AUTHOR_REVIEWER_ESIGN=true with it (apps/web/src/config/esign.ts hides the password boxes) — the two
+ * must move together.
+ */
+export const authorReviewerEsignEnabled = (): boolean => process.env.AUTHOR_REVIEWER_ESIGN_ENABLED === 'true'
+
 export const SIGNING_AUTH_METHOD = 'Login session + password re-entered at signing'
 export const SIGNING_TIME_SOURCE = 'Server clock (UTC)'
 
@@ -223,11 +234,57 @@ export async function workflowSigningState(
     for (const meaning of n.meanings) {
       if (nextRound.has(`${n.userId}:${meaning}`)) continue
       if (meaning === 'approved') hasApprover = true
+      // Authors and Reviewers don't sign while that is switched off: nothing to wait for from them as signers.
+      if (!authorReviewerEsignEnabled() && meaning !== 'approved') continue
       if (!hasSigned(records, n.userId, meaning)) pending.push({ userId: n.userId, name: n.name, meaning })
     }
   }
-  const authorsAndReviewersDone = pending.every(p => p.meaning === 'approved')
+  const authorsAndReviewersDone = authorReviewerEsignEnabled()
+    ? pending.every(p => p.meaning === 'approved')
+    : await authorsSubmittedAndReviewersDone(prisma, doc.id, nextRound)
   return { pending, authorsAndReviewersDone, hasApprover, complete: hasApprover && pending.length === 0 }
+}
+
+/**
+ * The Approvers' gate with Author / Reviewer signing off: every active Author (R) has submitted their part and every
+ * active Reviewer (C) has marked their review done. Someone who takes part from the next round is not waited for.
+ */
+async function authorsSubmittedAndReviewersDone(prisma: PrismaClient, documentId: string, nextRound: ReadonlySet<string>): Promise<boolean> {
+  const rows = await prisma.documentRaci.findMany({
+    where:  { documentId, removedAt: null, letter: { in: ['R', 'C'] } },
+    select: { userId: true, letter: true, submittedAt: true, reviewedAt: true },
+  })
+  return rows.every(r => {
+    if (nextRound.has(`${r.userId}:${r.letter === 'R' ? 'authored' : 'reviewed'}`)) return true
+    return r.letter === 'R' ? Boolean(r.submittedAt) : Boolean(r.reviewedAt)
+  })
+}
+
+/**
+ * Opens the document's running chain with no signature in it, once it awaits signature. With Author / Reviewer
+ * signing off nobody's signature opens it, yet the E-Signature tab, the Approvers' pending list and the finish all
+ * hang off a running chain. Does nothing when one is already running.
+ */
+export async function openWorkflowChain(app: FastifyInstance, args: { documentId: string; actorId: string; ipAddress: string | null }) {
+  const created = await app.prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${SIGNATURE_ID_LOCK_KEY})`)
+    if (await activeWorkflowChain(tx, args.documentId)) return null
+    return tx.signatureChain.create({
+      data: { documentId: args.documentId, chainType: WORKFLOW_CHAIN_TYPE, status: 'in_progress', initiatedBy: args.actorId },
+    })
+  })
+  if (created) {
+    await app.audit.append({
+      timestamp:  new Date().toISOString(),
+      actorId:    args.actorId,
+      action:     'signature_initiated',
+      entityType: 'document',
+      entityId:   args.documentId,
+      details:    { chainId: created.id, chainType: WORKFLOW_CHAIN_TYPE, automatic: true },
+      ipAddress:  args.ipAddress,
+    })
+  }
+  return created
 }
 
 // The statuses past each letter's own step: an Author's ends at Submit for review, a Reviewer's at the move to
@@ -303,7 +360,9 @@ export async function notifyApproversReady(app: FastifyInstance, documentId: str
           recipientId,
           kind:     'signature_requested',
           title:    `Your approval is needed on "${doc.title}"`,
-          body:     'Every Author and Reviewer has signed. Open the document to read it and use Approve & E-sign.',
+          body:     authorReviewerEsignEnabled()
+            ? 'Every Author and Reviewer has signed. Open the document to read it and use Approve & E-sign.'
+            : 'Every Author has submitted and every Reviewer has finished. Open the document to read it and use Approve & E-sign.',
           linkPath: `${base}/review`,
           payload:  { documentId, projectId: doc.projectId, startedBy: actorId },
         })

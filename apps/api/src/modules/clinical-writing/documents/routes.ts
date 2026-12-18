@@ -36,7 +36,7 @@ import { actorManagesProject } from '../../projects/project-managers.js'
 import { DocumentService, SectionsBeingEditedError, hashSections } from './service.js'
 import { refreshListAfterSave } from './list-of-tables-refresh.js'
 import { approversSignedByDocument, lifecycleStageOf } from './lifecycle-stage.js'
-import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
+import { activeWorkflowChain, authorReviewerEsignEnabled, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry, WORKFLOW_CHAIN_TYPE } from '../signatures/workflow-chain.js'
 import { extractManifest, renderForPrompt as renderMustPreserve } from './must-preserve.js'
 import { sourceKind } from './source-inspect.js'
 import { callWithValidation, type StepEmitter } from './ai-suggest-retry.js'
@@ -1125,6 +1125,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       }),
     ])
     const profileOf = new Map(signerProfiles.map(u => [u.id, u]))
+    // An Approver who is also an Author or Reviewer on this document: the signature block says so.
     const printedSignatures = signatures.map(s => ({
       ...s,
       signerDepartment: profileOf.get(s.signerId)?.department ?? null,
@@ -2916,7 +2917,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // Submitting signs the document as Author (Authored), bound to the content as it is now. The first submit
     // opens the signature chain; an Author who already signed in this round isn't asked again.
     const runningChain = await activeWorkflowChain(app.prisma, documentId)
-    const needsSignature = (toMark.length > 0 || soleAssignee) && !hasSigned(runningChain?.records ?? [], actor.id, 'authored')
+    // (Not while Author signing is off: authorReviewerEsignEnabled(), workflow-chain.ts. Submitting is still recorded.)
+    const needsSignature = authorReviewerEsignEnabled()
+      && (toMark.length > 0 || soleAssignee) && !hasSigned(runningChain?.records ?? [], actor.id, 'authored')
     let authorSignature: Awaited<ReturnType<typeof recordWorkflowSignature>> | null = null
     if (needsSignature) {
       const credential = await checkSignerCredential(app, { actor, documentId, password: submitBody?.password, ipAddress: request.ip ?? null })

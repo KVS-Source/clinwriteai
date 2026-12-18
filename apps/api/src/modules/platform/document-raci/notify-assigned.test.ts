@@ -2,10 +2,16 @@
 // creates a document for. Never to yourself, never fatal, nothing when the notification service is absent.
 
 import Fastify from 'fastify'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import type { AuthenticatedUser } from '../../../auth/rbac.js'
 import { documentRaciRoutes } from './routes.js'
 import { notifyRaciAssigned } from './notify-assigned.js'
+
+// These tests cover the sign-at-each-step flow (Authors sign at Submit, Reviewers at Mark review done). It is off by
+// default since 2026-12-18 (authorReviewerEsignEnabled); the off flow is in esign-approver-only.test.ts.
+beforeAll(() => { process.env.AUTHOR_REVIEWER_ESIGN_ENABLED = 'true' })
+afterAll(() => { delete process.env.AUTHOR_REVIEWER_ESIGN_ENABLED })
+
 
 const startChain = vi.hoisted(() => vi.fn(async () => ({ chainStarted: true })))
 vi.mock('../../clinical-writing/signatures/auto-start.js', () => ({ startChainWhenReviewDone: startChain }))

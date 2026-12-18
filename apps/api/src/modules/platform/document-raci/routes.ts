@@ -16,7 +16,7 @@ import { requireAuth, hasAnyRole, onlyRolesIn } from '../../../auth/rbac.js'
 import { validateRaciInsert, VALID_LETTERS, type RaciLetter } from './service.js'
 import { notifyRaciAssigned } from './notify-assigned.js'
 import { startChainWhenReviewDone } from '../../clinical-writing/signatures/auto-start.js'
-import { activeWorkflowChain, checkSignerCredential, hasSigned, recordWorkflowSignature, signatureAuditEntry } from '../../clinical-writing/signatures/workflow-chain.js'
+import { activeWorkflowChain, authorReviewerEsignEnabled, checkSignerCredential, hasSigned, notifyApproversReady, openWorkflowChain, recordWorkflowSignature, signatureAuditEntry } from '../../clinical-writing/signatures/workflow-chain.js'
 import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
 import { approvalRoundState,bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
 import { advanceReviewStage, recheckRoundAfterRaciChange } from './round-recheck.js'
@@ -329,7 +329,16 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     // or when a chain is already running). Never fails the assignment.
     if (parsed.data.letter === 'A') {
       try {
-        await startChainWhenReviewDone(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
+        if (authorReviewerEsignEnabled()) {
+          await startChainWhenReviewDone(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
+        } else {
+          // Author / Reviewer signing is off: the running chain is opened empty (no older "Approvers first" chain).
+          const waiting = await app.prisma.document.findUnique({ where: { id: documentId }, select: { status: true } })
+          if (waiting?.status === 'pending_signature') {
+            const opened = await openWorkflowChain(app, { documentId, actorId: actor.id, ipAddress: request.ip ?? null })
+            if (opened) await notifyApproversReady(app, documentId, actor.id)
+          }
+        }
       } catch (err) {
         app.log.warn({ err, documentId }, 'automatic signature chain start failed')
       }
@@ -671,7 +680,9 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     // Signed as work finishes: a Reviewer marking their review done signs the document (Reviewed), bound to the
     // content under review. Only on a document whose chain opened at submit; one submitted before this flow
     // carries on as before and signs Approvers first once review is over.
-    const runningChain = row.letter === 'C' ? await activeWorkflowChain(app.prisma, documentId) : null
+    // (Not while Reviewer signing is off: authorReviewerEsignEnabled(), workflow-chain.ts. The review is still
+    // recorded as done, with no password and no signature.)
+    const runningChain = row.letter === 'C' && authorReviewerEsignEnabled() ? await activeWorkflowChain(app.prisma, documentId) : null
     let reviewerSignature: Awaited<ReturnType<typeof recordWorkflowSignature>> | null = null
     if (runningChain && !hasSigned(runningChain.records, actor.id, 'reviewed')) {
       const credential = await checkSignerCredential(app, { actor, documentId, password: parsed.data.password, ipAddress: request.ip ?? null })

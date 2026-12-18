@@ -16,6 +16,7 @@ import { useDocumentStore } from '../store'
 import { SigningPasswordInput, RevealPasswordButton } from '../components/ui/SigningPasswordInput'
 import { lifecycleStageLabel, lifecycleStageOf } from '../utils/documentLabels'
 import { normalizeChecklistStage } from '../utils/checklistStage'
+import { AUTHOR_REVIEWER_ESIGN_ENABLED } from '../config/esign'
 
 // Plain-language reason for a failed submit — never the server's internal wording
 // (e.g. "Invalid document transition: crm_in_progress → in_review").
@@ -231,7 +232,8 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
       reviewType: 'parallel',
       reviewers:  reviewers.map(r => ({ userId: r.userId, raci: 'C' })),
       dueDate,
-      password,
+      // Submitting signs only while Author e-sign is on (config/esign.ts); otherwise no password is asked or sent.
+      ...(AUTHOR_REVIEWER_ESIGN_ENABLED ? { password } : {}),
       localTime:  new Date().toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
       deviceInfo: navigator.userAgent.slice(0, 200),
     }),
@@ -423,7 +425,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
             {submitErrorMessage(submitMut.error, statusMeta.label, t)}
           </div>
         )}
-        {!waitingFor && (
+        {AUTHOR_REVIEWER_ESIGN_ENABLED && !waitingFor && (
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-submit-signs>
             <p className="text-[12px] leading-snug text-slate-700">{t('page.review_assignment_panel.sign_notice')}</p>
             <label htmlFor="submit-sign-password" className="mt-2 block text-[12px] font-medium text-slate-800">{t('page.e_signature.password_label')}</label>
@@ -452,7 +454,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={submitMut.isPending || !dueDate || isPastDate(dueDate) || !!waitingFor || openCommentCount > 0 || !password}
+            disabled={submitMut.isPending || !dueDate || isPastDate(dueDate) || !!waitingFor || openCommentCount > 0 || (AUTHOR_REVIEWER_ESIGN_ENABLED && !password)}
             title={!dueDate ? t('page.review_assignment_panel.pick_due_first_title') : undefined}
             className="flex-1 rounded-md bg-blue-600 py-2.5 text-[13px] font-semibold text-white hover:bg-blue-700 transition-colors disabled:cursor-not-allowed disabled:bg-slate-300 disabled:hover:bg-slate-300"
           >

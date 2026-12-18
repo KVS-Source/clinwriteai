@@ -233,3 +233,33 @@ describe('submit for review — starting the project', () => {
     expect(t.projectUpdateMany).not.toHaveBeenCalled()
   })
 })
+
+// Only Approvers e-sign (2026-12-18): submitting asks for no password and records no Author signature, but is still
+// recorded as the author's part. AUTHOR_REVIEWER_ESIGN_ENABLED=true brings the signature back.
+describe('submit for review — Author e-sign switch', () => {
+  it('off (default): submitting signs nothing, and the part is still marked submitted and audited', async () => {
+    signing.recordWorkflowSignature.mockClear()
+    signing.checkSignerCredential.mockClear()
+    const t = await build({ raci: [rRow('r-a', 'u-a')] })
+    const res = await t.submit()
+    expect(res.statusCode).toBe(200)
+    expect(signing.recordWorkflowSignature).not.toHaveBeenCalled()
+    expect(signing.checkSignerCredential).not.toHaveBeenCalled()
+    expect(t.raci[0].submittedAt).toBeInstanceOf(Date)
+    expect(t.audit.map(e => e.action)).toEqual(expect.arrayContaining(['document_part_submitted']))
+    expect(t.audit.map(e => e.action)).not.toContain('signature_recorded')
+  })
+
+  it('on: submitting signs as Author', async () => {
+    signing.recordWorkflowSignature.mockClear()
+    process.env.AUTHOR_REVIEWER_ESIGN_ENABLED = 'true'
+    try {
+      const t = await build({ raci: [rRow('r-a', 'u-a')] })
+      const res = await t.app.inject({ method: 'POST', url: `/documents/${DOC}/submit-for-review`, payload: { dueDate: '2099-11-20', password: 'x', localTime: '10:00' } })
+      expect(res.statusCode).toBe(200)
+      expect(signing.recordWorkflowSignature).toHaveBeenCalledTimes(1)
+    } finally {
+      delete process.env.AUTHOR_REVIEWER_ESIGN_ENABLED
+    }
+  })
+})

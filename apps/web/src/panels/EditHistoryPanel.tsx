@@ -57,6 +57,8 @@ export interface HistoryResponse {
   entries: HistoryEntry[]
   /** Collapsed-into-sessions view (sPM-autosave). Panels default to this when present. */
   sessions?: HistoryEntry[]
+  /** The viewer is an author but not the lead author: Revert is the lead author's, so say so. */
+  revertLeadOnly?: boolean
 }
 
 export interface HistoryDiff {
@@ -183,6 +185,9 @@ export function EditHistoryPanel<R extends HistoryResponse = HistoryResponse>(pr
       <p className="mt-1 text-[13px] text-slate-700">
         {t('page.edit_history_panel.description', { subject })}
       </p>
+      {historyQ.data?.revertLeadOnly && !props.readOnly && (
+        <p className="mt-1 text-[11px] text-slate-500">{t('page.edit_history_panel.revert_lead_only')}</p>
+      )}
 
       {/* Scope toggle: My ↔ All */}
       <div className="mt-4 flex rounded-md border border-slate-200 bg-slate-100 p-0.5" data-section-history-scope>

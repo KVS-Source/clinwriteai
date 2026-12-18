@@ -192,8 +192,7 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
     i.status === 'pending' && (!i.stage || normalizeChecklistStage(i.stage) === 'authoring')).length
   const setActivePanel = useDocumentStore(s => s.setActivePanel)
 
-  const [reviewType, setReviewType] = useState<'parallel' | 'sequential'>('parallel')
-  const [dueDate,    setDueDate]    = useState('')
+  const [dueDate,   setDueDate]    = useState('')
   const [dateError,  setDateError]  = useState<string | null>(null)
   const [showPreview, setShowPreview] = useState(false)
   // Submitting signs the document as Author (Authored), so the Author confirms with their login password.
@@ -228,7 +227,8 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
 
   const submitMut = useMutation({
     mutationFn: () => documentsApi.submitForReview(documentId, {
-      reviewType,
+      // Every review goes to all Reviewers at once.
+      reviewType: 'parallel',
       reviewers:  reviewers.map(r => ({ userId: r.userId, raci: 'C' })),
       dueDate,
       password,
@@ -331,36 +331,14 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
         )}
       </div>
 
-      {/* ===== Review type selector ===== */}
-      <div className="flex flex-col gap-2 border-b border-slate-200 px-4 py-3">
-        <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">{t('page.review_assignment_panel.review_type_label')}</p>
-        <div className="flex flex-wrap gap-2">
-          <ReviewTypeCard
-            active={reviewType === 'parallel'}
-            title={t('page.review_assignment_panel.parallel_title')}
-            subtitle={t('page.review_assignment_panel.parallel_subtitle')}
-            onClick={() => setReviewType('parallel')}
-          />
-          <ReviewTypeCard
-            active={reviewType === 'sequential'}
-            title={t('page.review_assignment_panel.sequential_title')}
-            subtitle={t('page.review_assignment_panel.sequential_subtitle')}
-            onClick={() => setReviewType('sequential')}
-          />
-        </div>
-        {reviewType === 'sequential' && (
-          <p className="text-[11px] leading-snug text-amber-700" data-sequential-note>{t('page.review_assignment_panel.sequential_not_enforced')}</p>
-        )}
-      </div>
-
       {/* ===== Reviewers list ===== */}
       <div>
         <div className="flex items-baseline justify-between px-4 pt-3 pb-1.5">
           <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-slate-500">{t('page.review_assignment_panel.assign_reviewers')}</p>
           <p className="text-[11px] text-slate-500">{t('page.review_assignment_panel.reviewer_count_plus_author', { count: reviewers.length })}</p>
         </div>
-        {reviewers.map((r, i) => (
-          <ReviewerRow key={r.userId} reviewer={r} place={reviewType === 'sequential' ? i + 1 : null} />
+        {reviewers.map(r => (
+          <ReviewerRow key={r.userId} reviewer={r} place={null} />
         ))}
         <div className="m-4">
           {reviewers.length === 0 && (
@@ -491,33 +469,3 @@ export function ReviewAssignmentPanel({ documentId, projectId, onClose }: Props)
   )
 }
 
-// --- Review type card ---
-
-function ReviewTypeCard({
-  active, title, subtitle, onClick,
-}: {
-  active: boolean; title: string; subtitle: string; onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="relative flex min-w-[140px] flex-1 flex-col gap-1 rounded-lg py-2.5 pl-3 pr-7 text-left transition-colors"
-      style={{
-        border:          active ? '2px solid #2563EB' : '1px solid #E2E8F0',
-        backgroundColor: active ? '#EFF6FF' : '#FFFFFF',
-      }}
-    >
-      <p className="text-[13px] font-bold" style={{ color: active ? '#1D4ED8' : '#1E293B' }}>{title}</p>
-      <p className="text-[11px] leading-tight" style={{ color: active ? '#475569' : '#64748B' }}>{subtitle}</p>
-      {active && (
-        <div
-          className="absolute right-2 top-2 flex h-[15px] w-[15px] items-center justify-center rounded-full font-mono text-[9px] font-extrabold text-white"
-          style={{ backgroundColor: '#2563EB' }}
-        >
-          ✓
-        </div>
-      )}
-    </button>
-  )
-}

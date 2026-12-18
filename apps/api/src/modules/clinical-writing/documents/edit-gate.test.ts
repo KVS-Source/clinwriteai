@@ -288,8 +288,48 @@ describe('reviewers see AI history read-only', () => {
     await app.close()
   })
 
-  it('the author is offered Revert and Undo on the same history', async () => {
-    const app = await build({ id: 'u-author', role: 'contributor' }, { rRow: true, withSection: true })
+  it('another author (not the lead) sees the history without Revert, and the server refuses the revert (403)', async () => {
+    const app = await build({ id: 'u-author', role: 'contributor' }, { rRow: true, withSection: true, assignee: 'u-lead' })
+    const hist = await app.inject({ method: 'GET', url: `/documents/${DOC}/sections/s1/history` })
+    expect(hist.statusCode).toBe(200)
+    const entries = hist.json().entries as Array<{ canRevert: boolean }>
+    expect(entries.length).toBeGreaterThan(0)
+    expect(entries.every(e => e.canRevert === false)).toBe(true)
+    expect(hist.json().revertLeadOnly).toBe(true)          // the panel says why there is no Revert
+    const res = await app.inject({ method: 'POST', url: '/documents/section-edits/edit-1/revert', payload: {} })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().error).toBe('revert_forbidden')
+    await app.close()
+  })
+
+  it('another author (not the lead) is not offered Undo on AI history, and the server refuses it (403)', async () => {
+    const app = await build({ id: 'u-author', role: 'contributor' }, { rRow: true, withSection: true, assignee: 'u-lead' })
+    const ai = await app.inject({ method: 'GET', url: `/documents/${DOC}/sections/s1/ai-history` })
+    const calls = (ai.json().calls ?? ai.json().entries ?? ai.json().items) as Array<{ canUndo: boolean }>
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.every(c => c.canUndo === false)).toBe(true)
+    const res = await app.inject({ method: 'POST', url: '/documents/ai-calls/call-1/undo', payload: {} })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().error).toBe('revert_forbidden')
+    await app.close()
+  })
+
+  it('the lead author is not told Revert is restricted', async () => {
+    const app = await build({ id: 'u-lead', role: 'contributor' }, { rRow: true, withSection: true, assignee: 'u-lead' })
+    const hist = await app.inject({ method: 'GET', url: `/documents/${DOC}/sections/s1/history` })
+    expect(hist.json().revertLeadOnly).toBe(false)
+    await app.close()
+  })
+
+  it('a reviewer is not told about the lead-author rule (they only read)', async () => {
+    const app = await build({ id: 'u-rev', role: 'contributor' }, { withSection: true })
+    const hist = await app.inject({ method: 'GET', url: `/documents/${DOC}/sections/s1/history` })
+    expect(hist.json().revertLeadOnly).toBe(false)
+    await app.close()
+  })
+
+  it('the lead author (the assignee) is offered Revert and Undo on the same history', async () => {
+    const app = await build({ id: 'u-author', role: 'contributor' }, { rRow: true, withSection: true, assignee: 'u-author' })
     const hist = await app.inject({ method: 'GET', url: `/documents/${DOC}/sections/s1/history` })
     expect((hist.json().entries as Array<{ canRevert: boolean }>).some(e => e.canRevert)).toBe(true)
     const ai = await app.inject({ method: 'GET', url: `/documents/${DOC}/sections/s1/ai-history` })

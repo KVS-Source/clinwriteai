@@ -852,6 +852,7 @@
       "download_as_pdf": "Download as PDF"
     },
     "edit_history_panel": {
+      "revert_lead_only": "Only the lead author can revert.",
       "subject_item_default": "item",
       "diff_failed_http": "Could not load diff (HTTP {{status}})",
       "diff_failed": "Could not load diff.",
@@ -1059,12 +1060,6 @@
       "due_not_set": "not set",
       "status_in_review": "In Review",
       "review_due_label": "Review due",
-      "review_type_label": "Review type",
-      "parallel_title": "Parallel review",
-      "parallel_subtitle": "All reviewers receive simultaneously",
-      "sequential_title": "Sequential review",
-      "sequential_subtitle": "Reviewers notified in order",
-      "sequential_not_enforced": "Reviewers are asked one after another, in the order listed. A reviewer can mark their review done only after the ones before them have, and each is notified when it's their turn.",
       "assign_reviewers": "Assign reviewers",
       "reviewer_count_plus_author_one": "{{count}} reviewer + author",
       "reviewer_count_plus_author_other": "{{count}} reviewers + author",

@@ -29,7 +29,7 @@ import { hasCurrentPolicy, policyRequiredError } from '../../platform/policies/r
 import { canSeeDocument, documentVisibilityWhere, visibleProjectIdsForUser } from '../../projects/visibility.js'
 import { notifyRaciAssigned } from '../../platform/document-raci/notify-assigned.js'
 import { lettersForTransition, transitionForbidden } from './transition-roles.js'
-import { actorCanEditDocumentContent, actorCanViewChecklist, actorHoldsLetter, actorCanUseAiChat, actorCanViewVersions, commentsUnresolved, countUnresolvedComments, actorIsDocumentAuthor, actorIsOnlyInformed, INFORMED_READ_ONLY, resetRaciRound, userCanBeAssignee, AI_CHAT_FORBIDDEN, ASSIGNEE_NOT_ELIGIBLE, DOCUMENT_EDIT_FORBIDDEN, NEVER_AUTHOR_ROLES, SUBMIT_FORBIDDEN, VERSION_VIEW_FORBIDDEN } from '../../platform/document-raci/access.js'
+import { actorCanEditDocumentContent, actorCanViewChecklist, actorHoldsLetter, actorCanUseAiChat, actorCanViewVersions, commentsUnresolved, countUnresolvedComments, actorIsDocumentAuthor, actorIsLeadAuthor, REVERT_FORBIDDEN, actorIsOnlyInformed, INFORMED_READ_ONLY, resetRaciRound, userCanBeAssignee, AI_CHAT_FORBIDDEN, ASSIGNEE_NOT_ELIGIBLE, DOCUMENT_EDIT_FORBIDDEN, NEVER_AUTHOR_ROLES, SUBMIT_FORBIDDEN, VERSION_VIEW_FORBIDDEN } from '../../platform/document-raci/access.js'
 import { findActiveTaLabel, invalidTaBody, sameTa } from '../../platform/taxonomy/validate.js'
 import { addTemplateSections, resolveTemplateSections, SIGNATURE_BOUND_STATUSES } from './template-sections.js'
 import { actorManagesProject } from '../../projects/project-managers.js'
@@ -4140,9 +4140,12 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     if (!(await canSeeDocument(app.prisma, request.user!, documentId))) return reply.code(404).send({ error: 'not_found' })
     const section = doc.currentVersion?.sections[0]
     if (!section) return reply.code(404).send({ error: 'section_not_found' })
-    // Revert is offered only to the document's authors, while it is open for authoring.
+    // Revert is offered only to the document's lead author, while it is open for authoring.
     const contentLocked = !!(await authoringLock(documentId))
-    const viewerCanEdit = await actorCanEditDocumentContent(app.prisma, request.user!, documentId)
+    const viewerIsAuthor = await actorCanEditDocumentContent(app.prisma, request.user!, documentId)
+    const viewerCanEdit = viewerIsAuthor && (await actorIsLeadAuthor(app.prisma, request.user!, documentId))
+    // An author who is not the lead is told why Revert is missing.
+    const revertLeadOnly = viewerIsAuthor && !viewerCanEdit && !contentLocked
 
     const rows = await app.prisma.editHistory.findMany({
       where: {
@@ -4277,6 +4280,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       documentId,
       sectionId:        section.sectionId,
       currentVersionId: doc.currentVersionId,
+      revertLeadOnly,
       entries,
       sessions,
     }
@@ -4335,6 +4339,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     if (target?.documentId) {
       const refusal = await sectionEditRefusal(request.user!, target.documentId, target.sectionId ?? null)
       if (refusal) return reply.code(refusal.code).send(refusal.body)
+      // Other authors can edit but not roll the section back: that is the lead author's call.
+      if (!(await actorIsLeadAuthor(app.prisma, request.user!, target.documentId))) return reply.code(403).send(REVERT_FORBIDDEN)
     }
     try {
       const result = await svc.revertSection({
@@ -4392,8 +4398,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     if (!(await canSeeDocument(app.prisma, request.user!, documentId))) return reply.code(404).send({ error: 'not_found' })
     const section = doc.currentVersion?.sections[0]
     if (!section) return reply.code(404).send({ error: 'section_not_found' })
-    // Undo is offered only to the document's authors, while it is open for authoring.
-    const viewerCanEdit = await actorCanEditDocumentContent(app.prisma, request.user!, documentId)
+    // Undo is offered only to the document's lead author, while it is open for authoring.
+    const viewerCanEdit = (await actorCanEditDocumentContent(app.prisma, request.user!, documentId))
+      && (await actorIsLeadAuthor(app.prisma, request.user!, documentId))
     const contentLocked = !!(await authoringLock(documentId))
 
     const rows = await app.prisma.aiCallRecord.findMany({
@@ -4460,6 +4467,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     {
       const refusal = await sectionEditRefusal(request.user!, rec.documentId, rec.sectionId)
       if (refusal) return reply.code(refusal.code).send(refusal.body)
+      // Undoing an AI change is a roll-back like Revert: the lead author's call.
+      if (!(await actorIsLeadAuthor(app.prisma, request.user!, rec.documentId))) return reply.code(403).send(REVERT_FORBIDDEN)
     }
 
     const doc = await app.prisma.document.findUnique({

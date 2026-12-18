@@ -570,6 +570,30 @@ export async function actorIsDocumentAuthor(
   return rows.length === 0 && doc.assigneeId === actor.id
 }
 
+// The document's lead (first) author: its assignee. If the assignee was cleared, the author
+// assigned earliest who is still active. Only they may revert a Section History row; the other
+// authors see the history but not Revert.
+export async function actorIsLeadAuthor(
+  prisma: PrismaClient,
+  actor: AuthenticatedUser,
+  documentId: string,
+): Promise<boolean> {
+  const doc = await prisma.document.findUnique({ where: { id: documentId }, select: { assigneeId: true } })
+  if (!doc) return false
+  if (doc.assigneeId) return doc.assigneeId === actor.id
+  const first = await prisma.documentRaci.findFirst({
+    where:   { documentId, letter: 'R', removedAt: null },
+    orderBy: { assignedAt: 'asc' },
+    select:  { userId: true },
+  })
+  return first?.userId === actor.id
+}
+
+export const REVERT_FORBIDDEN = {
+  error: 'revert_forbidden',
+  message: 'Only the lead author of this document can revert a section to an earlier point.',
+} as const
+
 export const NUDGE_FORBIDDEN = {
   error: 'nudge_forbidden',
   message: 'Only an author (R) on this document can nudge the people it is waiting on.',

@@ -24,6 +24,8 @@ import type { TFunction } from 'i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '../store'
 import { ApiError } from '../api/client'
+import type { SectionHistoryChange } from '../api/documents'
+import { ChangeHunks } from './ChangeHunks'
 
 export type EditOrigin = 'manual' | 'ai' | 'undo' | 'restore'
 export type OriginFilter = 'all' | EditOrigin
@@ -47,6 +49,8 @@ export interface HistoryEntry {
   beforeExcerpt?: string
   /** Plain-text preview of post-edit content for the Section History row. */
   afterExcerpt?:  string
+  /** The changed words with a little text around them. Preferred over the excerpts when present. */
+  change?: SectionHistoryChange
 }
 
 export interface HistoryResponse {
@@ -271,7 +275,21 @@ export function EditHistoryPanel<R extends HistoryResponse = HistoryResponse>(pr
                 writer can tell what changed without expanding. Hidden when
                 both are empty (e.g. first-ever save or Module E loaders
                 that don't carry excerpts). */}
-            {(e.beforeExcerpt || e.afterExcerpt) && (
+            {e.change && e.change.hunks.length > 0 && (
+              <div className="mt-2 flex flex-col gap-1.5 text-[12px] leading-[1.55]" data-history-change>
+                <p className="font-mono text-[10px] text-slate-500">
+                  {[
+                    e.change.added   ? t('page.audit_trail_panel.words_added', { count: e.change.added }) : '',
+                    e.change.removed ? t('page.audit_trail_panel.words_removed', { count: e.change.removed }) : '',
+                  ].filter(Boolean).join(' · ')}
+                </p>
+                <ChangeHunks hunks={e.change.hunks} />
+                {e.change.moreHunks > 0 && (
+                  <p className="text-[11px] text-slate-500">{t('page.edit_history_panel.more_places', { count: e.change.moreHunks })}</p>
+                )}
+              </div>
+            )}
+            {!e.change && (e.beforeExcerpt || e.afterExcerpt) && (
               <div className="mt-2 flex flex-col gap-1 text-[12px] leading-snug" data-history-excerpt>
                 {e.beforeExcerpt && (
                   <div className="flex items-start gap-1.5">
@@ -315,7 +333,7 @@ export function EditHistoryPanel<R extends HistoryResponse = HistoryResponse>(pr
             <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
               <span>{t('page.edit_history_panel.by_actor', { actor: e.actorName })}{e.aiModel ? <> · {e.aiModel}</> : null}</span>
               <div className="flex items-center gap-2">
-                {props.fetchDiff && (e.beforeExcerpt || e.afterExcerpt) && (
+                {props.fetchDiff && (e.beforeExcerpt || e.afterExcerpt || e.change) && (
                   <button
                     type="button"
                     onClick={() => void toggleExpand(e.id)}

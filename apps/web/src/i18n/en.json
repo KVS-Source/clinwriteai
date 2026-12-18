@@ -869,6 +869,8 @@
       "by_actor": "By {{actor}}",
       "hide_change": "Hide change",
       "show_change": "Show change",
+      "more_places_one": "+{{count}} more place — use Show change to see all",
+      "more_places_other": "+{{count}} more places — use Show change to see all",
       "revert_to_point": "Revert to this point",
       "revert_err_409": "This entry can no longer be reverted — the {{subject}} has moved on.",
       "revert_err_422": "No snapshot stored for this entry — revert unavailable.",

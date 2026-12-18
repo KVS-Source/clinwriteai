@@ -91,6 +91,7 @@ import {
   SECTION_LOCK_STALE_SECONDS,
 } from '../section-locks/service.js'
 import { sessionizeHistory } from './edit-history-sessions.js'
+import { compactChange } from './word-diff.js'
 import { htmlExcerpt } from './html-excerpt.js'
 import { deriveBeforeHtml, enrichWithDerivedBefore } from './edit-history-before.js'
 import {
@@ -4176,6 +4177,15 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       : rows.map(r => ({ id: r.id, actorId: r.actorId, origin: r.origin, createdAt: r.createdAt }))
     const positionOf = new Map(allRows.map((r, i) => [r.id, i]))
 
+    // What each row really changed, found on the full text (not the 140-char
+    // preview), so an edit anywhere in a long section still shows.
+    const afterHtmlById = new Map(rows.map(r => [r.id, r.afterHtml]))
+    const changeBetween = (beforeRowId: string, afterRowId: string) =>
+      compactChange(
+        htmlExcerpt(effectiveBeforeById.get(beforeRowId) ?? '', Infinity),
+        htmlExcerpt(afterHtmlById.get(afterRowId) ?? '', Infinity),
+      )
+
     const entries = rows.map(r => {
       const idx = positionOf.get(r.id) ?? 0
       const intervening = allRows.slice(0, idx)
@@ -4207,6 +4217,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         // the previous row's afterHtml when the row itself doesn't store it.
         beforeExcerpt:      htmlExcerpt(effectiveBeforeById.get(r.id) ?? ''),
         afterExcerpt:       htmlExcerpt(r.afterHtml),
+        change:             changeBetween(r.id, r.id),
         // Can revert if the document is open for authoring and the section
         // is still on the version this edit was made on. Every row has an
         // effective before (empty string for the first-ever edit — still a
@@ -4229,10 +4240,15 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // just stops showing WAS=NOW rows that confuse the writer. Single-row
     // "sessions" (sessionEntryCount === 1) with equal excerpts are also
     // dropped — those are single saves that visibly changed nothing.
-    const sessions = sessionizeHistory(entries).filter(s => {
-      if (s.origin === 'undo' || s.origin === 'restore') return true          // explicit actions stay regardless
-      return (s.beforeExcerpt ?? '') !== (s.afterExcerpt ?? '')
-    })
+    // A session's id is its OLDEST row (the state before the burst) and its
+    // first raw id is the NEWEST (the state after it). The check uses the full
+    // text, so an edit past the first 140 characters is no longer dropped.
+    const sessions = sessionizeHistory(entries)
+      .map(s => ({ ...s, change: changeBetween(s.id, s.sessionRawRowIds[0] ?? s.id) }))
+      .filter(s => {
+        if (s.origin === 'undo' || s.origin === 'restore') return true        // explicit actions stay regardless
+        return s.change.hunks.length > 0
+      })
 
     return {
       documentId,

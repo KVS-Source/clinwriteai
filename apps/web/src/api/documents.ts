@@ -1,6 +1,7 @@
 import { api } from './client'
 import type { SourceCategoryOption } from '../utils/sourceCategories'
 import type { ChecklistStageKey } from '../utils/checklistStage'
+import type { DiffHunk } from '../panels/wordDiff'
 import type {
 
   Document, ChecklistItem, AuditEntry, Comment,
@@ -10,6 +11,15 @@ import type {
   ResolveCommentBody, AISuggestBody, AcceptSuggestionBody,
   RegulatoryRegion,
 } from '@platform/types'
+
+/** A Section History row's change: the changed places, capped in size by the API. */
+export interface SectionHistoryChange {
+  added: number
+  removed: number
+  hunks: DiffHunk[]
+  /** Places that changed but are cut from `hunks`. */
+  moreHunks: number
+}
 
 export interface MentionablePerson { id: string; name: string; initials: string | null; projectRole: string | null }
 
@@ -698,6 +708,8 @@ export const documentsApi = {
         beforeExcerpt?: string
         /** Plain-text preview of post-edit content for the Section History row (sPM-autosave). */
         afterExcerpt?:  string
+        /** What really changed, found on the full text: the changed words with a little text around them. */
+        change?: SectionHistoryChange
         canRevert: boolean
       }>
       /** Rolled-up session view (sPM-autosave). Same shape as entries plus session fields. */
@@ -717,6 +729,7 @@ export const documentsApi = {
         interveningByActor: Array<{ actorId: string; actorName: string; count: number }>
         beforeExcerpt?: string
         afterExcerpt?:  string
+        change?: SectionHistoryChange
         canRevert: boolean
         sessionEntryCount: number
         sessionStartedAt:  string

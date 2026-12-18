@@ -962,6 +962,8 @@
       "by_actor":                "{{actor}} による",
       "hide_change":             "変更を非表示",
       "show_change":             "変更を表示",
+      "more_places_one":         "ほか {{count}} 箇所 — すべて見るには「変更を表示」",
+      "more_places_other":       "ほか {{count}} 箇所 — すべて見るには「変更を表示」",
       "revert_to_point":         "この時点に戻す",
       "revert_err_409":          "このエントリは取り消しできません — {{subject}} は進行済みです。",
       "revert_err_422":          "このエントリにはスナップショットがありません — 取り消しできません。",

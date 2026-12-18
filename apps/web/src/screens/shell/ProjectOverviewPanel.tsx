@@ -144,7 +144,7 @@ export function ProjectOverviewPanel({ open, onClose, project }: Props) {
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-slate-500">
             {project.client && <span>{project.client}</span>}
-            <span>{phaseLbl}{project.indication ? ` · ${project.indication}` : ''}</span>
+            <span>{phaseLbl}</span>
             <span>Lead: {leadName}</span>
             {daysSince !== null && (
               <span>

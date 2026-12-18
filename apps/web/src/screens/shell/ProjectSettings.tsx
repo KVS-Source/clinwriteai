@@ -227,7 +227,6 @@ export function ProjectSettings({ projectId: projectIdProp, renderMode = 'route'
             <MetaRow label={t('page.project_settings.field_status')}            value={STATUS_LABEL_KEYS[project.status] ? t(STATUS_LABEL_KEYS[project.status]!) : project.status} />
             <MetaRow label={t('page.project_settings.field_phase')}             value={project.phase} />
             <MetaRow label={t('page.project_settings.field_therapeutic_area')}  value={project.therapeuticArea} />
-            <MetaRow label={t('page.project_settings.field_indication')}        value={project.indication ?? '—'} />
             <MetaRow label={t('page.project_settings.field_start_date')}        value={fmtDate(project.startDate)} />
             <MetaRow label={t('page.project_settings.field_data_cutoff')}       value={fmtDate(project.dataCutoff)} />
             <MetaRow label={t('page.project_settings.field_reference_trial')}   value={project.referenceTrial ?? '—'} />

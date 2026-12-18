@@ -1742,7 +1742,7 @@
       "crm_summary_reject": "Rejected",
       "crm_summary_by": "Recorded by {{name}}",
       "review_progress": "Review: {{done}} of {{total}} done",
-      "mark_review_done": "Mark review done and submit to approval",
+      "mark_review_done": "Mark review done",
       "qc_complete": "QC Complete",
       "complete_confirm": "This can't be undone. Are you finished?",
       "complete_confirm_sign": "This signs the document as its Reviewer and can't be undone. Enter your password:",

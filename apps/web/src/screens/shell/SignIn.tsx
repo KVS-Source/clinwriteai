@@ -4,12 +4,16 @@ import { Trans, useTranslation } from 'react-i18next'
 import { authApi } from '../../api'
 import { safeReturnTo } from '../../config/auth'
 import { startClientSession } from '../../platform/store'
+import { lastSignedInUserId } from '../../config/activeRole'
 import { AuthCard, AuthError, AuthField, AuthNotice, AuthSubmit, authErrorMessage } from './AuthCard'
 
 // Password sign-in (POST /auth/password-login). On success the API has set
 // the session cookie; a temporary password goes to /set-password first,
 // everyone else back to where they were heading (?return_to) or home. A
 // full page load (not navigate) so the session sync re-runs as the new user.
+// ?return_to is the page open when a session ended. It is followed only when the same person signs back in: after
+// someone else's session ended on this browser it is their page (a project the new user may not even see), so the
+// new user goes home instead.
 export function SignIn() {
   const { t } = useTranslation()
   const [params] = useSearchParams()
@@ -28,9 +32,11 @@ export function SignIn() {
     setError(null)
     try {
       const res = await authApi.passwordLogin({ email: email.trim(), password })
+      const previous = lastSignedInUserId()
+      const back = returnTo && (!previous || previous === res.user?.id) ? returnTo : null
       // The new account, not one picked in the account switcher before.
       startClientSession()
-      window.location.assign(res.mustChangePassword ? '/set-password' : (returnTo ?? '/home'))
+      window.location.assign(res.mustChangePassword ? '/set-password' : (back ?? '/home'))
     } catch (err) {
       setError(authErrorMessage(err, t('page.sign_in.generic_error')))
       setLoading(false)

@@ -1,6 +1,7 @@
-import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom'
+import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { AppShell } from '../components/layout/AppShell'
 import { AuthGuard } from '../components/layout/AuthGuard'
+import { ProjectAccessGate } from '../components/layout/ProjectAccessGate'
 import { PlaceholderScreen } from '../components/layout/PlaceholderScreen'
 import { ModuleGate } from '../components/layout/ModuleGate'
 import { SignIn }               from '../screens/shell/SignIn'
@@ -243,7 +244,8 @@ export const router = createBrowserRouter([
         path: 'projects/:projectId',
         // Admins never view projects — this covers every module and document
         // page below, including a persona switch while one is open.
-        element: <NonAdminGuard><Outlet /></NonAdminGuard>,
+        // ...and a project the user can't see says so, instead of every page under it showing empty.
+        element: <NonAdminGuard><ProjectAccessGate /></NonAdminGuard>,
         children: [
           { index: true, element: <ProjectDashboardRedirect /> },
           // Per-project settings — gated inside ProjectSettings to the

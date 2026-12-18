@@ -1278,6 +1278,8 @@
       "col_comments":       "コメント",
 
       "loading":        "ドキュメントを読み込み中…",
+      "load_failed": "ドキュメントを読み込めませんでした。接続を確認して、もう一度お試しください。",
+      "try_again": "再試行",
       "empty_filters":  "このフィルター条件に一致するドキュメントはありません",
       "showing_count":  "{{total}} 件中 {{visible}} 件のドキュメントを表示",
 
@@ -3097,7 +3099,12 @@
       "suspend": "停止",
       "reactivate": "再有効化",
       "deprovision": "プロビジョニング解除",
-      "confirm_deprovision": "{{email}} のプロビジョニングを解除しますか? アクセスが取り消されますが、監査エントリとシグネチャーは保持されます。",
+      "confirm_suspend_title": "{{email}} を一時停止しますか?",
+      "confirm_suspend_message": "一時停止を解除するまでアクセスできなくなります。監査エントリとシグネチャーは保持されます。",
+      "confirm_deprovision_title": "{{email}} のプロビジョニングを解除しますか?",
+      "confirm_deprovision_message": "アクセスが取り消されますが、監査エントリとシグネチャーは保持されます。",
+      "confirm_yes": "はい",
+      "confirm_no": "いいえ",
       "detail_title": "ユーザー詳細",
       "detail_activated": "有効化日時",
       "detail_created": "作成日時",
@@ -5239,6 +5246,11 @@
       "tab_final_output": "最終アウトプット"
     },
 
+    "project_access": {
+      "title": "このプロジェクトは利用できません",
+      "body": "このプロジェクトのメンバーではないか、プロジェクトが存在しません。他のユーザーのセッションのリンクや古いブックマークの可能性があります。",
+      "go_to_projects": "自分のプロジェクトへ"
+    },
     "auth_guard": {
       "loading_workspace": "ワークスペースを読み込んでいます…"
     },

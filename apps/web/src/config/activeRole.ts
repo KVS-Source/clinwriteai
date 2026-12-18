@@ -66,6 +66,11 @@ export function activeRoleHeader(): Record<string, string> {
   return role ? { 'X-Active-Role': role } : {}
 }
 
+/** Who was signed in on this browser last, if known (kept until sign-out; a session that simply expired keeps it). */
+export function lastSignedInUserId(): string | null {
+  return typeof window === 'undefined' ? null : currentUserId ?? lastUser()
+}
+
 /** Remember the role `userId` works as. The caller reloads so every screen and query starts over. */
 export function chooseActiveRole(userId: string, role: string) {
   currentUserId = userId

@@ -4,10 +4,12 @@
 //   - Cross-references. Sections refer to each other as [XREF: 8.3]. Code checks the section exists in the template
 //     and writes "Section 8.3"; [XREF: Table 2] (or Figure, Appendix) is checked against the document's titles and
 //     written with the number the finished document gives it. Anything else becomes [TBD: …] and the section is flagged (dropped_cross_ref).
-//   - References. Sections cite published works as [REF: Smith 2021 | 2 | 45] (author and year, the source that
-//     lists it, the page). Code finds the full entry in that EVIDENCE source, numbers the references in order of
-//     first use (or author-year, per the policy), and writes the References section. A reference it can't find in
-//     the evidence becomes [TBD: …] and the section is flagged (invented_citation).
+//   - References. Sections cite an attached source directly ([REF: source | 2]) or a published work that a source
+//     lists ([REF: Smith 2021 | 2 | 45]: author and year, the source that lists it, the page). Code checks the work is
+//     really in that EVIDENCE source's reference list; a citation it can't find becomes [TBD: …] and the section is
+//     flagged (invented_citation). The References section lists only source documents: a published work is cited as
+//     the source that lists it, so its number is that source's. Numbered in order of first use (or author-year, by
+//     source title, per the policy).
 //   - Abbreviations. Every abbreviation used must be spelled out somewhere ("Full Name (FN)"). Common ones (US, FDA,
 //     HIV…) need none; one the drafter missed that is in the standard glossary is spelled out by code at its first
 //     use; the rest are flagged (undefined_acronym). If the template has an abbreviations section, code writes the list.
@@ -158,10 +160,23 @@ export function parseCitation(body: string): Citation {
  *      extractable; sourceNo + page are optional and narrow the search.
  */
 export function findReference(sources: IndexedSource[], citation: string, sourceNo: number | null, page: number | null): string | null {
+  const hit = locateReference(sources, citation, sourceNo, page)
+  return hit ? hit.entry : null
+}
+
+/**
+ * The source document a citation is listed under in the References section, or null when the citation matches
+ * nothing: the attached source itself, or for a published work the evidence source whose reference list has it.
+ */
+export function citedSource(sources: IndexedSource[], citation: string, sourceNo: number | null, page: number | null): IndexedSource | null {
+  return locateReference(sources, citation, sourceNo, page)?.source ?? null
+}
+
+function locateReference(sources: IndexedSource[], citation: string, sourceNo: number | null, page: number | null): { entry: string; source: IndexedSource } | null {
   // (1) Direct source citation: literal "source" sentinel + a source number.
-  if (citation.trim().toLowerCase() === 'source' && sourceNo !== null) {
-    const src = sources.find(s => !s.example && s.no === sourceNo)
-    return src ? src.title : null
+  if (citation.trim().toLowerCase() === 'source') {
+    const src = sourceNo === null ? undefined : sources.find(s => !s.example && s.no === sourceNo)
+    return src ? { entry: src.title, source: src } : null
   }
   // (2) Classical literature citation: Author + Year in a source's reference list.
   const cited = citationText(citation)
@@ -174,7 +189,7 @@ export function findReference(sources: IndexedSource[], citation: string, source
   if (year) {
     for (const src of evidence) for (const p of pagesOf(src)) {
       const entry = entryIn(src.pages[p - 1]!, author, year)
-      if (entry) return entry
+      if (entry) return { entry, source: src }
     }
   }
   // Then, when the source's reference list gives no years ("Lahiri BB … Infrared Physics & Technology 55; 221-235"),
@@ -184,7 +199,7 @@ export function findReference(sources: IndexedSource[], citation: string, source
   for (const src of evidence) for (const p of pagesOf(src)) {
     const listBefore = src.pages.slice(0, p - 1).some(t => REFERENCE_HEADING.test(t))
     const entry = entryIn(src.pages[p - 1]!, author, null, listBefore, year)
-    if (entry) return entry
+    if (entry) return { entry, source: src }
   }
   return null
 }
@@ -360,17 +375,18 @@ export function finishDocument(input: FinishInput): FinishResult {
         const direct = citation.toLowerCase() === 'source' && cited.length > 1
         return (direct ? cited : [cited.length === 1 ? cited[0]! : null]).map((src) => {
           report.references.cited++
-          const entry = findReference(input.sources, citation, src, page)
-          if (!entry) {
+          // Listed as a source document: the attached source itself, or the source whose reference list has the work.
+          const source = citedSource(input.sources, citation, src, page)
+          if (!source) {
             report.references.notFound.push({ section: s.number, citation })
             flag(s.id, 'invented_citation')
             reason(s.id, `A citation was not found in the sources: ${citation}.`)
             return `[TBD: reference for “${escape(citation)}” — ${unmatchedReason(input.sources, citation, src)}]`
           }
-          const key = norm(entry)
+          const key = source.id
           let ref = listed.get(key)
           if (!ref) {
-            ref = { entry, label: citationLabel(citation, entry), n: listed.size + 1 }
+            ref = { entry: source.title, label: source.title, n: listed.size + 1 }
             listed.set(key, ref)
           }
           return input.referenceStyle === 'author_year' ? `(${escape(ref.label)})` : `[${ref.n}]`
@@ -543,7 +559,7 @@ export function markerInstructions(options: FinishInput['options'], outline: Arr
   }
   if (options.references) {
     parts.push([
-      'REFERENCES: this document has TWO kinds of citation marker. Use whichever fits the claim; both become numbered entries in the References section.',
+      'REFERENCES: this document has TWO kinds of citation marker. Use whichever fits the claim. The References section lists only the attached source documents: a literature citation is listed as the source that cites the work.',
       '',
       '1) DIRECT SOURCE — when a statement is drawn directly from one of the attached EVIDENCE sources (the protocol, CSR, SAP, label, etc. itself, not a reference inside it), put [REF: source | <source number>] right after the statement. Example: a claim taken from attached source #1 → [REF: source | 1]. The finishing pass lists that attached document under References.',
       '',

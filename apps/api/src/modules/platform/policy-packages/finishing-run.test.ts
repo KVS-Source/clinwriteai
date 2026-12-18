@@ -70,7 +70,8 @@ describe('finishing a drafted document', () => {
       aiFlags: ['ai:coherence_issue', 'invented_citation'],
     })
     expect(data('s7_2')).toMatchObject({ contentHtml: '<p>See Section 1.3 for timing.</p>', ichStatus: 'complete' })
-    expect(data('s12').contentHtml).toBe('<ol><li>Smith J, Patel R. Moonazumab phase 2. Lancet. 2021;9:321.</li></ol>')
+    // Smith 2021 is found in the IB's reference list: the References section lists the IB, not the paper.
+    expect(data('s12').contentHtml).toBe('<ol><li>IB</li></ol>')
     expect(history.sort()).toEqual(['s12', 's2_1', 's7_2'])
     expect(report).toMatchObject({ crossReferences: { resolved: 1 }, references: { cited: 2, listed: 1 } })
     expect(steps[0]).toMatch(/Finished by code: 1 cross-reference resolved, 1 reference listed from 2 citations/)
@@ -81,7 +82,7 @@ describe('finishing a drafted document', () => {
     state.pdf = await pdf([['REFERENCES', '1. Smith J, Patel R. Moonazumab phase 2. Lancet. 2021;9:321.']])
     const { run, updates } = setup({ referenceStyle: 'author_year' })
     await run()
-    expect(updates.find(u => u.id === 'row-s2_1')!.data.contentHtml).toMatch(/^<p>Phase 2 results \(Smith 2021\) and/)
+    expect(updates.find(u => u.id === 'row-s2_1')!.data.contentHtml).toMatch(/^<p>Phase 2 results \(IB\) and/)
   })
 
   it('a plan without finishing changes nothing', async () => {

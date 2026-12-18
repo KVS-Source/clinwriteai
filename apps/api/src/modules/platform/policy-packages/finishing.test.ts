@@ -93,7 +93,7 @@ describe('references', () => {
       S('s2_1', '2.1', 'Background', '<p>A [REF: source | 1 | Table 2]. B [REF: Smith 2021 | 1 | literature cited in §16]. C [REF: literature | Smith 2021 | 1 | 2]. D [REF: Nobody | 1 | p. background].</p>'),
       REFS,
     ]))
-    expect(r.html.get('s2_1')).toBe('<p>A [1]. B [2]. C [2]. D [TBD: reference for “Nobody” — not found in the evidence].</p>')
+    expect(r.html.get('s2_1')).toBe('<p>A [1]. B [1]. C [1]. D [TBD: reference for “Nobody” — not found in the evidence].</p>')   // B and C are listed in source 1, so they are its number
     expect(r.flags.get('s2_1')).toEqual(['invented_citation'])
   })
   it('two sources in one citation are two references', () => {
@@ -102,16 +102,27 @@ describe('references', () => {
     expect(r.html.get('s2_1')).toBe('<p>A [1] [2].</p>')
   })
 
-  it('found in the evidence, numbered by first use, listed in the References section', () => {
+  it('a published work found in a source is cited as that source: only source documents are listed', () => {
     const r = finishDocument(base([
       S('s2_1', '2.1', 'Background', '<p>Asthma guidance [REF: GINA 2023 | 1 | 2]. Phase 2 results [REF: Smith 2021 | 1 | 2].</p>'),
       S('s2_3', '2.3', 'Benefit–Risk Assessment', '<p>Reduced exacerbations [REF: Smith et al. 2021 | 1 | 2].</p>'),
       REFS,
     ]))
-    expect(r.html.get('s2_1')).toBe('<p>Asthma guidance [1]. Phase 2 results [2].</p>')
-    expect(r.html.get('s2_3')).toBe('<p>Reduced exacerbations [2].</p>')
-    expect(r.html.get('s12')).toBe('<ol><li>Global Initiative for Asthma. GINA report 2023.</li><li>Smith J, Patel R, Chen L. Moonazumab in moderate asthma: a phase 2 trial. Lancet Respir Med. 2021;9(4):321-30.</li></ol>')
-    expect(r.report.references).toMatchObject({ cited: 3, listed: 2, notFound: [] })
+    // Both works are listed in the IB, so both are the IB's number; the papers themselves are not listed.
+    expect(r.html.get('s2_1')).toBe('<p>Asthma guidance [1]. Phase 2 results [1].</p>')
+    expect(r.html.get('s2_3')).toBe('<p>Reduced exacerbations [1].</p>')
+    expect(r.html.get('s12')).toBe('<ol><li>Investigator’s Brochure</li></ol>')
+    expect(r.report.references).toMatchObject({ cited: 3, listed: 1, notFound: [] })
+  })
+
+  it('works listed in different sources take those sources\' numbers, in order of first use', () => {
+    const digest: IndexedSource = { no: 3, id: 'u3', title: 'Literature Digest', example: false, pages: ['REFERENCES\n1. Brown A. A review. BMJ 2020;1:2.'] }
+    const r = finishDocument(base([
+      S('s2_1', '2.1', 'Background', '<p>A [REF: Brown 2020 | 3 | 1]. B [REF: source | 1]. C [REF: Smith 2021 | 1 | 2]. D [REF: source | 3].</p>'),
+      REFS,
+    ], { sources: [IB, SAMPLE, digest] }))
+    expect(r.html.get('s2_1')).toBe('<p>A [1]. B [2]. C [2]. D [1].</p>')
+    expect(r.html.get('s12')).toBe('<ol><li>Literature Digest</li><li>Investigator’s Brochure</li></ol>')
   })
 
   it('author-year style, listed alphabetically', () => {
@@ -119,8 +130,9 @@ describe('references', () => {
       S('s2_1', '2.1', 'Background', '<p>Results [REF: Smith 2021 | 1 | 2] and guidance [REF: GINA 2023 | 1 | 2].</p>'),
       REFS,
     ], { referenceStyle: 'author_year' }))
-    expect(r.html.get('s2_1')).toBe('<p>Results (Smith 2021) and guidance (GINA 2023).</p>')
-    expect(r.html.get('s12')).toMatch(/^<ul><li>Global Initiative.*<\/li><li>Smith J.*<\/li><\/ul>$/)
+    // Author-year: the source's title, the same entry the References section lists.
+    expect(r.html.get('s2_1')).toBe('<p>Results (Investigator’s Brochure) and guidance (Investigator’s Brochure).</p>')
+    expect(r.html.get('s12')).toBe('<ul><li>Investigator’s Brochure</li></ul>')
   })
 
   it('a reference not in the evidence, or only in an example source, is [TBD] and flagged', () => {
@@ -178,18 +190,17 @@ describe('references', () => {
     expect(unmatchedReason([odd], 'source', 3)).toBe('source 3 (Sample v2 &lt;draft&gt; &amp; notes) is an example, not evidence')
   })
 
-  it('direct source citations populate the References section alongside literature citations', () => {
+  it('a direct citation and a work listed in the same source are one reference', () => {
     const r = finishDocument(base([
       S('s2_1', '2.1', 'Background',
         '<p>From the IB directly [REF: source | 1]. Literature in the IB [REF: Smith 2021 | 1 | 2].</p>'),
       REFS,
     ]))
-    // Both citations get numbered; direct-source first (first use order).
     // (IB is in the standard glossary, so its first use is spelled out too.)
-    expect(r.html.get('s2_1')).toBe('<p>From the Investigator’s Brochure (IB) directly [1]. Literature in the IB [2].</p>')
-    expect(r.html.get('s12')).toContain('Investigator’s Brochure')
-    expect(r.html.get('s12')).toContain('Smith J, Patel R')
-    expect(r.report.references).toMatchObject({ cited: 2, listed: 2, notFound: [] })
+    expect(r.html.get('s2_1')).toBe('<p>From the Investigator’s Brochure (IB) directly [1]. Literature in the IB [1].</p>')
+    expect(r.html.get('s12')).toBe('<ol><li>Investigator’s Brochure</li></ol>')
+    expect(r.html.get('s12')).not.toContain('Smith J, Patel R')
+    expect(r.report.references).toMatchObject({ cited: 2, listed: 1, notFound: [] })
   })
 
   it('direct source citation pointing at an example source is flagged as invented', () => {
@@ -224,9 +235,9 @@ describe('references without years in the source', () => {
   it('a cited author is found by surname when the reference list gives no year, with or without a year in the citation', () => {
     const r = run('<p>Thermography is reviewed [REF: Lahiri 2012 | 3 | 1] and [REF: Ammer | 3]; counterirritants [REF: REF: Health Canada | 3].</p>')
     expect(r.report.references.notFound).toEqual([])
-    expect(r.html.get('s12')).toContain('Lahiri BB, Bagavathiappan S')
-    expect(r.html.get('s12')).toContain('Ammer K. Low muscular activity')
-    expect(r.html.get('s12')).toContain('Health Canada Monograph on Counterirritants')
+    // All three are found in the digest's reference list, so they are cited as the digest.
+    expect(r.html.get('s2_1')).toBe('<p>Thermography is reviewed [1] and [1]; counterirritants [1].</p>')
+    expect(r.html.get('s12')).toBe('<ol><li>Background Literature Digest</li></ol>')
     expect(r.flags.size).toBe(0)
   })
 
@@ -237,8 +248,10 @@ describe('references without years in the source', () => {
   })
 
   it('a year the entry does not give is left out of an author-year citation', () => {
+    expect(citationLabel('Lahiri 2012', 'Lahiri BB. A review. Infrared Physics & Technology 55; 221-235.')).toBe('Lahiri')
+    // In the text an author-year citation names the source the References section lists.
     const r = run('<p>Reviewed [REF: Lahiri 2012 | 3 | 1].</p>', { referenceStyle: 'author_year' })
-    expect(r.html.get('s2_1')).toBe('<p>Reviewed (Lahiri).</p>')
+    expect(r.html.get('s2_1')).toBe('<p>Reviewed (Background Literature Digest).</p>')
   })
 
   it('the drafter is told to give a year only when the entry has one', () => {

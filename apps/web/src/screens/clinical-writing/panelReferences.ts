@@ -28,8 +28,8 @@ export function panelReferences<S extends PanelSource>(
   const numbered = references.flatMap(r => {
     if (r.n === null) return []
     const target = targets.get(r.key) ?? null
-    // a target with a quote is a published work listed in that file, not the file itself
-    const source = target?.uploadId && !target.quote ? byId.get(target.uploadId) ?? null : null
+    // a published work listed in that file is not the file itself
+    const source = target?.uploadId && !target.listedIn ? byId.get(target.uploadId) ?? null : null
     return [{ n: r.n, name: r.text, source, target }]
   })
   const pickable = numbered.flatMap(r => (r.source && usable(r.source) ? [{ n: r.n, name: r.name, source: r.source }] : []))

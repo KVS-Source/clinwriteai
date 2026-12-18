@@ -260,6 +260,8 @@ export interface AuditEntry {
     | 'content-edited' | 'ai-draft' | 'comment-added' | 'comment-resolved'
     | 'checklist-waived' | 'checklist-completed' | 'document-signed'
     | 'version-restore' | 'voice-note-added' | 'qa-review-completed' | 'ai-requested'
+    | 'signature-started' | 'signature-cancelled' | 'signature-failed'
+    | 'document-accessed' | 'presence-session'
   detail: string
   // Raw audit details (sectionId / sectionRef, before / after for section edits, …).
   details?: Record<string, unknown> | null

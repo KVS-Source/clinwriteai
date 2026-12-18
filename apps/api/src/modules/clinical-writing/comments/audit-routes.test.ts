@@ -27,7 +27,7 @@ async function buildApp(opts: AppOpts) {
     await audit.append({
       timestamp: new Date(Date.UTC(2026, 9, 1, 0, 0, i)).toISOString(),
       actorId: 'user-a',
-      action: opts.reviewsAt?.includes(i) ? 'qa_review_logged' : 'phi_document_accessed',
+      action: opts.reviewsAt?.includes(i) ? 'qa_review_logged' : 'document_status_changed',
       entityType: 'document',
       entityId: DOC,
       details: { seq: i },

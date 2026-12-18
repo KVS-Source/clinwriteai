@@ -52,6 +52,8 @@ async function build(status: string, me = 'u-rev') {
     signatureChain: {
       findFirst:  vi.fn(async ({ where }: { where: { documentId: string; chainType?: string; status: { in: string[] } } }) =>
         chains.find(c => c.documentId === where.documentId && (where.chainType === undefined || c.chainType === where.chainType) && where.status.in.includes(c.status as string)) ?? null),
+      findMany:   vi.fn(async ({ where }: { where: { documentId: string; status: { in: string[] } } }) =>
+        chains.filter(c => c.documentId === where.documentId && where.status.in.includes(c.status as string)).map(c => ({ id: c.id }))),
       updateMany: vi.fn(async ({ where, data }: { where: { documentId: string; status: { in: string[] } }; data: Row }) => {
         const hit = chains.filter(c => c.documentId === where.documentId && where.status.in.includes(c.status as string))
         hit.forEach(c => Object.assign(c, data))
@@ -318,6 +320,22 @@ describe('returning a document to authoring', () => {
     expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ reason: 'signature_bounce' }))
     expect(t.chains.find(c => c.id === 'ch-open')).toMatchObject({ status: 'cancelled', cancelReason: 'Returned to authoring: Wrong signatory order.' })
     expect(t.chains.find(c => c.id === 'ch-done')!.status).toBe('complete')
+  })
+
+  it('each cancelled signing round is recorded in the audit trail, with why, and a finished one is not', async () => {
+    const t = await build('pending_signature', 'u-app')
+    await t.reject('a-1', { note: 'Wrong signatory order.' })
+    const cancelled = t.audit.filter(e => e.action === 'signature_chain_cancelled')
+    expect(cancelled).toHaveLength(1)
+    expect(cancelled[0]!.details).toMatchObject({ chainId: 'ch-open', cancelReason: 'Returned to authoring: Wrong signatory order.', trigger: 'return_to_authoring' })
+    expect(t.audit.find(e => e.action === 'document_status_changed')!.details).toMatchObject({ cancelledSignatureChains: 1 })
+  })
+
+  it('a return with no signing round open records no cancellation', async () => {
+    const t = await build('in_review', 'u-rev')
+    t.chains.length = 0
+    await t.reject('c-1', { note: 'Section 9 contradicts the SAP.' })
+    expect(t.audit.some(e => e.action === 'signature_chain_cancelled')).toBe(false)
   })
 
   it.each([['no note', {}], ['an empty note', { note: '' }], ['a blank note', { note: '   ' }]])('%s is refused (400) and nothing changes', async (_l, body) => {

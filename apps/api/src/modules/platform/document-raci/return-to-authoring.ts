@@ -58,10 +58,30 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
   const { documentId, from, note, doc } = a
   const now = new Date()
   await app.prisma.document.update({ where: { id: documentId }, data: { status: 'in_authoring' } })
+  const runningChains = await app.prisma.signatureChain.findMany({
+    where:  { documentId, status: { in: ['initiated', 'in_progress'] } },
+    select: { id: true },
+  })
+  const cancelReason = `Returned to authoring: ${note}`
   const cancelledChains = await app.prisma.signatureChain.updateMany({
     where: { documentId, status: { in: ['initiated', 'in_progress'] } },
-    data:  { status: 'cancelled', cancelledAt: now, cancelReason: `Returned to authoring: ${note}` },
+    data:  { status: 'cancelled', cancelledAt: now, cancelReason },
   })
+  // Each cancelled round gets its own entry, so the trail shows signing was cancelled (and why),
+  // the same as when an Author cancels it by hand.
+  if (cancelledChains.count > 0) {
+    for (const chain of runningChains) {
+      await app.audit.append({
+        timestamp: now.toISOString(),
+        actorId: a.actorId,
+        action: 'signature_chain_cancelled',
+        entityType: 'document',
+        entityId: documentId,
+        details: { chainId: chain.id, cancelReason, trigger: 'return_to_authoring' },
+        ipAddress: a.ip,
+      })
+    }
+  }
   const reason = from === 'in_review' ? 'review_bounce' : from === 'crm_in_progress' ? 'crm_bounce' : 'signature_bounce'
   const snap = await svc.createVersionSnapshot({ documentId, createdBy: a.returnedBy.userId, reason, note })
   // Everyone who returned the document in this round, read before the round is reset (it clears their returns):

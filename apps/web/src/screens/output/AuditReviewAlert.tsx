@@ -31,6 +31,11 @@ const EVENT_META: Record<AuditEntry['eventType'], { labelKey: string; bg: string
   'voice-note-added':     { labelKey: 'page.audit_review_alert.event_voice_note_added',    bg: '#EFF6FF', fg: '#2563EB', verbKey: 'page.audit_review_alert.verb_added_voice_note' },
   'qa-review-completed':  { labelKey: 'page.audit_review_alert.event_qa_review_completed', bg: '#F0FDF4', fg: '#15803D', verbKey: 'page.audit_review_alert.verb_logged_qa' },
   'ai-requested':         { labelKey: 'page.audit_review_alert.event_ai_requested',        bg: '#F5F3FF', fg: '#7C3AED', verbKey: 'page.audit_review_alert.verb_asked_ai' },
+  'signature-started':    { labelKey: 'page.audit_review_alert.event_signature_started',   bg: '#EFF6FF', fg: '#2563EB', verbKey: 'page.audit_review_alert.verb_started_signing' },
+  'signature-cancelled':  { labelKey: 'page.audit_review_alert.event_signature_cancelled', bg: '#FEF2F2', fg: '#B91C1C', verbKey: 'page.audit_review_alert.verb_cancelled_signing' },
+  'signature-failed':     { labelKey: 'page.audit_review_alert.event_signature_failed',    bg: '#FFFBEB', fg: '#B45309', verbKey: 'page.audit_review_alert.verb_wrong_password' },
+  'document-accessed':    { labelKey: 'page.audit_review_alert.event_document_accessed',   bg: '#F1F5F9', fg: '#475569', verbKey: 'page.audit_review_alert.verb_opened_document' },
+  'presence-session':     { labelKey: 'page.audit_review_alert.event_presence_session',    bg: '#F1F5F9', fg: '#475569', verbKey: 'page.audit_review_alert.verb_had_document_open' },
 }
 
 // QA review checklist rows — matches prototype exactly

@@ -78,9 +78,44 @@ describe('PostgresAuditRepository.pageForEntity', () => {
 
     expect(page).toEqual({ rows: [], total: 231 })
     const rowsQuery = sqls.find(q => /ORDER BY id DESC/.test(q.sql))!
-    expect(rowsQuery.args).toEqual(['document', 'DOC-1', 'qa_review_logged', null, null, 100, 200])
+    expect(rowsQuery.args).toEqual(['document', 'DOC-1', 'qa_review_logged', null, null, null, null, 100, 200])
     const countQuery = sqls.find(q => /COUNT\(\*\)/.test(q.sql))!
-    expect(countQuery.args).toEqual(['document', 'DOC-1', 'qa_review_logged', null, null])
+    expect(countQuery.args).toEqual(['document', 'DOC-1', 'qa_review_logged', null, null, null, null])
+  })
+
+  it('narrows to any of several actions on both the page and the count', async () => {
+    const sqls: Array<{ sql: string; args: unknown[] }> = []
+    const $queryRawUnsafe = vi.fn(async (sql: string, ...args: unknown[]) => {
+      sqls.push({ sql, args })
+      return /COUNT\(\*\)/.test(sql) ? [{ n: 27n }] : []
+    })
+    const repo = new PostgresAuditRepository({ $queryRawUnsafe } as unknown as PrismaClient, SECRET)
+
+    const page = await repo.pageForEntity('document', 'DOC-1', { limit: 100, actions: ['signature_recorded', 'document_signed'] })
+
+    expect(page.total).toBe(27)
+    for (const q of sqls) {
+      expect(q.sql).toContain('action = ANY($6::text[])')
+      expect(q.args[5]).toEqual(['signature_recorded', 'document_signed'])
+    }
+    expect(sqls.find(q => /ORDER BY id DESC/.test(q.sql))!.args.slice(7)).toEqual([100, 0])
+  })
+
+  it('leaves out given actions on both the page and the count', async () => {
+    const sqls: Array<{ sql: string; args: unknown[] }> = []
+    const $queryRawUnsafe = vi.fn(async (sql: string, ...args: unknown[]) => {
+      sqls.push({ sql, args })
+      return /COUNT\(\*\)/.test(sql) ? [{ n: 5n }] : []
+    })
+    const repo = new PostgresAuditRepository({ $queryRawUnsafe } as unknown as PrismaClient, SECRET)
+
+    await repo.pageForEntity('document', 'DOC-1', { limit: 100, excludeActions: ['phi_document_accessed'] })
+
+    for (const q of sqls) {
+      expect(q.sql).toContain('NOT (action = ANY($7::text[]))')
+      expect(q.args[6]).toEqual(['phi_document_accessed'])
+    }
+    expect(sqls.find(q => /ORDER BY id DESC/.test(q.sql))!.args.slice(7)).toEqual([100, 0])
   })
 
   it('applies the date range to both the page and the count', async () => {
@@ -108,7 +143,7 @@ describe('PostgresAuditRepository.pageForEntity', () => {
     const repo = new PostgresAuditRepository({ $queryRawUnsafe } as unknown as PrismaClient, SECRET)
     await repo.pageForEntity('document', 'DOC-1')
     const rowsCall = $queryRawUnsafe.mock.calls.find(c => /ORDER BY id DESC/.test(String(c[0])))!
-    expect(rowsCall.slice(1)).toEqual(['document', 'DOC-1', null, null, null, 100, 0])
+    expect(rowsCall.slice(1)).toEqual(['document', 'DOC-1', null, null, null, null, null, 100, 0])
   })
 })
 

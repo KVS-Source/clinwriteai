@@ -20,9 +20,16 @@ interface Props {
 // '§1' / '1' / '§ 1' → '1', so comment sectionRefs match the section number either way.
 const normRef = (v: string) => v.replace(/^§\s*/, '').trim().toLowerCase()
 
+// Signing, and the access / presence log, are recorded for the whole document, not a section.
+const WHOLE_DOCUMENT_EVENTS: ReadonlyArray<AuditEntry['eventType']> = [
+  'document-signed', 'signature-started', 'signature-cancelled', 'signature-failed', 'document-accessed', 'presence-session',
+]
+const isSigningEvent = (e: AuditEntry) => WHOLE_DOCUMENT_EVENTS.includes(e.eventType)
+
 // Does this audit entry belong to the given section? Edits, AI drafts, reverts and
 // source references record the section key; comments record a "§n" reference.
 function entryInSection(e: AuditEntry, s: ScopeSection): boolean {
+  if (isSigningEvent(e)) return true   // signing covers every section
   const d = e.details ?? {}
   if (typeof d.sectionId === 'string') return d.sectionId === s.id
   if (typeof d.sectionRef === 'string') {
@@ -34,7 +41,7 @@ function entryInSection(e: AuditEntry, s: ScopeSection): boolean {
 
 const PAGE_SIZE = 100
 
-type FilterKey = 'all' | 'edits' | 'ai' | 'comments' | 'signatures'
+type FilterKey = 'all' | 'edits' | 'ai' | 'comments' | 'signatures' | 'access'
 type EventType = AuditEntry['eventType']
 
 // Which event types belong to each filter chip
@@ -43,7 +50,8 @@ const FILTER_MAP: Record<FilterKey, EventType[] | 'all'> = {
   edits:      ['content-edited', 'version-restore'],
   ai:         ['ai-draft', 'ai-requested', 'qa-review-completed'],
   comments:   ['comment-added', 'comment-resolved'],
-  signatures: ['document-signed'],
+  signatures: ['document-signed', 'signature-started', 'signature-cancelled', 'signature-failed'],
+  access:     ['document-accessed', 'presence-session'],
 }
 
 const FILTER_CHIP_KEYS: { key: FilterKey; labelKey: string }[] = [
@@ -52,6 +60,7 @@ const FILTER_CHIP_KEYS: { key: FilterKey; labelKey: string }[] = [
   { key: 'ai',         labelKey: 'page.audit_trail_panel.filter_ai' },
   { key: 'comments',   labelKey: 'page.audit_trail_panel.filter_comments' },
   { key: 'signatures', labelKey: 'page.audit_trail_panel.filter_signatures' },
+  { key: 'access',     labelKey: 'page.audit_trail_panel.filter_access' },
 ]
 
 // Event badge palette. Translate the display label via AUDIT_ACTION_LABEL_KEYS;
@@ -68,6 +77,11 @@ export const EVENT_BADGE_PALETTE: Record<EventType, { bg: string; fg: string }> 
   'voice-note-added':    { bg: '#F5F3FF', fg: '#7C3AED' },
   'qa-review-completed': { bg: '#F0FDF4', fg: '#15803D' },
   'ai-requested':        { bg: '#F5F3FF', fg: '#7C3AED' },
+  'signature-started':   { bg: '#EFF6FF', fg: '#2563EB' },
+  'signature-cancelled': { bg: '#FEF2F2', fg: '#B91C1C' },
+  'signature-failed':    { bg: '#FFFBEB', fg: '#B45309' },
+  'document-accessed':   { bg: '#F1F5F9', fg: '#475569' },
+  'presence-session':    { bg: '#F1F5F9', fg: '#475569' },
 }
 
 export const AUDIT_ACTION_LABEL_KEYS: Record<EventType, string> = {
@@ -82,6 +96,11 @@ export const AUDIT_ACTION_LABEL_KEYS: Record<EventType, string> = {
   'voice-note-added':    'page.audit_trail_panel.badge_voice_note',
   'qa-review-completed': 'page.audit_trail_panel.badge_qa_review',
   'ai-requested':        'page.audit_trail_panel.badge_ai_requested',
+  'signature-started':   'page.audit_trail_panel.badge_signature_started',
+  'signature-cancelled': 'page.audit_trail_panel.badge_signature_cancelled',
+  'signature-failed':    'page.audit_trail_panel.badge_signature_failed',
+  'document-accessed':   'page.audit_trail_panel.badge_document_accessed',
+  'presence-session':    'page.audit_trail_panel.badge_presence_session',
 }
 
 export const ACTION_PHRASE_KEYS: Record<EventType, string> = {
@@ -96,6 +115,11 @@ export const ACTION_PHRASE_KEYS: Record<EventType, string> = {
   'voice-note-added':    'page.audit_trail_panel.phrase_voice_note_added',
   'qa-review-completed': 'page.audit_trail_panel.phrase_qa_review',
   'ai-requested':        'page.audit_trail_panel.phrase_ai_requested',
+  'signature-started':   'page.audit_trail_panel.phrase_signature_started',
+  'signature-cancelled': 'page.audit_trail_panel.phrase_signature_cancelled',
+  'signature-failed':    'page.audit_trail_panel.phrase_signature_failed',
+  'document-accessed':   'page.audit_trail_panel.phrase_document_accessed',
+  'presence-session':    'page.audit_trail_panel.phrase_presence_session',
 }
 
 // Actor avatar colours (matches design-system Pattern 7)
@@ -265,10 +289,12 @@ export function AuditTrailPanel({ documentId, section = null }: Props) {
   const { canExportAudit } = useSignatureAccess(documentId)
   const { data, error, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
     // Section scope is applied by the API, so the total and "Load more" count only that section.
-    queryKey: ['audit', documentId, 'pages', fromIso ?? null, toIso ?? null, scopeSection?.id ?? null],
+    // The chip is applied by the API too, so a chip filters the whole trail, not only the pages loaded.
+    queryKey: ['audit', documentId, 'pages', fromIso ?? null, toIso ?? null, scopeSection?.id ?? null, filter],
     queryFn:  ({ pageParam }) => documentsApi.getAuditTrail(documentId, {
       limit: PAGE_SIZE, offset: pageParam, from: fromIso, to: toIso,
       sectionId: scopeSection?.id, sectionNumber: scopeSection?.number,
+      filter: filter === 'all' ? undefined : filter,
     }),
     initialPageParam: 0,
     getNextPageParam: (last, all) => {
@@ -466,6 +492,10 @@ export function AuditTrailPanel({ documentId, section = null }: Props) {
                   {badgeLabel}
                 </span>
               </div>
+              {/* Shown in a section's trail, but it covers the whole document. */}
+              {scopeSection && isSigningEvent(entry) && (
+                <p className="font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-400" data-whole-document-event>{t('page.audit_trail_panel.whole_document')}</p>
+              )}
 
               {/* Row 2: avatar + name/action */}
               <div className="flex min-w-0 items-center gap-1.5">
@@ -492,13 +522,9 @@ export function AuditTrailPanel({ documentId, section = null }: Props) {
         {!isLoading && hasNextPage && (
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <p className="text-xs text-slate-500">
-              {filter === 'all'
-                ? (scopeSection
-                    ? t('page.audit_trail_panel.showing_of_total_section', { shown: entries.length, total })
-                    : t('page.audit_trail_panel.showing_of_total', { shown: entries.length, total }))
-                : (scopeSection
-                    ? t('page.audit_trail_panel.filtered_in_loaded_section', { match: filtered.length, loaded: entries.length, total })
-                    : t('page.audit_trail_panel.filtered_in_loaded', { match: filtered.length, loaded: entries.length, total }))}
+              {scopeSection
+                ? t('page.audit_trail_panel.showing_of_total_section', { shown: entries.length, total })
+                : t('page.audit_trail_panel.showing_of_total', { shown: entries.length, total })}
             </p>
             <button
               type="button"

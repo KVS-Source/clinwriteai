@@ -93,19 +93,21 @@ export class PostgresAuditRepository implements AuditRepository {
   }
 
   async pageForEntity(entityType: string, entityId: string, opts: EntityPageOptions = {}): Promise<EntityPage> {
-    const { limit = 100, offset = 0, action, from, to } = opts
-    // $1 type, $2 id, $3 action, $4 from, $5 to — shared by the page and the count.
+    const { limit = 100, offset = 0, action, actions, excludeActions, from, to } = opts
+    // $1 type, $2 id, $3 action, $4 from, $5 to, $6 any-of actions, $7 left-out actions — shared by the page and the count.
     const filter = `entity_type = $1 AND entity_id = $2 AND ($3::text IS NULL OR action = $3::text)
            AND ($4::timestamptz IS NULL OR "timestamp" >= $4::timestamptz)
-           AND ($5::timestamptz IS NULL OR "timestamp" <= $5::timestamptz)`
-    const filterArgs = [action ?? null, from ?? null, to ?? null]
+           AND ($5::timestamptz IS NULL OR "timestamp" <= $5::timestamptz)
+           AND ($6::text[] IS NULL OR action = ANY($6::text[]))
+           AND ($7::text[] IS NULL OR NOT (action = ANY($7::text[])))`
+    const filterArgs = [action ?? null, from ?? null, to ?? null, actions ? [...actions] : null, excludeActions ? [...excludeActions] : null]
     const [rows, counts] = await Promise.all([
       this.prisma.$queryRawUnsafe<AuditRow[]>(
         `SELECT id, "timestamp", actor_id, action, entity_type, entity_id, details, ip_address, prev_hash, row_hash
          FROM audit_events
          WHERE ${filter}
          ORDER BY id DESC
-         LIMIT $6 OFFSET $7`,
+         LIMIT $8 OFFSET $9`,
         entityType,
         entityId,
         ...filterArgs,

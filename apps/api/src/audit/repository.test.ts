@@ -70,6 +70,28 @@ describe('InMemoryAuditRepository', () => {
     expect(await repo.pageForEntity('doc', 'NONE')).toEqual({ rows: [], total: 0 })
   })
 
+  it('pageForEntity narrows to any of several actions, counting only those', async () => {
+    const repo = new InMemoryAuditRepository(SECRET)
+    const actions = ['read', 'sign', 'read', 'cancel', 'read', 'sign']
+    for (const [i, action] of actions.entries()) {
+      await repo.append({ ...makeEvent(i + 1), action, entityType: 'doc', entityId: 'X' })
+    }
+    const page = await repo.pageForEntity('doc', 'X', { actions: ['sign', 'cancel'], limit: 2 })
+    expect(page.total).toBe(3)
+    expect(page.rows.map(e => e.action)).toEqual(['sign', 'cancel'])
+    expect((await repo.pageForEntity('doc', 'X', { actions: [] })).total).toBe(0)
+  })
+
+  it('pageForEntity leaves out given actions, counting only what is left', async () => {
+    const repo = new InMemoryAuditRepository(SECRET)
+    for (const [i, action] of ['read', 'view', 'read', 'edit', 'view'].entries()) {
+      await repo.append({ ...makeEvent(i + 1), action, entityType: 'doc', entityId: 'X' })
+    }
+    const page = await repo.pageForEntity('doc', 'X', { excludeActions: ['view'] })
+    expect(page.total).toBe(3)
+    expect(page.rows.map(e => e.action)).toEqual(['edit', 'read', 'read'])
+  })
+
   it('pageForEntity limits events to the date range, counting only those inside it', async () => {
     const repo = new InMemoryAuditRepository(SECRET)
     for (let i = 1; i <= 10; i++) {

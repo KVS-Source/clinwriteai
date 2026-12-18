@@ -62,9 +62,16 @@ function fakePrisma(opts: Opts, writes: string[]) {
 async function build(opts: Opts) {
   const writes: string[] = []
   const append = vi.fn(async () => ({ id: '1', rowHash: 'h' }))
+  const pageCalls: Row[] = []
   const app = Fastify({ logger: false })
   app.decorate('prisma', fakePrisma(opts, writes) as never)
-  app.decorate('audit', { append, pageForEntity: async () => ({ rows: opts.auditRows ?? [], total: opts.auditRows?.length ?? 0 }) } as never)
+  app.decorate('audit', {
+    append,
+    pageForEntity: async (_type: string, _id: string, page: Row) => {
+      pageCalls.push(page)
+      return { rows: opts.auditRows ?? [], total: opts.auditRows?.length ?? 0 }
+    },
+  } as never)
   app.decorateRequest('user', null)
   app.addHook('onRequest', async (req) => {
     const user: AuthenticatedUser = { id: ME, email: 'me@x.test', role: opts.role ?? 'contributor', modules: ['A'], tenantId: null }
@@ -76,7 +83,7 @@ async function build(opts: Opts) {
   await app.register(crmRoutes)
   await app.register(tlfRoutes)
   await app.ready()
-  return { app, writes, append }
+  return { app, writes, append, pageCalls }
 }
 
 const DOCUMENT_ROUTES = [
@@ -145,5 +152,69 @@ describe('an Informed signature in the document audit trail', () => {
     const [entry] = res.json().entries
     expect(entry.eventType).toBe('document-signed')
     expect(entry.detail).toBe('Meaning: acknowledged · Step 5')
+  })
+})
+
+describe('signing events and the Signatures chip in the document audit trail', () => {
+  const row = (action: string, details: Row) => ({ id: '9', timestamp: '2026-11-05T10:00:00.000Z', actorId: ME, action, entityType: 'document', entityId: DOC, details, prevHash: null, rowHash: 'h' })
+
+  it.each([
+    ['signature_initiated',       { chainId: 'c1' },                                              'signature-started',   'signature initiated'],
+    ['signature_chain_cancelled', { chainId: 'c1', cancelReason: 'Returned to authoring: fix §3' }, 'signature-cancelled', 'Reason: Returned to authoring: fix §3'],
+    ['signature_password_failed', { chainId: 'c1', step: 2 },                                     'signature-failed',    'Step 2'],
+  ])('%s is shown as %s', async (action, details, eventType, detail) => {
+    const { app } = await build({ letters: ['I'], auditRows: [row(action, details)] })
+    const res = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit` })
+    const [entry] = res.json().entries
+    expect(entry.eventType).toBe(eventType)
+    expect(entry.detail).toBe(detail)
+  })
+
+  it('a chip is applied to the whole trail by the server, not to the page loaded', async () => {
+    const { app, pageCalls } = await build({ letters: ['I'] })
+    const res = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit?filter=signatures&limit=100` })
+    expect(res.statusCode).toBe(200)
+    expect([...pageCalls[0]!.actions].sort()).toEqual([
+      'document_signed', 'signature_chain_cancelled', 'signature_initiated', 'signature_password_failed', 'signature_recorded',
+    ])
+  })
+
+  it('a section\'s trail still lists signing, which covers the whole document, but not another section\'s edits', async () => {
+    const rows = [
+      { ...row('signature_recorded', { meaning: 'authored', step: 1 }), id: '3' },
+      { ...row('section_edited', { sectionId: 's-other' }), id: '2' },
+      { ...row('section_edited', { sectionId: 's-1' }), id: '1' },
+      { ...row('document_status_changed', { from: 'a', to: 'b' }), id: '0' },
+    ]
+    const { app } = await build({ letters: ['I'], auditRows: rows })
+    const res = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit?sectionId=s-1&filter=` })
+    // an empty filter is not a chip: refused; without it the section scope applies
+    expect(res.statusCode).toBe(400)
+    const ok = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit?sectionId=s-1` })
+    expect(ok.json().entries.map((e: Row) => e.action)).toEqual(['signature_recorded', 'section_edited'])
+    expect(ok.json().total).toBe(2)
+  })
+
+  it('the default list leaves out routine access and presence logging; the Access chip is where it is', async () => {
+    const { app, pageCalls } = await build({ letters: ['I'], auditRows: [row('phi_document_accessed', { view: 'document' }), row('document_presence_session', {})] })
+    await app.inject({ method: 'GET', url: `/documents/${DOC}/audit` })
+    expect(pageCalls[0]!.actions).toBeUndefined()
+    expect([...pageCalls[0]!.excludeActions].sort()).toEqual(['document_presence_session', 'phi_document_accessed'])
+
+    const res = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit?filter=access` })
+    expect([...pageCalls[1]!.actions].sort()).toEqual(['document_presence_session', 'phi_document_accessed'])
+    expect(pageCalls[1]!.excludeActions).toBeUndefined()
+    expect(res.json().entries.map((e: Row) => [e.eventType, e.detail])).toEqual([
+      ['document-accessed', 'Viewed: document'],
+      ['presence-session', 'Document open in the editor'],
+    ])
+  })
+
+  it('no chip means every other event, and an unknown chip is refused', async () => {
+    const { app, pageCalls } = await build({ letters: ['I'] })
+    await app.inject({ method: 'GET', url: `/documents/${DOC}/audit` })
+    expect(pageCalls[0]!.actions).toBeUndefined()
+    const bad = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit?filter=nonsense` })
+    expect(bad.statusCode).toBe(400)
   })
 })

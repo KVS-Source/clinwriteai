@@ -32,9 +32,12 @@ const auditPageQuery = z.object({
   from:   z.string().datetime({ offset: true }).optional(),
   to:     z.string().datetime({ offset: true }).optional(),
   // Optional section scope: the section key (edits, AI, references) and its number
-  // (comments record "§n"). Entries without a section are document-level and left out.
+  // (comments record "§n"). Other entries without a section are document-level and left out;
+  // signing covers every section, so it is always included.
   sectionId:     z.string().min(1).optional(),
   sectionNumber: z.string().min(1).optional(),
+  // Optional filter chip; omitted = every event.
+  filter:        z.enum(['edits', 'ai', 'comments', 'signatures', 'access']).optional(),
 })
 
 // '§1' / '1' / '§ 1' → '1', so comment sectionRefs match the section number either way.
@@ -68,13 +71,42 @@ const ACTION_TO_EVENT: Record<string, string> = {
   crm_resolution_logged:     'comment-resolved',
   checklist_item_waived:     'checklist-waived',
   checklist_item_completed:  'checklist-completed',
-  signature_initiated:       'document-signed',
+  signature_initiated:       'signature-started',
   signature_recorded:        'document-signed',
   document_signed:           'document-signed',
+  signature_chain_cancelled: 'signature-cancelled',
+  signature_password_failed: 'signature-failed',
+  // Routine logging: who opened the document, and who had it open. Kept out of "All" (see ACCESS_LOG_ACTIONS).
+  phi_document_accessed:     'document-accessed',
+  document_presence_session: 'presence-session',
   version_restore_initiated: 'version-restore',
   voice_note_added:          'voice-note-added',
   qa_review_logged:          'qa-review-completed',
 }
+
+// The panel's filter chips, as the event types each one shows. The server turns a chip into
+// the actions behind those types, so a chip filters the whole trail, not just the page loaded.
+const FILTER_EVENT_TYPES = {
+  edits:      ['content-edited', 'version-restore'],
+  ai:         ['ai-draft', 'ai-requested', 'qa-review-completed'],
+  comments:   ['comment-added', 'comment-resolved'],
+  signatures: ['document-signed', 'signature-started', 'signature-cancelled', 'signature-failed'],
+  access:     ['document-accessed', 'presence-session'],
+} as const
+type AuditFilter = keyof typeof FILTER_EVENT_TYPES
+
+export function actionsForFilter(filter: AuditFilter): string[] {
+  const types: readonly string[] = FILTER_EVENT_TYPES[filter]
+  return Object.entries(ACTION_TO_EVENT).filter(([, eventType]) => types.includes(eventType)).map(([action]) => action)
+}
+
+// Routine access and presence logging (most of a busy document's trail). The default list
+// leaves it out and the "Access" chip shows it; the CSV / PDF export still carries every event.
+const ACCESS_LOG_ACTIONS = actionsForFilter('access')
+
+// Signing and access cover the whole document and record no section, so the section view lists them too
+// (access only under its own chip, as in the full list).
+const WHOLE_DOCUMENT_ACTIONS = new Set([...actionsForFilter('signatures'), ...ACCESS_LOG_ACTIONS])
 
 type AuditRow = { id: string; timestamp: string; actorId: string; action: string; details: unknown }
 
@@ -102,6 +134,15 @@ function auditDetail(row: AuditRow): string {
     if (typeof d.meaning === 'string' && d.meaning) parts.push(`Meaning: ${d.meaning}`)
     if (typeof d.step === 'number') parts.push(`Step ${d.step}`)
   }
+  // A cancelled signing round says why (a manual cancel gives a reason; a return to authoring gives the Reviewer's or Approver's note).
+  if (row.action === 'signature_chain_cancelled' && typeof d.cancelReason === 'string' && d.cancelReason) {
+    parts.push(`Reason: ${d.cancelReason}`)
+  }
+  // Routine logging: what was opened, and that the document was open in the editor.
+  if (row.action === 'phi_document_accessed' && typeof d.view === 'string') parts.push(`Viewed: ${d.view}`)
+  if (row.action === 'document_presence_session') parts.push('Document open in the editor')
+  // A wrong password at signing: which step it was on.
+  if (row.action === 'signature_password_failed' && typeof d.step === 'number') parts.push(`Step ${d.step}`)
   // The document's Master Library copy was shared: with whom.
   if (row.action === 'library_document_shared' && Array.isArray(d.recipients)) {
     const names = (d.recipients as Array<{ name?: unknown; email?: unknown }>)
@@ -512,10 +553,13 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
 
     const parsedPage = auditPageQuery.safeParse(request.query)
     if (!parsedPage.success) return reply.code(400).send({ error: 'validation', issues: parsedPage.error.issues })
-    const { limit, offset, from, to, sectionId, sectionNumber } = parsedPage.data
+    const { limit, offset, from, to, sectionId, sectionNumber, filter } = parsedPage.data
     if (from && to && Date.parse(from) > Date.parse(to)) {
       return reply.code(400).send({ error: 'validation', message: '"from" is after "to"' })
     }
+    const actions = filter ? actionsForFilter(filter) : undefined
+    // Without a chip, routine access / presence logging is left out; the "Access" chip is where it is.
+    const excludeActions = filter ? undefined : ACCESS_LOG_ACTIONS
 
     // Section scope: the section is recorded inside each entry's details, so read the
     // document's entries in the range (newest first, up to the export cap) and keep the
@@ -525,10 +569,10 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
       let scanned = 0
       while (scanned < EXPORT_ENTRY_CAP) {
         const batch = await app.audit.pageForEntity('document', documentId, {
-          limit: Math.min(EXPORT_PAGE_SIZE, EXPORT_ENTRY_CAP - scanned), offset: scanned, from, to,
+          limit: Math.min(EXPORT_PAGE_SIZE, EXPORT_ENTRY_CAP - scanned), offset: scanned, from, to, actions, excludeActions,
         })
         scanned += batch.rows.length
-        matched.push(...batch.rows.filter(r => rowInSection(r.details, sectionId, sectionNumber)))
+        matched.push(...batch.rows.filter(r => WHOLE_DOCUMENT_ACTIONS.has(r.action) || rowInSection(r.details, sectionId, sectionNumber)))
         if (batch.rows.length === 0 || scanned >= batch.total) break
       }
       return { entries: await shapeAuditRows(matched.slice(offset, offset + limit)), total: matched.length, limit, offset }
@@ -538,7 +582,7 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
     // UI (documentsApi.getAuditTrail) expects a paginated envelope rather
     // than a bare array — a bare array causes `(auditData?.entries ?? []).map`
     // in AuditReviewAlert.tsx to throw "d.map is not a function".
-    const page = await app.audit.pageForEntity('document', documentId, { limit, offset, from, to })
+    const page = await app.audit.pageForEntity('document', documentId, { limit, offset, from, to, actions, excludeActions })
     return { entries: await shapeAuditRows(page.rows), total: page.total, limit, offset }
   })
 

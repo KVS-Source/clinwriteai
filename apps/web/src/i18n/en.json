@@ -315,6 +315,8 @@
       "cannot_edit_read_only": "Document is read-only — {{short}}",
       "cannot_edit_named_user_editing": "{{name}} is editing this section",
       "cannot_edit_acquiring_lock": "Acquiring edit lock…",
+      "section_changed": "Section changed — your last edit was not saved. The latest version is now shown.",
+      "section_changed_by": "Section changed by {{name}} — your last edit was not saved. The latest version is now shown.",
       "panel_title_heading_redraft": "Section introductions"
     },
     "comments_panel": {

@@ -466,6 +466,9 @@ export interface UpdateSectionBody {
   contentHtml: string
   sectionNumber?: string
   sectionTitle?: string
+  // The section's `lastEditedAt` as the editor loaded it (null = never edited). The server
+  // refuses the save (409 `section_changed`) if someone saved the section since.
+  baseLastEditedAt?: string | null
   // Part 11 §11.70 provenance — set when the save originated from an
   // AI suggestion. Server REFUSES to save with aiDrafted=true if
   // aiModel is missing.

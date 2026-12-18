@@ -174,6 +174,10 @@ const sectionUpdateSchema = z.object({
   // postCallDocumentVersionId so AI History can later tie prompt → version +
   // show Undo on the last non-undone one on the current version.
   aiCallRecordId: z.string().optional(),
+  // The section's `lastEditedAt` (ISO, or null if never edited) as the editor loaded it. When
+  // sent, the save is refused if someone saved the section since, so a stale editor can't
+  // overwrite their edits. Left out by callers that don't hold a copy (live-collab server).
+  baseLastEditedAt: z.string().nullable().optional(),
 }).refine(
   v => !v.aiDrafted || !!v.aiModel,
   { message: 'aiModel is required when aiDrafted is true (Part 11 provenance)' },
@@ -1204,11 +1208,30 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       where:  { id: documentId },
       select: { currentVersion: { select: { sections: {
         where:  { OR: [{ sectionId }, { id: sectionId }] },
-        select: { contentHtml: true },
+        select: { contentHtml: true, lastEditedAt: true, lastEditedBy: true },
         take:   1,
       } } } },
     })
-    const beforeHtml = previous?.currentVersion?.sections?.[0]?.contentHtml ?? ''
+    const beforeSection = previous?.currentVersion?.sections?.[0]
+    const beforeHtml = beforeSection?.contentHtml ?? ''
+
+    // Lost-update guard: the editor says which saved copy it started from. If someone saved the
+    // section since, refuse — the editor reloads — instead of silently replacing their edit.
+    if (parsed.data.baseLastEditedAt !== undefined && parsed.data.contentHtml !== beforeHtml) {
+      const baseMs = parsed.data.baseLastEditedAt === null ? null : Date.parse(parsed.data.baseLastEditedAt)
+      const currentMs = beforeSection?.lastEditedAt ? beforeSection.lastEditedAt.getTime() : null
+      if (baseMs !== currentMs) {
+        const editor = beforeSection?.lastEditedBy
+          ? await app.prisma.user.findUnique({ where: { id: beforeSection.lastEditedBy }, select: { name: true } })
+          : null
+        return reply.code(409).send({
+          error:            'section_changed',
+          message:          'This section was changed by someone else since you opened it. Reload to see the latest version.',
+          lastEditedAt:     beforeSection?.lastEditedAt?.toISOString() ?? null,
+          lastEditedByName: editor?.name ?? null,
+        })
+      }
+    }
 
     const result = await svc.updateSection({
       documentId,

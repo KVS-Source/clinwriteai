@@ -347,6 +347,8 @@
       "cannot_edit_read_only":            "ドキュメントは読み取り専用です — {{short}}",
       "cannot_edit_named_user_editing":   "{{name}} がこのセクションを編集中です",
       "cannot_edit_acquiring_lock":       "編集ロックを取得中…",
+      "section_changed":                  "セクションが変更されました — 直前の編集は保存されていません。最新版を表示しています。",
+      "section_changed_by":               "{{name}} がセクションを変更しました — 直前の編集は保存されていません。最新版を表示しています。",
       "panel_title_heading_redraft": "セクションの導入文"
     },
 

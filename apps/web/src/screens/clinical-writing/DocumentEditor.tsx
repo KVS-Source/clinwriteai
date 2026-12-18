@@ -250,8 +250,15 @@ function DocumentEditorInner() {
   // Switching sections starts the new section fresh. useAutosave's unmount
   // flush fires any pending debounce on the OUTGOING section before this
   // runs for the new one, so switching sections mid-edit no longer discards.
+  // The saved copy the draft is built on (the section's lastEditedAt when it was loaded). Sent
+  // with each save so the server can refuse it if someone else saved the section since.
+  const baseEditedAtRef = useRef<string | null>(null)
+  // Set when a save was refused because the section changed under us — shows the notice.
+  const [sectionChangedBy, setSectionChangedBy] = useState<{ name: string | null } | null>(null)
   useEffect(() => {
     setDraftContent(activeSectionData?.contentHtml ?? '')
+    baseEditedAtRef.current = activeSectionData?.lastEditedAt ?? null
+    setSectionChangedBy(null)
     setAiEditModel(null)
     aiCallRecordRef.current = null
   }, [activeSectionData?.id])
@@ -331,6 +338,9 @@ function DocumentEditorInner() {
   const lastAcceptedRef = useRef<string | null>(null)
   useEffect(() => {
     const serverHtml = activeSectionData?.contentHtml ?? ''
+    // The draft now matches this saved copy, so it is the base for the next save — also when
+    // only the save time moved (the text is the same).
+    baseEditedAtRef.current = activeSectionData?.lastEditedAt ?? null
     // Our own saves return the same bytes we posted → ignore. External
     // changes (first load of a section, concurrent force-release) do
     // differ → accept.
@@ -341,7 +351,7 @@ function DocumentEditorInner() {
     }
     lastAcceptedRef.current = serverHtml
     setDraftContent(serverHtml)
-  }, [activeSectionData?.contentHtml])
+  }, [activeSectionData?.contentHtml, activeSectionData?.lastEditedAt])
 
   // sPM-autosave — Section lock lifecycle. Acquires on section mount,
   // heartbeats every 30s, releases on unmount / section switch. Editor
@@ -371,7 +381,22 @@ function DocumentEditorInner() {
   const sectionLock = useSectionLock(documentId, authoringLock || !canEditDocument ? undefined : activeSectionData?.id)
   const isLockedByUs      = sectionLock.mode === 'owned'
   const isLockedByOther   = sectionLock.mode === 'foreign'
-  const canEditSection    = isLockedByUs && !authoringLock
+  // The moment we get the lock, load the latest saved text before anyone can type: the copy on
+  // screen may predate the last writer's save, and typing on it would overwrite their edit.
+  const [lockSyncing, setLockSyncing] = useState(false)
+  useEffect(() => {
+    if (!isLockedByUs || !documentId || !activeSectionData?.id) {
+      setLockSyncing(false)
+      return
+    }
+    let cancelled = false
+    setLockSyncing(true)
+    qc.refetchQueries({ queryKey: ['document', documentId] })
+      .catch(() => { /* the server still refuses a stale save, so a failed reload is safe */ })
+      .finally(() => { if (!cancelled) setLockSyncing(false) })
+    return () => { cancelled = true }
+  }, [isLockedByUs, documentId, activeSectionData?.id, qc])
+  const canEditSection    = isLockedByUs && !authoringLock && !lockSyncing
   // Shown wherever editing or AI is off for this section.
   const cannotEditReason = !documentId || !activeSectionData
     ? t('page.document_editor.cannot_edit_open_section_first')
@@ -379,7 +404,7 @@ function DocumentEditorInner() {
       ? t('page.document_editor.cannot_edit_read_only', { short: authoringLock.short })
       : isLockedByOther
         ? t('page.document_editor.cannot_edit_named_user_editing', { name: (sectionLock.holder && usersById.get(sectionLock.holder.userId)?.name) || t('page.document_editor.another_writer') })
-        : sectionLock.mode === 'idle'
+        : sectionLock.mode === 'idle' || lockSyncing
           ? t('page.document_editor.cannot_edit_acquiring_lock')
           : undefined
 
@@ -404,8 +429,13 @@ function DocumentEditorInner() {
       const aiCallRecordId = aiCallRecordRef.current
       const result = await documentsApi.updateSection(documentId, activeSectionData.id, {
         contentHtml: html,
+        baseLastEditedAt: baseEditedAtRef.current,
         ...(model ? { aiDrafted: true, aiModel: model, ...(aiCallRecordId ? { aiCallRecordId } : {}) } : {}),
       })
+      // Our own save is now the saved copy — the next save builds on it, not on the one we loaded.
+      const savedSection = result?.sections?.find(s => s.id === activeSectionData.id)
+      if (savedSection) baseEditedAtRef.current = savedSection.lastEditedAt ?? null
+      setSectionChangedBy(null)
       aiEditModelRef.current = null
       aiCallRecordRef.current = null
       setAiEditModel(null)
@@ -444,6 +474,15 @@ function DocumentEditorInner() {
       sectionLock.reacquire()
     }
   }, [autosave.lastError, sectionLock])
+
+  // The server refused the save because someone else saved this section after we loaded it
+  // (409 section_changed). Nothing was overwritten: show who changed it and load their version.
+  useEffect(() => {
+    const err = autosave.lastError as (Error & { status?: number; body?: { error?: string; lastEditedByName?: string | null } }) | null
+    if (!err || err.status !== 409 || err.body?.error !== 'section_changed') return
+    setSectionChangedBy({ name: err.body.lastEditedByName ?? null })
+    void qc.refetchQueries({ queryKey: ['document', documentId] })
+  }, [autosave.lastError, qc, documentId])
 
   // sPM-autosave — realtime socket. Push 'lock:changed' events trigger an
   // immediate reacquire so the "Read-only — Alice is editing" banner clears
@@ -1331,6 +1370,13 @@ function DocumentEditorInner() {
                       lastSavedAt={autosave.lastSavedAt}
                       readOnlyReason={authoringLock?.short}
                     />
+                    {sectionChangedBy && (
+                      <span role="alert" className="text-[12px] font-medium text-amber-700">
+                        {sectionChangedBy.name
+                          ? t('page.document_editor.section_changed_by', { name: sectionChangedBy.name })
+                          : t('page.document_editor.section_changed')}
+                      </span>
+                    )}
                     {/* Section edit history — per section (sPM-section-history).
                         Opens the right-rail SectionHistoryPanel listing manual +
                         AI edits + reverts, with per-row Revert. Icon is a

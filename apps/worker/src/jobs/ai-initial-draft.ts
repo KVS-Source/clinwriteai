@@ -776,14 +776,18 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   const buildPlan = asBuildPlan(planRow?.buildPlan ?? null)
 
   // --- Load the template -------------------------------------------------
+  // DocumentTemplate.type uses the underscored form (`csr_full`, `protocol_amendment`)
+  // while the payload may carry the UI's hyphenated form (`csr-full`, `protocol-amendment`).
+  // Normalise to match — the policy lookup on line above already does this.
+  const templateType = type.replace(/-/g, '_')
   const template = await prisma.documentTemplate.findFirst({
-    where: { type, isCurrent: true, retiredAt: null },
+    where: { type: templateType, isCurrent: true, retiredAt: null },
     select: { sections: true },
   })
   if (!template || !Array.isArray(template.sections)) {
-    log.warn({ documentId, type }, 'ai_initial_draft: no DocumentTemplate found — nothing to draft')
+    log.warn({ documentId, type, templateType }, 'ai_initial_draft: no DocumentTemplate found — nothing to draft')
     await steps.emit('warning',
-      `No DocumentTemplate found for '${type}' — nothing to draft.`, {})
+      `No DocumentTemplate found for '${templateType}' — nothing to draft.`, {})
     return { skipped: 'no_template' }
   }
   const allSections: SectionTemplate[] = (template.sections as unknown as SectionTemplate[])

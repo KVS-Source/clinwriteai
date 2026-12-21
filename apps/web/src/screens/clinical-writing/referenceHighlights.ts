@@ -8,6 +8,8 @@
 import { placeholderPattern } from './tbd-scanner'
 
 export const HIGHLIGHT_NAME = 'source-ref'
+/** A reference whose text is a citation ("[4]"): drawn like citation-link. */
+const CITATION_REF_HIGHLIGHT_NAME = 'citation-ref'
 export const FOCUS_HIGHLIGHT_NAME = 'tbd-focus'
 
 export interface LinkedRange { id: string; range: Range; start: number; end: number }
@@ -153,8 +155,10 @@ type HighlightRegistry = { set(name: string, h: unknown): void; delete(name: str
 const registry = (): HighlightRegistry | null =>
   (typeof CSS !== 'undefined' && (CSS as unknown as { highlights?: HighlightRegistry }).highlights) || null
 
-/** Highlight each reference's text, at its stored position when it has one. Returns the ranges (for hit-testing and overlap checks). */
-export function applyReferenceHighlights(root: Node, refs: Array<{ id: string; spanText: string; startOffset?: number | null }>): LinkedRange[] {
+/** Highlight each reference's text, at its stored position when it has one: linked prose as marked text, a citation
+ *  (`citation`) as a link like every other citation. Returns the ranges (for hit-testing and overlap checks). */
+export function applyReferenceHighlights(root: Node, refs: Array<{ id: string; spanText: string; startOffset?: number | null; citation?: boolean }>): LinkedRange[] {
+  const citations = new Set(refs.filter(r => r.citation).map(r => r.id))
   const found: LinkedRange[] = []
   const index = buildTextIndex(root)
   for (const r of refs) {
@@ -165,8 +169,10 @@ export function applyReferenceHighlights(root: Node, refs: Array<{ id: string; s
   const reg = registry()
   const HighlightCtor = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
   if (reg && HighlightCtor) {
-    if (found.length) reg.set(HIGHLIGHT_NAME, new HighlightCtor(...found.map(f => f.range)))
-    else reg.delete(HIGHLIGHT_NAME)
+    for (const [name, marked] of [[HIGHLIGHT_NAME, found.filter(f => !citations.has(f.id))], [CITATION_REF_HIGHLIGHT_NAME, found.filter(f => citations.has(f.id))]] as const) {
+      if (marked.length) reg.set(name, new HighlightCtor(...marked.map(f => f.range)))
+      else reg.delete(name)
+    }
   }
   return found
 }
@@ -191,6 +197,7 @@ export function clearFocusHighlight(container: HTMLElement) {
 
 export function clearReferenceHighlights() {
   registry()?.delete(HIGHLIGHT_NAME)
+  registry()?.delete(CITATION_REF_HIGHLIGHT_NAME)
 }
 
 /**

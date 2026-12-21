@@ -33,6 +33,37 @@ export function isCitationText(text: string, source: { title?: string | null; fi
   return [source.title, source.fileName].some(name => !!name && text.slice(1).startsWith(name))
 }
 
+/** A citation in the text that names its source instead of giving its number. */
+export interface NamedCitation { start: number; end: number; uploadId: string; page: number | null }
+
+/**
+ * Every citation in `text` that names one of the document's sources, by title or file name: "(Study Brief)" in an
+ * author-year document, and the older "[Study_Brief.docx, p. 3]". Whoever wrote it, so no reference record is needed.
+ */
+export function namedCitations(
+  text: string, sources: ReadonlyArray<{ uploadId: string; title?: string | null; fileName?: string | null }>,
+): NamedCitation[] {
+  const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const found: NamedCitation[] = []
+  for (const s of sources) {
+    for (const name of new Set([s.title, s.fileName].map(n => squash(n ?? '')).filter(Boolean))) {
+      for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + name.length)) {
+        const close = text[at - 1] === '[' ? ']' : text[at - 1] === '(' ? ')' : null
+        if (!close) continue
+        // Straight after the name: the bracket, or a comma and the page / section up to it.
+        const rest = text.slice(at + name.length)
+        const tail = rest[0] === close ? '' : rest[0] === ',' && rest.indexOf(close) > 0 && rest.indexOf(close) <= 200 ? rest.slice(0, rest.indexOf(close)) : null
+        if (tail === null) continue
+        const page = /^,\s*p\.\s*(\d+)/i.exec(tail)?.[1]
+        const start = at - 1
+        if (found.some(f => f.start === start)) continue
+        found.push({ start, end: at + name.length + tail.length + 1, uploadId: s.uploadId, page: page ? Number(page) : null })
+      }
+    }
+  }
+  return found.sort((a, b) => a.start - b.start)
+}
+
 /**
  * Where in a paragraph's text a citation goes when the cursor is at `at`: never inside a word or inside another
  * bracketed citation / placeholder, and with a space on either side where the text needs one.

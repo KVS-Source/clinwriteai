@@ -66,7 +66,7 @@ async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; c
         return method === 'DELETE' ? json({ released: true })
           : json({ outcome: 'acquired', holder: { userId: 'u1', acquiredAt: new Date().toISOString(), lastHeartbeatAt: new Date().toISOString(), expiresInSeconds: 90 }, staleSeconds: 90 })
       }
-      if (sub === '/sources') return json({ documentId: docId, items: sources.map(s => ({ uploadId: s.id, title: s.fileName.replace(/\.\w+$/, ''), fileName: s.fileName, sections: [] })) })
+      if (sub === '/sources') return json({ documentId: docId, items: sources.map(s => ({ uploadId: s.id, title: s.fileName.replace(/\.\w+$/, ''), fileName: s.fileName, sections: [], contentType: s.fileName.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', previewable: true })) })
       const removal = /^\/references\/([^/]+)\/remove$/.exec(sub)
       if (removal) {
         w.__removals.push({ id: removal[1]!, ...JSON.parse(String(init?.body ?? '{}')) })
@@ -165,9 +165,10 @@ test('inserting puts the reference number in at the cursor and links that exact 
   // and the section is saved with the citation in it
   await expect.poll(() => lastSave(page), { timeout: 15_000 }).toContain('[2]')
 
-  // the citation is marked as reference-linked text
+  // the citation is drawn as a link, like the other citations
   if (await page.evaluate(() => typeof CSS !== 'undefined' && 'highlights' in CSS)) {
-    await expect.poll(() => page.evaluate(() => (CSS as unknown as { highlights: Map<string, unknown> }).highlights.has('source-ref'))).toBe(true)
+    await expect.poll(() => page.evaluate(() => (CSS as unknown as { highlights: Map<string, unknown> }).highlights.has('citation-ref'))).toBe(true)
+    expect(await page.evaluate(() => (CSS as unknown as { highlights: Map<string, unknown> }).highlights.has('source-ref'))).toBe(false)
   }
 })
 
@@ -325,4 +326,47 @@ test('someone who may not view the project’s sources does not get the button',
   await open(page, { canViewSources: false })
   await expect(page.locator('[data-reference-toggle]')).toBeVisible({ timeout: 30_000 })
   await expect(button(page)).toHaveCount(0)
+})
+
+// ── Every citation in the text is a link that opens its source, whichever way it was written ──
+
+const citationLinks = (page: Page) => page.evaluate(() =>
+  [...((CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('citation-link') ?? [])].map(r => r.toString()))
+async function clickText(page: Page, needle: string) {
+  const at = await page.evaluate((needle) => {
+    const walker = document.createTreeWalker(document.querySelector('[data-section-editor] .ProseMirror')!, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = (n.nodeValue ?? '').indexOf(needle)
+      if (i < 0) continue
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + needle.length)
+      const b = r.getClientRects()[0]!
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 }
+    }
+    return null
+  }, needle)
+  expect(at).not.toBeNull()
+  await page.mouse.click(at!.x, at!.y)
+}
+const opened = (page: Page) => page.locator('[data-panel="sources-viewer"]')
+
+test('older file-name citations and "(Title)" citations are links that open their file; other bracketed text is not', async ({ page }) => {
+  await open(page, { section: '<p>Median progression-free survival [Protocol_v2.pdf, p. 3] rose (SAP_final) in (Smith 2021) [TBD: dose].</p>' })
+  await expect.poll(() => citationLinks(page)).toEqual(['[Protocol_v2.pdf, p. 3]', '(SAP_final)'])
+  await clickText(page, 'Protocol_v2.pdf')
+  await expect(opened(page)).toContainText('Protocol_v2')
+  await expect(opened(page).locator('[data-viewer-page]')).toHaveValue('3')
+  await clickText(page, 'SAP_final')                       // from one open source to another
+  await expect(opened(page)).toContainText('SAP_final')
+})
+
+test('clicking an inserted citation opens its source at the saved page, not the references list', async ({ page }) => {
+  await open(page)
+  await openForm(page)
+  await page.locator('[data-field="citation-source"]').selectOption('up-protocol')
+  await page.locator('[data-field="citation-page"]').fill('12')
+  await page.locator('[data-action="confirm-insert-citation"]').click()
+  await expect(page.locator('[data-reference]')).toHaveCount(1)
+  await clickText(page, '[2]')
+  await expect(opened(page)).toContainText('Protocol_v2')
+  await expect(opened(page).locator('[data-viewer-page]')).toHaveValue('12')
 })

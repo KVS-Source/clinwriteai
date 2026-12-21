@@ -27,8 +27,8 @@ import {
   applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, rangeFromSpan, referenceAtPoint, spanOfRange, type LinkedRange,
   clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
-import { applyCitationHighlights } from './citationLinks'
-import { citationNumber, citationSpot } from './citationNumber'
+import { applyCitationHighlights, citationTargetOf } from './citationLinks'
+import { citationNumber, citationSpot, isCitationText } from './citationNumber'
 import { applySectionLinkHighlights, documentItems } from './sectionLinkHighlights'
 import { citationTargets, isReferenceList, referenceEntries, type CitationTarget } from './referenceEntries'
 import { SectionNavigator } from './SectionNavigator'
@@ -782,8 +782,10 @@ function DocumentEditorInner() {
   const linkSections = useMemo(() => (document?.sections ?? []).map(s => ({ id: s.id, number: s.number, title: s.title })), [document?.sections])
   const linkItems = useMemo(() => documentItems(document?.sections ?? []), [document?.sections])
   const sectionReferences = useMemo(
-    () => (referencesData?.items ?? []).filter(r => r.sectionId === activeSection),
-    [referencesData, activeSection],
+    () => (referencesData?.items ?? []).filter(r => r.sectionId === activeSection).map(r => ({
+      ...r, citation: isCitationText(r.spanText, { fileName: r.fileName, title: linkedSources?.items.find(s => s.uploadId === r.uploadId)?.title }),
+    })),
+    [referencesData, activeSection, linkedSources],
   )
 
   useEffect(() => {
@@ -809,14 +811,14 @@ function DocumentEditorInner() {
     const apply = () => {
       const editorText = root.querySelector('[data-section-editor]')
       citationRangesRef.current = applyCitationHighlights(editorText ?? root, editorText ? citationMap : new Map(), references,
-        { referenceList: isReferenceList(activeSectionData?.title ?? '') })
+        { referenceList: isReferenceList(activeSectionData?.title ?? ''), sources: editorText && canViewSources === true ? linkedSources?.items : [] })
     }
     const schedule = () => { clearTimeout(timer); timer = setTimeout(apply, 80) }
     schedule()
     const observer = new MutationObserver(schedule)
     observer.observe(root, { childList: true, subtree: true, characterData: true })
     return () => { clearTimeout(timer); observer.disconnect(); applyCitationHighlights(root, new Map()); citationRangesRef.current = [] }
-  }, [citationMap, references, activeSectionData?.contentHtml, activeSectionData?.title, canEditSection, document?.id])
+  }, [citationMap, references, linkedSources, canViewSources, activeSectionData?.contentHtml, activeSectionData?.title, canEditSection, document?.id])
 
   useEffect(() => {
     const root = sectionContentRef.current
@@ -953,7 +955,7 @@ function DocumentEditorInner() {
         || (activePanel === 'comments' && !!t.closest('[data-section-nav]'))
       pressedInContent = !!t && !!sectionContentRef.current?.contains(t)
       // A citation is judged now: opening its source widens the panel, and the text has moved by the time of the click.
-      if (pressedInContent && referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY)) pressedExempt = true
+      if (pressedInContent && (referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY) || referenceAtPoint(linkedRangesRef.current, e.clientX, e.clientY))) pressedExempt = true
     }
     const onClick = (e: MouseEvent) => {
       const t = e.target as Element | null
@@ -1039,12 +1041,18 @@ function DocumentEditorInner() {
         return
       }
       const cited = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY)
-      const target = cited ? citationMap.get(cited) : undefined
+      const target = cited ? citationTargetOf(cited, citationMap) : undefined
       if (target?.uploadId) { setCitedSource({ uploadId: target.uploadId, page: target.page, quote: target.quote }); setActivePanel('sources') }
       else if (target?.url) window.open(target.url, '_blank', 'noopener,noreferrer')
       return
     }
-    // Always land on the References list; "View source" opens the file from there.
+    // A citation opens its source, at the page saved with it, like every other citation in the text.
+    if (ref.citation && linkedSources?.items.some(s => s.uploadId === ref.uploadId)) {
+      setCitedSource({ uploadId: ref.uploadId, page: ref.page })
+      setActivePanel('sources')
+      return
+    }
+    // Linked prose lands on the References list; "View source" opens the file from there.
     setSourceViewer(null)
     setActivePanel('traceability')
   }

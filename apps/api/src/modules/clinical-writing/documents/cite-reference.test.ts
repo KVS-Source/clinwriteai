@@ -6,7 +6,7 @@ import Fastify from 'fastify'
 import { planCitation } from './cite-reference.js'
 import { documentsReferencesRoutes } from './references-routes.js'
 import { DocumentService, SectionTextChangedError } from './service.js'
-import { citationNumber, citationSpot, isCitationText } from '../../../../../web/src/screens/clinical-writing/citationNumber.js'
+import { citationNumber, citationSpot, isCitationText, namedCitations } from '../../../../../web/src/screens/clinical-writing/citationNumber.js'
 
 vi.mock('../../platform/document-raci/access.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../platform/document-raci/access.js')>()),
@@ -222,5 +222,26 @@ describe('updateSection with baseHtml', () => {
     const svc = new DocumentService({ $transaction: async (run: (t: unknown) => unknown) => run(tx) } as never)
     await expect(realUpdate.call(svc, { documentId: 'D', sectionId: 's12', contentHtml: '<ol></ol>', baseHtml: LIST, editorUserId: 'me' })).rejects.toBeInstanceOf(SectionTextChangedError)
     expect(write).not.toHaveBeenCalled()
+  })
+})
+
+describe('namedCitations (web): citations that name their source are links too', () => {
+  const sources = [
+    { uploadId: 'u1', title: 'Study Brief', fileName: '01_Brief.docx' },
+    { uploadId: 'u2', title: 'Study Brief (v2)', fileName: '01_Brief_v2.docx' },
+  ]
+  const named = (text: string) => namedCitations(text, sources).map(c => [text.slice(c.start, c.end), c.uploadId, c.page])
+
+  it('finds a file name or title in brackets, with its page', () => {
+    expect(named('Interven[01_Brief.docx]tional [01_Brief_v2.docx, p. 12, §9.4 Table 3].')).toEqual([['[01_Brief.docx]', 'u1', null], ['[01_Brief_v2.docx, p. 12, §9.4 Table 3]', 'u2', 12]])
+    expect(named('as designed (Study Brief) and again (Study Brief)')).toEqual([['(Study Brief)', 'u1', null], ['(Study Brief)', 'u1', null]])
+  })
+
+  it('tells a source from its newer version', () => {
+    expect(named('(Study Brief (v2))')).toEqual([['(Study Brief (v2))', 'u2', null]])
+  })
+
+  it('leaves the name in ordinary text, other bracketed text and unclosed brackets alone', () => {
+    expect(named('Study Brief, 01_Brief.docx, (Smith 2021), [TBD: brief], (Study Briefing), (Study Brief is attached), [Study Brief')).toEqual([])
   })
 })

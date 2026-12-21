@@ -3,23 +3,33 @@
 // plain, and nothing in the editor's DOM is changed (the same CSS Custom Highlight API as reference links).
 //
 // A number points at an entry of the document's numbered References list. Where each entry opens: referenceEntries.ts.
-// "(Smith 2021)" citations of author-year documents are not linked; their References entries are.
+// A citation that names its source ("(Study Brief)" in an author-year document, or the older "[Study_Brief.docx, p. 3]")
+// opens that file. "(Smith 2021)" is not linked; its References entry is.
 
 import type { LinkedRange } from './referenceHighlights'
 import { buildTextIndex, rangeFromSpan } from './referenceHighlights'
+import { namedCitations } from './citationNumber'
 import { entryElements, entryKey, type CitationTarget, type ReferenceEntry } from './referenceEntries'
 
 export const CITATION_HIGHLIGHT_NAME = 'citation-link'
+
+/** The id of a named citation's range: it carries its own target, as the source may not be in References. */
+const NAMED = 'named:'
+export function citationTargetOf(id: string, targets: ReadonlyMap<string, CitationTarget>): CitationTarget | undefined {
+  if (!id.startsWith(NAMED)) return targets.get(id)
+  const [page, ...uploadId] = id.slice(NAMED.length).split(':')
+  return { uploadId: uploadId.join(':'), page: page ? Number(page) : null }
+}
 
 /**
  * Underlines every citation number under `root` whose entry opens somewhere — and, when `root` is the References list
  * (`referenceList`), each such entry. Each range's id is the entry's key in `targets`.
  */
 export function applyCitationHighlights(
-  root: Node, targets: ReadonlyMap<string, CitationTarget>, entries: readonly ReferenceEntry[] = [], opts: { referenceList?: boolean } = {},
+  root: Node, targets: ReadonlyMap<string, CitationTarget>, entries: readonly ReferenceEntry[] = [], opts: { referenceList?: boolean; sources?: ReadonlyArray<{ uploadId: string; title: string; fileName: string }> } = {},
 ): LinkedRange[] {
   const found: LinkedRange[] = []
-  if (targets.size > 0) {
+  if (targets.size > 0 || opts.sources?.length) {
     const index = buildTextIndex(root)
     const byNumber = new Map(entries.flatMap(e => (e.n !== null && targets.has(e.key) ? [[e.n, e.key] as const] : [])))
     const listed = opts.referenceList && root instanceof Element ? entryElements(root) : []
@@ -43,6 +53,12 @@ export function applyCitationHighlights(
         const end = start + (single ? group[0].length : n[0].length)
         const range = rangeFromSpan(index, { start, end })
         if (range) found.push({ id: key, range, start, end })
+      }
+    }
+    if (!opts.referenceList) {
+      for (const c of namedCitations(index.text, opts.sources ?? [])) {
+        const range = rangeFromSpan(index, c)
+        if (range) found.push({ id: `${NAMED}${c.page ?? ''}:${c.uploadId}`, range, start: c.start, end: c.end })
       }
     }
   }

@@ -88,7 +88,13 @@
   display: none;
 }
 
-/* A numbered citation that opens its source — see citationLinks.ts */
+/* A citation that opens its source — see citationLinks.ts; citation-ref: one saved with a reference (referenceHighlights.ts).
+   Both look the same. */
+::highlight(citation-ref) {
+  color: #1d4ed8;
+  text-decoration: underline #2563eb;
+  text-underline-offset: 3px;
+}
 ::highlight(citation-link) {
   color: #1d4ed8;
   text-decoration: underline #2563eb;

@@ -16,11 +16,17 @@ const NUM = String.raw`\d+(?:\.\d+)*`
 const ITEM_NUM = String.raw`[A-Z]?\d+(?:[.\-–]\d+)*`
 const JOIN = String.raw`\s*(?:,|&|\band\b|\bor\b|\bto\b|–|-)\s*`
 const SECTION_REF = new RegExp(String.raw`(?<!\w)(Sections?|Sect\.|§§?)\s*(${NUM})((?:${JOIN}(?:§\s*)?${NUM})*)`, 'gi')
+// Front matter is numbered i, ii, iii …: "Section ii", "Sections i and ii". Not "i.e.", nor a list marker ("i)").
+const ROMAN = String.raw`[ivx]+(?!\w|\.\w)`
+const ROMAN_REF = new RegExp(String.raw`(?<!\w)(Sections?\s|Sect\.|§§?)\s*(${ROMAN})((?:${JOIN}(?:§\s*)?${ROMAN})*)`, 'gi')
 const ITEM_REF = new RegExp(String.raw`\b(Tables?|Figures?|Figs?\.)\s+(${ITEM_NUM})((?:${JOIN}${ITEM_NUM})*)(?![\w])`, 'gi')
 
-/** A reference to another document ("Section 5 of the Investigator's Brochure", "ICH E6 Section 4.8") is not linked. */
+/** A reference to another document is not linked: "Section 5 of the Investigator's Brochure", "ICH E6 Section 4.8",
+ *  "CSR §9.3.2", and a source protocol's own numbering ("Protocol body (§5.3.2", "from protocol Section 5.3"). */
 const ELSEWHERE_AFTER = /^\.?\s+of\s+(?!this\b|sections?\b|sect\.|§|tables?\b|figures?\b|appendi)/i
-const ELSEWHERE_BEFORE = /(?:\bICH\s*[A-Z]\d+(?:\s*\(R\d+\))?|\bCFR|\bSmPC|\bIB|\bBrochure|\bguidelines?|\bguidance|\bAnnex|\bDirective|\bRegulation)\s*,?\s*$/i
+const ELSEWHERE_BEFORE = /(?:\bICH\s*[A-Z]\d+(?:\s*\(R\d+\))?|\bCFR|\bSmPC|\bIB|\bBrochure|\bguidelines?|\bguidance|\bAnnex|\bDirective|\bRegulation|(?<!\bthis\s)\b(?:CSR|study\s+report|SAP|statistical\s+analysis\s+plan|protocol))\s*,?\s*$|\bprotocol\s+body\s*\(?\s*$/i
+/** What may stand between two references to the same other document: "protocol Section 5.3 or Section 8.1.1". */
+const SAME_SOURCE = /^\s*(?:,|&|\/|and\b|or\b)\s*(?:and\b|or\b)?\s*$/i
 
 const clean = (n: string) => n.trim().replace(/^§/, '').replace(/\.$/, '')
 const dash = (n: string) => n.replace(/–/g, '-').toLowerCase()
@@ -49,8 +55,7 @@ export function findSectionLinks(
   text: string, sections: readonly LinkSection[], items: readonly LinkItem[], fromSectionId: string | null,
 ): SectionLink[] {
   const found: SectionLink[] = []
-  const outside = (m: RegExpMatchArray) =>
-    ELSEWHERE_AFTER.test(text.slice(m.index! + m[0].length, m.index! + m[0].length + 12)) || ELSEWHERE_BEFORE.test(text.slice(Math.max(0, m.index! - 30), m.index!))
+  const endOf = (m: RegExpMatchArray) => m.index! + m[0].length
   const add = (start: number, end: number, sectionId: string | null | undefined) => {
     if (sectionId && sectionId !== fromSectionId) found.push({ start, end, sectionId })
   }
@@ -64,12 +69,22 @@ export function findSectionLinks(
     return out
   }
 
-  for (const m of text.matchAll(SECTION_REF)) {
-    if (outside(m)) continue
-    for (const x of numbers(m, new RegExp(NUM, 'g'))) add(x.start, x.end, sectionOf(clean(x.n), sections)?.id)
-  }
-  for (const m of text.matchAll(ITEM_REF)) {
-    if (outside(m)) continue
+  const refs = [SECTION_REF, ROMAN_REF, ITEM_REF]
+    .flatMap(pattern => [...text.matchAll(pattern)].map(m => ({ m, pattern })))
+    .sort((a, b) => a.m.index! - b.m.index!)
+  let otherDocumentTo = -1   // where the last reference named as another document's ends
+  for (const { m, pattern } of refs) {
+    const named = ELSEWHERE_BEFORE.test(text.slice(Math.max(0, m.index! - 40), m.index!))
+      || (otherDocumentTo >= 0 && SAME_SOURCE.test(text.slice(otherDocumentTo, m.index!)))
+    if (named) otherDocumentTo = endOf(m)
+    if (named || ELSEWHERE_AFTER.test(text.slice(endOf(m), endOf(m) + 12))) continue
+    // "i)" with no "(" before it is a list marker, not Section i.
+    if (pattern === ROMAN_REF && text[endOf(m)] === ')' && text.lastIndexOf('(', m.index!) <= text.lastIndexOf(')', m.index!)) continue
+    if (pattern !== ITEM_REF) {
+      const number = new RegExp(pattern === ROMAN_REF ? ROMAN : NUM, 'g')
+      for (const x of numbers(m, number)) add(x.start, x.end, sectionOf(clean(x.n), sections)?.id)
+      continue
+    }
     const kind = /^fig/i.test(m[1]!) ? 'figure' : 'table'
     for (const x of numbers(m, new RegExp(ITEM_NUM, 'g'))) {
       const hit = items.find(i => i.kind === kind && dash(i.number) === dash(x.n))

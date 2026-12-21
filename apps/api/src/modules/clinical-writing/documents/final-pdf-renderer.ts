@@ -18,7 +18,7 @@ import PDFDocument from 'pdfkit'
 import type { ComplianceSummary } from '../checklist/compliance-summary.js'
 import { htmlToBlocks, type Block, type InlineRun, type TableCell } from './final-pdf-html.js'
 import { isListOfTablesTitle, numberedItems } from './list-of-tables.js'
-import { findSectionLinks, type LinkItem, type LinkSection } from './section-links.js'
+import { findSectionLinks, type LinkItem, type LinkSection, type SectionLink } from './section-links.js'
 import { fillSignatureBlock, hasSignatureBlock } from './signature-block.js'
 import { stripNumberedCitations } from './strip-citations.js'
 
@@ -187,6 +187,7 @@ const MEANING: Record<string, string> = { authored: 'Authored', reviewed: 'Revie
 
 const PAGE = { top: 62, bottom: 62, left: 48, right: 48 }
 const INK = '#0F172A'
+const LINK_BLUE = '#1D4ED8'
 const MUTED = '#64748B'
 const FAINT = '#94A3B8'
 const LINE = '#CBD5E1'
@@ -195,6 +196,47 @@ const TABLE_PADDING = 4
 const FONT_ASCENT = 0.905        // Liberation Sans, as a share of the font size
 
 type Doc = InstanceType<typeof PDFDocument>
+
+/** A table cell's cross-references, passed through pdfkit with the cell's text. `at`: how far the text is drawn. */
+interface CellLinks { text: string; links: SectionLink[]; at: number }
+type LineOptions = { cellLinks?: CellLinks } & Record<string, unknown>
+type LineDrawer = (text: string, options?: LineOptions, wrapper?: unknown) => void
+
+/**
+ * pdfkit tables take plain text only. This has a cell's lines drawn in pieces, where pdfkit itself puts them, so a
+ * cross-reference in a cell is a jump, as in a paragraph. It hooks pdfkit's internal line drawing: should a new pdfkit
+ * drop that, the text is still drawn, without the jumps (section-links.test.ts fails).
+ */
+function linkTableCells(doc: Doc): void {
+  const target = doc as unknown as { _line: LineDrawer }
+  const drawLine = target._line.bind(doc)
+  target._line = (line, options = {}, wrapper) => {
+    const cell = options.cellLinks
+    const from = cell ? cell.text.indexOf(line, cell.at) : -1
+    if (!cell || from < 0) return drawLine(line, options, wrapper)
+    const end = from + line.length
+    cell.at = end
+    const inLine = cell.links.filter(l => l.start < end && l.end > from)
+    if (!inLine.length) return drawLine(line, options, wrapper)
+    const { x, y } = doc
+    const piece = (start: number, stop: number, link?: SectionLink) => {
+      const text = cell.text.slice(start, stop).replace(/\n/g, '')
+      if (!text) return
+      doc.fillColor(link ? LINK_BLUE : INK)
+      drawLine(text, link ? { goTo: sectionDestination(Number(link.sectionId)), underline: true } : {})
+    }
+    let at = from
+    for (const l of inLine) {
+      piece(at, Math.max(at, l.start))
+      piece(Math.max(at, l.start), Math.min(end, l.end), l)
+      at = Math.min(end, l.end)
+    }
+    piece(at, end)
+    doc.fillColor(INK)
+    doc.x = x
+    doc.y = y + doc.currentLineHeight(true)
+  }
+}
 type PageLabels = Map<string, number>
 
 const BLANK_CELL: TableCell = { text: '', bold: false, header: false, colSpan: 1, rowSpan: 1 }
@@ -272,6 +314,7 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
     doc.on('end', () => resolve({ pdf: Buffer.concat(chunks), pageCount, undrawableCharacters: [...missing], labels: nextLabels }))
 
     for (const [name, file] of Object.entries(fonts().files)) doc.registerFont(name, file)
+    linkTableCells(doc)
     let pageCount = 0
     const nextLabels: PageLabels = new Map()
 
@@ -318,7 +361,7 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
         const script = r.script === 'sub' ? { baseline: -size * (FONT_ASCENT + 0.18) }
           : r.script === 'sup' ? { baseline: -size * (FONT_ASCENT - 0.34) }
           : {}
-        doc.font(fontOfRun(r)).fontSize(r.script ? size * 0.72 : size).fillColor(r.link || r.goTo ? '#1D4ED8' : colour)
+        doc.font(fontOfRun(r)).fontSize(r.script ? size * 0.72 : size).fillColor(r.link || r.goTo ? LINK_BLUE : colour)
           .text(r.text, {
             continued: i < pieces.length - 1,
             lineGap: 2.5,
@@ -329,6 +372,12 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
             ...script,
           } as never)
       })
+    }
+
+    /** The cross-references of a cell in the section being drawn, for linkTableCells. */
+    const cellLinks = (text: string): { cellLinks?: CellLinks } => {
+      const links = linkContext.from === null ? [] : findSectionLinks(text, linkContext.sections, linkContext.items, linkContext.from)
+      return links.length ? { cellLinks: { text, links, at: 0 } } : {}
     }
 
     const drawTable = (table: Extract<Block, { kind: 'table' }>, x: number) => {
@@ -345,6 +394,7 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
           defaultStyle: { padding: TABLE_PADDING, border: 0.5, borderColor: LINE } as never,
           data: rows.map(row => row.map(c => ({
             text: cellText(c),
+            textOptions: cellLinks(cellText(c)),
             colSpan: c.colSpan,
             rowSpan: c.rowSpan,
             font: { src: c.bold ? FONT.bold : FONT.body, size: TABLE_FONT_SIZE },

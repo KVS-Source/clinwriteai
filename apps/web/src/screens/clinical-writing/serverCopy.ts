@@ -21,6 +21,22 @@ export interface OwnSave {
 
 const time = (iso: string | null) => (iso ? Date.parse(iso) : NaN)
 
+interface SavedRow { id?: string; sectionId?: string; contentHtml?: string | null; lastEditedAt?: string | Date | null }
+
+/**
+ * The saved section in a section-save response. The PATCH answers with the stored document as it is in the database
+ * (its sections under `currentVersion.sections`, each keyed by `sectionId`), not the shaped document the GET returns
+ * (`sections`, keyed by `id`); both are read, so the next save is based on this one.
+ */
+export function savedSectionOf(result: unknown, sectionId: string): { html: string | null; editedAt: string | null } | null {
+  const doc = result as { sections?: SavedRow[]; currentVersion?: { sections?: SavedRow[] } } | null | undefined
+  const row = doc?.sections?.find(s => s.id === sectionId)
+    ?? doc?.currentVersion?.sections?.find(s => s.sectionId === sectionId || s.id === sectionId)
+  if (!row) return null
+  const at = row.lastEditedAt
+  return { html: row.contentHtml ?? null, editedAt: at == null ? null : at instanceof Date ? at.toISOString() : at }
+}
+
 /** Is this server copy just this writer's own last save, or older than it? */
 export function isOwnOrOlderCopy(server: ServerCopy, lastSave: OwnSave | null): boolean {
   if (!lastSave) return false

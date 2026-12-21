@@ -2,7 +2,7 @@
 // older copy over what the writer is typing — that sent the cursor to the end of the section and lost typing.
 
 import { describe, expect, it } from 'vitest'
-import { isOwnOrOlderCopy, serverCopyAction } from '../../../../../web/src/screens/clinical-writing/serverCopy.js'
+import { isOwnOrOlderCopy, savedSectionOf, serverCopyAction } from '../../../../../web/src/screens/clinical-writing/serverCopy.js'
 
 const SAVED = { htmls: ['<p>Hello wor</p>'], editedAt: '2026-12-21T10:00:05.000Z' }
 
@@ -44,5 +44,29 @@ describe('serverCopyAction', () => {
 
   it('our save was refused as a conflict: their copy is shown', () => {
     expect(serverCopyAction({ html: '<p>Their edit</p>', editedAt: '2026-12-21T10:00:09.000Z' }, { ...local, force: true })).toBe('apply')
+  })
+})
+
+// The section-save PATCH answers with the stored document (sections under currentVersion, keyed by sectionId). Not
+// finding the section there left the next save based on the old time, so the server refused it as a conflict with
+// the writer's own save, and the editor then put the older copy over the newest typing.
+describe('savedSectionOf', () => {
+  const at = new Date('2026-12-21T10:00:05.000Z')
+  it('reads the save response as the API sends it', () => {
+    const raw = { id: 'doc-1', currentVersion: { sections: [
+      { id: 'row-a', sectionId: 'm11-9-2', contentHtml: '<p>a</p>', lastEditedAt: null },
+      { id: 'row-b', sectionId: 'm11-9-3', contentHtml: '<p>b</p>', lastEditedAt: at.toISOString() },
+    ] } }
+    expect(savedSectionOf(raw, 'm11-9-3')).toEqual({ html: '<p>b</p>', editedAt: '2026-12-21T10:00:05.000Z' })
+    expect(savedSectionOf({ currentVersion: { sections: [{ sectionId: 'm11-9-3', contentHtml: '<p>b</p>', lastEditedAt: at }] } }, 'm11-9-3'))
+      .toEqual({ html: '<p>b</p>', editedAt: '2026-12-21T10:00:05.000Z' })
+  })
+  it('also reads the shaped document', () => {
+    expect(savedSectionOf({ sections: [{ id: 'm11-9-3', contentHtml: '<p>b</p>', lastEditedAt: '2026-12-21T10:00:05.000Z' }] }, 'm11-9-3'))
+      .toEqual({ html: '<p>b</p>', editedAt: '2026-12-21T10:00:05.000Z' })
+  })
+  it('nothing to read', () => {
+    expect(savedSectionOf(undefined, 'm11-9-3')).toBeNull()
+    expect(savedSectionOf({ currentVersion: { sections: [] } }, 'm11-9-3')).toBeNull()
   })
 })

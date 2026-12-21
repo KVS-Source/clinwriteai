@@ -43,7 +43,7 @@ import { MyRaciRole, documentRaciKey } from './MyRaciRole'
 import { EditorToolbar }    from './EditorToolbar'
 import { EditorContent, useRichTextEditor } from './RichTextEditor'
 import type { EditorEvents } from '@tiptap/react'
-import { serverCopyAction, type OwnSave } from './serverCopy'
+import { savedSectionOf, serverCopyAction, type OwnSave } from './serverCopy'
 import { useCollabProvider } from './useCollabProvider'
 import { VoiceNotePanel }         from '../../panels/VoiceNotePanel'
 import { ChecklistHub }           from '../../panels/ChecklistHub'
@@ -365,6 +365,13 @@ function DocumentEditorInner() {
       unsavedEdits: draftContentRef.current !== cleanHtmlRef.current,
       force:        forceApplyRef.current,
     })
+    // A copy of exactly our own last save carries that save's time: the next save builds on it even though the
+    // screen keeps the newer typing (otherwise it would be refused as a conflict with ourselves).
+    if (action === 'ignore' && server.editedAt && lastSaveRef.current?.htmls.includes(server.html)) {
+      const base = baseEditedAtRef.current ? Date.parse(baseEditedAtRef.current) : NaN
+      if (!(Date.parse(server.editedAt) <= base)) baseEditedAtRef.current = server.editedAt
+      lastSaveRef.current.editedAt ??= server.editedAt
+    }
     if (action === 'ignore' || action === 'wait') return
     // The draft now matches this saved copy, so it is the base for the next save — also when only the save time
     // moved (the text is the same). Not for an older copy or one held back: the next save must build on what we
@@ -456,13 +463,13 @@ function DocumentEditorInner() {
         ...(model ? { aiDrafted: true, aiModel: model, ...(aiCallRecordId ? { aiCallRecordId } : {}) } : {}),
       })
       // Our own save is now the saved copy — the next save builds on it, not on the one we loaded.
-      const savedSection = result?.sections?.find(s => s.id === activeSectionData.id)
-      if (savedSection) baseEditedAtRef.current = savedSection.lastEditedAt ?? null
+      const savedSection = savedSectionOf(result, activeSectionData.id)
+      if (savedSection) baseEditedAtRef.current = savedSection.editedAt
       // Remembered so the reload this save causes is recognised as our own copy, and anything typed since counts
       // as unsaved.
       lastSaveRef.current = {
-        htmls:    savedSection?.contentHtml && savedSection.contentHtml !== html ? [html, savedSection.contentHtml] : [html],
-        editedAt: savedSection?.lastEditedAt ?? null,
+        htmls:    savedSection?.html && savedSection.html !== html ? [html, savedSection.html] : [html],
+        editedAt: savedSection?.editedAt ?? null,
       }
       cleanHtmlRef.current = html
       setSectionChangedBy(null)

@@ -42,11 +42,8 @@ import { PresenceStack, avatarColor } from './PresenceStack'
 import { MyRaciRole, documentRaciKey } from './MyRaciRole'
 import { EditorToolbar }    from './EditorToolbar'
 import { EditorContent, useRichTextEditor } from './RichTextEditor'
-<<<<<<< Updated upstream
 import type { EditorEvents } from '@tiptap/react'
-=======
 import { serverCopyAction, type OwnSave } from './serverCopy'
->>>>>>> Stashed changes
 import { useCollabProvider } from './useCollabProvider'
 import { VoiceNotePanel }         from '../../panels/VoiceNotePanel'
 import { ChecklistHub }           from '../../panels/ChecklistHub'

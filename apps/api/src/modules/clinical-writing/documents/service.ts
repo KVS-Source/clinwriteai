@@ -49,6 +49,11 @@ export interface SectionPayload {
   ichStatus?: string
 }
 
+/** The section is no longer the text the caller's change was made from. */
+export class SectionTextChangedError extends Error {
+  constructor() { super('section_text_changed') }
+}
+
 /** Someone else has one of the sections open for editing; their next save would undo the change. */
 export class SectionsBeingEditedError extends Error {
   constructor(public sections: Array<{ sectionNumber: string; userId: string }>) { super('sections_being_edited') }
@@ -409,6 +414,8 @@ export class DocumentService {
     sectionNumber?: string
     sectionTitle?: string
     contentHtml: string
+    /** The text contentHtml was made from: if the section has changed since, nothing is saved (SectionTextChangedError). */
+    baseHtml?: string
     editorUserId: string
     aiDrafted?: boolean
     aiModel?: string
@@ -439,6 +446,7 @@ export class DocumentService {
       const existing = current.sections.find(s => s.sectionId === args.sectionId)
         ?? current.sections.find(s => s.id === args.sectionId)
       if (existing) args = { ...args, sectionId: existing.sectionId }
+      if (args.baseHtml !== undefined && (existing?.contentHtml ?? '') !== args.baseHtml) throw new SectionTextChangedError()
 
       // No-op if content didn't actually change — strict compare catches
       // the exact-same bytes case; the visibly-equal check catches the

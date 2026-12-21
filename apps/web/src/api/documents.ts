@@ -189,6 +189,8 @@ export interface CreateSourceReferenceBody {
   locator?: string
   startOffset?: number
   endOffset?: number
+  /** the text is "[n]": the source's number in the References section; a source not listed there yet is added */
+  citeNumber?: number
 }
 
 export interface SaveSourceBody {

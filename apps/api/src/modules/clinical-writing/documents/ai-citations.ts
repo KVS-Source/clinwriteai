@@ -10,8 +10,8 @@ export interface CitingSection { sectionId: string; sectionTitle: string; conten
 export interface CitableSource { uploadId: string; names: Array<string | null | undefined> }
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-const norm = (s: string) => s.toLowerCase().replace(/\.(pdf|docx?|txt|csv)$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-const isReferenceList = (title: string) => /^(list of )?references$/i.test(title.trim())
+export const norm = (s: string) => s.toLowerCase().replace(/\.(pdf|docx?|txt|csv)$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+export const isReferenceList = (title: string) => /^(list of )?references$/i.test(title.trim())
 
 const referenceList = <T extends Pick<CitingSection, 'sectionTitle' | 'contentHtml'>>(sections: T[]): T | undefined =>
   sections.find(s => isReferenceList(s.sectionTitle) && /<ol[\s>]/i.test(s.contentHtml ?? ''))

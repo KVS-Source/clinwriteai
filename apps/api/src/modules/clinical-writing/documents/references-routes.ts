@@ -4,7 +4,8 @@
 // lists skip removed links, while the link and its removal both stay on record.
 //
 //   GET  /documents/:documentId/references?sectionId=   list (optionally one section)
-//   POST /documents/:documentId/references              create
+//   POST /documents/:documentId/references              create. With `citeNumber` (Insert citation): the text holds "[n]",
+//                                                       and a source missing from the References section is added to it
 //   POST /documents/:documentId/references/:referenceId/remove   withdraw a link
 //   GET  /documents/:documentId/sources                 source documents the document is based on,
 //                                                       with the sections that cite each one (links an author
@@ -18,6 +19,12 @@ import { requireAuth } from '../../../auth/rbac.js'
 import { isPreviewable, stripExt } from './source-routes.js'
 import { suggestSourceCategory } from './source-categories.js'
 import { countNumberedCitations } from './ai-citations.js'
+import { planCitation } from './cite-reference.js'
+import { htmlExcerpt } from './html-excerpt.js'
+import { compareSections, DocumentService, SectionTextChangedError } from './service.js'
+import { requireLockHeldBy } from '../section-locks/service.js'
+import { runAutocheckForDocument } from '../checklist/autocheck/runner.js'
+import { regenBriefInBackground } from '../document-brief/service.js'
 import { linkReferences } from './reference-links.js'
 import { referencesLocked } from '../document-status.js'
 import { actorCanEditDocumentContent, actorCanViewSources, DOCUMENT_EDIT_FORBIDDEN, SOURCE_VIEW_FORBIDDEN } from '../../platform/document-raci/access.js'
@@ -32,6 +39,10 @@ const createSchema = z.object({
   // where the span sits in the section's whitespace-collapsed text (see web referenceHighlights.ts)
   startOffset: z.number().int().min(0).max(10_000_000).optional(),
   endOffset: z.number().int().min(1).max(10_000_000).optional(),
+  // the text is a numbered citation, "[4]": the source's number in the References section
+  citeNumber: z.number().int().min(1).max(999).optional(),
+}).refine(b => b.citeNumber === undefined || b.spanText === `[${b.citeNumber}]`, {
+  message: 'spanText must be the citation number in brackets', path: ['spanText'],
 }).refine(b => (b.startOffset === undefined) === (b.endOffset === undefined) && (b.startOffset === undefined || b.endOffset! > b.startOffset), {
   message: 'startOffset and endOffset go together, with endOffset after startOffset', path: ['endOffset'],
 })
@@ -48,6 +59,10 @@ const LOCKED_MESSAGE: Record<string, string> = {
   signed: 'The document is signed, so its references can’t be changed.',
   project_closed: 'The project is closed and read-only, so its references can’t be changed.',
 }
+const REFERENCES_CHANGED = { error: 'references_changed', message: 'The References section has changed since you opened this. Please try again.' }
+// "[4]": already counted from the text (ai-citations.ts), so its link must not count it again.
+const NUMBERED_CITATION = /^\[\s*\d{1,3}\s*\]$/
+
 const lockedBody = (status: string) => ({ error: 'document_locked', status, message: LOCKED_MESSAGE[status] ?? 'The document is locked, so its references can’t be changed.' })
 
 // Range columns not available yet. Either the database lacks them (migration 36 not applied —
@@ -74,6 +89,7 @@ const isMissingTable = (err: unknown) => (err as { code?: string } | null)?.code
 
 export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
   const gate = requireAuth({ modules: ['A'] })
+  const svc = new DocumentService(app.prisma)
   // A closed project is read-only whatever the document's status.
   const projectClosed = async (projectId: string) =>
     (await app.prisma.project.findUnique({ where: { id: projectId }, select: { status: true } }))?.status === 'closed'
@@ -195,7 +211,11 @@ export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
       const u = uploadById.get(uploadId)
       if (!u) return []
       const counts = new Map<string, number>(inText.get(uploadId))
-      for (const r of refs) if (r.uploadId === uploadId) counts.set(r.sectionId, (counts.get(r.sectionId) ?? 0) + 1)
+      for (const r of refs) {
+        if (r.uploadId !== uploadId) continue
+        if (NUMBERED_CITATION.test(r.spanText) && inText.get(uploadId)?.has(r.sectionId)) continue
+        counts.set(r.sectionId, (counts.get(r.sectionId) ?? 0) + 1)
+      }
       const sections = [...counts].map(([sectionId, references]) => {
         const s = sectionByKey.get(sectionId)
         return { sectionId, number: s?.sectionNumber ?? null, title: s?.sectionTitle ?? sectionId, references }
@@ -258,6 +278,45 @@ export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
     if (!upload) return reply.code(422).send({ error: 'source_not_in_project', message: 'That source document is not part of this project.' })
     if (upload.status !== 'confirmed' || upload.virusScanStatus === 'failed') {
       return reply.code(422).send({ error: 'source_unusable', message: 'That source document is not saved to the library, was rejected, or failed the virus scan and cannot be referenced.' })
+    }
+
+    // A numbered citation: the number must be this source's entry in References. A source not listed yet is added at the end.
+    if (body.citeNumber !== undefined) {
+      const current = await app.prisma.document.findUnique({
+        where: { id: documentId },
+        select: { currentVersion: { select: { sections: { select: { sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true } } } } },
+      })
+      const plan = planCitation([...(current?.currentVersion?.sections ?? [])].sort(compareSections), upload, body.citeNumber)
+      if (plan.kind === 'changed') return reply.code(409).send(REFERENCES_CHANGED)
+      if (plan.kind === 'append') {
+        const { section } = plan
+        const holder = await requireLockHeldBy(app.prisma, { documentId, sectionId: section.sectionId, userId: request.user!.id })
+        if (holder) {
+          return reply.code(423).send({ error: 'references_being_edited', holder, message: 'This file is not in the References section yet, and another author is editing that section. Try again when they have finished.' })
+        }
+        try {
+          const saved = await svc.updateSection({ documentId, sectionId: section.sectionId, contentHtml: plan.contentHtml, baseHtml: section.contentHtml ?? '', editorUserId: request.user!.id })
+          await app.audit.append({
+            timestamp: new Date().toISOString(),
+            actorId: request.user!.id,
+            action: 'section_edited',
+            entityType: 'document',
+            entityId: documentId,
+            details: {
+              sectionId: section.sectionId, reason: 'reference_added_for_citation', uploadId: upload.id, entry: plan.entry, number: body.citeNumber,
+              versionCreated: saved.created, versionNumber: saved.version.versionNumber,
+              before: htmlExcerpt(section.contentHtml, 2000), after: htmlExcerpt(plan.contentHtml, 2000),
+            },
+            ipAddress: request.ip ?? null,
+          })
+        } catch (err) {
+          if (err instanceof SectionTextChangedError) return reply.code(409).send(REFERENCES_CHANGED)
+          throw err
+        }
+        void runAutocheckForDocument(app.prisma, { documentId, triggeredBy: `system:autocheck-section-save:${request.user!.id}`, audit: app.audit })
+          .catch((err: unknown) => app.log.warn({ err, documentId }, 'autocheck after adding a reference failed'))
+        regenBriefInBackground(app.prisma, documentId, app.log)
+      }
     }
 
     const data = {

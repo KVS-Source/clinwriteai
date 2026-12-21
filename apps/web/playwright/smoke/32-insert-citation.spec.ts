@@ -1,6 +1,7 @@
 // QA regression — Editor toolbar "Insert citation" (FR-A-022): it opens the Source References panel
-// with the citation form; picking a source document puts a citation such as "[Protocol_v2.pdf, p. 12]"
-// in at the cursor, saved as a reference on exactly that text (so it is marked and opens its source).
+// with the citation form; picking a source document puts its number in the References section, "[2]", in at the
+// cursor, saved as a reference on exactly that text (so it is marked and opens its source). The page and section stay
+// in the reference. A file not listed yet goes in with the next number (the API adds it to the section).
 //
 //   E2E_BASE_URL=http://localhost:5173 E2E_CHANNEL=msedge \
 //     npx playwright test playwright/smoke/32-insert-citation.spec.ts
@@ -17,18 +18,22 @@ const SENTENCE = 'Median progression-free survival was 11.2 months in the treatm
 const SOURCES = [
   { id: 'up-protocol', fileName: 'Protocol_v2.pdf' },
   { id: 'up-sap',      fileName: 'SAP_final.pdf' },
+  { id: 'up-brief',    fileName: '02_a_very_long_file_name_without_any_spaces_in_it_that_used_to_run_past_the_panel.docx' },
 ]
+const REFERENCES = '<ol><li><p>Some published work. J Test 2020.</p></li><li><p>Protocol_v2</p></li></ol>'
 
 test.setTimeout(120_000)
 
-type W = { __refPosts: Array<Record<string, unknown>>; __sectionSaves: Array<{ contentHtml?: string }>; __refStatus?: number }
+type W = { __refPosts: Array<Record<string, unknown>>; __sectionSaves: Array<{ contentHtml?: string }>; __removals: Array<{ id: string; reason?: string }> }
 
-async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; canViewSources?: boolean } = {}) {
-  await page.addInitScript(({ docId, projectId, sentence, sources, canEdit, refStatus, canViewSources }) => {
+async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; canViewSources?: boolean; references?: string | null; section?: string } = {}) {
+  await page.addInitScript(({ docId, projectId, sources, canEdit, refStatus, canViewSources, references, html }) => {
     const w = window as unknown as W
     w.__refPosts = []
     w.__sectionSaves = []
-    const refs: Array<Record<string, unknown>> = []
+    w.__removals = []
+    let sectionHtml = html
+    let refs: Array<Record<string, unknown>> = []
     const json = (body: unknown, status = 200) =>
       Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
     const me = { id: 'u1', email: 'me@example.com', name: 'E2E User', role: 'contributor', modules: ['A'], status: 'active', lastActiveAt: null, tenantId: null }
@@ -39,7 +44,7 @@ async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; c
       if (/\/auth\/me(\?.*)?$/.test(url) && method === 'GET') return json(me)
       if (url.includes(`/projects/${projectId}/source-documents/access`)) return json({ canView: canViewSources, canUpload: false })
       if (url.includes(`/projects/${projectId}/source-documents`)) {
-        return json({ items: sources.map(s => ({ ...s, contentType: 'application/pdf', previewable: true, state: 'accepted', virusScanStatus: 'clean' })), total: sources.length, page: 1, pageSize: 100 })
+        return json({ items: sources.map(s => ({ ...s, title: s.fileName.replace(/\.\w+$/, ''), contentType: s.fileName.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', previewable: true, state: 'accepted', virusScanStatus: 'clean' })), total: sources.length, page: 1, pageSize: 100 })
       }
       const m = new RegExp(`/documents/${docId}(/[^?]*)?(\\?.*)?$`).exec(url)
       if (!m) {
@@ -51,14 +56,22 @@ async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; c
         return json({
           id: docId, projectId, type: 'csr-full', title: 'E2E Citation Test CSR', stage: 'post-study', status: 'in-authoring',
           version: 'v0.1', therapeuticArea: 'Oncology', assigneeId: 'u1', updatedAt: '2026-11-05T09:00:00Z',
-          sections: [{ id: 's11_4', number: '§11.4', title: 'Efficacy Results', status: 'in-progress', contentHtml: `<p>${sentence}</p>` }],
+          sections: [{ id: 's11_4', number: '§11.4', title: 'Efficacy Results', status: 'in-progress', contentHtml: sectionHtml },
+            ...(references === null ? [] : [{ id: 's12', number: '§12', title: 'References', status: 'complete', contentHtml: references }])],
         })
       }
       if (sub === '/raci/can-edit') return json({ canEdit })
-      if (sub === '/raci' && method === 'GET') return json(canEdit ? [{ id: 'raci-me', documentId: docId, userId: 'u1', letter: 'R', sectionId: null, removedAt: null }] : [])
+      if (sub === '/raci' && method === 'GET') return json(canEdit ? [{ id: 'raci-me', documentId: docId, userId: 'u1', letter: 'R', sectionId: null, submittedAt: null, rejectedAt: null, removedAt: null }] : [])
       if (/^\/sections\/[^/]+\/lock$/.test(sub)) {
         return method === 'DELETE' ? json({ released: true })
           : json({ outcome: 'acquired', holder: { userId: 'u1', acquiredAt: new Date().toISOString(), lastHeartbeatAt: new Date().toISOString(), expiresInSeconds: 90 }, staleSeconds: 90 })
+      }
+      if (sub === '/sources') return json({ documentId: docId, items: sources.map(s => ({ uploadId: s.id, title: s.fileName.replace(/\.\w+$/, ''), fileName: s.fileName, sections: [] })) })
+      const removal = /^\/references\/([^/]+)\/remove$/.exec(sub)
+      if (removal) {
+        w.__removals.push({ id: removal[1]!, ...JSON.parse(String(init?.body ?? '{}')) })
+        refs = refs.filter(r => r.id !== removal[1])
+        return json({ id: removal[1], removedAt: new Date().toISOString() })
       }
       if (sub === '/references' && method === 'GET') return json({ projectId, items: refs })
       if (sub === '/references' && method === 'POST') {
@@ -66,7 +79,7 @@ async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; c
         w.__refPosts.push(body)
         if (refStatus) return json({ error: 'forbidden', message: 'Only the document’s authors can link sources.' }, refStatus)
         const row = {
-          id: `ref-${refs.length + 1}`, documentId: docId, ...body, fileName: sources.find(s => s.id === body.uploadId)?.fileName ?? null,
+          id: `ref-${w.__refPosts.length}`, documentId: docId, ...body, fileName: sources.find(s => s.id === body.uploadId)?.fileName ?? null,
           contentType: 'application/pdf', previewable: true, page: body.page ?? null, locator: body.locator ?? null,
           createdBy: { id: 'u1', name: 'E2E User' }, createdAt: new Date().toISOString(),
         }
@@ -74,16 +87,19 @@ async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; c
         return json(row, 201)
       }
       if (/^\/sections\/[^/]+$/.test(sub) && method === 'PATCH') {
-        w.__sectionSaves.push(JSON.parse(String(init?.body ?? '{}')))
+        const body = JSON.parse(String(init?.body ?? '{}'))
+        w.__sectionSaves.push(body)
+        sectionHtml = body.contentHtml
         return json({})
       }
       if (sub.includes('presence')) return json({ documentId: docId, sections: [] })
+      if (/flags$/.test(sub)) return json({ flags: [], items: [] })
       if (sub === '/ai-draft-status') return json({ state: 'idle', confidenceOverall: null, sections: [], lastPassNumber: 0 })
       return json(sub === '/versions' || sub.endsWith('s') ? [] : {})
     }
-  }, { docId: DOC_ID, projectId: PROJECT_ID, sentence: SENTENCE, sources: SOURCES, canEdit: opts.canEdit ?? true, refStatus: opts.refStatus ?? 0, canViewSources: opts.canViewSources ?? true })
+  }, { docId: DOC_ID, projectId: PROJECT_ID, sources: SOURCES, html: opts.section ?? `<p>${SENTENCE}</p>`, references: opts.references === undefined ? REFERENCES : opts.references, canEdit: opts.canEdit ?? true, refStatus: opts.refStatus ?? 0, canViewSources: opts.canViewSources ?? true })
   await page.goto(`/projects/${PROJECT_ID}/clinical-writing/documents/${DOC_ID}`, { waitUntil: 'domcontentloaded' })
-  await expect(page.locator('[data-section-content]')).toContainText(SENTENCE, { timeout: 60_000 })
+  await expect(page.locator('[data-section-content]')).toContainText('Median progression-free', { timeout: 60_000 })
 }
 
 const button = (page: Page) => page.locator('[data-action="insert-citation"]')
@@ -93,6 +109,18 @@ async function cursorAfterSentence(page: Page) {
   await page.locator('[data-section-editor] .ProseMirror').getByText(SENTENCE).click()
   await page.keyboard.press('End')
 }
+
+/** The cursor after the sentence, and the citation form open. */
+async function openForm(page: Page) {
+  await expect(button(page)).toBeEnabled({ timeout: 30_000 })
+  await cursorAfterSentence(page)
+  await button(page).click()
+}
+
+const paragraph = (page: Page) => page.locator('[data-section-editor] .ProseMirror p').first()
+const posts = (page: Page) => page.evaluate(() => (window as unknown as W).__refPosts) as Promise<Array<Record<string, unknown> & { startOffset: number; endOffset: number }>>
+const removals = (page: Page) => page.evaluate(() => (window as unknown as W).__removals)
+const lastSave = (page: Page) => page.evaluate(() => (window as unknown as W).__sectionSaves.at(-1)?.contentHtml ?? '')
 
 test('the button is live (no SOON badge) and opens the citation form in the Source References panel', async ({ page }) => {
   await open(page)
@@ -106,36 +134,36 @@ test('the button is live (no SOON badge) and opens the citation form in the Sour
   await expect(page.locator('[data-action="confirm-insert-citation"]')).toBeDisabled()   // no source yet
   const options = page.locator('[data-field="citation-source"] option')
   await expect(options).toHaveCount(SOURCES.length + 1)
-  await expect(options.nth(1)).toHaveText('Protocol_v2.pdf')
+  await expect(options.nth(1)).toHaveText('2. Protocol_v2')      // the document's own references first, by number
 })
 
-test('inserting puts the citation in at the cursor and links that exact text to the source', async ({ page }) => {
+test('inserting puts the reference number in at the cursor and links that exact text to the source', async ({ page }) => {
   await open(page)
-  await expect(button(page)).toBeEnabled({ timeout: 30_000 })
-  await cursorAfterSentence(page)
-  await button(page).click()
-
+  await openForm(page)
   await page.locator('[data-field="citation-source"]').selectOption('up-protocol')
   await page.locator('[data-field="citation-page"]').fill('12')
-  await expect(page.locator('[data-citation-preview]')).toContainText('[Protocol_v2.pdf, p. 12]')
+  await page.locator('[data-field="citation-locator"]').fill('§9.4')
+  await expect(page.locator('[data-citation-preview]')).toContainText('[2]')
+  await expect(page.locator('[data-citation-place]')).toBeVisible()
   await page.locator('[data-action="confirm-insert-citation"]').click()
 
-  // in the section, after the sentence, with a space before it
-  await expect(page.locator('[data-section-editor]')).toContainText(`${SENTENCE} [Protocol_v2.pdf, p. 12]`)
+  // in the section, after the sentence, with a space before it; the page and section are not in the text
+  await expect(paragraph(page)).toHaveText(`${SENTENCE} [2]`)
 
   // saved as a reference on exactly the citation text
-  await expect.poll(() => page.evaluate(() => (window as unknown as W).__refPosts.length)).toBe(1)
-  const [post] = await page.evaluate(() => (window as unknown as W).__refPosts) as Array<{ startOffset: number; endOffset: number }>
-  expect(post).toMatchObject({ sectionId: 's11_4', spanText: '[Protocol_v2.pdf, p. 12]', uploadId: 'up-protocol', page: 12 })
-  expect(post!.endOffset - post!.startOffset).toBe('[Protocol_v2.pdf, p. 12]'.length)
+  await expect.poll(() => posts(page).then(p => p.length)).toBe(1)
+  const [post] = await posts(page)
+  expect(post).toMatchObject({ sectionId: 's11_4', spanText: '[2]', uploadId: 'up-protocol', citeNumber: 2, page: 12, locator: '§9.4' })
+  expect(post!.endOffset - post!.startOffset).toBe(3)
 
   // back to the list, which shows it
   await expect(page.locator('[data-citation-form]')).toHaveCount(0)
   await expect(page.locator('[data-reference]')).toHaveCount(1)
   await expect(page.locator('[data-reference]')).toContainText('Protocol_v2.pdf')
+  await expect(page.locator('[data-reference]')).toContainText('§9.4')
 
   // and the section is saved with the citation in it
-  await expect.poll(() => page.evaluate(() => (window as unknown as W).__sectionSaves.some(s => (s.contentHtml ?? '').includes('[Protocol_v2.pdf, p. 12]'))), { timeout: 15_000 }).toBe(true)
+  await expect.poll(() => lastSave(page), { timeout: 15_000 }).toContain('[2]')
 
   // the citation is marked as reference-linked text
   if (await page.evaluate(() => typeof CSS !== 'undefined' && 'highlights' in CSS)) {
@@ -143,16 +171,113 @@ test('inserting puts the citation in at the cursor and links that exact text to 
   }
 })
 
-test('a locator goes in the citation too', async ({ page }) => {
+test('a file that is not in References gets the next number, and the form says it will be added', async ({ page }) => {
+  await open(page)
+  await openForm(page)
+  await page.locator('[data-field="citation-source"]').selectOption('up-sap')
+  await expect(page.locator('[data-citation-preview]')).toContainText('It will be added there as number 3')
+  await page.locator('[data-action="confirm-insert-citation"]').click()
+  await expect(paragraph(page)).toHaveText(`${SENTENCE} [3]`)
+  await expect.poll(async () => (await posts(page))[0]?.citeNumber).toBe(3)
+})
+
+test('a document without a numbered References list gets the source’s name', async ({ page }) => {
+  await open(page, { references: null })
+  await openForm(page)
+  await page.locator('[data-field="citation-source"]').selectOption('up-protocol')
+  await page.locator('[data-action="confirm-insert-citation"]').click()
+  await expect(paragraph(page)).toHaveText(`${SENTENCE} (Protocol_v2)`)
+  await expect.poll(async () => (await posts(page)).length).toBe(1)
+  expect((await posts(page))[0]).not.toHaveProperty('citeNumber')
+})
+
+test('nothing can be inserted until the author has clicked in the text', async ({ page }) => {
   await open(page)
   await expect(button(page)).toBeEnabled({ timeout: 30_000 })
-  await cursorAfterSentence(page)
   await button(page).click()
-  await page.locator('[data-field="citation-source"]').selectOption('up-sap')
-  await page.locator('[data-field="citation-locator"]').fill('Table 14.2.1')
+  await page.locator('[data-field="citation-source"]').selectOption('up-protocol')
+  await expect(page.locator('[data-citation-blocked="no_cursor"]')).toBeVisible()
+  await expect(page.locator('[data-action="confirm-insert-citation"]')).toBeDisabled()
+  await cursorAfterSentence(page)
+  await expect(page.locator('[data-citation-blocked]')).toHaveCount(0)
+  await expect(page.locator('[data-action="confirm-insert-citation"]')).toBeEnabled()
+})
+
+test('a cursor inside a word puts the citation after the word', async ({ page }) => {
+  await open(page)
+  await openForm(page)
+  await page.locator('[data-field="citation-source"]').selectOption('up-protocol')
+  await cursorAfterSentence(page)
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')     // "treatment a|rm."
   await page.locator('[data-action="confirm-insert-citation"]').click()
-  await expect(page.locator('[data-section-editor]')).toContainText('[SAP_final.pdf, Table 14.2.1]')
-  await expect.poll(() => page.evaluate(() => (window as unknown as W).__refPosts[0]?.locator)).toBe('Table 14.2.1')
+  await expect(paragraph(page)).toHaveText(SENTENCE.replace('arm.', 'arm [2].'))
+})
+
+test('the page number: off for a Word file, whole numbers only for a PDF', async ({ page }) => {
+  await open(page)
+  await openForm(page)
+  const pageField = page.locator('[data-field="citation-page"]')
+  const confirm = page.locator('[data-action="confirm-insert-citation"]')
+  await page.locator('[data-field="citation-source"]').selectOption('up-protocol')
+  await pageField.fill('2.5')
+  await expect(confirm).toBeDisabled()
+  await expect(page.locator('[data-page-invalid]')).toBeVisible()
+  await page.locator('[data-field="citation-source"]').selectOption('up-brief')
+  await expect(pageField).toBeDisabled()
+  await expect(pageField).toHaveValue('')
+  await expect(page.locator('[data-no-pages]')).toBeVisible()
+  await confirm.click()
+  await expect.poll(async () => (await posts(page)).length).toBe(1)
+  expect((await posts(page))[0]).not.toHaveProperty('page')
+  // its long name stays inside the panel
+  const list = page.locator('[data-reference]')
+  await expect(list).toHaveCount(1)
+  expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
+test('Remove takes the citation out of the text too, unless the author keeps it', async ({ page }) => {
+  await open(page, { section: '<p>Median progression-free survival improved [2]. It was 11.2 months.</p>' })
+  await expect(button(page)).toBeEnabled({ timeout: 30_000 })
+  const insertAtEnd = async () => {
+    await page.locator('[data-section-editor] .ProseMirror p').click()
+    await page.keyboard.press('Control+End')
+    await button(page).click()
+    await page.locator('[data-field="citation-source"]').selectOption('up-protocol')
+    await page.locator('[data-action="confirm-insert-citation"]').click()
+    await expect(paragraph(page)).toHaveText('Median progression-free survival improved [2]. It was 11.2 months. [2]')
+  }
+  await insertAtEnd()
+  await page.locator('[data-action="remove-reference"]').click()
+  await expect(page.locator('[data-field="remove-citation-text"]')).toBeChecked()
+  await page.locator('[data-action="confirm-remove-reference"]').click()
+  await expect(paragraph(page)).toHaveText('Median progression-free survival improved [2]. It was 11.2 months.')   // the drafted [2] stays
+  await expect(page.locator('[data-reference]')).toHaveCount(0)
+
+  await insertAtEnd()
+  await page.locator('[data-action="remove-reference"]').click()
+  await page.locator('[data-field="remove-citation-text"]').uncheck()
+  await page.locator('[data-action="confirm-remove-reference"]').click()
+  await expect(page.locator('[data-reference]')).toHaveCount(0)
+  await expect(paragraph(page)).toHaveText('Median progression-free survival improved [2]. It was 11.2 months. [2]')
+})
+
+test('undoing an inserted citation removes its reference too; undoing something else does not', async ({ page }) => {
+  await open(page)
+  await openForm(page)
+  await page.locator('[data-field="citation-source"]').selectOption('up-protocol')
+  await page.locator('[data-action="confirm-insert-citation"]').click()
+  await expect(page.locator('[data-reference]')).toHaveCount(1)
+  await page.waitForTimeout(700)            // typing within half a second is undone together with the insert
+  await page.locator('[data-section-editor] .ProseMirror p').click()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.type('Overall: ')
+  await page.keyboard.press('Control+z')
+  await expect(paragraph(page)).toHaveText(`${SENTENCE} [2]`)
+  expect(await removals(page)).toHaveLength(0)
+  await page.keyboard.press('Control+z')
+  await expect(paragraph(page)).toHaveText(SENTENCE)
+  await expect.poll(async () => (await removals(page)).map(r => r.id)).toEqual(['ref-1'])
+  await expect(page.locator('[data-reference]')).toHaveCount(0)
 })
 
 test('if the reference cannot be saved, the citation comes out of the section and the reason shows', async ({ page }) => {
@@ -164,7 +289,7 @@ test('if the reference cannot be saved, the citation comes out of the section an
   await page.locator('[data-action="confirm-insert-citation"]').click()
 
   await expect(page.locator('[data-citation-error]')).toContainText('Only the document’s authors can link sources.')
-  await expect(page.locator('[data-section-editor]')).not.toContainText('[Protocol_v2.pdf]')
+  await expect(page.locator('[data-section-editor]')).not.toContainText('[2]')
   await expect(page.locator('[data-section-editor]')).toContainText(SENTENCE)
   await expect(page.locator('[data-citation-form]')).toBeVisible()      // the author can try again or cancel
 })

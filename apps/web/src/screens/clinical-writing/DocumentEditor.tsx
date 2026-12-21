@@ -22,12 +22,13 @@ import { StatusPill } from '../../components/ui'
 import { useDocumentStore, useProjectStore, useEditorStore } from '../../store'
 import { replacePassage } from './AiAnswer'
 import { SectionAIPrompt } from './SectionAIPrompt'
-import { SourceReferencesPanel } from '../../panels/SourceReferencesPanel'
+import { SourceReferencesPanel, type PlacedCitation } from '../../panels/SourceReferencesPanel'
 import {
-  applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, referenceAtPoint, spanOfRange, type LinkedRange,
+  applyReferenceHighlights, buildTextIndex, clearReferenceHighlights, normalizeSpan, rangeFromSpan, referenceAtPoint, spanOfRange, type LinkedRange,
   clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
 import { applyCitationHighlights } from './citationLinks'
+import { citationNumber, citationSpot } from './citationNumber'
 import { applySectionLinkHighlights, documentItems } from './sectionLinkHighlights'
 import { citationTargets, isReferenceList, referenceEntries, type CitationTarget } from './referenceEntries'
 import { SectionNavigator } from './SectionNavigator'
@@ -41,6 +42,7 @@ import { PresenceStack, avatarColor } from './PresenceStack'
 import { MyRaciRole, documentRaciKey } from './MyRaciRole'
 import { EditorToolbar }    from './EditorToolbar'
 import { EditorContent, useRichTextEditor } from './RichTextEditor'
+import type { EditorEvents } from '@tiptap/react'
 import { useCollabProvider } from './useCollabProvider'
 import { VoiceNotePanel }         from '../../panels/VoiceNotePanel'
 import { ChecklistHub }           from '../../panels/ChecklistHub'
@@ -96,6 +98,16 @@ const PROJECT_CLOSED_LOCK_KEYS = { shortKey: 'lock_short_project_closed', noteKe
 const VIEW_ONLY_LOCK_KEYS = { shortKey: 'lock_short_view_only', noteKey: 'lock_note_view_only' }
 // An author who has submitted their part waits for the others (or the review) without editing.
 const PART_SUBMITTED_LOCK_KEYS = { shortKey: 'lock_short_part_submitted', noteKey: 'lock_note_part_submitted' }
+
+/** A citation inserted while its section is open: where it is now, and the reference saved for it. */
+interface TrackedCitation {
+  referenceId: string | null
+  text: string
+  /** the citation with the words before it, to recognise it if it has moved */
+  context: string
+  from: number
+  undone: boolean
+}
 
 export function DocumentEditor() {
   return (
@@ -815,6 +827,53 @@ function DocumentEditorInner() {
     return () => window.document.removeEventListener('selectionchange', onSelection)
   }, [setTraceabilityTarget])
 
+  // Citations inserted while this section is open. Undoing one takes its text out, so its reference is withdrawn too.
+  const trackedCitationsRef = useRef<TrackedCitation[]>([])
+  const withdrawReference = useCallback(async (referenceId: string) => {
+    if (!documentId) return
+    try { await documentsApi.removeReference(documentId, referenceId, 'Citation undone in the editor') }
+    catch { /* it stays in the panel's list, where the author can remove it */ }
+    void qc.invalidateQueries({ queryKey: ['references', documentId] })
+    void qc.invalidateQueries({ queryKey: ['document-sources', documentId] })
+  }, [documentId, qc])
+  useEffect(() => {
+    trackedCitationsRef.current = []
+    if (!editor || editor.isDestroyed) return
+    const onTransaction = ({ transaction: tr }: EditorEvents['transaction']) => {
+      if (!tr.docChanged || trackedCitationsRef.current.length === 0) return
+      // The meta of the solo history plugin, and of live collaboration's.
+      const undo = (tr.getMeta('history$') as { redo?: boolean } | undefined)?.redo === false
+        || !!(tr.getMeta('y-sync$') as { isUndoRedoOperation?: boolean } | undefined)?.isUndoRedoOperation
+      for (const c of [...trackedCitationsRef.current]) {
+        c.from = tr.mapping.map(c.from, 1)
+        if (!undo) continue
+        const end = c.from + c.text.length
+        if (end <= tr.doc.content.size && tr.doc.textBetween(c.from, end) === c.text) continue
+        if (tr.doc.textBetween(0, tr.doc.content.size, '\n', '\n').includes(c.context)) continue
+        c.undone = true
+        trackedCitationsRef.current = trackedCitationsRef.current.filter(o => o !== c)
+        if (c.referenceId) void withdrawReference(c.referenceId)
+      }
+    }
+    editor.on('transaction', onTransaction)
+    return () => { editor.off('transaction', onTransaction) }
+  }, [editor, activeSection, withdrawReference])
+
+  // A citation goes in at the cursor, so the author must have put it somewhere: until then it sits at the section's start.
+  const [cursorPlaced, setCursorPlaced] = useState(false)
+  useEffect(() => { setCursorPlaced(false) }, [editor, activeSection])
+  useEffect(() => {
+    const onPlace = (e: Event) => {
+      if ((e.target as Element | null)?.closest?.('[data-section-editor] .ProseMirror')) setCursorPlaced(true)
+    }
+    window.document.addEventListener('mousedown', onPlace)
+    window.document.addEventListener('keyup', onPlace)
+    return () => {
+      window.document.removeEventListener('mousedown', onPlace)
+      window.document.removeEventListener('keyup', onPlace)
+    }
+  }, [])
+
   // A new section starts without a stale selection / open source.
   useEffect(() => { setTraceabilityTarget(null) }, [activeSection, setTraceabilityTarget])
   // Closing the panel closes the viewer and the citation form too.
@@ -965,20 +1024,20 @@ function DocumentEditorInner() {
     setActivePanel('traceability')
   }
 
-  // Insert citation (FR-A-022): put the citation text in at the cursor (after the selection, if
-  // any) and return where it sits in the section's text, so the reference created for it is
-  // anchored to this exact occurrence — it is then marked like any reference-linked text and
-  // clicking it opens the source. revert() takes the text out again if the reference can't be
-  // saved. Null when the section isn't open for editing or the cursor isn't in text.
-  const insertCitation = (text: string): { span: { start: number; end: number } | null; revert: () => void } | null => {
+  // Insert citation (FR-A-022): put the citation text in at the cursor (after the selection, if any; never inside a word
+  // or another citation) and return where it sits in the section's text, so the reference created for it is anchored to
+  // this exact occurrence. saved() keeps it; revert() takes it out again if the reference can't be saved. Null when the
+  // section isn't open for editing or the cursor isn't in text.
+  const insertCitation = (text: string): PlacedCitation | null => {
     const root = sectionContentRef.current
     if (!editor || editor.isDestroyed || !editor.isEditable || !canEditSection || !root) return null
-    const { to, $to } = editor.state.selection
+    const { $to } = editor.state.selection
     if (!$to.parent.isTextblock) return null
-    const before = $to.parent.textBetween(Math.max(0, $to.parentOffset - 1), $to.parentOffset)
-    const lead = before && !/\s/.test(before) ? ' ' : ''
-    if (!editor.chain().focus().insertContentAt(to, { type: 'text', text: lead + text }).run()) return null
-    const from = to + lead.length
+    const line = $to.parent.textBetween(0, $to.parent.content.size, undefined, '\n')
+    const spot = citationSpot(line, $to.parentOffset)
+    const to = $to.start() + spot.at
+    if (!editor.chain().focus().insertContentAt(to, { type: 'text', text: spot.before + text + spot.after }).run()) return null
+    const from = to + spot.before.length
     const end = from + text.length
     let span: { start: number; end: number } | null = null
     try {
@@ -990,14 +1049,61 @@ function DocumentEditorInner() {
       span = spanOfRange(buildTextIndex(root), range)
     } catch { /* positions only help find the occurrence; the reference still works without them */ }
     editor.commands.setTextSelection(end)
-    requestAnimationFrame(() => { void autosave.flush() })
+    const placed: TrackedCitation = { referenceId: null, text, context: line.slice(Math.max(0, spot.at - 30), spot.at) + spot.before + text, from, undone: false }
+    trackedCitationsRef.current.push(placed)
     return {
       span,
+      saved: async (referenceId) => {
+        placed.referenceId = referenceId
+        if (placed.undone) { await withdrawReference(referenceId); return }
+        await autosave.flush()
+      },
       revert: () => {
-        if (editor.isDestroyed || editor.state.doc.content.size < end) return
-        if (editor.state.doc.textBetween(from, end) === text) editor.chain().deleteRange({ from: to, to: end }).run()
+        trackedCitationsRef.current = trackedCitationsRef.current.filter(c => c !== placed)
+        if (editor.isDestroyed) return
+        const at = placed.from
+        const { doc } = editor.state
+        if (at + text.length > doc.content.size || doc.textBetween(at, at + text.length) !== text) return
+        editor.chain().deleteRange({ from: at - spot.before.length, to: at + text.length + spot.after.length }).run()
       },
     }
+  }
+
+  // Remove a reference and its citation: takes the text out only where it is certain which one it is (just inserted, still
+  // at its stored place, or the only one in the section). False: the author has to delete it.
+  const removeCitation = (ref: { id: string; spanText: string; startOffset?: number | null }): boolean => {
+    const root = sectionContentRef.current
+    if (!editor || editor.isDestroyed || !editor.isEditable || !canEditSection || !root) return false
+    const text = normalizeSpan(ref.spanText)
+    const { doc } = editor.state
+    const tracked = trackedCitationsRef.current.find(c => c.referenceId === ref.id)
+    let from: number | null = null
+    let end = 0
+    if (tracked && tracked.from + text.length <= doc.content.size && doc.textBetween(tracked.from, tracked.from + text.length) === text) {
+      from = tracked.from
+      end = from + text.length
+    } else {
+      const index = buildTextIndex(root)
+      const first = index.text.indexOf(text)
+      const only = first >= 0 && index.text.indexOf(text, first + 1) < 0
+      const near = ref.startOffset
+      const start = near != null && index.text.slice(near, near + text.length) === text ? near : only ? first : -1
+      const range = start >= 0 ? rangeFromSpan(index, { start, end: start + text.length }) : null
+      if (range && editor.view.dom.contains(range.commonAncestorContainer)) {
+        from = editor.view.posAtDOM(range.startContainer, range.startOffset)
+        end = editor.view.posAtDOM(range.endContainer, range.endOffset)
+        if (normalizeSpan(doc.textBetween(from, end)) !== text) from = null
+      }
+    }
+    if (from === null) return false
+    // The space in front goes too, unless it is what separates two words.
+    const $from = doc.resolve(from)
+    const lead = $from.parentOffset > 0 && doc.textBetween(from - 1, from) === ' '
+    const next = $from.parent.textBetween(end - $from.start(), Math.min($from.parent.content.size, end - $from.start() + 1))
+    trackedCitationsRef.current = trackedCitationsRef.current.filter(c => c.referenceId !== ref.id)
+    if (!editor.chain().deleteRange({ from: lead && !/[\p{L}\p{N}]/u.test(next) ? from - 1 : from, to: end }).run()) return false
+    requestAnimationFrame(() => { void autosave.flush() })
+    return true
   }
 
   if (!document) {
@@ -1784,7 +1890,10 @@ function DocumentEditorInner() {
                 documentStatus={document?.status}
                 projectClosed={project?.status === 'closed'}
                 canInsertCitation={canEditSection}
+                citationBlocked={isReferenceList(activeSectionData?.title ?? '') ? 'references_section' : cursorPlaced ? null : 'no_cursor'}
+                citationNumberOf={source => citationNumber(source, document.sections, references)}
                 onInsertCitation={insertCitation}
+                onRemoveCitation={removeCitation}
                 references={references}
                 referenceTargets={citationMap}
               />

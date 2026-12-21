@@ -12,19 +12,31 @@ import { dateLocale } from '../utils/formatDate'
 import { ProtectedPdfViewer } from '../components/library/ProtectedPdfViewer'
 import { panelReferences } from '../screens/clinical-writing/panelReferences'
 import type { CitationTarget, ReferenceEntry } from '../screens/clinical-writing/referenceEntries'
+import { isCitationText } from '../screens/clinical-writing/citationNumber'
 import { markReferenceTarget, TARGET_ID } from '../screens/clinical-writing/sourceTarget'
 
 // Source references panel (FR-A-022). Two views in the right-hand panel:
 //   list   — reference links for the active section + "add a reference" from selected text
-//            (or, opened from the toolbar's "Insert citation", the citation form: pick a source
-//            and a citation such as "[Protocol.pdf, p. 12]" goes in at the cursor, saved as a
-//            reference on exactly that text)
+//            (or, opened from the toolbar's "Insert citation", the citation form: pick a source and
+//            its number in the References section, "[4]", goes in at the cursor, saved as a reference
+//            on exactly that text. The page and section stay in the reference, not in the text. A file
+//            not in the References section yet is added to it by the API)
 //   viewer — the linked source document, opened where the reference points: a PDF at the cited page, a Word file
 //            at the section / table the reference names (or its quoted text), highlighted (sourceTarget.ts)
 // "Already linked" is per text range, not per section: when the selected text overlaps a
 // linked range the panel points at that reference (View source / Remove) instead of the add
 // form; any other selection can be linked, so a section can hold many references. Removing
 // keeps the original record (the API appends a removal and audits it).
+
+/** A citation just put in the section's text. */
+export interface PlacedCitation {
+  /** where it landed in the section's text */
+  span: { start: number; end: number } | null
+  /** its reference is recorded: save the section */
+  saved: (referenceId: string) => Promise<void>
+  /** take it out again */
+  revert: () => void
+}
 
 interface Props {
   documentId: string
@@ -37,8 +49,14 @@ interface Props {
   projectClosed?: boolean
   /** the section is open for editing by this user, so a citation can go in */
   canInsertCitation?: boolean
-  /** puts the citation text in at the cursor; where it landed, and how to take it out again */
-  onInsertCitation?: (text: string) => { span: { start: number; end: number } | null; revert: () => void } | null
+  /** why a citation can't go in at the moment: the author hasn't clicked in the text yet, or this is the References section itself */
+  citationBlocked?: 'no_cursor' | 'references_section' | null
+  /** the source's number in the References section (or the next free one); null when the document has no numbered list */
+  citationNumberOf?: (source: SourceDocument) => { n: number; listed: boolean } | null
+  /** puts the citation text in at the cursor */
+  onInsertCitation?: (text: string) => PlacedCitation | null
+  /** takes a reference's citation out of the text; false when it can't be told which one it is */
+  onRemoveCitation?: (ref: SourceReference) => boolean
   /** The document's References entries and where each opens (referenceEntries.ts): the panel's Reference list is the same */
   references?: readonly ReferenceEntry[]
   referenceTargets?: ReadonlyMap<string, CitationTarget>
@@ -216,9 +234,39 @@ export function SourceViewer({ projectId, documentId, source, page, locator, quo
   )
 }
 
+// Only a PDF has pages to open at: a Word or text file is shown as one long page, opened at its "Section / table".
+const hasPages = (s: Pick<SourceDocument, 'contentType' | 'fileName'> | undefined) =>
+  !s || (s.contentType ?? '').toLowerCase().startsWith('application/pdf') || /\.pdf$/i.test(s.fileName)
+const validPage = (page: string) => page === '' || (/^\d+$/.test(page) && Number(page) >= 1 && Number(page) <= 100_000)
+
+function PlaceFields({ id, fieldPrefix, pages, page, setPage, locator, setLocator }: {
+  id: string; fieldPrefix: string; pages: boolean
+  page: string; setPage: (v: string) => void; locator: string; setLocator: (v: string) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <div className="mt-3 flex gap-2">
+        <div className="w-20">
+          <label className="block text-xs font-semibold text-slate-700" htmlFor={`${id}-page`}>{t('page.source_references_panel.page_label')}</label>
+          <input id={`${id}-page`} type="number" min={1} step={1} value={pages ? page : ''} disabled={!pages} onChange={e => setPage(e.target.value)} data-field={`${fieldPrefix}page`}
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs disabled:cursor-not-allowed disabled:bg-slate-100" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <label className="block text-xs font-semibold text-slate-700" htmlFor={`${id}-locator`}>{t('page.source_references_panel.locator_label')} <span className="font-normal text-slate-400">{t('page.source_references_panel.optional_suffix')}</span></label>
+          <input id={`${id}-locator`} maxLength={200} value={locator} onChange={e => setLocator(e.target.value)} placeholder={t('page.source_references_panel.locator_placeholder')} data-field={`${fieldPrefix}locator`}
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs" />
+        </div>
+      </div>
+      {!pages && <p className="mt-1 text-[11px] text-slate-500" data-no-pages>{t('page.source_references_panel.no_pages_hint')}</p>}
+      {pages && !validPage(page) && <p role="alert" className="mt-1 text-[11px] text-red-700" data-page-invalid>{t('page.source_references_panel.page_invalid')}</p>}
+    </>
+  )
+}
+
 // ------------------------------------------------------------------ list
 
-export function SourceReferencesPanel({ documentId, projectId, sectionId, sectionLabel, documentStatus, projectClosed, canInsertCitation, onInsertCitation, references, referenceTargets }: Props) {
+export function SourceReferencesPanel({ documentId, projectId, sectionId, sectionLabel, documentStatus, projectClosed, canInsertCitation, citationBlocked, citationNumberOf, onInsertCitation, onRemoveCitation, references, referenceTargets }: Props) {
   const canEditDocument = useCanEditDocument(documentId)
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -263,6 +311,12 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
   const [uploadId, setUploadId] = useState('')
   const [page, setPage] = useState('')
   const [locator, setLocator] = useState('')
+  const pickedSource = sourceById.get(uploadId)
+  const pages = hasPages(pickedSource)
+  const place = {
+    ...(pages && page ? { page: Number(page) } : {}),
+    ...(locator.trim() ? { locator: locator.trim() } : {}),
+  }
 
   const create = useMutation({
     mutationFn: () => documentsApi.createReference(documentId, {
@@ -270,8 +324,7 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
       spanText: normalizeSpan(selected ?? ''),
       uploadId,
       ...(selectedSpan ? { startOffset: selectedSpan.start, endOffset: selectedSpan.end } : {}),
-      ...(page ? { page: Number(page) } : {}),
-      ...(locator.trim() ? { locator: locator.trim() } : {}),
+      ...place,
     }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['references', documentId] })
@@ -279,48 +332,61 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
     },
   })
 
-  const canAdd = !!sectionId && !!selected && !!uploadId && (page === '' || Number(page) >= 1)
+  const canAdd = !!sectionId && !!selected && !!uploadId && (!pages || validPage(page))
 
   // Insert citation: the text goes in first (so its position is known), then the reference is
-  // saved on it; if saving fails the text comes out again.
+  // saved on it; if saving fails the text comes out again. It is the document's own style, "[4]"; a document
+  // without a numbered References list gets the source's name.
   const citationMode = useEditorStore(s => s.citationMode)
   const setCitationMode = useEditorStore(s => s.setCitationMode)
-  const citationSource = sourceById.get(uploadId)
-  const citationText = citationSource
-    ? `[${[citationSource.fileName, page ? t('page.source_references_panel.page_short', { page }) : null, locator.trim() || null].filter(Boolean).join(', ')}]`
-    : ''
+  const citationSource = pickedSource
+  const cite = citationSource ? citationNumberOf?.(citationSource) ?? null : null
+  const citationName = citationSource ? citationSource.title?.trim() || citationSource.fileName : ''
+  const citationText = !citationSource ? '' : cite ? `[${cite.n}]` : `(${citationName})`
+  const reloadDocument = () => {
+    for (const key of ['document', 'versions', 'document-sources']) void qc.invalidateQueries({ queryKey: [key, documentId] })
+  }
   const insert = useMutation({
     mutationFn: async () => {
       const placed = onInsertCitation?.(citationText)
       if (!placed) throw new CitationPlacementError()
       try {
-        return await documentsApi.createReference(documentId, {
+        const reference = await documentsApi.createReference(documentId, {
           sectionId: sectionId!,
           spanText: normalizeSpan(citationText),
           uploadId,
           ...(placed.span ? { startOffset: placed.span.start, endOffset: placed.span.end } : {}),
-          ...(page ? { page: Number(page) } : {}),
-          ...(locator.trim() ? { locator: locator.trim() } : {}),
+          ...(cite ? { citeNumber: cite.n } : {}),
+          ...place,
         })
+        return { placed, reference }
       } catch (e) {
         placed.revert()
         throw e
       }
     },
-    onSuccess: () => {
+    onSuccess: ({ placed, reference }) => {
       void qc.invalidateQueries({ queryKey: ['references', documentId] })
       setPage(''); setLocator(''); setCitationMode(false)
+      // The API may have added the source to the References section, and the section's citations are counted per source.
+      void placed.saved(reference.id).finally(reloadDocument)
     },
+    // The References section may have changed since it was loaded: show it as it is now, so a retry uses the right number.
+    onError: err => { if (err instanceof ApiError && err.status === 409) reloadDocument() },
   })
-  const canInsert = !!sectionId && !!canInsertCitation && !!onInsertCitation && !!citationSource && (page === '' || Number(page) >= 1)
+  const canInsert = !!sectionId && !!canInsertCitation && !citationBlocked && !!onInsertCitation && !!citationSource && (!pages || validPage(page))
 
   // Remove: inline confirm with an optional reason (kept on the audit trail).
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const [removeReason, setRemoveReason] = useState('')
-  useEffect(() => { setConfirmingId(null); setRemoveReason('') }, [sectionId])
+  const [removeText, setRemoveText] = useState(true)         // take the citation out of the text too
+  const [textLeft, setTextLeft] = useState<string | null>(null)   // a removed reference's citation that is still in the text
+  useEffect(() => { setConfirmingId(null); setRemoveReason(''); setTextLeft(null) }, [sectionId])
+  const isCitation = (r: SourceReference) => isCitationText(r.spanText, { fileName: r.fileName, title: sourceById.get(r.uploadId)?.title })
   const remove = useMutation({
-    mutationFn: (referenceId: string) => documentsApi.removeReference(documentId, referenceId, removeReason.trim() || undefined),
-    onSuccess: () => {
+    mutationFn: (r: SourceReference) => documentsApi.removeReference(documentId, r.id, removeReason.trim() || undefined),
+    onSuccess: (_removed, r) => {
+      if (removeText && canInsertCitation && isCitation(r) && !onRemoveCitation?.(r)) setTextLeft(r.spanText)
       void qc.invalidateQueries({ queryKey: ['references', documentId] })
       void qc.invalidateQueries({ queryKey: ['document-sources', documentId] })
       setConfirmingId(null); setRemoveReason(''); setUploadId(''); setPage(''); setLocator('')
@@ -361,6 +427,9 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
         <section className="border-b border-slate-200 p-4" data-citation-form>
           <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">{sectionLabel ? t('page.source_references_panel.insert_citation_title_with_section', { section: sectionLabel }) : t('page.source_references_panel.insert_citation_title')}</h4>
           <p className="mt-1 text-xs text-slate-500">{canInsertCitation ? t('page.source_references_panel.insert_citation_hint') : t('page.source_references_panel.citation_needs_editing')}</p>
+          {canInsertCitation && citationBlocked && (
+            <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900" data-citation-blocked={citationBlocked}>{t(`page.source_references_panel.citation_blocked_${citationBlocked}`)}</p>
+          )}
 
           <label className="mt-3 block text-xs font-semibold text-slate-700" htmlFor="cite-source">{t('page.source_references_panel.source_document_label')}</label>
           <select id="cite-source" value={uploadId} onChange={e => setUploadId(e.target.value)} data-field="citation-source"
@@ -369,23 +438,14 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
             {sourceOptions}
           </select>
 
-          <div className="mt-3 flex gap-2">
-            <div className="w-20">
-              <label className="block text-xs font-semibold text-slate-700" htmlFor="cite-page">{t('page.source_references_panel.page_label')}</label>
-              <input id="cite-page" type="number" min={1} value={page} onChange={e => setPage(e.target.value)} data-field="citation-page"
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs" />
-            </div>
-            <div className="flex-1">
-              <label className="block text-xs font-semibold text-slate-700" htmlFor="cite-locator">{t('page.source_references_panel.locator_label')} <span className="font-normal text-slate-400">{t('page.source_references_panel.optional_suffix')}</span></label>
-              <input id="cite-locator" maxLength={200} value={locator} onChange={e => setLocator(e.target.value)} placeholder={t('page.source_references_panel.locator_placeholder')} data-field="citation-locator"
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs" />
-            </div>
-          </div>
+          <PlaceFields id="cite" fieldPrefix="citation-" pages={pages} page={page} setPage={setPage} locator={locator} setLocator={setLocator} />
 
           {citationText && (
-            <p className="mt-3 rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-800" data-citation-preview>
-              <span className="font-semibold text-slate-500">{t('page.source_references_panel.citation_preview_label')}: </span>{citationText}
-            </p>
+            <div className="mt-3 break-words rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-800" data-citation-preview>
+              <p><span className="font-semibold text-slate-500">{t('page.source_references_panel.citation_preview_label')}: </span>{citationText}</p>
+              {cite && <p className="mt-1 text-[11px] text-slate-500">{t(cite.listed ? 'page.source_references_panel.citation_listed' : 'page.source_references_panel.citation_will_be_listed', { n: cite.n, name: citationName })}</p>}
+              {(place.page || place.locator) && <p className="mt-1 text-[11px] text-slate-500" data-citation-place>{t('page.source_references_panel.citation_place_note')}</p>}
+            </div>
           )}
 
           <div className="mt-3 flex gap-2">
@@ -414,7 +474,7 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
 
         <div className="mt-3 rounded-md border border-slate-200 bg-white p-2 text-xs" data-selected-text>
           {selected
-            ? <><p className="text-slate-800">“{excerpt(selected, 220)}”</p>
+            ? <><p className="break-words text-slate-800">“{excerpt(selected, 220)}”</p>
                 <button type="button" onClick={() => setSelected(null)} data-action="clear-selection" className="mt-1 text-[11px] font-semibold text-blue-700 hover:underline">{t('button.clear')}</button></>
             : <p className="italic text-slate-400" data-selected-empty>{t('page.source_references_panel.no_text_selected')}</p>}
         </div>
@@ -426,18 +486,7 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
           {sourceOptions}
         </select>
 
-        <div className="mt-3 flex gap-2">
-          <div className="w-20">
-            <label className="block text-xs font-semibold text-slate-700" htmlFor="ref-page">{t('page.source_references_panel.page_label')}</label>
-            <input id="ref-page" type="number" min={1} value={page} onChange={e => setPage(e.target.value)} data-field="page"
-              className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs" />
-          </div>
-          <div className="flex-1">
-            <label className="block text-xs font-semibold text-slate-700" htmlFor="ref-locator">{t('page.source_references_panel.locator_label')} <span className="font-normal text-slate-400">{t('page.source_references_panel.optional_suffix')}</span></label>
-            <input id="ref-locator" maxLength={200} value={locator} onChange={e => setLocator(e.target.value)} placeholder={t('page.source_references_panel.locator_placeholder')} data-field="locator"
-              className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs" />
-          </div>
-        </div>
+        <PlaceFields id="ref" fieldPrefix="" pages={pages} page={page} setPage={setPage} locator={locator} setLocator={setLocator} />
 
         <button type="button" disabled={!canAdd || create.isPending} onClick={() => create.mutate()} data-action="add-reference"
           className="mt-3 w-full rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">
@@ -446,6 +495,12 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
         {create.isError && <p role="alert" className="mt-2 text-xs text-red-700" data-reference-error>{reason(create.error, t)}</p>}
         <p className="mt-2 text-[11px] text-slate-400">{t('page.source_references_panel.audit_trail_hint')}</p>
       </section>
+      )}
+
+      {textLeft && (
+        <p role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900" data-citation-text-left>
+          {t('page.source_references_panel.citation_text_left', { citation: excerpt(textLeft, 40) })}
+        </p>
       )}
 
       {/* The section's reference links (View source / Remove) — shown only when it has some (or while they load / fail
@@ -461,9 +516,9 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
           {inSection.map(r => (
             <li key={r.id} data-reference={r.id} data-selected={selectionRefIds.has(r.id) || undefined}
               className={`rounded-md border bg-white p-3 ${selectionRefIds.has(r.id) ? 'border-blue-400 ring-2 ring-blue-100' : 'border-slate-200'}`}>
-              <p className="text-xs italic text-slate-700">“{excerpt(r.spanText)}”</p>
-              <p className="mt-1.5 text-xs font-semibold text-slate-900">{r.fileName ?? t('page.source_references_panel.source_no_longer_available')}</p>
-              <p className="text-[11px] text-slate-500">
+              <p className="break-words text-xs italic text-slate-700">“{excerpt(r.spanText)}”</p>
+              <p className="mt-1.5 break-words text-xs font-semibold text-slate-900">{r.fileName ?? t('page.source_references_panel.source_no_longer_available')}</p>
+              <p className="break-words text-[11px] text-slate-500">
                 {[r.page ? t('page.source_references_panel.page_short', { page: r.page }) : null, r.locator].filter(Boolean).join(' · ') || t('page.source_references_panel.no_page_or_section')}
                 {' · '}{r.createdBy.name ?? t('page.source_references_panel.unknown_user')} · {new Date(r.createdAt).toLocaleDateString(dateLocale(), { day: '2-digit', month: 'short', year: 'numeric' })}
               </p>
@@ -472,8 +527,14 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
                   <p className="text-xs font-semibold text-red-800">{t('page.source_references_panel.remove_confirm_title')}</p>
                   <input value={removeReason} onChange={e => setRemoveReason(e.target.value)} maxLength={500} placeholder={t('page.source_references_panel.reason_optional_placeholder')} data-field="remove-reason"
                     className="mt-1.5 w-full rounded border border-red-200 bg-white px-2 py-1 text-xs" />
+                  {isCitation(r) && (canInsertCitation ? (
+                    <label className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-800">
+                      <input type="checkbox" checked={removeText} onChange={e => setRemoveText(e.target.checked)} data-field="remove-citation-text" className="mt-0.5" />
+                      <span className="min-w-0 break-words">{t('page.source_references_panel.remove_citation_text', { citation: excerpt(r.spanText, 40) })}</span>
+                    </label>
+                  ) : <p className="mt-1.5 text-xs text-slate-700" data-citation-text-stays>{t('page.source_references_panel.citation_text_stays')}</p>)}
                   <div className="mt-2 flex gap-2">
-                    <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(r.id)} data-action="confirm-remove-reference"
+                    <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(r)} data-action="confirm-remove-reference"
                       className="rounded-md bg-red-600 px-2 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60">
                       {remove.isPending ? t('page.source_references_panel.removing') : t('button.remove')}
                     </button>
@@ -491,7 +552,7 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
                     {t('page.source_references_panel.view_source')}
                   </button>
                   {!lockedNote && (
-                    <button type="button" onClick={() => { setConfirmingId(r.id); setRemoveReason(''); remove.reset() }} data-action="remove-reference"
+                    <button type="button" onClick={() => { setConfirmingId(r.id); setRemoveReason(''); setRemoveText(true); setTextLeft(null); remove.reset() }} data-action="remove-reference"
                       className="rounded-md border border-red-200 bg-white px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">
                       {t('button.remove')}
                     </button>

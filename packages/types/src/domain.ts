@@ -5,8 +5,10 @@
 
 export type ProjectStatus = 'initiated' | 'ongoing' | 'on-hold' | 're-open' | 'closed'
 
+// in-qc / qc-released: the QC step between review and approval (2026-12-21). The lead author sends the document to
+// QC once every Reviewer is done, and to approval once every QC has released it.
 export type DocumentStatus =
-  | 'not-started' | 'in-authoring' | 'in-review'
+  | 'not-started' | 'in-authoring' | 'in-review' | 'in-qc' | 'qc-released'
   | 'crm-in-progress' | 'pending-signature' | 'signed'
 
 export type DocumentStage =
@@ -395,6 +397,8 @@ export const STATUS_META: Record<DocumentStatus, { bg: string; fg: string; label
   'not-started':      { bg: '#F8FAFC', fg: '#64748B', label: 'Not Started' },
   'in-authoring':     { bg: '#EFF6FF', fg: '#2563EB', label: 'In Authoring' },
   'in-review':        { bg: '#FFFBEB', fg: '#B45309', label: 'In Review' },
+  'in-qc':            { bg: '#ECFEFF', fg: '#0E7490', label: 'In QC' },
+  'qc-released':      { bg: '#F0FDFA', fg: '#0F766E', label: 'QC Released' },
   'crm-in-progress':  { bg: '#F5F3FF', fg: '#7C3AED', label: 'CRM In Progress' },
   'pending-signature':{ bg: '#FFFBEB', fg: '#B45309', label: 'Pending Signature' },
   'signed':           { bg: '#F0FDF4', fg: '#15803D', label: 'Signed ✓' },

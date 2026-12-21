@@ -105,6 +105,8 @@ const BLOCKED_HINT_KEY: Record<string, string> = {
   'not-started':     'page.initiate_signature_chain.blocked_not_started',
   'in-authoring':    'page.initiate_signature_chain.blocked_in_authoring',
   'in-review':       'page.initiate_signature_chain.blocked_in_review',
+  'in-qc':           'page.initiate_signature_chain.blocked_in_qc',
+  'qc-released':     'page.initiate_signature_chain.blocked_qc_released',
   'crm-in-progress': 'page.initiate_signature_chain.blocked_crm_in_progress',
   'signed':          'page.initiate_signature_chain.blocked_signed',
 }

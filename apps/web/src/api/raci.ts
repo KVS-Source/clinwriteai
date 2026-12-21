@@ -96,6 +96,13 @@ export const raciApi = {
       deferred?: boolean
       waitingFor?: Array<{ userId: string; name: string }>
     }>(`/documents/${documentId}/raci/${raciId}/reject`, body),
+
+  // The QC step (lead author only): to QC once every Reviewer is done (409 no_qc_assigned when nobody is QC), and to
+  // approval once every QC has released it. QC releases with `complete` and sends it back with `reject` on their row.
+  sendToQc: (documentId: string) =>
+    api.post<{ document: { id: string; status: string } }>(`/documents/${documentId}/send-to-qc`, {}),
+  sendToApproval: (documentId: string) =>
+    api.post<{ document: { id: string; status: string } }>(`/documents/${documentId}/send-to-approval`, {}),
 }
 
 // --- Assignable users (RACI picker) --------------------------------------

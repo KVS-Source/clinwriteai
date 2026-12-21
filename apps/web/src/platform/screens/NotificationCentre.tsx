@@ -33,6 +33,9 @@ type FilterKey = 'all' | 'unread'
 const KIND_KEYS: Record<string, string> = {
   'comment.mention':               'page.notification_centre.kind_mention',
   'document.returned_to_authoring': 'page.notification_centre.kind_returned_to_authoring',
+  'document.review_finished':      'page.notification_centre.kind_review_finished',
+  'document.sent_to_qc':           'page.notification_centre.kind_sent_to_qc',
+  'document.qc_released':          'page.notification_centre.kind_qc_released',
   'document.raci_assigned':        'page.notification_centre.kind_raci_assigned',
   'crm.meeting_invited':           'page.notification_centre.kind_crm_meeting_invited',
   'document.signed':               'page.notification_centre.kind_document_signed',

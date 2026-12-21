@@ -1,5 +1,6 @@
 // ReviewCompletionBar — the review stage's own record in Reviewer View: who among the document's
-// Reviewers (C) and QC (Q) has finished, and for someone still to finish, the button that says so.
+// Reviewers (C) has finished, and for someone still to finish, the button that says so. While the document is
+// in QC (the QC step, 2026-12-21) it is QC's (Q) record instead, and the button releases the document.
 // Completing is final (POST /documents/:id/raci/:raciId/complete, audited), hence the confirm step.
 
 import { useState } from 'react'
@@ -16,10 +17,11 @@ import { isSequentialReview, reviewersAhead } from './reviewTurn'
 import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
 import { AUTHOR_REVIEWER_ESIGN_ENABLED } from '../../config/esign'
 
-// Only Reviewers (C) are counted: QC is not part of the review.
+// In review only Reviewers (C) are counted: QC is not part of the review. In QC only QC (Q) is.
 const REVIEW_LETTERS = new Set(['C'])
+const QC_LETTERS = new Set(['Q'])
 
-export function ReviewCompletionBar({ documentId, projectId }: { documentId: string; projectId?: string }) {
+export function ReviewCompletionBar({ documentId, projectId, status }: { documentId: string; projectId?: string; status?: string }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const { data: me } = useCurrentUser()
@@ -35,7 +37,9 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
     retry:    false,
   })
 
-  const cohort = rows.filter(r => r.removedAt === null && REVIEW_LETTERS.has(r.letter))
+  const inQc = status === 'in-qc'
+  const letters = inQc ? QC_LETTERS : REVIEW_LETTERS
+  const cohort = rows.filter(r => r.removedAt === null && letters.has(r.letter))
   // Someone reviewing section by section holds several rows, and finishes them together.
   const mine = cohort.filter(r => r.userId === me?.id)
   const myOpen = mine.filter(r => r.reviewedAt === null && r.rejectedAt === null)
@@ -48,7 +52,7 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
   const workingAsPm = rolesOf(me).length > 0 && rolesOf(me).every(r => r === 'pm')
   const canAct = myOpen.length > 0 && !isReadOnlyUser(me) && !workingAsPm
   const needsSignature = myOpen.some(r => r.signatureRequired)
-  const isQc = myOpen.length > 0 && myOpen.every(r => r.letter === 'Q')
+  const isQc = inQc
   // Signed as work finishes: marking the review done signs the document as Reviewer, so it asks for the
   // password. A document submitted before that flow doesn't (its Approvers sign first once review is over).
   const { data: chains } = useQuery({
@@ -121,7 +125,7 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
     <div className="flex flex-none flex-col gap-1.5 border-b border-slate-200 bg-white px-6 py-2.5" data-review-completion>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="whitespace-nowrap text-[12px] font-semibold text-slate-700" data-review-progress>
-          {t('page.reviewer_view.review_progress', { done: doneCount, total: cohort.length })}
+          {t(inQc ? 'page.reviewer_view.qc_progress' : 'page.reviewer_view.review_progress', { done: doneCount, total: cohort.length })}
         </span>
         {cohort.map(row => <PersonChip key={row.id} row={row} showPlace={sequential} />)}
         <div className="flex-1" />
@@ -129,10 +133,10 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
         {iMarkedDone && (
           <span
             className="whitespace-nowrap rounded-md border border-green-200 bg-green-50 px-3 py-1.5 text-[12px] font-semibold text-green-800"
-            title={othersPending.length > 0 ? t('page.reviewer_view.you_marked_done_waiting', { names: othersPending.join(', ') }) : undefined}
+            title={othersPending.length > 0 ? t(isQc ? 'page.reviewer_view.qc_released_by_you_waiting' : 'page.reviewer_view.you_marked_done_waiting', { names: othersPending.join(', ') }) : undefined}
             data-review-marked-by-you
           >
-            {t('page.reviewer_view.you_marked_done')}
+            {t(isQc ? 'page.reviewer_view.qc_released_by_you' : 'page.reviewer_view.you_marked_done')}
           </span>
         )}
         {iReturned && (
@@ -153,7 +157,7 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
             className="whitespace-nowrap rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             data-action="complete-review"
           >
-            {isQc ? t('page.reviewer_view.qc_complete') : t('page.reviewer_view.mark_review_done')}
+            {isQc ? t('page.reviewer_view.qc_release') : t('page.reviewer_view.mark_review_done')}
           </button>
         )}
       </div>
@@ -172,9 +176,9 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
       {canAct && dialog === 'confirm' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="complete-review-title" data-review-confirm>
           <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
-            <h2 id="complete-review-title" className="text-[15px] font-bold text-slate-900">{t('page.reviewer_view.complete_dialog_title')}</h2>
+            <h2 id="complete-review-title" className="text-[15px] font-bold text-slate-900">{t(isQc ? 'page.reviewer_view.qc_release_confirm_title' : 'page.reviewer_view.complete_dialog_title')}</h2>
             <p className="mt-1 text-[12px] leading-relaxed text-slate-600">
-              {t(signsOnDone ? 'page.reviewer_view.complete_dialog_explainer_sign' : 'page.reviewer_view.complete_confirm')}
+              {t(isQc ? 'page.reviewer_view.qc_release_confirm_body' : signsOnDone ? 'page.reviewer_view.complete_dialog_explainer_sign' : 'page.reviewer_view.complete_confirm')}
             </p>
             {/* Part 11: the meaning of the signature is shown before signing. */}
             {signsOnDone && (
@@ -215,7 +219,7 @@ export function ReviewCompletionBar({ documentId, projectId }: { documentId: str
                   className="rounded-md bg-blue-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                   data-action="confirm-complete-review"
                 >
-                  {complete.isPending ? t('page.reviewer_view.completing') : t('page.reviewer_view.complete_confirm_yes')}
+                  {complete.isPending ? t('page.reviewer_view.completing') : t(isQc ? 'page.reviewer_view.qc_release_confirm_yes' : 'page.reviewer_view.complete_confirm_yes')}
                 </button>
               )}
             </div>

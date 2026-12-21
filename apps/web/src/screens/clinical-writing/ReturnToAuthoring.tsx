@@ -3,8 +3,9 @@
 // /documents/:id/raci/:raciId/reject) moves it to In Authoring, takes a new
 // version snapshot, cancels any open signature chain and starts a new round.
 //
-// Shown only while the document is in review, in a CRM or awaiting signature, and
-// only to someone holding C, Q or A on it. The per-section "Return for revision"
+// Shown only while the document is in review, in a CRM, in QC or awaiting signature, and
+// only to someone holding C, Q or A on it. QC (Q) sends it back only while it is in QC (the QC step, 2026-12-21),
+// with at least one open comment of their own saying what to fix, and not after releasing it. The per-section "Return for revision"
 // verdict is different: it flags one section and leaves the document where it is.
 
 import { useMemo, useState } from 'react'
@@ -14,17 +15,18 @@ import { raciApi, type DocumentRaciRow } from '../../api/raci'
 import { ApiError } from '../../api/client'
 import { runningWorkflowChain, signaturesApi } from '../../api/signatures'
 import { useCurrentUser } from '../../hooks'
+import { documentsApi } from '../../api'
 import { fromSQLEnum } from '../../utils/enumConvert'
 import type { Document, DocumentStatus } from '@platform/types'
 
-const RETURNABLE_STATUSES = new Set(['in-review', 'crm-in-progress', 'pending-signature'])
+const RETURNABLE_STATUSES = new Set(['in-review', 'in-qc', 'crm-in-progress', 'pending-signature'])
 
 // The caller's row to return the document with: an Approver's row while awaiting
-// signature, otherwise a Reviewer's, then QC's. An Approver reads the document earlier
+// signature, otherwise a Reviewer's; in QC, QC's only. An Approver reads the document earlier
 // but decides only at signature (the API refuses before that).
 function pickRow(rows: DocumentRaciRow[], userId: string | undefined, status: string): DocumentRaciRow | undefined {
   const mine = rows.filter(r => r.userId === userId && !r.removedAt && !r.rejectedAt)
-  const order = status === 'pending-signature' ? ['A', 'C', 'Q'] : ['C', 'Q']
+  const order = status === 'in-qc' ? ['Q'] : status === 'pending-signature' ? ['A', 'C'] : ['C']
   for (const letter of order) {
     const row = mine.find(r => r.letter === letter)
     if (row) return row
@@ -57,6 +59,14 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
     enabled:  row?.letter === 'A' && status === 'pending-signature',
   })
   const returnsAtOnce = !!runningWorkflowChain(chains.data)
+  // QC sends it back only with an open comment of their own (the API refuses otherwise).
+  const comments = useQuery({
+    queryKey: ['comments', documentId],
+    queryFn:  () => documentsApi.getComments(documentId),
+    retry:    false,
+    enabled:  row?.letter === 'Q',
+  })
+  const myOpenComments = (Array.isArray(comments.data) ? comments.data : []).filter(c => c.reviewerId === me?.id && c.status === 'open').length
 
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
@@ -90,8 +100,18 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
   // A Reviewer who marked their review done can't also return it in this round, in review or once it awaits
   // signature, where the Approvers decide (the API refuses too).
   const reviewDone = row.letter === 'C' && row.reviewedAt !== null && (status === 'in-review' || status === 'crm-in-progress' || status === 'pending-signature')
+  // QC who released it can't send it back; QC with no open comment of their own adds one first.
+  const qcReleased = row.letter === 'Q' && row.reviewedAt !== null
+  const qcNeedsComment = row.letter === 'Q' && !qcReleased && myOpenComments === 0
+  const blockedTitle = reviewDone ? t('page.reviewer_view.return_doc_after_review_done')
+    : qcReleased ? t('page.reviewer_view.return_doc_qc_released')
+    : qcNeedsComment ? t('page.reviewer_view.return_doc_qc_needs_comment')
+    : undefined
 
-  const errorMessage = returnMut.error instanceof ApiError && returnMut.error.status === 409
+  const errorCode = returnMut.error instanceof ApiError ? (returnMut.error.body as { error?: string } | null)?.error : undefined
+  const errorMessage = errorCode === 'qc_comment_required' ? t('page.reviewer_view.return_doc_qc_needs_comment')
+    : errorCode === 'qc_already_released' ? t('page.reviewer_view.return_doc_qc_released')
+    : returnMut.error instanceof ApiError && returnMut.error.status === 409
     ? t('page.reviewer_view.return_doc_not_returnable')
     : returnMut.isError ? t('page.reviewer_view.return_doc_failed') : null
 
@@ -100,8 +120,8 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
       <button
         type="button"
         onClick={() => { returnMut.reset(); setOpen(true) }}
-        disabled={reviewDone}
-        title={reviewDone ? t('page.reviewer_view.return_doc_after_review_done') : undefined}
+        disabled={!!blockedTitle}
+        title={blockedTitle}
         data-action="return-to-authoring"
         className="whitespace-nowrap rounded-md border px-3.5 py-2 text-[13px] font-semibold transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         style={{ backgroundColor: '#FEF2F2', color: '#B91C1C', borderColor: '#FECACA' }}
@@ -114,7 +134,9 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
           <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
             <h2 id="return-doc-title" className="text-[15px] font-bold text-slate-900">{t(row.letter === 'A' ? 'page.reviewer_view.return_doc_title_a' : 'page.reviewer_view.return_doc_title')}</h2>
             <p className="mt-1 text-[12px] leading-relaxed text-slate-600">
-              {row.letter === 'C' && (status === 'in-review' || status === 'crm-in-progress')
+              {row.letter === 'Q'
+                ? t('page.reviewer_view.return_doc_explainer_qc')
+                : row.letter === 'C' && (status === 'in-review' || status === 'crm-in-progress')
                 ? t('page.reviewer_view.return_doc_explainer_reviewer')
                 : row.letter === 'A' && status === 'pending-signature'
                   ? t(returnsAtOnce ? 'page.reviewer_view.return_doc_explainer_approver_workflow' : 'page.reviewer_view.return_doc_explainer_approver')

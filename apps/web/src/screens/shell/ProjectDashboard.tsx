@@ -110,7 +110,7 @@ export function ProjectDashboard() {
 
   const stats = useMemo(() => {
     const inFlight     = documents.filter(d => d.status !== 'signed').length
-    const inReview     = documents.filter(d => d.status === 'in-review').length
+    const inReview     = documents.filter(d => d.status === 'in-review' || d.status === 'in-qc' || d.status === 'qc-released').length
     const awaitingSign = documents.filter(d => d.status === 'pending-signature').length
     const signed       = documents.filter(d => d.status === 'signed').length
     const inAuthoring  = documents.filter(d => d.status === 'in-authoring').length
@@ -134,7 +134,7 @@ export function ProjectDashboard() {
     return documents
       .filter(d => d.status !== 'signed' && (d.targetCompletionDate || d.reviewDueAt))
       .map(d => {
-        const inReview = d.status === 'in-review' || d.status === 'crm-in-progress'
+        const inReview = d.status === 'in-review' || d.status === 'in-qc' || d.status === 'qc-released' || d.status === 'crm-in-progress'
         const target = deadlineDay(d.targetCompletionDate)
         const review = inReview ? deadlineDay(d.reviewDueAt) : ''
         return {

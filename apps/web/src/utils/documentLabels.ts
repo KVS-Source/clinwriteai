@@ -7,6 +7,8 @@ export const DOCUMENT_STATUS_KEY: Record<DocumentStatus, string> = {
   'not-started':       'component.document_labels.status_not_started',
   'in-authoring':      'component.document_labels.status_in_authoring',
   'in-review':         'component.document_labels.status_in_review',
+  'in-qc':             'component.document_labels.status_in_qc',
+  'qc-released':       'component.document_labels.status_qc_released',
   'crm-in-progress':   'component.document_labels.status_crm_in_progress',
   'pending-signature': 'component.document_labels.status_pending_signature',
   'signed':            'component.document_labels.status_signed',
@@ -44,6 +46,8 @@ export function lifecycleStageOf(doc: Pick<Document, 'status' | 'lifecycleStage'
   if (doc.lifecycleStage && LIFECYCLE_STAGES.includes(doc.lifecycleStage)) return doc.lifecycleStage
   switch (doc.status) {
     case 'in-review':
+    case 'in-qc':
+    case 'qc-released':
     case 'crm-in-progress':   return 'review'
     case 'pending-signature': return 'approval'
     case 'signed':            return 'final-document'

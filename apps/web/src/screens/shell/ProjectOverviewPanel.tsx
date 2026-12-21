@@ -82,7 +82,7 @@ export function ProjectOverviewPanel({ open, onClose, project }: Props) {
 
   const stats = useMemo(() => {
     const inFlight     = documents.filter(d => d.status !== 'signed').length
-    const inReview     = documents.filter(d => d.status === 'in-review').length
+    const inReview     = documents.filter(d => d.status === 'in-review' || d.status === 'in-qc' || d.status === 'qc-released').length
     const awaitingSign = documents.filter(d => d.status === 'pending-signature').length
     const signed       = documents.filter(d => d.status === 'signed').length
     const inCrm        = documents.filter(d => d.status === 'crm-in-progress').length
@@ -106,7 +106,7 @@ export function ProjectOverviewPanel({ open, onClose, project }: Props) {
       .map(d => ({
         ...d,
         targetOverdue: !!d.targetCompletionDate && d.targetCompletionDate.slice(0, 10) < today,
-        reviewOverdue: !!d.reviewDueAt            && d.reviewDueAt.slice(0, 10) < today && d.status === 'in-review',
+        reviewOverdue: !!d.reviewDueAt            && d.reviewDueAt.slice(0, 10) < today && (d.status === 'in-review' || d.status === 'in-qc' || d.status === 'qc-released'),
       }))
   }, [documents])
   const overdueCount = deadlines.filter(d => d.targetOverdue || d.reviewOverdue).length

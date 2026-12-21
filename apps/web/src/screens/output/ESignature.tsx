@@ -712,6 +712,7 @@ export function ESignature() {
     : !workflow ? t('page.e_signature.status_pending')
     : document?.status === 'in-authoring' || document?.status === 'not-started' ? t('page.e_signature.status_collecting_authoring')
     : document?.status === 'in-review' || document?.status === 'crm-in-progress' ? t('page.e_signature.status_collecting_review')
+    : document?.status === 'in-qc' || document?.status === 'qc-released' ? t('page.e_signature.status_collecting_qc')
     : t('page.e_signature.status_awaiting_approvers')
 
   return (

@@ -338,15 +338,17 @@ function groupActive(rows: DocumentRaciRow[]): Record<RaciLetter, DocumentRaciRo
 // Mirrors the server-side evaluateStageTransition shape without pulling
 // the engine into the web bundle. Letter stages:
 //   not_started | in_authoring       → R
-//   in_review   | crm_in_progress    → C + Q (parallel-ALL)
+//   in_review   | crm_in_progress    → C (QC is not part of the review)
+//   in_qc                            → Q (every QC releases it; then the lead author sends it to approval)
 //   pending_signature                → A
 // `signed` is terminal — no gating cohort.
 function buildTransitionEval(rows: DocumentRaciRow[], status: string) {
   const gatesByStatus: Record<string, RaciLetter[]> = {
     not_started:       ['R'],
     in_authoring:      ['R'],
-    in_review:         ['C', 'Q'],
-    crm_in_progress:   ['C', 'Q'],
+    in_review:         ['C'],
+    in_qc:             ['Q'],
+    crm_in_progress:   ['C'],
     pending_signature: ['A'],
     signed:            [],
   }
@@ -364,7 +366,8 @@ function buildTransitionEval(rows: DocumentRaciRow[], status: string) {
   const nextByStatus: Record<string, string | null> = {
     not_started:       'in_authoring',
     in_authoring:      'in_review',
-    in_review:         'pending_signature',
+    in_review:         'in_qc',
+    in_qc:             'qc_released',
     crm_in_progress:   'pending_signature',
     pending_signature: 'signed',
   }

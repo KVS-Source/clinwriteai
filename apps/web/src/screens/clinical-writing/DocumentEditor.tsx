@@ -48,6 +48,7 @@ import { useCollabProvider } from './useCollabProvider'
 import { VoiceNotePanel }         from '../../panels/VoiceNotePanel'
 import { ChecklistHub }           from '../../panels/ChecklistHub'
 import { RaciEditor }             from '../../components/raci/RaciEditor'
+import { QcStepActions }          from './QcStepActions'
 import { AuditTrailPanel }        from '../../panels/AuditTrailPanel'
 import { ReviewAssignmentPanel }  from '../../panels/ReviewAssignmentPanel'
 import { MedDRAPanel }            from '../../panels/MedDRAPanel'
@@ -91,6 +92,8 @@ const PANEL_TITLE_KEYS: Record<NonNullable<PanelMode>, string> = {
 // every document whatever its status. Translated at render time via t().
 const AUTHORING_LOCK_KEYS: Partial<Record<DocumentStatus, { shortKey: string; noteKey: string }>> = {
   'in-review':         { shortKey: 'lock_short_in_review',          noteKey: 'lock_note_in_review' },
+  'in-qc':             { shortKey: 'lock_short_in_qc',              noteKey: 'lock_note_in_qc' },
+  'qc-released':       { shortKey: 'lock_short_qc_released',        noteKey: 'lock_note_qc_released' },
   'pending-signature': { shortKey: 'lock_short_pending_signature',  noteKey: 'lock_note_pending_signature' },
   'signed':            { shortKey: 'lock_short_signed',             noteKey: 'lock_note_signed' },
 }
@@ -1380,16 +1383,28 @@ function DocumentEditorInner() {
             >
               {isRefetching ? t('page.document_editor.syncing') : t('page.document_editor.sync')}
             </button>
-            {document.status === 'in-review' ? (
-              <button
-                type="button"
-                disabled
-                title={t('page.document_editor.submitted_button_tooltip')}
-                className="cursor-not-allowed rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-[13px] font-semibold text-amber-800"
-                data-submitted
-              >
-                {t('page.document_editor.submitted_for_review_button')}
-              </button>
+            {/* In review, in QC or QC released: the lead author sends it to QC and then to approval (QcStepActions). */}
+            {(document.status === 'in-review' || document.status === 'in-qc' || document.status === 'qc-released') && documentId ? (
+              <QcStepActions
+                documentId={documentId}
+                projectId={projectId}
+                document={document}
+                rows={raciRows}
+                userId={currentUser?.id}
+                openCommentCount={openCommentCount}
+                onOpenRaci={() => setActivePanel('raci')}
+                fallback={
+                  <button
+                    type="button"
+                    disabled
+                    title={t('page.document_editor.submitted_button_tooltip')}
+                    className="cursor-not-allowed rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-[13px] font-semibold text-amber-800"
+                    data-submitted
+                  >
+                    {t('page.document_editor.submitted_for_review_button')}
+                  </button>
+                }
+              />
             ) : canEditDocument && iSubmittedMyPart ? (
               <button
                 type="button"

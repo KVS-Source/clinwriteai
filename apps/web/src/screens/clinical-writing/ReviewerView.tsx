@@ -560,9 +560,9 @@ export function ReviewerView() {
         </div>
       )}
 
-      {/* Who among the Reviewers and QC has finished, and the button for someone still to. */}
-      {documentId && (document.status === 'in-review' || document.status === 'crm-in-progress') && (
-        <ReviewCompletionBar documentId={documentId} projectId={projectId} />
+      {/* Who among the Reviewers (in review) or QC (in QC) has finished, and the button for someone still to. */}
+      {documentId && (document.status === 'in-review' || document.status === 'crm-in-progress' || document.status === 'in-qc') && (
+        <ReviewCompletionBar documentId={documentId} projectId={projectId} status={document.status} />
       )}
 
       {/* Approve/Return inline notices */}

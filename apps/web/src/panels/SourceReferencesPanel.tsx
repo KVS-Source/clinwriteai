@@ -67,6 +67,8 @@ class CitationPlacementError extends Error {}
 
 const LOCKED_NOTE_KEYS: Partial<Record<DocumentStatus, string>> = {
   'in-review':         'page.source_references_panel.locked_note_in_review',
+  'in-qc':             'page.source_references_panel.locked_note_in_qc',
+  'qc-released':       'page.source_references_panel.locked_note_qc_released',
   'pending-signature': 'page.source_references_panel.locked_note_pending_signature',
   'signed':            'page.source_references_panel.locked_note_signed',
 }

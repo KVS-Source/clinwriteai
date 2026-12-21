@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { Document } from '@platform/types'
 import { documentsApi, type ReturnBaseline } from '../../api/documents'
 
-const IN_ROUND = new Set(['in-review', 'crm-in-progress', 'pending-signature'])
+const IN_ROUND = new Set(['in-review', 'in-qc', 'qc-released', 'crm-in-progress', 'pending-signature'])
 
 export interface ChangesSinceReturn {
   baseline: ReturnBaseline

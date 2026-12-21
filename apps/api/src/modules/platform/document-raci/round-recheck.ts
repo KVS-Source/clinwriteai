@@ -20,6 +20,7 @@ import { afterWorkflowSigned, completeWorkflowChain, publishWorkflowSigned } fro
 import { noteAuthoringStarted } from '../../projects/auto-status.js'
 import { approvalRoundState, bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
 import { evaluateStageTransition, type RaciRowForEval } from './transition-engine.js'
+import { notifyQcReleased } from './qc-notify.js'
 
 type Doc = { status: string; title: string; projectId: string; assigneeId: string }
 
@@ -72,10 +73,12 @@ export async function advanceReviewStage(app: FastifyInstance, svc: DocumentServ
   const currentStatus = (doc?.status ?? 'not_started') as DocumentStatus
   const evaluation = evaluateStageTransition(currentStatus, allRows as RaciRowForEval[])
 
-  // No CRM condition: once every Reviewer has finished the document goes to the Approvers, whether or
-  // not a CRM meeting was held or is still open.
+  // No CRM condition: once every Reviewer has finished a CRM-held document goes to the Approvers, whether or
+  // not a CRM meeting was held or is still open. In review, every Reviewer done moves nothing: the lead
+  // author sends it to QC by hand (qc-step.ts). In QC, every QC released moves it to qc_released.
   let transitioned = false
   if (
+    currentStatus !== 'in_review' &&
     evaluation.cohortComplete &&
     evaluation.nextStatus !== null &&
     canTransitionDocument(currentStatus, evaluation.nextStatus)
@@ -109,21 +112,35 @@ export async function advanceReviewStage(app: FastifyInstance, svc: DocumentServ
     // A document submitted before that flow: its chain opens now, Approvers first (Approve & E-sign).
     // Never fails the status move; the E-Signature tab shows why if a gate holds the chain back.
     if (evaluation.nextStatus === 'pending_signature') {
-      try {
-        // With Author / Reviewer signing off no signature has opened the chain: open it now, empty, so the
-        // E-Signature tab and the Approvers' list have it.
-        if (!authorReviewerEsignEnabled()) await openWorkflowChain(app, { documentId, actorId: a.actorId, ipAddress: a.ip })
-        if (await activeWorkflowChain(app.prisma, documentId)) {
-          await notifyApproversReady(app, documentId, a.actorId)
-        } else {
-          await startChainWhenReviewDone(app, { documentId, actorId: a.actorId, ipAddress: a.ip })
-        }
-      } catch (err) {
-        app.log.warn({ err, documentId }, 'signature step after review failed')
-      }
+      await openSignatureStep(app, { documentId, actorId: a.actorId, ip: a.ip })
+    }
+    // Every QC has released it: the lead author is told to send it to approval.
+    if (evaluation.nextStatus === 'qc_released' && doc) {
+      await notifyQcReleased(app, { documentId, doc, actorId: a.actorId })
     }
   }
   return { kind: 'evaluated', evaluation, transitioned }
+}
+
+/**
+ * The document now awaits signature. Signed as work finishes: the Approvers are told they can approve and sign.
+ * A document submitted before that flow: its chain opens now, Approvers first (Approve & E-sign). Never fails the
+ * status move; the E-Signature tab shows why if a gate holds the chain back.
+ */
+export async function openSignatureStep(app: FastifyInstance, a: { documentId: string; actorId: string; ip: string | null }): Promise<void> {
+  const { documentId } = a
+  try {
+    // With Author / Reviewer signing off no signature has opened the chain: open it now, empty, so the
+    // E-Signature tab and the Approvers' list have it.
+    if (!authorReviewerEsignEnabled()) await openWorkflowChain(app, { documentId, actorId: a.actorId, ipAddress: a.ip })
+    if (await activeWorkflowChain(app.prisma, documentId)) {
+      await notifyApproversReady(app, documentId, a.actorId)
+    } else {
+      await startChainWhenReviewDone(app, { documentId, actorId: a.actorId, ipAddress: a.ip })
+    }
+  } catch (err) {
+    app.log.warn({ err, documentId }, 'signature step after review failed')
+  }
 }
 
 /** Where a RACI change left the document: the status it moved to, or null when it stays where it was. */
@@ -171,8 +188,9 @@ export async function recheckRoundAfterRaciChange(app: FastifyInstance, svc: Doc
       return { movedTo: 'in_review' }
     }
 
-    // Review: every remaining Reviewer has finished (or one returned it, once all are in).
-    if (doc.status === 'in_review' || doc.status === 'crm_in_progress') {
+    // Review: every remaining Reviewer has finished (or one returned it, once all are in). In QC: every remaining
+    // QC has released it (removing the last QC still to act moves it on; removing every QC moves nothing).
+    if (doc.status === 'in_review' || doc.status === 'crm_in_progress' || doc.status === 'in_qc') {
       const result = await advanceReviewStage(app, svc, {
         documentId, doc, actorId: a.actorId, ip: a.ip, checkReturns: true, trigger: 'raci_change',
       })

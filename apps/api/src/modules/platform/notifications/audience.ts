@@ -31,6 +31,9 @@ export const CONTRIBUTOR_NOTIFICATION_KINDS: ReadonlySet<string> = new Set([
   'checklist_template_update',         // the Author may adopt a newer checklist template
   'review_requested',                    // an author submitted: the Reviewer / QC / Approver opens /review
   'crm.meeting_invited',                 // invited to a document's comment resolution meeting
+  'document.review_finished',            // every Reviewer is done: the lead author sends the document to QC
+  'document.sent_to_qc',               // the lead author sent the document to QC: the QC opens /review
+  'document.qc_released',                // every QC released it: the lead author sends it to approval
 ])
 
 export function notificationRole(kind: string, heldRoles: readonly string[]): string | null {

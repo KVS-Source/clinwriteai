@@ -23,11 +23,23 @@ describe('evaluateStageTransition — gating letter per status', () => {
     expect(r.nextStatus).toBe('in_review')
   })
 
-  it('in_review is gated by C (Reviewers) → pending_signature', () => {
+  it('in_review is gated by C (Reviewers) → in_qc (sent there by the lead author)', () => {
     const r = evaluateStageTransition('in_review', [])
     expect(r.gatingLetters).toEqual(['C'])
     expect(r.gatingLetter).toBe('C')  // legacy single-letter alias
-    expect(r.nextStatus).toBe('pending_signature')
+    expect(r.nextStatus).toBe('in_qc')
+  })
+
+  it('in_qc is gated by Q (every QC releases it) → qc_released', () => {
+    const r = evaluateStageTransition('in_qc', [])
+    expect(r.gatingLetters).toEqual(['Q'])
+    expect(r.nextStatus).toBe('qc_released')
+  })
+
+  it('qc_released waits on nobody: the lead author sends it to approval', () => {
+    const r = evaluateStageTransition('qc_released', [])
+    expect(r.gatingLetters).toEqual([])
+    expect(r.nextStatus).toBeNull()
   })
 
   it('pending_signature is gated by A → signed', () => {

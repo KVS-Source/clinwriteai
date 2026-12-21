@@ -184,9 +184,13 @@ describe('several Reviewers: the document moves only when all have finished', ()
     expect(t.doc.status).toBe('in_review')
   })
 
-  it('QC still sends it back straight away, whatever the Reviewers are doing', async () => {
+  // The QC step (qc-step.test.ts): QC sends the document back only once the lead author has sent it to QC.
+  it('QC cannot send it back while the Reviewers are reviewing', async () => {
     const qc = await twoReviewers('in_review')
-    expect((await qc.reject('q-1', { note: 'Listings incomplete.' }, 'u-qc')).json()).toMatchObject({ document: { status: 'in_authoring' } })
+    const res = await qc.reject('q-1', { note: 'Listings incomplete.' }, 'u-qc')
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toBe('not_in_qc')
+    expect(qc.doc.status).toBe('in_review')
   })
 
   it('a Reviewer returning it while the document awaits signature still sends it back at once (they are not the gate there)', async () => {
@@ -297,11 +301,13 @@ describe('returning a document to authoring', () => {
     expect(t.audit.some(e => e.action === 'document_raci.rejected')).toBe(true)
   })
 
-  it('QC (Q) returns it from a CRM → a CRM-bounce snapshot', async () => {
+  it('QC (Q) cannot return it from a CRM: only while it is in QC', async () => {
     const t = await build('crm_in_progress', 'u-qc')
-    expect((await t.reject('q-1', { note: 'Listings incomplete.' })).statusCode).toBe(200)
-    expect(t.doc.status).toBe('in_authoring')
-    expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ reason: 'crm_bounce' }))
+    const res = await t.reject('q-1', { note: 'Listings incomplete.' })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toBe('not_in_qc')
+    expect(t.doc.status).toBe('crm_in_progress')
+    expect(snapshot).not.toHaveBeenCalled()
   })
 
   it.each(['in_review', 'crm_in_progress'])('an approver (A) can read it while %s but not return it yet', async (status) => {

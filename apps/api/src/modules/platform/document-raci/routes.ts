@@ -27,6 +27,8 @@ import { listPendingCohort, nudgePendingCohort } from './nudge.js'
 import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.js'
 import { canSeeDocument } from '../../projects/visibility.js'
 import { isSequentialReview, reviewersAhead, reviewersWhoseTurnItIs } from './review-order.js'
+import { sendToApproval, sendToQc } from './qc-step.js'
+import { notifyReviewFinished } from './qc-notify.js'
 
 const nudgeSchema = z.object({
   targetUserIds: z.array(z.string().min(1)).max(50).optional(),
@@ -46,8 +48,8 @@ const rejectSchema = z.object({
   note: z.string().trim().min(1).max(2000),
 })
 
-// A document can be returned to authoring from any review stage.
-const REJECTABLE_STATUSES: ReadonlySet<string> = new Set(['in_review', 'crm_in_progress', 'pending_signature'])
+// A document can be returned to authoring from any review stage (QC only while it is in QC).
+const REJECTABLE_STATUSES: ReadonlySet<string> = new Set(['in_review', 'in_qc', 'crm_in_progress', 'pending_signature'])
 
 const signatureSchema = z.object({
   signatureRequired: z.boolean(),
@@ -636,10 +638,17 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     if (row.letter === 'C' && doc?.status === 'pending_signature' && await actorTakesPartNextRound(app.prisma, actor.id, documentId)) {
       return reply.code(409).send(TAKES_PART_NEXT_ROUND)
     }
-    if ((row.letter === 'C' || row.letter === 'Q') && doc?.status !== 'in_review' && doc?.status !== 'crm_in_progress') {
+    if (row.letter === 'C' && doc?.status !== 'in_review' && doc?.status !== 'crm_in_progress') {
       return reply.code(409).send({
         error: 'not_in_review',
         message: 'Review can only be marked done while the document is in review.',
+      })
+    }
+    // QC releases the document only while it is in QC (the lead author sends it there once every Reviewer is done).
+    if (row.letter === 'Q' && doc?.status !== 'in_qc') {
+      return reply.code(409).send({
+        error: 'not_in_qc',
+        message: 'QC can release the document only while it is in QC. The lead author sends it to QC once every Reviewer has finished.',
       })
     }
 
@@ -728,11 +737,16 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       await notifyReviewTurn({ documentId, title: doc?.title ?? 'a document', projectId: doc?.projectId ?? '', userIds: after.filter(id => !turnBefore.has(id)), sequential: true })
     }
 
-    // Review over? Back to authoring when every Reviewer has finished and one returned it; otherwise on to the
-    // Approvers once every Reviewer is done (round-recheck.ts, shared with a RACI change).
+    // Review over? Back to authoring when every Reviewer has finished and one returned it (round-recheck.ts, shared
+    // with a RACI change). Every Reviewer done in review: the document waits for the lead author's Send to QC, and
+    // they are told. In QC: on to qc_released once every QC has released it.
     const result = await advanceReviewStage(app, svc, {
       documentId, doc: doc ?? null, actorId: actor.id, ip: request.ip ?? null, checkReturns: row.letter === 'C', raciId,
+      ...(row.letter === 'Q' ? { trigger: 'qc_released' } : {}),
     })
+    if (result.kind === 'evaluated' && row.letter === 'C' && doc?.status === 'in_review' && result.evaluation.cohortComplete) {
+      await notifyReviewFinished(app, { documentId, doc, actorId: actor.id })
+    }
     if (result.kind === 'returned') {
       return reply.send({
         row: updated, transitioned: false, returnedToAuthoring: true,
@@ -784,6 +798,36 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
         status:  from,
         message: 'Only a document in review, in a CRM or awaiting signature can be returned to authoring.',
       })
+    }
+
+    // QC sends the document back only while it is in QC, and only with at least one open comment of their own saying
+    // what to fix. Reviewers and Approvers don't return it while it is in QC.
+    if (from === 'in_qc' && row.letter !== 'Q') {
+      return reply.code(409).send({
+        error:   'only_qc_in_qc',
+        message: 'While the document is in QC, only QC can send it back to the author.',
+      })
+    }
+    if (row.letter === 'Q') {
+      if (from !== 'in_qc') {
+        return reply.code(409).send({
+          error:   'not_in_qc',
+          message: 'QC can send the document back only while it is in QC. Add a comment during review instead.',
+        })
+      }
+      if (row.reviewedAt) {
+        return reply.code(409).send({
+          error:   'qc_already_released',
+          message: 'You released the document, so you can no longer send it back in this round.',
+        })
+      }
+      const ownComments = await app.prisma.comment.count({ where: { documentId, reviewerId: actor.id, status: 'open' } })
+      if (ownComments === 0) {
+        return reply.code(409).send({
+          error:   'qc_comment_required',
+          message: 'Add at least one comment saying what the author should fix before sending the document back.',
+        })
+      }
     }
 
     // A Reviewer who has marked their review done has given (and signed) their verdict for this round: they can't also
@@ -851,6 +895,21 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       document: { id: documentId, status: 'in_authoring' },
       version:  { id: snap.version.id, versionNumber: snap.version.versionNumber },
     })
+  })
+
+  // --- QC step (qc-step.ts) ---------------------------------------------
+  // The lead author sends the document to QC once every Reviewer is done, and to approval once every QC has
+  // released it. QC releases with their row's /complete and sends it back with their row's /reject.
+  app.post('/:documentId/send-to-qc', { preHandler: requireAuth({ clinicalWriting: true }) }, async (request, reply) => {
+    const { documentId } = request.params as { documentId: string }
+    const answer = await sendToQc(app, { documentId, actor: request.user!, ip: request.ip ?? null })
+    return reply.code(answer.code).send(answer.body)
+  })
+
+  app.post('/:documentId/send-to-approval', { preHandler: requireAuth({ clinicalWriting: true }) }, async (request, reply) => {
+    const { documentId } = request.params as { documentId: string }
+    const answer = await sendToApproval(app, { documentId, actor: request.user!, ip: request.ip ?? null })
+    return reply.code(answer.code).send(answer.body)
   })
 
   // ---------------------------------------------------------------------

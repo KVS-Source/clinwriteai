@@ -182,8 +182,9 @@ export async function actorSignedOffThisRound(prisma: PrismaClient, actorId: str
     where:  { documentId, userId: actorId, letter: { in: COMMENT_LETTERS }, removedAt: null },
     select: { letter: true, reviewedAt: true, documentApprovedAt: true, rejectedAt: true },
   })
+  // A QC (Q) who has released the document (reviewedAt, set only while it is in QC) has given their verdict too.
   const finished = (r: (typeof rows)[number]) =>
-    (r.letter === 'C' && !!r.reviewedAt && !r.rejectedAt) || (r.letter === 'A' && !!r.documentApprovedAt)
+    ((r.letter === 'C' || r.letter === 'Q') && !!r.reviewedAt && !r.rejectedAt) || (r.letter === 'A' && !!r.documentApprovedAt)
   return rows.length > 0 && rows.every(finished)
 }
 
@@ -193,7 +194,8 @@ export async function actorSignedOffThisRound(prisma: PrismaClient, actorId: str
 // (A) or QC (Q) part is never late, so anyone holding one acts as before. Mirrors that rule for the actor.
 export async function actorTakesPartNextRound(prisma: PrismaClient, actorId: string, documentId: string): Promise<boolean> {
   const doc = await prisma.document.findUnique({ where: { id: documentId }, select: { status: true } })
-  if (doc?.status !== 'pending_signature' && doc?.status !== 'signed') return false
+  // A Reviewer's step has passed once the document is in QC (REVIEWER_STEP_PASSED, workflow-chain.ts).
+  if (!['in_qc', 'qc_released', 'pending_signature', 'signed'].includes(doc?.status ?? '')) return false
   const rows = await prisma.documentRaci.findMany({
     where:  { documentId, userId: actorId, letter: { in: ['R', 'C', 'Q', 'A'] }, removedAt: null },
     select: { letter: true, submittedAt: true, reviewedAt: true, rejectedAt: true },

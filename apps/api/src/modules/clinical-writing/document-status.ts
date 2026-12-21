@@ -5,6 +5,11 @@
 // (via submit-for-review); reviewers push it to crm_in_progress once CRM meets;
 // pending_signature follows CRM resolution; signed is terminal.
 //
+// QC step (decision, 2026-12-21): once every Reviewer is done the lead author sends the document to QC
+// (in_review → in_qc). Every QC releases it (in_qc → qc_released) or one sends it back to authoring
+// (in_qc → in_authoring, a new version). Once released, the lead author sends it to approval
+// (qc_released → pending_signature). A CRM meeting is optional and left as it was.
+//
 // Backwards transitions exist (e.g. in_review → in_authoring if the reviewer
 // bounces a doc without CRM), but 'signed' is one-way — once Part 11 e-sig
 // chain completes, the only mutation is a brand-new version.
@@ -13,19 +18,23 @@ export type DocumentStatus =
   | 'not_started'
   | 'in_authoring'
   | 'in_review'
+  | 'in_qc'
+  | 'qc_released'
   | 'crm_in_progress'
   | 'pending_signature'
   | 'signed'
 
 export const DOCUMENT_STATUSES = [
-  'not_started', 'in_authoring', 'in_review',
+  'not_started', 'in_authoring', 'in_review', 'in_qc', 'qc_released',
   'crm_in_progress', 'pending_signature', 'signed',
 ] as const
 
 const ALLOWED: Record<DocumentStatus, ReadonlyArray<DocumentStatus>> = {
   not_started: ['in_authoring'],
   in_authoring: ['in_review', 'crm_in_progress'],   // a CRM meeting may be held during authoring
-  in_review: ['crm_in_progress', 'in_authoring', 'pending_signature'],   // reviewer bounce, or every Reviewer done
+  in_review: ['crm_in_progress', 'in_authoring', 'in_qc'],   // reviewer bounce, or the lead author sends it to QC
+  in_qc: ['qc_released', 'in_authoring'],           // every QC released it, or a QC sent it back
+  qc_released: ['pending_signature'],               // the lead author sends it to approval
   crm_in_progress: ['pending_signature', 'in_authoring'],
   pending_signature: ['signed', 'in_authoring'],    // signer refusal returns to author
   signed: [],                                       // terminal
@@ -54,12 +63,13 @@ export class InvalidDocumentTransitionError extends Error {
 // Statuses where the document is locked for authoring — no section content
 // changes and no source references added or removed:
 //   - in_review          PRD AC-A-032: "locked for authoring while in review"
+//   - in_qc, qc_released QC reads the reviewed text; nobody edits it during or after QC
 //   - pending_signature  signers attest the document hash + version (FR-A-066)
 //   - signed             the signed version is never overwritten (FR-A-029b)
 // not_started, in_authoring and crm_in_progress (Comments Resolution &
 // Finalisation) stay editable. Getting out of a locked status is a
 // transition back to in_authoring, which snapshots a new version.
-export const AUTHORING_LOCKED_STATUSES: ReadonlyArray<DocumentStatus> = ['in_review', 'pending_signature', 'signed']
+export const AUTHORING_LOCKED_STATUSES: ReadonlyArray<DocumentStatus> = ['in_review', 'in_qc', 'qc_released', 'pending_signature', 'signed']
 export const REFERENCE_LOCKED_STATUSES = AUTHORING_LOCKED_STATUSES
 
 export function authoringLocked(status: string): boolean {
@@ -72,6 +82,8 @@ export function referencesLocked(status: string): boolean {
 
 const AUTHORING_LOCKED_MESSAGE: Record<string, string> = {
   in_review:         'The document is in review and locked for authoring.',
+  in_qc:             'The document is in QC and locked for authoring.',
+  qc_released:       'QC has released the document. It is locked for authoring until it goes to approval.',
   pending_signature: 'The document is awaiting signature and locked for authoring.',
   signed:            'The document is signed and locked. Its signed version can’t be changed.',
 }

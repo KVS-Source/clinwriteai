@@ -82,7 +82,7 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
       })
     }
   }
-  const reason = from === 'in_review' ? 'review_bounce' : from === 'crm_in_progress' ? 'crm_bounce' : 'signature_bounce'
+  const reason = from === 'in_review' ? 'review_bounce' : from === 'in_qc' ? 'qc_bounce' : from === 'crm_in_progress' ? 'crm_bounce' : 'signature_bounce'
   const snap = await svc.createVersionSnapshot({ documentId, createdBy: a.returnedBy.userId, reason, note })
   // Everyone who returned the document in this round, read before the round is reset (it clears their returns):
   // each of them is told to the authors, not only the one whose return moved the document.

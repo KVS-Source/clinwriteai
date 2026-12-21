@@ -288,9 +288,9 @@ export async function openWorkflowChain(app: FastifyInstance, args: { documentId
 }
 
 // The statuses past each letter's own step: an Author's ends at Submit for review, a Reviewer's at the move to
-// awaiting signature. Approvers act last, so they are never added "too late" before the document is signed.
-const AUTHOR_STEP_PASSED = new Set(['in_review', 'crm_in_progress', 'pending_signature', 'signed'])
-const REVIEWER_STEP_PASSED = new Set(['pending_signature', 'signed'])
+// QC (in_qc, qc_released) and on. Approvers act last, so they are never added "too late" before the document is signed.
+const AUTHOR_STEP_PASSED = new Set(['in_review', 'in_qc', 'qc_released', 'crm_in_progress', 'pending_signature', 'signed'])
+const REVIEWER_STEP_PASSED = new Set(['in_qc', 'qc_released', 'pending_signature', 'signed'])
 
 /**
  * "userId:meaning" for each signer who takes part from the next round: every part they hold for that meaning was

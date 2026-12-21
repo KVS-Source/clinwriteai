@@ -55,6 +55,8 @@ const removeSchema = z.object({ reason: z.string().trim().max(500).optional() })
 
 const LOCKED_MESSAGE: Record<string, string> = {
   in_review: 'The document is in review and locked for authoring, so its references can’t be changed.',
+  in_qc: 'The document is in QC and locked for authoring, so its references can’t be changed.',
+  qc_released: 'QC has released the document, so its references can’t be changed.',
   pending_signature: 'The document is awaiting signature, so its references can’t be changed.',
   signed: 'The document is signed, so its references can’t be changed.',
   project_closed: 'The project is closed and read-only, so its references can’t be changed.',

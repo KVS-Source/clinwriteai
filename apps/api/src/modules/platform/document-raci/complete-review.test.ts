@@ -1,6 +1,7 @@
 // Reviewers (C) and QC (Q) finishing their part: POST /documents/:id/raci/:raciId/complete.
-// Own row only, during review only. The last one finishing sends the document to the Approvers
-// (signing starts), whether or not a CRM meeting was held or is still open.
+// Own row only: Reviewers during review, QC only while the document is in QC. In review, the last Reviewer
+// finishing leaves the document there for the lead author's Send to QC (qc-step.test.ts). During a CRM meeting the
+// last one finishing still sends it to the Approvers (signing starts), whether or not the meeting is still open.
 
 import Fastify from 'fastify'
 import { describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
@@ -133,17 +134,17 @@ describe('completing a review', () => {
 describe('the last person finishing', () => {
   const lastOne = () => [row('r1', 'u-c', 'C'), row('r2', 'u-q', 'Q', { reviewedAt: new Date() })]
 
-  it('from In Review moves the document to pending signature and starts the chain, with no CRM meeting', async () => {
+  it('in review: the document stays in review for the lead author to send to QC, and no chain starts', async () => {
     startChain.mockClear()
     const t = await build({ status: 'in_review', rows: lastOne() })
     const res = await t.complete('r1')
-    expect(res.json()).toMatchObject({ transitioned: true, transition: { cohortComplete: true } })
-    expect(t.document.status).toBe('pending_signature')
-    expect(startChain).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ documentId: DOC, actorId: 'u-c' }))
+    expect(res.json()).toMatchObject({ transitioned: false, transition: { cohortComplete: true } })
+    expect(t.document.status).toBe('in_review')
+    expect(startChain).not.toHaveBeenCalled()
     await t.app.close()
   })
 
-  it('signed as work finishes: marking the review done signs as Reviewer, and the Approvers are told instead of a chain starting', async () => {
+  it('signed as work finishes: marking the review done signs as Reviewer; the Approvers wait for QC', async () => {
     startChain.mockClear()
     signing.recordWorkflowSignature.mockClear()
     signing.notifyApproversReady.mockClear()
@@ -151,11 +152,11 @@ describe('the last person finishing', () => {
     try {
       const t = await build({ status: 'in_review', rows: lastOne() })
       const res = await t.complete('r1')
-      expect(res.json()).toMatchObject({ transitioned: true })
+      expect(res.json()).toMatchObject({ transitioned: false })
       expect(signing.recordWorkflowSignature).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ meaning: 'reviewed', actorId: 'u-c' }))
-      expect(signing.notifyApproversReady).toHaveBeenCalled()
+      expect(signing.notifyApproversReady).not.toHaveBeenCalled()
       expect(startChain).not.toHaveBeenCalled()
-      expect(t.document.status).toBe('pending_signature')
+      expect(t.document.status).toBe('in_review')
       await t.app.close()
     } finally {
       signing.activeWorkflowChain.mockResolvedValue(null)
@@ -163,7 +164,7 @@ describe('the last person finishing', () => {
   })
 
   // Only Approvers e-sign (2026-12-18): marking a review done asks for no password and adds no Reviewer signature.
-  it('with Reviewer e-sign off: marking the review done signs nothing, opens the chain for the Approvers and tells them', async () => {
+  it('with Reviewer e-sign off: marking the review done signs nothing and opens nothing yet (QC comes first)', async () => {
     delete process.env.AUTHOR_REVIEWER_ESIGN_ENABLED
     startChain.mockClear()
     signing.recordWorkflowSignature.mockClear()
@@ -175,14 +176,14 @@ describe('the last person finishing', () => {
       const t = await build({ status: 'in_review', rows: lastOne() })
       const res = await t.complete('r1')
       expect(res.statusCode).toBe(200)
-      expect(res.json()).toMatchObject({ transitioned: true })
+      expect(res.json()).toMatchObject({ transitioned: false })
       expect(t.rows[0]!.reviewedAt).not.toBeNull()
       expect(signing.checkSignerCredential).not.toHaveBeenCalled()
       expect(signing.recordWorkflowSignature).not.toHaveBeenCalled()
-      expect(signing.openWorkflowChain).toHaveBeenCalled()
-      expect(signing.notifyApproversReady).toHaveBeenCalled()
+      expect(signing.openWorkflowChain).not.toHaveBeenCalled()
+      expect(signing.notifyApproversReady).not.toHaveBeenCalled()
       expect(startChain).not.toHaveBeenCalled()
-      expect(t.document.status).toBe('pending_signature')
+      expect(t.document.status).toBe('in_review')
       await t.app.close()
     } finally {
       process.env.AUTHOR_REVIEWER_ESIGN_ENABLED = 'true'
@@ -233,7 +234,7 @@ describe('the last person finishing', () => {
     expect(startChain).not.toHaveBeenCalled()
     opts.openComments = 0
     expect((await t.complete('r1')).statusCode).toBe(200)
-    expect(t.document.status).toBe('pending_signature')
+    expect(t.rows[0]!.reviewedAt).not.toBeNull()
     await t.app.close()
   })
 
@@ -253,9 +254,9 @@ describe('the last person finishing', () => {
     await t.app.close()
   })
 
-  it('a failed chain start does not fail the status move', async () => {
+  it('a failed chain start does not fail the status move (during a CRM meeting)', async () => {
     startChain.mockRejectedValueOnce(new Error('down'))
-    const t = await build({ status: 'in_review', rows: lastOne() })
+    const t = await build({ status: 'crm_in_progress', rows: lastOne() })
     const res = await t.complete('r1')
     expect(res.statusCode).toBe(200)
     expect(t.document.status).toBe('pending_signature')
@@ -330,10 +331,15 @@ describe('sequential review (FR-A-042)', () => {
     await t.app.close()
   })
 
-  it("QC (Q) is not part of the line: it can finish whenever, whatever the Reviewers' places", async () => {
-    const rows = [row('r1', 'u-first', 'C', { approvalOrder: 1 }), row('rq', 'u-qc', 'Q')]
-    const t = await build({ status: 'in_review', rows, actor: 'u-qc' })
-    expect((await t.complete('rq')).statusCode).toBe(200)
-    await t.app.close()
+  it("QC (Q) is not part of the line: it releases only once the document is in QC, whatever the Reviewers' places", async () => {
+    const rows = () => [row('r1', 'u-first', 'C', { approvalOrder: 1 }), row('rq', 'u-qc', 'Q')]
+    const inReview = await build({ status: 'in_review', rows: rows(), actor: 'u-qc' })
+    const refused = await inReview.complete('rq')
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json().error).toBe('not_in_qc')
+    await inReview.app.close()
+    const inQc = await build({ status: 'in_qc', rows: rows(), actor: 'u-qc' })
+    expect((await inQc.complete('rq')).statusCode).toBe(200)
+    await inQc.app.close()
   })
 })

@@ -849,7 +849,7 @@ export class DocumentService {
     documentId: string
     createdBy: string
     label?: 'Draft' | 'For Review' | 'Final'
-    reason: 'explicit' | 'review_bounce' | 'crm_bounce' | 'signature_bounce' | 'final_signature'
+    reason: 'explicit' | 'review_bounce' | 'qc_bounce' | 'crm_bounce' | 'signature_bounce' | 'final_signature'
     note?: string
     // A fixed number instead of the next v0.N — the completed signature chain makes the document v1.0.
     versionNumber?: string

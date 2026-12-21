@@ -27,6 +27,7 @@ vi.mock('../../clinical-writing/signatures/finish-workflow.js', () => ({
 }))
 vi.mock('./return-to-authoring.js', async (original) => ({ ...(await original<object>()), bounceToAuthoring: m.bounceToAuthoring }))
 vi.mock('../../projects/auto-status.js', () => ({ noteAuthoringStarted: vi.fn(async () => undefined) }))
+vi.mock('./qc-notify.js', () => ({ notifyQcReleased: vi.fn(async () => undefined) }))
 
 import { recheckRoundAfterRaciChange } from './round-recheck.js'
 
@@ -92,13 +93,20 @@ describe('authoring: the last Author still to submit removed', () => {
 })
 
 describe('review: the last Reviewer still to finish removed', () => {
-  it('every remaining Reviewer is done: on to the Approvers, who are told', async () => {
+  it('every remaining Reviewer is done: stays in review for the lead author to send to QC', async () => {
     m.activeWorkflowChain.mockResolvedValue({ id: 'chain-1', records: [] })
+    m.notifyApproversReady.mockClear()
     const w = world('in_review', [{ userId: 'u-c', letter: 'C', reviewedAt: done }, { userId: 'u-x', letter: 'A' }])
-    expect(await w.run()).toEqual({ movedTo: 'pending_signature' })
-    expect(w.doc.status).toBe('pending_signature')
-    expect(m.notifyApproversReady).toHaveBeenCalled()
-    expect(w.audit[0]).toMatchObject({ action: 'document_status.auto_transition', details: { trigger: 'raci_change', to: 'pending_signature' } })
+    expect(await w.run()).toEqual({ movedTo: null })
+    expect(w.doc.status).toBe('in_review')
+    expect(m.notifyApproversReady).not.toHaveBeenCalled()
+  })
+
+  it('in QC, the last QC still to release removed: QC released', async () => {
+    const w = world('in_qc', [{ userId: 'u-q', letter: 'Q', reviewedAt: done }, { userId: 'u-x', letter: 'A' }])
+    expect(await w.run()).toEqual({ movedTo: 'qc_released' })
+    expect(w.doc.status).toBe('qc_released')
+    expect(w.audit[0]).toMatchObject({ action: 'document_status.auto_transition', details: { trigger: 'raci_change', to: 'qc_released' } })
   })
 
   it('every remaining Reviewer has finished and one returned it: back to authoring', async () => {

@@ -3,7 +3,8 @@
 //   Authoring → Review → Approval → Pending signature → Final document
 //
 //   authoring          not started, in authoring
-//   review             in review, and a CRM meeting under way (CRM is optional and never a stage of its own)
+//   review             in review, in QC or QC released, and a CRM meeting under way (CRM is optional and never a
+//                      stage of its own)
 //   approval           awaiting signature, and no Approver has signed yet
 //   pending-signature  awaiting signature, and at least one Approver has signed but the document is not signed yet
 //   final-document     signed
@@ -18,6 +19,8 @@ export type LifecycleStage = 'authoring' | 'review' | 'approval' | 'pending-sign
 export function lifecycleStageOf(status: string | null | undefined, approversSigned: number): LifecycleStage {
   switch ((status ?? '').replace(/_/g, '-')) {
     case 'in-review':
+    case 'in-qc':
+    case 'qc-released':
     case 'crm-in-progress':
       return 'review'
     case 'pending-signature':

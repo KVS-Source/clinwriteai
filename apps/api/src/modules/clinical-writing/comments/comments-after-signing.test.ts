@@ -38,9 +38,14 @@ describe('who has signed off this round (comments closed)', () => {
     expect(await signedOff([{ letter: 'C', reviewedAt: done }, { letter: 'A', documentApprovedAt: done }])).toBe(true)
   })
 
-  it('QC (who does not sign) and Authors are never closed; nor is someone with no part', async () => {
-    expect(await signedOff([{ letter: 'Q', reviewedAt: done }])).toBe(false)
+  it('Authors are never closed; nor is someone with no part', async () => {
     expect(await signedOff([{ letter: 'R' }])).toBe(false)
     expect(await signedOff([])).toBe(false)
+  })
+
+  // The QC step (2026-12-21): a QC who has released the document has given their verdict for this round.
+  it('QC is closed once they have released the document, and open until then', async () => {
+    expect(await signedOff([{ letter: 'Q', reviewedAt: done }])).toBe(true)
+    expect(await signedOff([{ letter: 'Q' }])).toBe(false)
   })
 })

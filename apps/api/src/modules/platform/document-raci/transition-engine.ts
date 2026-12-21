@@ -13,7 +13,8 @@
 //   -----             -------------   ------------------------
 //   not_started       R               in_authoring (any R becomes active)
 //   in_authoring      R               in_review
-//   in_review         C               pending_signature (CRM flow may route via crm_in_progress separately)
+//   in_review         C               in_qc (the lead author sends it; CRM flow may route via crm_in_progress separately)
+//   in_qc             Q               qc_released (then the lead author sends it to pending_signature)
 //   crm_in_progress   C               pending_signature
 //   pending_signature A               signed
 //   signed            —               terminal
@@ -71,8 +72,12 @@ interface GateDef {
 const GATES: Record<DocumentStatus, GateDef> = {
   not_started:       { gatingLetters: ['R'],      nextStatus: 'in_authoring' },
   in_authoring:      { gatingLetters: ['R'],      nextStatus: 'in_review' },
-  // Only Reviewers (C) gate review: QC (Q) is not part of the review count and never holds it up.
-  in_review:         { gatingLetters: ['C'],      nextStatus: 'pending_signature' },
+  // Only Reviewers (C) gate review: QC (Q) is not part of the review count and never holds it up. Once every
+  // Reviewer is done the lead author sends it to QC by hand (POST /documents/:id/send-to-qc): never automatic.
+  in_review:         { gatingLetters: ['C'],      nextStatus: 'in_qc' },
+  // Every QC (Q) releases it; then the lead author sends it to approval (POST /documents/:id/send-to-approval).
+  in_qc:             { gatingLetters: ['Q'],      nextStatus: 'qc_released' },
+  qc_released:       { gatingLetters: [],         nextStatus: null },
   crm_in_progress:   { gatingLetters: ['C'],      nextStatus: 'pending_signature' },
   pending_signature: { gatingLetters: ['A'],      nextStatus: 'signed' },
   signed:            { gatingLetters: [],         nextStatus: null },

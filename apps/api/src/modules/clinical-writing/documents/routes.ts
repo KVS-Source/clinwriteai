@@ -1698,7 +1698,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     const versions = await app.prisma.documentVersion.findMany({
       where: { documentId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true, restoreSource: true },
     })
-    const RETURN_REASONS = ['review_bounce', 'crm_bounce', 'signature_bounce']
+    const RETURN_REASONS = ['review_bounce', 'qc_bounce', 'crm_bounce', 'signature_bounce']
     for (const v of versions) {
       const source = v.restoreSource as { reason?: string; fromVersionId?: string } | null
       if (!source?.fromVersionId || !RETURN_REASONS.includes(source.reason ?? '')) continue
@@ -3122,6 +3122,13 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         message: "A document goes to review when every author (R) has submitted their part — use Submit for review.",
       })
     }
+    // The QC step has its own routes and checks (qc-step.ts, and the QC's Release / Send back on their RACI row).
+    if (to === 'in_qc' || to === 'qc_released' || from === 'in_qc' || from === 'qc_released') {
+      return reply.code(409).send({
+        error:   'use_qc_step',
+        message: 'The QC step has its own actions: Send to QC and Send to approval for the lead author, Release and Send back to author for QC.',
+      })
+    }
     if (!canTransitionDocument(from, to)) {
       const err = new InvalidDocumentTransitionError(from, to)
       return reply.code(409).send({ error: 'invalid_transition', message: err.message })
@@ -3175,6 +3182,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       await resetRaciRound(app.prisma, documentId)
       const reason =
         from === 'in_review'          ? 'review_bounce' :
+        from === 'in_qc'              ? 'qc_bounce' :
         from === 'crm_in_progress'    ? 'crm_bounce' :
         from === 'pending_signature'  ? 'signature_bounce' :
         'explicit'                                           // defensive

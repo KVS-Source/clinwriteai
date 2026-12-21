@@ -3,6 +3,8 @@
 // caller's own RACI row; this table gives the generic route the same rule, from the action table:
 //   row 11  submit for review                   Author (R)         (never through this route)
 //   row 12  review done / QC complete           Reviewer (C), QC (Q)
+//   QC step (in_review → in_qc → qc_released → pending_signature, or in_qc → in_authoring) has its own routes
+//   (document-raci/qc-step.ts and the QC's RACI row): never through this route, so nothing here.
 //   row 14  return / reject, back to authoring  Reviewer (C), QC (Q); Approver (A) while awaiting signature
 //   row 18/27  CRM done, then signature         Author (R), Approver (A)
 //   row 28  signed                              Approver (A), once the chain is complete

@@ -14,9 +14,9 @@ const isNoAccess = (err: unknown) => err instanceof ApiError && (err.status === 
 // stage transitions:
 //
 //   status = 'pending-signature' (A gate reached — "Approved" in UX)
-//     Editor and Reviewer View disabled. Version Diff stays open (2026-12-18) so an Author
-//     can compare versions while the Approvers sign. E-Signature is
-//     the active tab; Final Document remains viewable.
+//     Reviewer View disabled. The Editor and Version Diff stay open (2026-12-21) so an Author
+//     can read the document, view-only (it is locked for authoring), and compare versions while
+//     the Approvers sign. E-Signature is the active tab; Final Document remains viewable.
 //
 //   status = 'signed'
 //     Editor, Version Diff, Reviewer View stay disabled. E-Signature stays
@@ -36,7 +36,7 @@ function tabDisablesFor(status: string | undefined): {
     return { editor: true, diff: true, review: true, sign: false }
   }
   if (status === 'pending-signature') {
-    return { editor: true, diff: false, review: true, sign: false }
+    return { editor: false, diff: false, review: true, sign: false }
   }
   return { editor: false, diff: false, review: false, sign: false }
 }

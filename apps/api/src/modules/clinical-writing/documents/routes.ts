@@ -3182,7 +3182,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       await resetRaciRound(app.prisma, documentId)
       const reason =
         from === 'in_review'          ? 'review_bounce' :
-        from === 'in_qc'              ? 'qc_bounce' :
         from === 'crm_in_progress'    ? 'crm_bounce' :
         from === 'pending_signature'  ? 'signature_bounce' :
         'explicit'                                           // defensive

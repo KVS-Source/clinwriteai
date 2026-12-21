@@ -61,7 +61,7 @@ export function LibraryPushWarning({ status }: { status: LibraryAutoPushStatus |
       : status.reason === 'no_content' ? t('page.library_push.warning_no_content')
         : t('page.library_push.warning_other', { reason: status.reason })
   return (
-    <div className="flex flex-none items-center gap-2 border-b border-warning-200 bg-warning-50 px-8 py-2 text-[13px] text-warning-900" role="status" data-library-warning={status.state}>
+    <div className="flex flex-none items-center gap-2 border-b border-amber-200 bg-amber-50 px-8 py-2 text-[13px] text-amber-900" role="status" data-library-warning={status.state}>
       <span aria-hidden>⚠</span>
       <span>{message} {t('page.library_push.warning_logged')}</span>
     </div>

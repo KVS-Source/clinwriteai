@@ -213,7 +213,7 @@ export function AiDraftingProgressToast({ state, summary, documentId }: Props) {
               type="button"
               onClick={() => pauseMut.mutate()}
               disabled={pauseMut.isPending || pauseMut.isSuccess}
-              className="rounded-md border border-warning-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-warning-800 hover:bg-warning-50 disabled:opacity-50"
+              className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-50"
               data-action="pause-ai-draft"
             >
               {pauseMut.isPending ? 'Pausing…' : 'Pause'}

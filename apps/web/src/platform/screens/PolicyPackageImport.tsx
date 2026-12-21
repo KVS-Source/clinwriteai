@@ -118,7 +118,7 @@ function PackagePreviewCard({ preview }: { preview: PolicyPackagePreview }) {
             </ol>
           )}
           {item.errors.map(e => <p key={e} className="mt-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-rose-800" data-package-error>{e}</p>)}
-          {item.warnings.map(w => <p key={w} className="mt-1 rounded border border-warning-200 bg-warning-50 px-2 py-1 text-warning-800" data-package-warning>{w}</p>)}
+          {item.warnings.map(w => <p key={w} className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800" data-package-warning>{w}</p>)}
         </div>
       ))}
       {!preview.ok && <p className="mt-3 font-medium text-rose-800">Nothing can be imported until the problems above are fixed in a new package.</p>}

@@ -251,7 +251,7 @@ function NewRegulatoryDocumentForm({
 
         {configuredPolicies.length === 0 && (
           <div
-            className="mt-3 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[11px] text-warning-800"
+            className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
             data-banner="no-policies"
           >
             No regulatory policies configured yet. The create flow will fall back to the default

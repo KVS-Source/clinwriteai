@@ -95,7 +95,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 function TotalCard({ label, value, tone = 'neutral' }: { label: string; value: number; tone?: 'neutral' | 'amber' }) {
   const toneClasses =
     tone === 'amber'
-      ? 'border-warning-200 bg-warning-50 text-warning-900'
+      ? 'border-amber-200 bg-amber-50 text-amber-900'
       : 'border-slate-200 bg-white text-slate-900'
   return (
     <div className={`rounded border p-4 ${toneClasses}`}>

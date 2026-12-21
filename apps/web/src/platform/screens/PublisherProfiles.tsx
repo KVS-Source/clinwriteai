@@ -444,7 +444,7 @@ function PublisherDetail({ profile, onChange, onClose }: { profile: PublisherPro
       </div>
 
       {profile.status === 'draft' && parsedKeys.formatRules === 0 && (
-        <div className="rounded-md border border-warning-200 bg-warning-50 p-3 text-[12px] text-warning-800">
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-800">
           Parser hasn't populated this profile yet — the distiller worker runs asynchronously after upload. Refresh in a minute.
         </div>
       )}

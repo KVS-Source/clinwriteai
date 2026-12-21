@@ -397,7 +397,7 @@ function EngineCard({ engine, scope, chosen, enabled, isDefault, onEnabled, onMa
       </div>
 
       {engine.lastFailedAt && (
-        <p className="rounded-md border border-warning-200 bg-warning-50 px-2.5 py-1 text-[11px] text-warning-900" role="status" data-engine-last-failed>
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-900" role="status" data-engine-last-failed>
           {t('page.admin_panel.engines.last_failed', { time: formatUTC(engine.lastFailedAt) })}
         </p>
       )}

@@ -121,7 +121,7 @@ export function LicensingTab() {
       <PolicyPackageImport />
 
       {licenseQ.data?.publicKeySource === 'dev_fallback' && (
-        <aside className="rounded-md border border-warning-300 bg-warning-50 p-3 text-[11px] text-warning-900">
+        <aside className="rounded-md border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-900">
           <p className="font-medium">Dev fallback public key in use</p>
           <p className="mt-1">
             <code>LICENSE_PUBLIC_KEY</code> env var is not set, so the embedded dev

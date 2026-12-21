@@ -139,7 +139,7 @@ export function AiSuggestionBody({ html, answer }: { html: string; answer: AiAns
 export function AiIncomplete({ at }: { at: AiAnswerDetails['cutOffAt'] }) {
   const { t } = useTranslation()
   return (
-    <p role="alert" data-ai-incomplete className="rounded border border-warning-300 bg-warning-50 px-2.5 py-2 text-[12px] leading-relaxed text-warning-900">
+    <p role="alert" data-ai-incomplete className="rounded border border-amber-300 bg-amber-50 px-2.5 py-2 text-[12px] leading-relaxed text-amber-900">
       {at?.lastWords ? t('component.ai_answer.incomplete_at', { words: at.lastWords }) : t('component.ai_answer.incomplete')}
     </p>
   )
@@ -152,7 +152,7 @@ export function AiAnswerNotes({ answer }: { answer: AiAnswerDetails | null | und
   return (
     <div className="mt-2 flex flex-col gap-1.5 text-[11px]">
       {answer.warnings.length > 0 && (
-        <ul className="rounded border border-warning-200 bg-warning-50 px-2.5 py-1.5 text-warning-900" data-ai-warnings>
+        <ul className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-amber-900" data-ai-warnings>
           {answer.warnings.map(w => <li key={w.code}>{t(`component.ai_answer.warn_${w.code}`, { percent: w.percent, count: w.count })}</li>)}
         </ul>
       )}

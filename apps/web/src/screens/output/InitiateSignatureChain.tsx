@@ -393,7 +393,7 @@ export function InitiateSignatureChain({ documentId, projectId, documentStatus }
         </p>
       )}
       {noApprovers && (
-        <p className="rounded-md border border-warning-200 bg-warning-50 p-2 text-[12px] text-warning-800" data-no-approvers>
+        <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-[12px] text-amber-800" data-no-approvers>
           {t('page.initiate_signature_chain.no_approvers')}
         </p>
       )}

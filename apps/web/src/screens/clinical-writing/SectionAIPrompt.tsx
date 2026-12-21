@@ -323,7 +323,7 @@ export function SectionAIPrompt({ documentId, sectionId, currentHtml, editor, ca
       )}
 
       {lockedByOther && (
-        <p role="status" className="mb-2 rounded-md border border-warning-200 bg-warning-50 px-2 py-1 text-[11px] text-warning-900" data-ai-prompt-locked>
+        <p role="status" className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900" data-ai-prompt-locked>
           {t('page.section_ai_prompt.locked_notice', { reason: readOnlyReason })}
         </p>
       )}

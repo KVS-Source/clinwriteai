@@ -750,7 +750,7 @@ export function ESignature() {
           </div>
         </div>
         {cancelOpen && chainActive && access.canCancelChain(chain) && (
-          <div className="mb-3 flex flex-col gap-2 rounded-md border border-warning-200 bg-warning-50 p-3" data-cancel-form>
+          <div className="mb-3 flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" data-cancel-form>
             <p className="text-[12px] text-amber-900">
               {t('page.e_signature.cancel_explainer')}
             </p>
@@ -823,7 +823,7 @@ export function ESignature() {
                 page is a draft preview until then, never locked). Lists every unsigned record by name + role. The
                 current user's own pending step is flagged so they can see at a glance it's their turn. */}
             {chain.status !== 'complete' && missingRecords.length > 0 && (
-              <div className="rounded-lg border border-warning-200 bg-warning-50 px-4 py-3" data-missing-signatures>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3" data-missing-signatures>
                 <p className="text-[13px] font-semibold text-amber-900">
                   {/* Once an Approver has returned it, the document goes back to authoring when the rest have acted,
                       so "signed when everyone has signed" no longer applies. */}
@@ -1002,7 +1002,7 @@ export function ESignature() {
               )}
               {/* Working as PM: switch to Contributor to sign (the API refuses a signature sent as PM). */}
               {selectedState === 'you' && !approveInApproverView && switchRole && (
-                <div className="rounded-lg border border-warning-200 bg-warning-50 p-3.5" data-switch-role-to-sign>
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5" data-switch-role-to-sign>
                   <p className="text-[13px] font-semibold text-amber-900">{t('page.e_signature.switch_sign_title', { role: roleLabel(switchRole) })}</p>
                   <p className="mt-1 text-[12px] leading-relaxed text-amber-900">{t('page.e_signature.switch_sign_notice', { role: roleLabel(switchRole), current: roleLabel(me?.role ?? 'pm') })}</p>
                   <button

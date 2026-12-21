@@ -312,7 +312,7 @@ function CommentRow({
 }) {
   const palette: Record<string, string> = {
     info:     'border-slate-200',
-    warning:  'border-warning-300 bg-warning-50/50',
+    warning:  'border-amber-300 bg-amber-50/50',
     blocking: 'border-rose-300 bg-rose-50/50',
   }
   return (

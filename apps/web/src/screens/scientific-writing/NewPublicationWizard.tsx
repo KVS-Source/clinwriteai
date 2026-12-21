@@ -451,7 +451,7 @@ function Step1Type({
       </select>
 
       {cards.length === 0 && (
-        <div className="mt-3 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-900" data-empty="type-cards">
+        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-empty="type-cards">
           No publication types are configured yet. An admin needs to add at least one Publication Type Policy via <strong>Master Library → Policies → Scientific Writing</strong> before you can create a publication here.
         </div>
       )}

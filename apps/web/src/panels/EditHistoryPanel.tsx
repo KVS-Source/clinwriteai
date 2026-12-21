@@ -393,7 +393,7 @@ export function EditHistoryPanel<R extends HistoryResponse = HistoryResponse>(pr
               {t('page.edit_history_panel.revert_confirm_body_suffix', { time: new Date(pending.createdAt).toLocaleString() })}
             </p>
             {pending.interveningCount > 0 && (
-              <div className="mt-3 rounded-md border border-warning-200 bg-warning-50 p-2.5 text-[12px] text-warning-800">
+              <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-800">
                 <p className="font-semibold">
                   {t('page.edit_history_panel.discard_later_edits', { count: pending.interveningCount })}
                 </p>

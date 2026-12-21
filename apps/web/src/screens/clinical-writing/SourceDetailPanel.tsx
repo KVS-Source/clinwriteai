@@ -118,7 +118,7 @@ export function SourceDetailPanel({ projectId, source, onClose, onOpenDoc }: Pro
               )}
             </MetaSection>
 
-            {error && <div className="mx-5 mb-4 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900" role="alert">{error}</div>}
+            {error && <div className="mx-5 mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" role="alert">{error}</div>}
           </div>
 
           <div className="sticky bottom-0 flex flex-col gap-2 border-t border-slate-200 bg-white px-5 py-3">

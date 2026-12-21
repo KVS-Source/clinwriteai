@@ -165,7 +165,7 @@ export function RaciEditor({ projectId, documentId, documentStatus, editable: ed
       </header>
 
       {chainActive && (
-        <div className="rounded border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-900" role="status" data-raci-chain-locked>
+        <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status" data-raci-chain-locked>
           {t('component.raci_editor.chain_locked')}
         </div>
       )}

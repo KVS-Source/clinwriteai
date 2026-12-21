@@ -615,7 +615,7 @@ function AssociationsPanel({
       </footer>
 
       {!aiReady && (
-        <p className="rounded-md border border-warning-300 bg-warning-50 p-2 text-[11px] text-warning-900">
+        <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900">
           AI isn't configured — approving a draft / running the distiller will 503 until an engine
           is set up in /admin.
         </p>

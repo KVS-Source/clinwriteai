@@ -33,7 +33,7 @@ export function RateLimitNotice() {
     <div
       role="status"
       data-rate-limit-notice={notice.retrying ? 'retrying' : 'try-again'}
-      className="fixed left-1/2 top-4 z-[100] -translate-x-1/2 rounded-md border border-warning-200 bg-warning-50 px-4 py-2 text-[13px] font-semibold text-warning-900 shadow-lg"
+      className="fixed left-1/2 top-4 z-[100] -translate-x-1/2 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-[13px] font-semibold text-amber-900 shadow-lg"
     >
       {notice.retrying ? t('component.rate_limit.retrying') : t('component.rate_limit.try_again', { seconds: notice.seconds })}
     </div>

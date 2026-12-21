@@ -1291,7 +1291,7 @@ function DocumentEditorInner() {
       {canEditDocument && document.status !== 'in-review' && !iSubmittedMyPart && openCommentCount > 0 && (
         <div
           role="alert"
-          className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-warning-200 bg-warning-50 px-6 py-2 text-[13px] text-warning-900"
+          className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-200 bg-amber-50 px-6 py-2 text-[13px] text-amber-900"
           data-open-comments-block
         >
           <span aria-hidden="true" className="font-bold">!</span>
@@ -1321,7 +1321,7 @@ function DocumentEditorInner() {
       {authoringLock && authoringLockKey !== 'in-review' && (
         <div
           role="status"
-          className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-warning-200 bg-warning-50 px-6 py-2 text-[13px] text-warning-900"
+          className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-200 bg-amber-50 px-6 py-2 text-[13px] text-amber-900"
           data-authoring-locked-banner
         >
           <span aria-hidden="true" className="font-bold">🔒</span>
@@ -1477,7 +1477,7 @@ function DocumentEditorInner() {
                   {isLockedByOther && (
                     <div
                       role="status"
-                      className="mt-3 flex items-start gap-2 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900"
+                      className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900"
                       data-section-lock-banner
                     >
                       <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" className="mt-0.5 flex-none">

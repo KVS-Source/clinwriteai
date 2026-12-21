@@ -698,7 +698,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
                   can always get the draft going again. */}
               {data.document?.aiDraftState === 'paused' && (
                 <section
-                  className="rounded-lg border border-warning-200 bg-warning-50 p-4"
+                  className="rounded-lg border border-amber-200 bg-amber-50 p-4"
                   data-ai-debug-paused
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -796,7 +796,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
                 <Section collapsible title={`Sections below ${CONFIDENCE_TARGET}% confidence (${sectionsBelow.length})`}>
                   <ul className="flex flex-col gap-1.5">
                     {sectionsBelow.map(s => (
-                      <li key={s.sectionId} className="rounded border border-warning-200 bg-warning-50/60 px-3 py-1.5 text-[12px]">
+                      <li key={s.sectionId} className="rounded border border-amber-200 bg-amber-50/60 px-3 py-1.5 text-[12px]">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-amber-900">§{s.sectionNumber} {s.sectionTitle}</span>
                           <span className="font-mono text-[11px] text-amber-900">{s.aiConfidence}%</span>
@@ -1078,7 +1078,7 @@ function CostLimitBox({ documentId, cost, paused }: { documentId: string; cost: 
       </p>
       {cost.rateMissing && <p className="mt-1 text-[11px] text-slate-500">Shown in US dollars: no exchange rate is set for the install’s currency.</p>}
       {paused && reached && (
-        <div className="mt-2 rounded-md border border-warning-200 bg-warning-50 p-2.5" data-cost-limit-reached>
+        <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2.5" data-cost-limit-reached>
           <p className="font-semibold text-amber-900">Drafting is paused: the cost limit is reached.</p>
           {cost.canSetLimit ? (
             <>
@@ -1137,7 +1137,7 @@ function FactSheetList({ sheet }: { sheet: DebugFactSheet }) {
             data-fact={f.key}
             data-fact-status={f.status}
             className={`rounded-md border px-2.5 py-1.5 text-[12px] ${
-              f.status === 'verified' ? 'border-slate-200 bg-white' : f.status === 'not_stated' ? 'border-slate-200 bg-slate-50' : 'border-warning-200 bg-warning-50'
+              f.status === 'verified' ? 'border-slate-200 bg-white' : f.status === 'not_stated' ? 'border-slate-200 bg-slate-50' : 'border-amber-200 bg-amber-50'
             }`}
           >
             <span className="font-semibold text-slate-900">{f.label}{f.context ? ' (working label, context only)' : ''}: </span>
@@ -1421,7 +1421,7 @@ function StatusCard({ data, sectionsBelow }: { data: DebugData; sectionsBelow: n
         {data.aiStubMode && <> · <span className="font-semibold">stub mode (no API key)</span></>}
       </p>
       {typeof overall === 'number' && validationCutOff(data.draftSteps ?? []) && (
-        <p className="mt-1.5 rounded border border-warning-200 bg-warning-50 px-2 py-1 text-[12px] font-semibold text-warning-900" data-ai-debug-validation-cut-off>
+        <p className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[12px] font-semibold text-amber-900" data-ai-debug-validation-cut-off>
           Validation may be incomplete: its answer reached the length limit. Don’t rely on this score.
         </p>
       )}
@@ -1538,7 +1538,7 @@ function IssuesPanel(props: {
         {issues.map((it, i) => (
           <li
             key={i}
-            className={`rounded px-3 py-1.5 ${it.severity === 'high' ? 'border border-rose-200 bg-rose-50 text-rose-900' : 'border border-warning-200 bg-warning-50 text-warning-900'}`}
+            className={`rounded px-3 py-1.5 ${it.severity === 'high' ? 'border border-rose-200 bg-rose-50 text-rose-900' : 'border border-amber-200 bg-amber-50 text-amber-900'}`}
           >
             {it.text}
           </li>

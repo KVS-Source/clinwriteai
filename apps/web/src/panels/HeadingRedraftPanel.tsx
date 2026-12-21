@@ -78,7 +78,7 @@ function ErrorCard({ error, onRetry, busy }: { error: PanelError; onRetry?: () =
   const admin = error.fix === 'admin'
   return (
     <div role="alert" data-heading-error={error.code ?? 'other'}
-      className={`mt-3 flex gap-3 rounded-lg border px-3 py-3 ${admin ? 'border-warning-200 bg-warning-50' : 'border-slate-200 bg-slate-50'}`}>
+      className={`mt-3 flex gap-3 rounded-lg border px-3 py-3 ${admin ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}>
       <span aria-hidden="true" className={`mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full ${admin ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600'}`}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
           <path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM7.25 4.75a.75.75 0 0 1 1.5 0v3.5a.75.75 0 0 1-1.5 0v-3.5ZM8 11.75a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Z" />
@@ -161,7 +161,7 @@ export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml,
         {t('component.heading_redraft.count', { count: list.length })}
       </p>
       <h4 className="mt-1 text-sm font-bold text-slate-900">{flag.number} {flag.title}</h4>
-      <p className="mt-2 rounded border border-warning-200 bg-warning-50 px-3 py-2 text-[13px] text-warning-900" data-heading-reason={flag.reason}>
+      <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-heading-reason={flag.reason}>
         {flag.reason === 'missing'
           ? t('component.heading_redraft.reason_missing')
           : t('component.heading_redraft.reason_stale', { sections: changed })}
@@ -189,7 +189,7 @@ export function HeadingRedraftPanel({ documentId, sectionId, flags, currentHtml,
       {error && <ErrorCard error={error} busy={busy || !!lockedReason} onRetry={error.code ? () => redraft.mutate(flag.sectionId) : undefined} />}
 
       {flags.canAct && lockedReason && (
-        <p role="status" className="mt-4 rounded border border-warning-200 bg-warning-50 px-3 py-2 text-[12px] text-warning-900" data-heading-locked>
+        <p role="status" className="mt-4 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900" data-heading-locked>
           {t('page.section_ai_prompt.locked_notice', { reason: lockedReason })}
         </p>
       )}

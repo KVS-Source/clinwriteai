@@ -379,7 +379,7 @@ function Step1Type({ available, selected, onSelect, card, noPoliciesConfigured }
       </select>
 
       {noPoliciesConfigured && (
-        <div className="mt-3 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-900">
+        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           No Medical Content Policies authored yet. A PM must add one in <strong>Master Library → Policies → Medical Writing</strong> before any content item can be created here.
         </div>
       )}
@@ -461,7 +461,7 @@ function Step3Sources({ pool, loading, error, selected, onToggle }: {
   if (error)   return <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">Couldn't load the source pool. Reload and try again.</div>
   if (pool.length === 0) {
     return (
-      <div className="rounded-md border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-900">
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         No distilled sources yet. Upload one via <strong>Source Documents</strong> (sidebar) and the New Content Item wizard will see it once distillation finishes.
       </div>
     )

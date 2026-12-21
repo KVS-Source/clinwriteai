@@ -10,7 +10,7 @@
 //   { path: 'review', element: <DocumentTabGuard tab="review"><ReviewerView /></DocumentTabGuard> }
 //
 // Lockdown rules mirror DocumentLayout's tabDisablesFor:
-//   status = 'pending-signature' → review is 404'd (the Editor, view-only, and Version Diff stay open for Authors)
+//   status = 'pending-signature' → nothing is 404'd: the Editor (view-only), Version Diff and Reviewer View stay open
 //   status = 'signed'            → same three; sign stays open (read-only record)
 //
 // We render nothing while the document fetch is pending (short — the
@@ -33,7 +33,7 @@ interface Props {
 
 function isDisabled(tab: GuardedTab, status: string | undefined): boolean {
   if (status === 'signed') return tab !== 'sign'   // the E-Signature record stays viewable
-  if (status === 'pending-signature') return tab === 'review'   // Editor (view-only) and Version Diff stay open (2026-12-21)
+  if (status === 'pending-signature') return false   // Editor (view-only), Version Diff and Reviewer View stay open (2026-12-21)
   return false
 }
 

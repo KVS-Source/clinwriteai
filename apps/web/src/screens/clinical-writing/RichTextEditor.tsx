@@ -45,7 +45,7 @@ const Superscript = Mark.create({
 })
 
 export function defaultExtensions(opts: {
-  placeholder?: string
+  placeholder?: string | (() => string)
   collab?:      CollabProvider | null
   user?:        User
 }): AnyExt[] {
@@ -65,7 +65,9 @@ export function defaultExtensions(opts: {
       linkOnPaste: true,
       HTMLAttributes: { rel: 'noopener noreferrer', class: 'text-blue-600 underline' },
     }),
-    Placeholder.configure({ placeholder: opts.placeholder ?? i18n.t('page.rich_text_editor.placeholder') }),
+    Placeholder.configure({
+      placeholder: typeof opts.placeholder === 'function' ? opts.placeholder : (opts.placeholder ?? i18n.t('page.rich_text_editor.placeholder')),
+    }),
     // Table + its row/header/cell children — clinical AI output often
     // returns tables (signatory blocks, dose-escalation grids, AE
     // summaries). Without these the HTML goes in but TipTap's schema
@@ -121,8 +123,13 @@ export function useRichTextEditor({
   collab,
   user,
 }: UseRichTextEditorArgs): Editor | null {
-  const extensions = defaultExtensions({ placeholder, collab, user })
+  // The placeholder follows the editable state without rebuilding the editor.
+  const placeholderRef = useRef(placeholder)
+  placeholderRef.current = placeholder
+  const extensions = defaultExtensions({ placeholder: () => placeholderRef.current ?? i18n.t('page.rich_text_editor.placeholder'), collab, user })
 
+  // Built once per collaboration room. Turning editing on or off (the section lock granted, lost or re-checked) is
+  // done on this editor below: rebuilding it lost the writer's cursor.
   const editor = useEditor({
     extensions,
     // Only pass initial content in solo mode. In collab mode, Yjs
@@ -131,7 +138,7 @@ export function useRichTextEditor({
     content: collab ? '' : content,
     editable,
     // A destroyed editor has no schema: getHTML() on it throws (it happens when the editor is
-    // rebuilt as the lock or the section changes).
+    // rebuilt for another collaboration room).
     onUpdate: ({ editor }) => { if (!editor.isDestroyed) onChange?.(editor.getHTML()) },
     onBlur:   ({ editor }) => { if (!editor.isDestroyed) onBlur?.(editor.getHTML()) },
     editorProps: {
@@ -140,7 +147,12 @@ export function useRichTextEditor({
         spellcheck: 'true',
       },
     },
-  }, [editable, collab?.roomId])
+  }, [collab?.roomId])
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || editor.isEditable === editable) return
+    editor.setEditable(editable, false)
+  }, [editor, editable])
 
   // Solo-mode-only hydration on external content change.
   const lastSetRef = useRef<string>(content)
@@ -153,7 +165,13 @@ export function useRichTextEditor({
       lastSetRef.current = content
       return
     }
+    // Keep the writer's cursor where it was (as near as the new text allows), not at the end of the section.
+    const keepCursor = editor.isFocused ? editor.state.selection : null
     editor.commands.setContent(content, { emitUpdate: false })
+    if (keepCursor) {
+      const end = editor.state.doc.content.size
+      editor.commands.setTextSelection({ from: Math.min(keepCursor.from, end), to: Math.min(keepCursor.to, end) })
+    }
     lastSetRef.current = content
   }, [editor, content, collab])
 

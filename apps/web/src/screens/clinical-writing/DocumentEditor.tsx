@@ -42,7 +42,11 @@ import { PresenceStack, avatarColor } from './PresenceStack'
 import { MyRaciRole, documentRaciKey } from './MyRaciRole'
 import { EditorToolbar }    from './EditorToolbar'
 import { EditorContent, useRichTextEditor } from './RichTextEditor'
+<<<<<<< Updated upstream
 import type { EditorEvents } from '@tiptap/react'
+=======
+import { serverCopyAction, type OwnSave } from './serverCopy'
+>>>>>>> Stashed changes
 import { useCollabProvider } from './useCollabProvider'
 import { VoiceNotePanel }         from '../../panels/VoiceNotePanel'
 import { ChecklistHub }           from '../../panels/ChecklistHub'
@@ -268,8 +272,20 @@ function DocumentEditorInner() {
   const baseEditedAtRef = useRef<string | null>(null)
   // Set when a save was refused because the section changed under us — shows the notice.
   const [sectionChangedBy, setSectionChangedBy] = useState<{ name: string | null } | null>(null)
+  // What a reload from the server may do to the open section (serverCopy.ts): the copy last put on screen, the
+  // text the draft had when it last matched the server (no unsaved edits while the draft equals it), this writer's
+  // last save, and whether the next copy must be shown regardless (our save was refused as a conflict).
+  const appliedHtmlRef = useRef<string | null>(null)
+  const cleanHtmlRef   = useRef<string>('')
+  const lastSaveRef    = useRef<OwnSave | null>(null)
+  const forceApplyRef  = useRef(false)
   useEffect(() => {
-    setDraftContent(activeSectionData?.contentHtml ?? '')
+    const html = activeSectionData?.contentHtml ?? ''
+    setDraftContent(html)
+    appliedHtmlRef.current = html
+    cleanHtmlRef.current = html
+    lastSaveRef.current = null
+    forceApplyRef.current = false
     baseEditedAtRef.current = activeSectionData?.lastEditedAt ?? null
     setSectionChangedBy(null)
     setAiEditModel(null)
@@ -279,7 +295,7 @@ function DocumentEditorInner() {
   // TBD panel / Search hand-off — clicking an occurrence puts { sectionId, placeholder } into
   // pendingTbdFocus. While it is set and that section is open, every occurrence of the text is
   // marked. The text is re-scanned whenever the editor redraws: the section's content arrives
-  // after the click, and the editor is rebuilt when its lock is granted. A click anywhere on the
+  // after the click, and editing switches on when its lock is granted. A click anywhere on the
   // page, or leaving the section, ends it.
   const pendingTbdFocus = useDocumentStore(s => s.pendingTbdFocus)
   const clearTbdFocus   = useDocumentStore(s => s.clearTbdFocus)
@@ -340,30 +356,27 @@ function DocumentEditorInner() {
   }, [pendingTbdFocus, activeSectionData?.id, clearTbdFocus])
   useEffect(() => () => clearTbdFocus(), [clearTbdFocus])
 
-  // When the server's contentHtml changes AND it's not what we just saved
-  // (i.e. an admin force-release let another writer edit mid-session, or
-  // the demo-persona switcher reloaded the fixture), re-hydrate the draft.
-  // Guarded by a lastAcceptedRef so the useEffect doesn't clobber the
-  // writer's in-flight edit the moment a stale cache response races the
-  // autosave write — the exact regression that made "Accept into section"
-  // appear to do nothing (set the draft, then immediately overwrite it
-  // with the pre-Accept server value before the save round-tripped).
-  const lastAcceptedRef = useRef<string | null>(null)
+  // The document was reloaded (after an autosave, Sync, the tab regaining focus, the lock being granted). The
+  // section's text goes on screen only when it is a real outside change and the writer has no unsaved edits; a copy
+  // of our own save, or an older one, is ignored, so the cursor and the latest typing stay (serverCopy.ts).
   useEffect(() => {
-    const serverHtml = activeSectionData?.contentHtml ?? ''
-    // The draft now matches this saved copy, so it is the base for the next save — also when
-    // only the save time moved (the text is the same).
-    baseEditedAtRef.current = activeSectionData?.lastEditedAt ?? null
-    // Our own saves return the same bytes we posted → ignore. External
-    // changes (first load of a section, concurrent force-release) do
-    // differ → accept.
-    if (serverHtml === lastAcceptedRef.current) return
-    if (serverHtml === draftContentRef.current) {
-      lastAcceptedRef.current = serverHtml
-      return
-    }
-    lastAcceptedRef.current = serverHtml
-    setDraftContent(serverHtml)
+    const server = { html: activeSectionData?.contentHtml ?? '', editedAt: activeSectionData?.lastEditedAt ?? null }
+    const action = serverCopyAction(server, {
+      shownHtml:    draftContentRef.current,
+      appliedHtml:  appliedHtmlRef.current,
+      lastSave:     lastSaveRef.current,
+      unsavedEdits: draftContentRef.current !== cleanHtmlRef.current,
+      force:        forceApplyRef.current,
+    })
+    if (action === 'ignore' || action === 'wait') return
+    // The draft now matches this saved copy, so it is the base for the next save — also when only the save time
+    // moved (the text is the same). Not for an older copy or one held back: the next save must build on what we
+    // saved, and be refused if someone else changed the section.
+    baseEditedAtRef.current = server.editedAt
+    appliedHtmlRef.current = server.html
+    cleanHtmlRef.current = server.html
+    forceApplyRef.current = false
+    if (action === 'apply') setDraftContent(server.html)
   }, [activeSectionData?.contentHtml, activeSectionData?.lastEditedAt])
 
   // sPM-autosave — Section lock lifecycle. Acquires on section mount,
@@ -448,6 +461,13 @@ function DocumentEditorInner() {
       // Our own save is now the saved copy — the next save builds on it, not on the one we loaded.
       const savedSection = result?.sections?.find(s => s.id === activeSectionData.id)
       if (savedSection) baseEditedAtRef.current = savedSection.lastEditedAt ?? null
+      // Remembered so the reload this save causes is recognised as our own copy, and anything typed since counts
+      // as unsaved.
+      lastSaveRef.current = {
+        htmls:    savedSection?.contentHtml && savedSection.contentHtml !== html ? [html, savedSection.contentHtml] : [html],
+        editedAt: savedSection?.lastEditedAt ?? null,
+      }
+      cleanHtmlRef.current = html
       setSectionChangedBy(null)
       aiEditModelRef.current = null
       aiCallRecordRef.current = null
@@ -494,6 +514,8 @@ function DocumentEditorInner() {
     const err = autosave.lastError as (Error & { status?: number; body?: { error?: string; lastEditedByName?: string | null } }) | null
     if (!err || err.status !== 409 || err.body?.error !== 'section_changed') return
     setSectionChangedBy({ name: err.body.lastEditedByName ?? null })
+    // Their version replaces ours on screen, even though ours was not saved.
+    forceApplyRef.current = true
     void qc.refetchQueries({ queryKey: ['document', documentId] })
   }, [autosave.lastError, qc, documentId])
 
@@ -540,14 +562,10 @@ function DocumentEditorInner() {
   // TipTap editor instance (Phase 2.1). Mounted once per editor-pane
   // lifecycle; useRichTextEditor handles solo-mode hydration + collab
   // extension mounting.
-  // Content prop tracks draftContent, NOT activeSectionData.contentHtml.
-  // Why: useRichTextEditor re-creates the editor whenever `editable`
-  // changes (its deps array). On Accept from the chat panel (view mode →
-  // edit mode), the editor is destroyed and recreated — its initial
-  // content comes from this `content` prop. If we passed the raw section
-  // HTML, the AI response (just set via setDraftContent) would be lost.
-  // draftContent is the single source of truth; the section-switch
-  // useEffect below resets it when the active section changes.
+  // Content prop tracks draftContent, NOT activeSectionData.contentHtml: draftContent is the single source of
+  // truth (an AI accept sets it before it is saved). The section-switch effect above resets it when the active
+  // section changes, and the reload effect only when the server has a real outside change. The editor is not
+  // rebuilt when editing turns on or off; useRichTextEditor calls setEditable on it.
   const editor = useRichTextEditor({
     content:  draftContent,
     editable: canEditSection,

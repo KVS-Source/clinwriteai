@@ -223,9 +223,20 @@ describe('QC sends it back (their row\'s reject)', () => {
   })
 
   it('a QC who already released it can no longer send it back', async () => {
-    const t = await build('in_qc', { openComments: [{ reviewerId: 'u-qc1', status: 'open' }] })
-    await t.post('/raci/q-1/complete', 'u-qc1')
+    const t = await build('in_qc')
+    expect((await t.post('/raci/q-1/complete', 'u-qc1')).statusCode).toBe(200)
+    t.comments.push({ reviewerId: 'u-qc1', status: 'open' })
     expect((await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Fix it.' })).json().error).toBe('qc_already_released')
+  })
+
+  it('QC cannot release while a comment is open, so the document never locks with it unanswered', async () => {
+    const t = await build('in_qc', { openComments: [{ reviewerId: 'u-qc1', status: 'open' }] })
+    const res = await t.post('/raci/q-1/complete', 'u-qc1')
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error).toBe('comments_unresolved')
+    expect(t.rows.find(r => r.id === 'q-1')!.reviewedAt ?? null).toBeNull()
+    // Sending it back is still open to them.
+    expect((await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Add the docs.' })).statusCode).toBe(200)
   })
 
   it('a Reviewer cannot send it back while it is in QC', async () => {

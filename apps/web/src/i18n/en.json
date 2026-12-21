@@ -1790,6 +1790,8 @@
       "qc_release_confirm_yes": "Release",
       "qc_released_by_you": "You released it ✓",
       "qc_released_by_you_waiting": "Waiting for {{names}} to finish QC.",
+      "qc_comments_unresolved_one": "{{count}} comment is still open. Resolve every comment before you release the document, or use Send back to author if the text must change.",
+      "qc_comments_unresolved_other": "{{count}} comments are still open. Resolve every comment before you release the document, or use Send back to author if the text must change.",
       "complete_confirm": "This can't be undone. Are you finished?",
       "complete_confirm_sign": "This signs the document as its Reviewer and can't be undone. Enter your password:",
       "complete_dialog_title": "Mark your review done",

@@ -1928,6 +1928,7 @@
       "qc_release_confirm_yes": "リリース",
       "qc_released_by_you": "リリース済み ✓",
       "qc_released_by_you_waiting": "{{names}} の QC 完了を待っています。",
+      "qc_comments_unresolved_other": "未解決のコメントが{{count}}件あります。リリースする前にすべてのコメントを解決してください。本文の修正が必要な場合は「作成者に差し戻す」を使用してください。",
       "complete_confirm": "この操作は取り消せません。完了してよろしいですか？",
       "complete_confirm_sign": "レビュアーとしてこのドキュメントに署名します。取り消せません。パスワードを入力してください:",
       "complete_dialog_title": "レビュー完了を記録",

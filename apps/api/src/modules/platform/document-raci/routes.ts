@@ -685,6 +685,17 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
         if (unresolved > 0) return reply.code(409).send(commentsUnresolved(unresolved, 'you mark your review done'))
       }
     }
+    // QC releases only with every comment resolved (2026-12-21): once released the document is locked, so a comment
+    // still open could no longer be acted on. When the author must change the text, QC sends it back instead.
+    if (row.letter === 'Q') {
+      const unresolved = await countUnresolvedComments(app.prisma, documentId)
+      if (unresolved > 0) {
+        return reply.code(409).send({
+          ...commentsUnresolved(unresolved, 'you release the document'),
+          message: `${unresolved} comment${unresolved === 1 ? ' is' : 's are'} still open. Resolve every comment before you release the document, or use Send back to author if the text must change.`,
+        })
+      }
+    }
 
     // Signed as work finishes: a Reviewer marking their review done signs the document (Reviewed), bound to the
     // content under review. Only on a document whose chain opened at submit; one submitted before this flow

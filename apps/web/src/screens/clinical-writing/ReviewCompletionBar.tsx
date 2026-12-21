@@ -75,7 +75,11 @@ export function ReviewCompletionBar({ documentId, projectId, status }: { documen
   })
   const openComments = (Array.isArray(commentList) ? commentList : []).filter(c => c.status === 'open' && c.verdict !== 'approve').length
   const someoneReturned = rows.some(r => r.letter === 'C' && r.removedAt === null && r.rejectedAt !== null)
-  const commentsBlock = myOpen.some(r => r.letter === 'C') && !someoneReturned && openComments > 0
+  // QC releases only with every comment resolved (the API holds the same rule): a released document is locked, so an
+  // open comment could no longer be acted on. If the text must change, QC sends it back to the author instead.
+  const commentsBlock = (myOpen.some(r => r.letter === 'C') && !someoneReturned && openComments > 0)
+    || (isQc && myOpen.some(r => r.letter === 'Q') && openComments > 0)
+  const commentsBlockText = t(isQc ? 'page.reviewer_view.qc_comments_unresolved' : 'page.reviewer_view.comments_unresolved', { count: openComments })
 
   // My part is in (every row of mine is done) while others are still reviewing: say so in the
   // button's place. The document moves on only when the whole cohort has finished.
@@ -153,7 +157,7 @@ export function ReviewCompletionBar({ documentId, projectId, status }: { documen
             type="button"
             onClick={() => { complete.reset(); setDialog('confirm') }}
             disabled={needsSignature || waiting || commentsBlock}
-            title={commentsBlock ? t('page.reviewer_view.comments_unresolved', { count: openComments }) : waiting ? t('page.reviewer_view.waiting_for_reviewer', { names: ahead.map(a => a.name).join(', ') }) : needsSignature ? t('page.reviewer_view.complete_needs_signature') : undefined}
+            title={commentsBlock ? commentsBlockText : waiting ? t('page.reviewer_view.waiting_for_reviewer', { names: ahead.map(a => a.name).join(', ') }) : needsSignature ? t('page.reviewer_view.complete_needs_signature') : undefined}
             className="whitespace-nowrap rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             data-action="complete-review"
           >
@@ -163,7 +167,7 @@ export function ReviewCompletionBar({ documentId, projectId, status }: { documen
       </div>
 
       {canAct && commentsBlock && (
-        <p role="alert" className="text-[12px] text-red-700" data-review-comments-open>{t('page.reviewer_view.comments_unresolved', { count: openComments })}</p>
+        <p role="alert" className="text-[12px] text-red-700" data-review-comments-open>{commentsBlockText}</p>
       )}
       {canAct && waiting && (
         <p className="text-[11px] text-amber-800" data-review-waiting>{t('page.reviewer_view.waiting_for_reviewer', { names: ahead.map(a => a.name).join(', ') })}</p>

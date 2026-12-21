@@ -342,4 +342,19 @@ describe('sequential review (FR-A-042)', () => {
     expect((await inQc.complete('rq')).statusCode).toBe(200)
     await inQc.app.close()
   })
+
+  it('QC cannot release while any comment is open: the document would lock with it unanswered', async () => {
+    const rows = () => [row('r1', 'u-first', 'C', { reviewedAt: new Date() }), row('rq', 'u-qc', 'Q')]
+    const open = await build({ status: 'in_qc', rows: rows(), actor: 'u-qc', openComments: 1 })
+    const refused = await open.complete('rq')
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json().error).toBe('comments_unresolved')
+    expect(refused.json().message).toMatch(/Send back to author/)
+    expect(open.rows.find(r => r.id === 'rq')!.reviewedAt).toBeNull()   // nothing released
+    expect(open.docUpdate).not.toHaveBeenCalled()
+    await open.app.close()
+    const clear = await build({ status: 'in_qc', rows: rows(), actor: 'u-qc', openComments: 0 })
+    expect((await clear.complete('rq')).statusCode).toBe(200)
+    await clear.app.close()
+  })
 })

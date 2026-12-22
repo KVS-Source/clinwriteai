@@ -37,7 +37,7 @@ export function useDocumentTabAccess(documentId: string | undefined): DocumentTa
   // Approver once their own review is done and the document awaits signature. Only they need the status.
   // An Author who is also an Approver (2026-12-18) is an Author until the document awaits signature, then an Approver.
   const reviewerAndApprover = mine.has('A') && (mine.has('R') || mine.has('C') || mine.has('Q'))
-  const { data: doc } = useQuery({
+  const { data: doc, isLoading: docLoading } = useQuery({
     queryKey: ['document', documentId],
     queryFn:  () => documentsApi.get(documentId!),
     enabled:  !!documentId && reviewerAndApprover,
@@ -55,7 +55,8 @@ export function useDocumentTabAccess(documentId: string | undefined): DocumentTa
     queryFn:  () => crmApi.getMeetings(documentId!),
     enabled:  !!documentId && !!me?.id && !rowsLoading && needsInvite,
   })
-  if (meLoading || (!!me?.id && rowsLoading)) return undefined
+  // Also wait for the status when the rule depends on it, so the tabs appear once, in their final form.
+  if (meLoading || (!!me?.id && rowsLoading) || (reviewerAndApprover && docLoading)) return undefined
   if (!needsInvite) return access
   if (meetingsLoading) return undefined
   const invited = (meetings ?? []).some(m =>
@@ -78,12 +79,15 @@ export function tabAccessForLetters(letters: ReadonlySet<string>, opts: { pm?: b
   const approverOnly = letters.has('A') && (letters.has('R')
     ? opts.awaitingSignature === true
     : (opts.reviewDone === true || (!letters.has('C') && !letters.has('Q'))))
+  const authorApproving = author && letters.has('A') && opts.awaitingSignature === true
   return {
     // A Project Manager keeps the Editor and CRM tabs even when they are on the document as Approver (e.g. a second
     // PM assigned as A): they run the project and the Comments Resolution Meeting. What they may change in the
     // Editor is still decided by the server and their letters.
-    editor: author || !reviewSide || !!opts.pm,
-    review: reviewSide || !author || !!opts.pm,
+    // An Author who is also an Approver (2026-12-22) has the Author's tabs until the document awaits signature, and
+    // only the Approver View then (no Editor tab): while authoring or in review they have no Reviewer View.
+    editor: (author && !authorApproving) || !reviewSide || !!opts.pm,
+    review: !author || !!opts.pm || (reviewSide && (letters.has('C') || letters.has('Q') || authorApproving)),
     // Reviewers, QC and Approvers have no CRM tab (the Author and PM run the meetings), except while invited to an open meeting.
     crm: author || !reviewSide || !!opts.pm,
     // Not for a PM: no "Approver View" tab or approve panel while working as PM.

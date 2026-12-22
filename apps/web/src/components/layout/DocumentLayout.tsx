@@ -79,18 +79,20 @@ export function DocumentLayout() {
     : undefined
 
   const tabs: SubNavTab[] = [
-    ...(tabAccess?.editor === false ? [] : [
+    // Until the user's tab access is known the role-dependent tabs (Editor, Reviewer View, CRM) are left out, so
+    // none of them shows for a moment and then disappears.
+    ...(tabAccess === undefined || tabAccess.editor === false ? [] : [
       { to: base,           label: t('component.document_layout.tab_editor'),         end: true, disabled: d.editor, title: d.editor ? lockReason : undefined },
     ]),
     // Reviewers, approvers and Informed don't get version history (the API refuses it too).
     ...(canViewVersions === false ? [] : [
       { to: `${base}/diff`, label: t('component.document_layout.tab_version_diff'),              disabled: d.diff,   title: d.diff   ? lockReason : undefined },
     ]),
-    ...(tabAccess?.review === false ? [] : [
+    ...(tabAccess === undefined || tabAccess.review === false ? [] : [
       { to: `${base}/review`, label: t(tabAccess?.approverOnly ? 'component.document_layout.tab_approver_view' : 'component.document_layout.tab_reviewer_view'), disabled: reviewDisabled, title: reviewDisabled ? lockReason : undefined },
     ]),
     // The Approver has no CRM tab, except while invited to an open meeting.
-    ...(tabAccess?.crm === false ? [] : [
+    ...(tabAccess === undefined || tabAccess.crm === false ? [] : [
       { to: `${base}/crm`,    label: t('component.document_layout.tab_crm') },
     ]),
     { to: `${base}/sign`,   label: t('component.document_layout.tab_e_signature'),               disabled: d.sign },

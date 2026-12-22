@@ -5,6 +5,7 @@ import { SubNav, type SubNavTab } from '../ui/SubNav'
 import { documentsApi } from '../../api/documents'
 import { useCanViewVersions } from '../../hooks/useCanViewVersions'
 import { useDocumentTabAccess } from '../../hooks/useDocumentTabAccess'
+import { useSignatureAccess } from '../../screens/output/useSignatureAccess'
 import { ApiError } from '../../api/client'
 
 // 404 (not on the project / doesn't exist) and 403 (no access) mean the same to the user.
@@ -62,6 +63,10 @@ export function DocumentLayout() {
   const canViewVersions = useCanViewVersions(documentId)
   // Author (R) has no Reviewer View and Reviewer (C) has no Editor; hidden, not greyed.
   const tabAccess = useDocumentTabAccess(documentId)
+  // QC (Q) on its own gets the Final Document only once it is signed (signatures/access.ts): until then the tab is
+  // hidden. They can read the record but not the Final Document; everyone else keeps the tab as before.
+  const signatureAccess = useSignatureAccess(documentId)
+  const hideFinal = signatureAccess.ready && signatureAccess.canViewRecord && !signatureAccess.canViewFinal
 
   // A Reviewer or Approver (not also an Author) keeps their view while the document awaits signature: an
   // Approver approves or rejects there, so that tab stays open for them at that status.
@@ -89,7 +94,9 @@ export function DocumentLayout() {
       { to: `${base}/crm`,    label: t('component.document_layout.tab_crm') },
     ]),
     { to: `${base}/sign`,   label: t('component.document_layout.tab_e_signature'),               disabled: d.sign },
-    { to: `${base}/final`,  label: t('component.document_layout.tab_final_document') },
+    ...(hideFinal ? [] : [
+      { to: `${base}/final`,  label: t('component.document_layout.tab_final_document') },
+    ]),
   ]
 
   // The document can't be opened (CW-090): one clear message for every tab instead of

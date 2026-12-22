@@ -1,7 +1,7 @@
 // QA regression — the Final Document screen reads its content through GET /documents/:id/final, the
 // endpoint that applies the Final Document access rule on the server (never admin or guest; QC (Q) alone only once signed).
 // A reviewer (C) sees the screen; QC (Q) alone sees it once the document is signed and gets the access-denied
-// view (the content read refused) before that.
+// view (the content read refused, the tab hidden) before that.
 //
 //   E2E_BASE_URL=http://localhost:5173 npx playwright test playwright/smoke/22-final-document-read.spec.ts
 //
@@ -47,6 +47,9 @@ async function openFinalAs(page: Page, letter: 'C' | 'Q', status = 'signed') {
   await page.goto(`/projects/${PROJECT}/clinical-writing/documents/${DOC}/final`, { waitUntil: 'domcontentloaded' })
 }
 
+// The Final Document tab in the document's tab bar.
+const finalTab = (page: Page) => page.locator(`a[href$="/documents/${DOC}/final"]`)
+
 test('a reviewer (C) sees the Final Document, loaded from the Final Document endpoint', async ({ page }) => {
   await openFinalAs(page, 'C')
   await expect(page.locator('[data-screen="final-document"]')).toBeVisible({ timeout: 60_000 })
@@ -58,10 +61,12 @@ test('QC (Q) alone sees the Final Document once it is signed', async ({ page }) 
   await openFinalAs(page, 'Q', 'signed')
   await expect(page.locator('[data-screen="final-document"]')).toBeVisible({ timeout: 60_000 })
   await expect(page.locator('[data-final-access-denied]')).toHaveCount(0)
+  await expect(finalTab(page)).toHaveCount(1)                     // the tab is back once it is signed
 })
 
 test('QC (Q) alone gets the access-denied view before it is signed', async ({ page }) => {
   await openFinalAs(page, 'Q', 'pending-signature')
   await expect(page.locator('[data-final-access-denied]')).toBeVisible({ timeout: 60_000 })
   await expect(page.locator('[data-screen="final-document"]')).toHaveCount(0)
+  await expect(finalTab(page)).toHaveCount(0)                     // and the tab is hidden until it is signed
 })

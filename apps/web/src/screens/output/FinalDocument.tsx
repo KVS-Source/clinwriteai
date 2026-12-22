@@ -17,6 +17,8 @@ import { LibraryPushWarning, LibraryStatusLine, useLibraryAutoPush } from '../..
 import { AuditTrailPanel } from '../../panels/AuditTrailPanel'
 import { useSignatureAccess } from './useSignatureAccess'
 import { fillSignatureBlockHtml } from './signatureBlock'
+import { stripNumberedCitations } from './stripCitations'
+import { isReferenceList } from '../clinical-writing/referenceEntries'
 import { documentItems, sectionLinkRanges, showSectionLinks } from '../clinical-writing/sectionLinkHighlights'
 import { referenceAtPoint, type LinkedRange } from '../clinical-writing/referenceHighlights'
 
@@ -544,7 +546,9 @@ export function FinalDocument() {
 
               {/* Every section of the document, in order */}
               {orderedSections.map(section => {
-                const html = signatureBlock?.sectionId === section.id ? signatureBlock.html : section.contentHtml
+                const saved = signatureBlock?.sectionId === section.id ? signatureBlock.html : section.contentHtml
+                // No bracketed citations in the final document (the Editor keeps them); References keeps its numbers.
+                const html = saved && !isReferenceList(section.title) ? stripNumberedCitations(saved) : saved
                 return (
                   <section
                     key={section.id}

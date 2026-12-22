@@ -34,12 +34,14 @@ function pickRow(rows: DocumentRaciRow[], userId: string | undefined, status: st
   return undefined
 }
 
-export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }: {
+export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded, onAddComment }: {
   documentId: string
   status: string
   onReturned: (versionNumber: string) => void
   // A Reviewer's return during review is recorded and the document waits for the other Reviewers.
   onRecorded?: (waitingFor: string[]) => void
+  // Opens the comment box: QC without a comment of their own is offered it instead of the send-back form.
+  onAddComment?: () => void
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -100,12 +102,12 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
   // A Reviewer who marked their review done can't also return it in this round, in review or once it awaits
   // signature, where the Approvers decide (the API refuses too).
   const reviewDone = row.letter === 'C' && row.reviewedAt !== null && (status === 'in-review' || status === 'crm-in-progress' || status === 'pending-signature')
-  // QC who released it can't send it back; QC with no open comment of their own adds one first.
+  // QC who passed it can't send it back. QC with no open comment of their own can still click: the dialog says why
+  // and offers Add comment, instead of a disabled button nobody hovers over (2026-12-22).
   const qcReleased = row.letter === 'Q' && row.reviewedAt !== null
-  const qcNeedsComment = row.letter === 'Q' && !qcReleased && myOpenComments === 0
+  const qcNeedsComment = row.letter === 'Q' && !qcReleased && comments.isSuccess && myOpenComments === 0
   const blockedTitle = reviewDone ? t('page.reviewer_view.return_doc_after_review_done')
     : qcReleased ? t('page.reviewer_view.return_doc_qc_released')
-    : qcNeedsComment ? t('page.reviewer_view.return_doc_qc_needs_comment')
     : undefined
 
   const errorCode = returnMut.error instanceof ApiError ? (returnMut.error.body as { error?: string } | null)?.error : undefined
@@ -129,7 +131,38 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }
         {t(row.letter === 'Q' ? 'page.reviewer_view.return_doc_button_q' : row.letter === 'A' ? 'page.reviewer_view.return_doc_button_a' : 'page.reviewer_view.return_doc_button')}
       </button>
 
-      {open && (
+      {open && qcNeedsComment && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="return-doc-comment-first"
+          data-return-comment-first onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}>
+          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
+            <h2 id="return-doc-comment-first" className="text-[15px] font-bold text-slate-900">{t('page.reviewer_view.return_doc_qc_comment_first_title')}</h2>
+            <p className="mt-1 text-[12px] leading-relaxed text-slate-600">{t('page.reviewer_view.return_doc_qc_comment_first_body')}</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                autoFocus={!onAddComment}
+                className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {t('button.cancel')}
+              </button>
+              {onAddComment && (
+                <button
+                  type="button"
+                  onClick={() => { setOpen(false); onAddComment() }}
+                  autoFocus
+                  className="rounded-md bg-blue-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-blue-700"
+                  data-action="return-add-comment"
+                >
+                  {t('page.reviewer_view.return_doc_qc_add_comment')}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {open && !qcNeedsComment && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="return-doc-title" data-return-dialog>
           <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
             <h2 id="return-doc-title" className="text-[15px] font-bold text-slate-900">{t(row.letter === 'A' ? 'page.reviewer_view.return_doc_title_a' : 'page.reviewer_view.return_doc_title')}</h2>

@@ -648,7 +648,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     if (row.letter === 'Q' && doc?.status !== 'in_qc') {
       return reply.code(409).send({
         error: 'not_in_qc',
-        message: 'QC can release the document only while it is in QC. The lead author sends it to QC once every Reviewer has finished.',
+        message: 'QC can mark the document as passed only while it is in QC. The lead author sends it to QC once every Reviewer has finished.',
       })
     }
 
@@ -691,8 +691,8 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       const unresolved = await countUnresolvedComments(app.prisma, documentId)
       if (unresolved > 0) {
         return reply.code(409).send({
-          ...commentsUnresolved(unresolved, 'you release the document'),
-          message: `${unresolved} comment${unresolved === 1 ? ' is' : 's are'} still open. Resolve every comment before you release the document, or use Send back to author if the text must change.`,
+          ...commentsUnresolved(unresolved, 'you mark QC as passed'),
+          message: `${unresolved} comment${unresolved === 1 ? ' is' : 's are'} still open. Resolve every comment before you mark QC as passed, or use Send back to author if the text must change.`,
         })
       }
     }
@@ -829,7 +829,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
       if (row.reviewedAt) {
         return reply.code(409).send({
           error:   'qc_already_released',
-          message: 'You released the document, so you can no longer send it back in this round.',
+          message: 'You marked QC as passed, so you can no longer send it back in this round.',
         })
       }
       const ownComments = await app.prisma.comment.count({ where: { documentId, reviewerId: actor.id, status: 'open' } })

@@ -4,7 +4,7 @@
 //   start a chain       Author (R) or Approver (A). Never admin, PM, auditor or guest.
 //   cancel a chain      the Author (R), or the person who started it.
 //   read the record     any RACI letter on the document, a PM, or an auditor. Never admin or guest.
-//   Final Document      same as reading the record, except QC (Q) alone, which is N/A for now.
+//   Final Document      same as reading the record; QC (Q) alone only once the document is signed.
 //   export audit trail  PM or auditor.
 //   approve / return    Reviewer (C), QC (Q) or Approver (A) — rows 12 and 14. Not the Author.
 
@@ -70,9 +70,10 @@ export function useSignatureAccess(documentId: string | undefined): SignatureAcc
 
   const hasLetter     = letters.size > 0 || isAssignee
   const canViewRecord = !noRecord && (isAuditor || isPm || hasLetter)
-  // QC (Q) on its own has no access to the Final Document yet (pending the SME's answer).
+  // QC (Q) on its own sees the Final Document only once it is signed (decision, 2026-12-22): it is what everyone
+  // approved and signed, the version that goes to the Master Library. Same rule on the API.
   const onlyQc        = hasLetter && [...letters].every(l => l === 'Q') && !isAssignee
-  const canViewFinal  = canViewRecord && !onlyQc
+  const canViewFinal  = canViewRecord && (!onlyQc || doc.data?.status === 'signed')
 
   return {
     ready: !!me && (!documentId || (!raci.isLoading && !doc.isLoading)),

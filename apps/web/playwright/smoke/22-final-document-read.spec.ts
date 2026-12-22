@@ -1,6 +1,7 @@
 // QA regression — the Final Document screen reads its content through GET /documents/:id/final, the
-// endpoint that applies the Final Document access rule on the server (never admin or guest, not QC (Q) alone).
-// A reviewer (C) sees the screen; QC (Q) alone gets the access-denied view and the content read is refused.
+// endpoint that applies the Final Document access rule on the server (never admin or guest; QC (Q) alone only once signed).
+// A reviewer (C) sees the screen; QC (Q) alone sees it once the document is signed and gets the access-denied
+// view (the content read refused) before that.
 //
 //   E2E_BASE_URL=http://localhost:5173 npx playwright test playwright/smoke/22-final-document-read.spec.ts
 //
@@ -14,11 +15,11 @@ test.setTimeout(120_000)
 const PROJECT = 'PROJ-E2E-FIN'
 const DOC = 'DOC-E2E-FIN'
 
-async function openFinalAs(page: Page, letter: 'C' | 'Q') {
-  await page.addInitScript(({ project, doc, letter }) => {
+async function openFinalAs(page: Page, letter: 'C' | 'Q', status = 'signed') {
+  await page.addInitScript(({ project, doc, letter, status }) => {
     const me = { id: 'u-me', email: 'me@example.com', name: 'Mia Member', role: 'contributor', modules: ['A'], status: 'active', lastActiveAt: null, tenantId: null }
     const document = {
-      id: doc, projectId: project, type: 'protocol', title: 'Protocol v2', status: 'signed', stage: 'final-output',
+      id: doc, projectId: project, type: 'protocol', title: 'Protocol v2', status, stage: 'final-output',
       version: 'v1.0', therapeuticArea: 'Oncology', assigneeId: 'u-author', updatedAt: '2026-11-04T09:00:00Z',
       sections: [{ id: 's1', number: '1', title: 'Synopsis', status: 'complete', contentHtml: '<p>Final text.</p>' }],
     }
@@ -35,14 +36,14 @@ async function openFinalAs(page: Page, letter: 'C' | 'Q') {
       }
       if (url.includes(`/documents/${doc}/final`) && method === 'GET') {
         w.__finalReads++
-        // What the API now answers: the Final Document rule refuses QC (Q) on its own.
-        return letter === 'Q' ? json({ error: 'final_document_forbidden' }, 403) : json(document)
+        // What the API answers: QC (Q) on its own reads the Final Document only once it is signed.
+        return letter === 'Q' && status !== 'signed' ? json({ error: 'final_document_forbidden' }, 403) : json(document)
       }
       if (new RegExp(`/documents/${doc}(\\?.*)?$`).test(url) && method === 'GET') return json(document)
       const res = await real(input, init)
       return res.status === 401 ? json({ error: 'e2e_no_session' }, 503) : res
     }
-  }, { project: PROJECT, doc: DOC, letter })
+  }, { project: PROJECT, doc: DOC, letter, status })
   await page.goto(`/projects/${PROJECT}/clinical-writing/documents/${DOC}/final`, { waitUntil: 'domcontentloaded' })
 }
 
@@ -53,8 +54,14 @@ test('a reviewer (C) sees the Final Document, loaded from the Final Document end
   await expect.poll(() => page.evaluate(() => (window as unknown as { __finalReads: number }).__finalReads)).toBeGreaterThan(0)
 })
 
-test('QC (Q) alone gets the access-denied view', async ({ page }) => {
-  await openFinalAs(page, 'Q')
+test('QC (Q) alone sees the Final Document once it is signed', async ({ page }) => {
+  await openFinalAs(page, 'Q', 'signed')
+  await expect(page.locator('[data-screen="final-document"]')).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('[data-final-access-denied]')).toHaveCount(0)
+})
+
+test('QC (Q) alone gets the access-denied view before it is signed', async ({ page }) => {
+  await openFinalAs(page, 'Q', 'pending-signature')
   await expect(page.locator('[data-final-access-denied]')).toBeVisible({ timeout: 60_000 })
   await expect(page.locator('[data-screen="final-document"]')).toHaveCount(0)
 })

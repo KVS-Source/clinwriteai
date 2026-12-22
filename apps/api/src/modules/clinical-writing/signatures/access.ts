@@ -68,10 +68,10 @@ export async function actorCanReadDocumentRecord(prisma: PrismaClient, actor: Au
 }
 
 /** Export the document's audit trail: a PM or an auditor who can read it. */
-// Final Document: the same people as the record (above), except QC (Q) on its own,
-// which has no access to the Final Document for now (pending the SME's answer).
-// Mirrors canViewFinal in apps/web/src/screens/output/useSignatureAccess.ts, so
-// the screen the UI hides is also refused by the API.
+// Final Document: the same people as the record (above). QC (Q) on its own sees it only once the document is
+// signed (decision, 2026-12-22): the Final Document is what everyone approved and signed, the version that goes to
+// the Master Library. Before that QC works in the Reviewer View. Mirrors canViewFinal in
+// apps/web/src/screens/output/useSignatureAccess.ts, so the screen the UI hides is also refused by the API.
 export async function actorCanReadFinalDocument(prisma: PrismaClient, actor: AuthenticatedUser, doc: DocRef): Promise<boolean> {
   if (!(await actorCanReadDocumentRecord(prisma, actor, doc))) return false
   if (doc.assigneeId && doc.assigneeId === actor.id) return true
@@ -80,7 +80,9 @@ export async function actorCanReadFinalDocument(prisma: PrismaClient, actor: Aut
     select: { letter: true },
   })
   const onlyQc = rows.length > 0 && rows.every(r => r.letter === 'Q')
-  return !onlyQc
+  if (!onlyQc) return true
+  const current = await prisma.document.findUnique({ where: { id: doc.id }, select: { status: true } })
+  return current?.status === 'signed'
 }
 
 export const FINAL_DOCUMENT_FORBIDDEN = {

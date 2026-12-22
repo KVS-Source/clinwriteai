@@ -11,13 +11,13 @@ import type { AuthenticatedUser } from '../../../auth/rbac.js'
 import { documentsRoutes } from './routes.js'
 import { checklistRoutes } from '../checklist/routes.js'
 
-type Opts = { role?: AuthenticatedUser['role']; letters?: string[]; assignee?: boolean; pmMember?: boolean }
+type Opts = { role?: AuthenticatedUser['role']; letters?: string[]; assignee?: boolean; pmMember?: boolean; status?: string }
 
 async function build(o: Opts = {}) {
   const me = 'u-me'
   const letters = o.letters ?? []
   const doc = {
-    id: 'DOC-1', projectId: 'p-1', type: 'protocol', title: 'Protocol', status: 'signed', stage: 'final_output',
+    id: 'DOC-1', projectId: 'p-1', type: 'protocol', title: 'Protocol', status: o.status ?? 'signed', stage: 'final_output',
     assigneeId: o.assignee ? me : 'someone-else', deletedAt: null, currentVersionId: 'v1',
     currentVersion: { id: 'v1', versionNumber: 'v1.0', sections: [] as unknown[] },
   }
@@ -79,7 +79,7 @@ describe('GET /documents/:id/final — who may read the Final Document', () => {
   it.each([
     ['a tenant admin',                { role: 'tenant-admin' as const }],
     ['a guest',                       { role: 'guest' as const, letters: ['I'] }],
-    ['QC (Q) on its own',             { letters: ['Q'] }],
+    ['QC (Q) on its own, before it is signed', { letters: ['Q'], status: 'pending_signature' }],
     ['a PM who cannot see the project', { role: 'pm' as const }],
     ['someone with no part in it',    {}],
   ])('%s is refused (403) and nothing is read', async (_l, o) => {
@@ -88,6 +88,14 @@ describe('GET /documents/:id/final — who may read the Final Document', () => {
     expect(res.statusCode).toBe(403)
     expect(res.json().error).toBe('final_document_forbidden')
     expect(t.audit.some(e => e.action === 'phi_document_accessed')).toBe(false)
+  })
+})
+
+describe('QC (Q) on its own, once the document is signed', () => {
+  it('reads the Final Document: what everyone approved and signed, the Master Library version', async () => {
+    const t = await build({ letters: ['Q'], status: 'signed' })
+    expect((await t.get('/final')).statusCode).toBe(200)
+    expect((await t.get('/compliance-summary')).statusCode).toBe(200)
   })
 })
 
@@ -106,7 +114,7 @@ describe('compliance summary (part of the Final Document) — same rule', () => 
   })
 
   it.each([
-    ['QC (Q) on its own', { letters: ['Q'] }],
+    ['QC (Q) on its own, before it is signed', { letters: ['Q'], status: 'in_qc' }],
     ['a tenant admin',    { role: 'tenant-admin' as const }],
   ])('%s is refused (403)', async (_l, o) => {
     const res = await (await build(o)).get('/compliance-summary')

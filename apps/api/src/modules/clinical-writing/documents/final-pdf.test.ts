@@ -517,6 +517,7 @@ describe('GET /documents/:id/final/pdf', () => {
     ['the assignee', { letters: [], assignee: true }],
     ['an auditor', { role: 'auditor' as const, letters: [] }],
     ['a PM on the project', { role: 'pm' as const, letters: [], pmMember: true }],
+    ['QC (Q) alone, once it is signed', { letters: ['Q'] }],
   ])('%s gets a copy', async (_l, o) => {
     expect((await (await build(o)).get()).statusCode).toBe(200)
   })
@@ -524,7 +525,7 @@ describe('GET /documents/:id/final/pdf', () => {
   it.each([
     ['a tenant admin', { role: 'tenant-admin' as const }],
     ['a guest', { role: 'guest' as const, letters: ['I'] }],
-    ['QC (Q) alone', { letters: ['Q'] }],
+    ['QC (Q) alone, before it is signed', { letters: ['Q'], status: 'pending_signature' }],
     ['a PM not on the project', { role: 'pm' as const, letters: [] }],
     ['someone with no part in it', { letters: [] }],
   ])('%s is refused, and nothing is exported', async (_l, o) => {

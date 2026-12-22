@@ -267,6 +267,7 @@
       "qc_step_lead_only": "Only the lead author can do this.",
       "qc_released_body": "Every QC person has released the document. The lead author sends it to approval.",
       "you_submitted_button": "You submitted for review ✓",
+      "you_submitted_approval_button": "You submitted for approval ✓",
       "you_submitted_waiting": "Your part is in. The document goes to review when the other authors submit: {{names}}.",
       "submit_for_review": "Submit for review",
       "read_only_prefix": "Read-only — {{short}}.",

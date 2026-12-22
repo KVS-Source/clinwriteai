@@ -289,6 +289,7 @@
       "qc_step_lead_only": "この操作は筆頭作成者のみ行えます。",
       "qc_released_body": "すべての QC 担当者がドキュメントをリリースしました。筆頭作成者が承認に送ります。",
       "you_submitted_button": "あなたはレビューに提出済み ✓",
+      "you_submitted_approval_button": "あなたは承認に提出済み ✓",
       "you_submitted_waiting": "あなたの分は提出済みです。他の作成者({{names}})が提出するとレビューに進みます。",
       "submit_for_review":            "レビューに提出",
 

@@ -49,7 +49,7 @@ import { useCollabProvider } from './useCollabProvider'
 import { VoiceNotePanel }         from '../../panels/VoiceNotePanel'
 import { ChecklistHub }           from '../../panels/ChecklistHub'
 import { RaciEditor }             from '../../components/raci/RaciEditor'
-import { QcStepActions }          from './QcStepActions'
+import { QcStepActions, isLeadAuthor } from './QcStepActions'
 import { AuditTrailPanel }        from '../../panels/AuditTrailPanel'
 import { ReviewAssignmentPanel }  from '../../panels/ReviewAssignmentPanel'
 import { MedDRAPanel }            from '../../panels/MedDRAPanel'
@@ -1408,7 +1408,10 @@ function DocumentEditorInner() {
                 className="cursor-not-allowed rounded-md border border-green-200 bg-green-50 px-3.5 py-2 text-[13px] font-semibold text-green-800"
                 data-submitted-by-you
               >
-                {t('page.document_editor.you_submitted_button')}
+                {/* After QC the lead author sent it to approval (Send to approval): say so, not "for review". */}
+                {document.status === 'pending-signature' && isLeadAuthor(document, raciRows, currentUser?.id)
+                  ? t('page.document_editor.you_submitted_approval_button')
+                  : t('page.document_editor.you_submitted_button')}
               </button>
             ) : canEditDocument && (
               <button

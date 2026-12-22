@@ -772,6 +772,7 @@ function DocumentEditorInner() {
     retry:    false,
   })
   const citationRangesRef = useRef<LinkedRange[]>([])
+  const citableIds = useMemo(() => linkedSources ? new Set(linkedSources.items.filter(s => s.citable !== false).map(s => s.uploadId)) : undefined, [linkedSources])
   const setCitedSource = useEditorStore(s => s.setCitedSource)
   const citationMap = useMemo(
     () => canViewSources === true ? citationTargets(references, linkedSources?.items ?? [], referenceLinks?.items ?? []) : new Map<string, CitationTarget>(),
@@ -1936,6 +1937,7 @@ function DocumentEditorInner() {
                 projectClosed={project?.status === 'closed'}
                 canInsertCitation={canEditSection}
                 citationBlocked={isReferenceList(activeSectionData?.title ?? '') ? 'references_section' : cursorPlaced ? null : 'no_cursor'}
+                citableIds={citableIds}
                 citationNumberOf={source => citationNumber(source, document.sections, references)}
                 onInsertCitation={insertCitation}
                 onRemoveCitation={removeCitation}

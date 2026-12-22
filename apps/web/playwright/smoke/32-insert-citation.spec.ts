@@ -20,6 +20,8 @@ const SOURCES = [
   { id: 'up-sap',      fileName: 'SAP_final.pdf' },
   { id: 'up-brief',    fileName: '02_a_very_long_file_name_without_any_spaces_in_it_that_used_to_run_past_the_panel.docx' },
 ]
+// In the project but not one of the document's sources (an older version): never offered for a citation.
+const OLD_FILE = { id: 'up-old', fileName: 'Protocol_v1.pdf' }
 const REFERENCES = '<ol><li><p>Some published work. J Test 2020.</p></li><li><p>Protocol_v2</p></li></ol>'
 
 test.setTimeout(120_000)
@@ -27,7 +29,7 @@ test.setTimeout(120_000)
 type W = { __refPosts: Array<Record<string, unknown>>; __sectionSaves: Array<{ contentHtml?: string }>; __removals: Array<{ id: string; reason?: string }> }
 
 async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; canViewSources?: boolean; references?: string | null; section?: string } = {}) {
-  await page.addInitScript(({ docId, projectId, sources, canEdit, refStatus, canViewSources, references, html }) => {
+  await page.addInitScript(({ docId, projectId, sources, canEdit, refStatus, canViewSources, references, html, oldFile }) => {
     const w = window as unknown as W
     w.__refPosts = []
     w.__sectionSaves = []
@@ -44,7 +46,7 @@ async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; c
       if (/\/auth\/me(\?.*)?$/.test(url) && method === 'GET') return json(me)
       if (url.includes(`/projects/${projectId}/source-documents/access`)) return json({ canView: canViewSources, canUpload: false })
       if (url.includes(`/projects/${projectId}/source-documents`)) {
-        return json({ items: sources.map(s => ({ ...s, title: s.fileName.replace(/\.\w+$/, ''), contentType: s.fileName.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', previewable: true, state: 'accepted', virusScanStatus: 'clean' })), total: sources.length, page: 1, pageSize: 100 })
+        return json({ items: [...sources, oldFile].map(s => ({ ...s, title: s.fileName.replace(/\.\w+$/, ''), contentType: s.fileName.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', previewable: true, state: 'accepted', virusScanStatus: 'clean' })), total: sources.length, page: 1, pageSize: 100 })
       }
       const m = new RegExp(`/documents/${docId}(/[^?]*)?(\\?.*)?$`).exec(url)
       if (!m) {
@@ -97,7 +99,7 @@ async function open(page: Page, opts: { canEdit?: boolean; refStatus?: number; c
       if (sub === '/ai-draft-status') return json({ state: 'idle', confidenceOverall: null, sections: [], lastPassNumber: 0 })
       return json(sub === '/versions' || sub.endsWith('s') ? [] : {})
     }
-  }, { docId: DOC_ID, projectId: PROJECT_ID, sources: SOURCES, html: opts.section ?? `<p>${SENTENCE}</p>`, references: opts.references === undefined ? REFERENCES : opts.references, canEdit: opts.canEdit ?? true, refStatus: opts.refStatus ?? 0, canViewSources: opts.canViewSources ?? true })
+  }, { docId: DOC_ID, projectId: PROJECT_ID, sources: SOURCES, oldFile: OLD_FILE, html: opts.section ?? `<p>${SENTENCE}</p>`, references: opts.references === undefined ? REFERENCES : opts.references, canEdit: opts.canEdit ?? true, refStatus: opts.refStatus ?? 0, canViewSources: opts.canViewSources ?? true })
   await page.goto(`/projects/${PROJECT_ID}/clinical-writing/documents/${DOC_ID}`, { waitUntil: 'domcontentloaded' })
   await expect(page.locator('[data-section-content]')).toContainText('Median progression-free', { timeout: 60_000 })
 }
@@ -135,6 +137,7 @@ test('the button is live (no SOON badge) and opens the citation form in the Sour
   const options = page.locator('[data-field="citation-source"] option')
   await expect(options).toHaveCount(SOURCES.length + 1)
   await expect(options.nth(1)).toHaveText('2. Protocol_v2')      // the document's own references first, by number
+  await expect(options.filter({ hasText: 'Protocol_v1' })).toHaveCount(0)   // a project file the document doesn't use
 })
 
 test('inserting puts the reference number in at the cursor and links that exact text to the source', async ({ page }) => {

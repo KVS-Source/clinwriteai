@@ -730,6 +730,8 @@
       "inserting_citation":            "挿入中…",
       "citation_needs_editing":        "引用を挿入するにはセクションを編集可能にしてください。",
       "citation_insert_failed":        "引用をセクションに挿入できませんでした。",
+      "no_document_sources": "このドキュメントには引用できるソース ドキュメントがありません",
+      "not_in_references_yet": "まだ参考文献にないもの",
       "citation_blocked_no_cursor": "先にセクションの本文内で、引用を入れる位置をクリックしてください。",
       "citation_blocked_references_section": "ここは参考文献セクションです。引用を入れるセクションを開いてください。",
       "citation_listed": "参考文献の番号 {{n}}: {{name}}",

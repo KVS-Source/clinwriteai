@@ -123,7 +123,10 @@ async function build(opts: { html?: string; lockedBy?: string } = {}) {
   const uploads = [
     { id: 'brief', projectId: 'p', status: 'confirmed', virusScanStatus: 'passed', contentType: 'x', createdAt: new Date(), ...BRIEF },
     { id: 'new', projectId: 'p', status: 'confirmed', virusScanStatus: 'passed', contentType: 'x', createdAt: new Date(), ...NEW },
+    { id: 'old', projectId: 'p', status: 'confirmed', virusScanStatus: 'passed', contentType: 'x', createdAt: new Date(), title: 'Study Brief', fileName: 'brief_v1.docx' },
+    { id: 'ex', projectId: 'p', status: 'confirmed', virusScanStatus: 'passed', contentType: 'x', createdAt: new Date(), title: 'Example protocol', fileName: 'example.docx' },
   ]
+  const links = [{ uploadId: 'brief', role: 'evidence', createdAt: new Date() }, { uploadId: 'new', role: 'evidence', createdAt: new Date() }, { uploadId: 'ex', role: 'example', createdAt: new Date() }]
   const created: Array<Record<string, unknown>> = []
   const audit = vi.fn(async (_e: { action: string; details: Record<string, unknown> }) => undefined)
   const app = Fastify()
@@ -135,7 +138,10 @@ async function build(opts: { html?: string; lockedBy?: string } = {}) {
       findFirst: async ({ where }: { where: { id: string } }) => uploads.find(u => u.id === where.id) ?? null,
       findMany: async ({ where }: { where: { id: { in: string[] } } }) => uploads.filter(u => where.id.in.includes(u.id)),
     },
-    documentSource: { findMany: async () => [{ uploadId: 'brief', role: 'evidence', createdAt: new Date() }] },
+    documentSource: {
+      findMany: async () => links,
+      findFirst: async ({ where }: { where: { uploadId: string } }) => links.find(l => l.uploadId === where.uploadId) ?? null,
+    },
     sectionLock: { findUnique: async () => opts.lockedBy ? { documentId: 'D', sectionId: 's12', userId: opts.lockedBy, acquiredAt: new Date(), lastHeartbeatAt: new Date() } : null },
     sourceReference: {
       create: async ({ data }: { data: Record<string, unknown> }) => { const row = { id: `r${created.length + 1}`, createdAt: new Date(), ...data }; created.push(row); return row },
@@ -194,6 +200,22 @@ describe('POST /documents/:id/references with citeNumber', () => {
     expect(update).not.toHaveBeenCalled()
     expect(created).toHaveLength(0)
     expect((await cite({ sectionId: 's1', spanText: '[1]', uploadId: 'brief', citeNumber: 1 })).statusCode).toBe(201)
+  })
+
+  it('cites only the document’s own sources: not another project file, nor an example', async () => {
+    update.mockReset()
+    const { app, cite, created } = await build()
+    for (const uploadId of ['old', 'ex']) {
+      const res = await cite({ sectionId: 's1', spanText: '[3]', uploadId, citeNumber: 3 })
+      expect(res.statusCode).toBe(422)
+      expect(res.json().error).toBe('not_a_document_source')
+    }
+    expect(update).not.toHaveBeenCalled()
+    expect(created).toHaveLength(0)
+    // linking selected text to another project file (no number, nothing added to References) still works
+    expect((await cite({ sectionId: 's1', spanText: 'some prose', uploadId: 'old' })).statusCode).toBe(201)
+    const items = (await app.inject({ method: 'GET', url: '/documents/D/sources' })).json().items as Array<{ uploadId: string; citable: boolean }>
+    expect(Object.fromEntries(items.map(i => [i.uploadId, i.citable]))).toEqual({ brief: true, new: true, ex: false, old: false })
   })
 
   it('refuses text that is not that number', async () => {

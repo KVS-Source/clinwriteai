@@ -178,6 +178,8 @@ export interface DocumentSourceLink {
   contentType: string
   previewable: boolean
   linkedAt: string
+  /** one of the document's own sources (not an example): only these can be cited */
+  citable?: boolean
   sections: Array<{ sectionId: string; number: string | null; title: string; references: number }>
 }
 

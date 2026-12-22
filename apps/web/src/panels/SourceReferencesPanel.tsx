@@ -53,6 +53,8 @@ interface Props {
   citationBlocked?: 'no_cursor' | 'references_section' | null
   /** the source's number in the References section (or the next free one); null when the document has no numbered list */
   citationNumberOf?: (source: SourceDocument) => { n: number; listed: boolean } | null
+  /** the document's own sources: the only files Insert citation offers (undefined while they load) */
+  citableIds?: ReadonlySet<string>
   /** puts the citation text in at the cursor */
   onInsertCitation?: (text: string) => PlacedCitation | null
   /** takes a reference's citation out of the text; false when it can't be told which one it is */
@@ -268,7 +270,7 @@ function PlaceFields({ id, fieldPrefix, pages, page, setPage, locator, setLocato
 
 // ------------------------------------------------------------------ list
 
-export function SourceReferencesPanel({ documentId, projectId, sectionId, sectionLabel, documentStatus, projectClosed, canInsertCitation, citationBlocked, citationNumberOf, onInsertCitation, onRemoveCitation, references, referenceTargets }: Props) {
+export function SourceReferencesPanel({ documentId, projectId, sectionId, sectionLabel, documentStatus, projectClosed, canInsertCitation, citationBlocked, citationNumberOf, citableIds, onInsertCitation, onRemoveCitation, references, referenceTargets }: Props) {
   const canEditDocument = useCanEditDocument(documentId)
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -305,6 +307,24 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
           </optgroup>
         )}
       </>
+  // Insert citation: the document's own sources only, so the References section never gains another file (an older
+  // version, say). Those already listed come first, by number; the rest by name.
+  const citable = (s: SourceDocument) => !!citableIds?.has(s.id)
+  const citePickable = pickable.filter(r => citable(r.source))
+  const citeOthers = others.filter(citable)
+  const citationOptions = <>
+    {citePickable.length > 0 && (
+      <optgroup label={t('page.source_references_panel.project_source_documents')}>
+        {citePickable.map(({ source: s, n, name }) => <option key={`${n}-${s.id}`} value={s.id} title={s.fileName}>{`${n}. ${name}`}</option>)}
+      </optgroup>
+    )}
+    {citeOthers.length > 0 && (
+      <optgroup label={t('page.source_references_panel.not_in_references_yet')}>
+        {citeOthers.map(s => <option key={s.id} value={s.id} title={s.fileName}>{s.title?.trim() || s.fileName}</option>)}
+      </optgroup>
+    )}
+  </>
+  const hasCitable = citePickable.length + citeOthers.length > 0
   const sourceById = useMemo(() => new Map((sourcesQ.data?.items ?? []).map(s => [s.id, s])), [sourcesQ.data])
 
   const inSection = (refsQ.data?.items ?? []).filter(r => r.sectionId === sectionId)
@@ -376,7 +396,7 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
     // The References section may have changed since it was loaded: show it as it is now, so a retry uses the right number.
     onError: err => { if (err instanceof ApiError && err.status === 409) reloadDocument() },
   })
-  const canInsert = !!sectionId && !!canInsertCitation && !citationBlocked && !!onInsertCitation && !!citationSource && (!pages || validPage(page))
+  const canInsert = !!citationSource && citable(citationSource) && !!sectionId && !!canInsertCitation && !citationBlocked && !!onInsertCitation && !!citationSource && (!pages || validPage(page))
 
   // Remove: inline confirm with an optional reason (kept on the audit trail).
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
@@ -436,8 +456,8 @@ export function SourceReferencesPanel({ documentId, projectId, sectionId, sectio
           <label className="mt-3 block text-xs font-semibold text-slate-700" htmlFor="cite-source">{t('page.source_references_panel.source_document_label')}</label>
           <select id="cite-source" value={uploadId} onChange={e => setUploadId(e.target.value)} data-field="citation-source"
             className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs">
-            <option value="">{sourcesQ.isLoading ? t('status.loading') : hasSources ? t('page.source_references_panel.select_source_option') : t('page.source_references_panel.no_sources_in_project')}</option>
-            {sourceOptions}
+            <option value="">{sourcesQ.isLoading || !citableIds ? t('status.loading') : hasCitable ? t('page.source_references_panel.select_source_option') : t('page.source_references_panel.no_document_sources')}</option>
+            {citationOptions}
           </select>
 
           <PlaceFields id="cite" fieldPrefix="citation-" pages={pages} page={page} setPage={setPage} locator={locator} setLocator={setLocator} />

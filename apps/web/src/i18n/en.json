@@ -646,6 +646,8 @@
       "inserting_citation": "Inserting…",
       "citation_needs_editing": "Open the section for editing to insert a citation.",
       "citation_insert_failed": "The citation couldn’t be placed in the section.",
+      "no_document_sources": "This document has no source documents to cite",
+      "not_in_references_yet": "Not in References yet",
       "citation_blocked_no_cursor": "Click in the section’s text first, where the citation should go.",
       "citation_blocked_references_section": "This is the References section. Open the section where the citation should go.",
       "citation_listed": "Number {{n}} in References: {{name}}",

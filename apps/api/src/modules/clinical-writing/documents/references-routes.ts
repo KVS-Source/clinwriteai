@@ -5,7 +5,8 @@
 //
 //   GET  /documents/:documentId/references?sectionId=   list (optionally one section)
 //   POST /documents/:documentId/references              create. With `citeNumber` (Insert citation): the text holds "[n]",
-//                                                       and a source missing from the References section is added to it
+//                                                       and a source missing from the References section is added to it.
+//                                                       Only the document's own (non-example) sources can be cited so.
 //   POST /documents/:documentId/references/:referenceId/remove   withdraw a link
 //   GET  /documents/:documentId/sources                 source documents the document is based on,
 //                                                       with the sections that cite each one (links an author
@@ -232,6 +233,8 @@ export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
         contentType: u.contentType,
         previewable: isPreviewable(u.contentType, u.fileName),
         linkedAt: (linkedAt.get(uploadId) ?? u.createdAt).toISOString(),
+        // one of the document's own sources (not an example): Insert citation offers only these
+        citable: linkedAt.has(uploadId) && !examples.has(uploadId),
         sections,
       }]
     })
@@ -284,6 +287,11 @@ export const documentsReferencesRoutes: FastifyPluginAsync = async (app) => {
 
     // A numbered citation: the number must be this source's entry in References. A source not listed yet is added at the end.
     if (body.citeNumber !== undefined) {
+      // The References section lists the document's own sources only: not other project files (an older version, say), nor examples.
+      const link = await app.prisma.documentSource.findFirst({ where: { documentId, uploadId: upload.id }, select: { role: true } })
+      if (!link || link.role === 'example') {
+        return reply.code(422).send({ error: 'not_a_document_source', message: 'Only this document’s own source documents can be cited. Add the file to the document’s sources first.' })
+      }
       const current = await app.prisma.document.findUnique({
         where: { id: documentId },
         select: { currentVersion: { select: { sections: { select: { sectionId: true, sectionNumber: true, sectionTitle: true, contentHtml: true } } } } },

@@ -9,14 +9,16 @@ interface Props {
 
 export function StatusPill({ status, size = 'md' }: Props) {
   const { t } = useTranslation()
-  const meta = STATUS_META[status]
+  // A status this screen doesn't know (or none yet) must not blank the whole page: show it in the neutral colours.
+  const meta = STATUS_META[status] ?? STATUS_META['not-started']
+  const key = DOCUMENT_STATUS_KEY[status]
   const padding = size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-xs'
   return (
     <span
       className={`${padding} inline-flex items-center rounded-full font-mono font-semibold`}
       style={{ backgroundColor: meta.bg, color: meta.fg }}
     >
-      {t(DOCUMENT_STATUS_KEY[status])}
+      {key ? t(key) : String(status ?? '')}
     </span>
   )
 }

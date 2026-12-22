@@ -1851,6 +1851,7 @@
       "approve_sign": "承認して電子署名",
       "approve_sign_done": "承認・署名済み",
       "approve_sign_waiting": "承認者は、すべての作成者とレビュアーが署名した後に署名します。未署名: {{names}}",
+      "approve_sign_comments_unresolved_other": "未解決のコメントが{{count}}件あります。承認・電子署名の前にすべてのコメントを解決してください。本文の修正が必要な場合は「文書を却下」を使用してください。",
       "approve_sign_title": "文書を承認",
       "approve_sign_explainer": "すべての作成者とレビュアーが署名しました。承認すると電子署名で文書に署名します。次にパスワードを確認します。コメントは任意です。",
       "approve_sign_continue": "承認",

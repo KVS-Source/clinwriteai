@@ -36,7 +36,7 @@ const matches = (row: Row, where: Row = {}): boolean => Object.entries(where).ev
   return (row[k] ?? null) === v
 })
 
-function world(opts: { status?: string; raci: Row[]; signed?: Array<{ signerId: string; meaning: string }>; openMeeting?: boolean }) {
+function world(opts: { status?: string; raci: Row[]; signed?: Array<{ signerId: string; meaning: string }>; openMeeting?: boolean; openComments?: number }) {
   const document: Row = { id: DOC, projectId: 'P-1', title: 'Protocol', status: opts.status ?? 'pending_signature', assigneeId: 'u-author', currentVersionId: 'v-1', watermarked: true, signedAt: null }
   const raci: Row[] = opts.raci.map((r, i) => ({ id: `raci-${i}`, documentId: DOC, sectionId: null, removedAt: null, rejectedAt: null, documentApprovedAt: null, ...r }))
   const chains: Row[] = []
@@ -73,7 +73,7 @@ function world(opts: { status?: string; raci: Row[]; signed?: Array<{ signerId: 
       findMany:   async ({ where }: Row) => users.filter(u => where.id.in.includes(u.id)),
     },
     crmMeeting: { findFirst: async () => (opts.openMeeting ? { id: 'm-1', meetingRef: 'CRM-001', status: 'scheduled' } : null) },
-    comment: { findMany: async () => [], create: async ({ data }: Row) => data },
+    comment: { findMany: async () => [], create: async ({ data }: Row) => data, count: async () => opts.openComments ?? 0 },
     documentVersion: { findFirst: async () => ({ id: 'v-final' }) },
     $executeRawUnsafe: async () => 0,
     $queryRawUnsafe:   async () => [{ id: 'SIG-0006-B1' }],
@@ -145,6 +145,15 @@ describe('Approve & E-sign', () => {
     const res = await approve(w)
     expect(res.statusCode).toBe(409)
     expect(res.json().error).toBe('crm_open')
+  })
+
+  it('waits while any comment is open: the Approver resolves it first or rejects the document (2026-12-22)', async () => {
+    const w = world({ raci: RACI, openComments: 1, signed: [{ signerId: 'u-author', meaning: 'authored' }, { signerId: 'u-rev', meaning: 'reviewed' }] })
+    const res = await approve(w)
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toMatchObject({ error: 'comments_unresolved', unresolvedCount: 1 })
+    expect(w.records).toHaveLength(2)
+    expect(w.document.status).toBe('pending_signature')
   })
 
   it('a wrong password signs nothing', async () => {

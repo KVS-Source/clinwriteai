@@ -1741,6 +1741,8 @@
       "approve_sign": "Approve & E-sign",
       "approve_sign_done": "Approved & signed",
       "approve_sign_waiting": "Approvers sign once every Author and Reviewer has signed. Still to sign: {{names}}",
+      "approve_sign_comments_unresolved_one": "{{count}} comment is still open. Resolve every comment before you approve and sign, or use Reject document if the text must change.",
+      "approve_sign_comments_unresolved_other": "{{count}} comments are still open. Resolve every comment before you approve and sign, or use Reject document if the text must change.",
       "approve_sign_title": "Approve the document",
       "approve_sign_explainer": "Every author and reviewer has signed. Approving signs the document with your e-signature; you confirm your password next. You can add a comment if you want to; it is optional.",
       "approve_sign_continue": "Approve",

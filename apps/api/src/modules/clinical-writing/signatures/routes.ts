@@ -37,7 +37,7 @@ import { fireAutoComplete } from '../checklist/auto-complete.js'
 import { recordsToRelease, type ChainType, type SignatureStatus } from './chain-progress.js'
 import { notifyInformedSigned, makeNotifySigners, startSignatureChain } from './start-chain.js'
 import { actorCanCancelChain, actorCanReadDocumentRecord, actorCanStartChain } from './access.js'
-import { resetRaciRound } from '../../platform/document-raci/access.js'
+import { commentsUnresolved, countUnresolvedComments, resetRaciRound } from '../../platform/document-raci/access.js'
 import { approvalRoundState, bounceToAuthoring } from '../../platform/document-raci/return-to-authoring.js'
 import { PROJECT_CLOSED, documentProjectIsClosed } from '../../projects/closed.js'
 import { autoPushSignedDocument } from '../../platform/library/auto-push.js'
@@ -312,6 +312,10 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
           message: 'You returned this document, so you cannot sign it. It goes back to authoring once the other approvers have finished.',
         })
       }
+      // No Approver approves while a comment is open (an approval isn't one): once signed, comments close and an
+      // open one could no longer be acted on. If the text must change the Approver uses Reject document.
+      const openComments = await countUnresolvedComments(app.prisma, record.chain.documentId)
+      if (openComments > 0) return reply.code(409).send(commentsUnresolved(openComments, 'you approve and sign. If the text must change, use Reject document'))
     }
 
     // §11.70 — bind the signature to the exact document state. We hash the
@@ -574,6 +578,10 @@ export const signatureRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(409).send({ error: 'no_workflow_chain', message: 'This document signs Approvers first. Use Approve & E-sign on your signing step.' })
     }
     if (hasSigned(chain.records, actor.id, 'approved')) return reply.code(409).send({ error: 'already_signed' })
+    // No Approver approves while a comment is open (an approval isn't one): once signed, comments close and an
+    // open one could no longer be acted on. If the text must change the Approver uses Reject document.
+    const openComments = await countUnresolvedComments(app.prisma, documentId)
+    if (openComments > 0) return reply.code(409).send(commentsUnresolved(openComments, 'you approve and sign. If the text must change, use Reject document'))
     const meeting = await openCrmMeeting(app.prisma, documentId)
     if (meeting) {
       return reply.code(409).send({

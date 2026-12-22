@@ -136,6 +136,8 @@ function fakePrisma() {
     comment: {
       findMany: async () => comments.map(c => ({ id: c.id })),
       create: async ({ data }: Row) => { comments.push(data); return data },
+      // Open comments that block an Approver signing (an approval isn't one).
+      count: async () => comments.filter(c => c.status === 'open' && c.verdict !== 'approve').length,
     },
     $queryRawUnsafe: async () => [],
     $executeRawUnsafe: async () => 0,
@@ -817,6 +819,16 @@ describe('signature chain — approvers first (Approve & E-sign), then Authors a
     const res = await sign(USERS.reviewer, chain.records.find((r: Row) => r.signerId === 'u-reviewer').id)
     expect(res.statusCode).toBe(409)
     expect(res.json().error).toBe('returned_document')
+  })
+
+  it('an Approver cannot sign while any comment is open; an approval is not one (2026-12-22)', async () => {
+    const chain = await start()
+    const mine = chain.records.find((r: Row) => r.signerId === 'u-reviewer').id
+    t.db.comments.push({ id: 'CMT-1', status: 'open', verdict: 'approve' }, { id: 'CMT-2', status: 'open', verdict: null })
+    const res = await sign(USERS.reviewer, mine)
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toMatchObject({ error: 'comments_unresolved', unresolvedCount: 1 })
+    expect(status(chain)['u-reviewer']).toBe('awaiting')
   })
 
   it('the last Approver to finish, with another having returned the document: back to authoring, nobody else is asked to sign', async () => {

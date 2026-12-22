@@ -11,10 +11,11 @@
 // When the last Approver signs, the document is signed.
 
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { signaturesApi, type SignatureRecord } from '../../api/signatures'
 import { ApiError } from '../../api/client'
+import { documentsApi } from '../../api'
 import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
 
 type Step = 'closed' | 'approve' | 'identity'
@@ -62,6 +63,17 @@ export function ApproveAndSign({ documentId, record, workflow, onSigned }: {
   // Signed as work finishes: the Approvers sign once every Author and Reviewer has.
   const waitingFor = workflow?.waitingFor ?? []
   const canSign = workflow ? !workflow.signed && waitingFor.length === 0 : record?.status === 'awaiting'
+  // No Approver approves while any comment is open (an approval isn't one; the server holds the same rule): once
+  // signed, comments close and an open one could no longer be acted on. If the text must change: Reject document.
+  const { data: commentList } = useQuery({
+    queryKey: ['comments', documentId],
+    queryFn:  () => documentsApi.getComments(documentId),
+    retry:    false,
+    enabled:  !signed,
+  })
+  const openComments = (Array.isArray(commentList) ? commentList : []).filter(c => c.status === 'open' && c.verdict !== 'approve').length
+  const commentsBlock = !signed && openComments > 0
+  const commentsBlockText = t('page.reviewer_view.approve_sign_comments_unresolved', { count: openComments })
   const errorMessage = signMut.isError
     ? ((signMut.error as ApiError | null)?.body as { message?: string } | null)?.message ?? t('page.reviewer_view.approve_sign_failed')
     : null
@@ -72,9 +84,10 @@ export function ApproveAndSign({ documentId, record, workflow, onSigned }: {
       <button
         type="button"
         onClick={() => { signMut.reset(); setStep('approve') }}
-        disabled={signed || !canSign}
-        title={!signed && waitingFor.length > 0 ? t('page.reviewer_view.approve_sign_waiting', { names: waitingFor.join(', ') }) : undefined}
+        disabled={signed || !canSign || commentsBlock}
+        title={commentsBlock ? commentsBlockText : !signed && waitingFor.length > 0 ? t('page.reviewer_view.approve_sign_waiting', { names: waitingFor.join(', ') }) : undefined}
         data-action="approve-and-sign"
+        data-comments-open={commentsBlock || undefined}
         className="whitespace-nowrap rounded-md border px-3.5 py-2 text-[13px] font-semibold transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
         style={{ backgroundColor: '#F0FDF4', color: '#15803D', borderColor: '#BBF7D0' }}
       >

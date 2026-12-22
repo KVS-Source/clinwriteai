@@ -59,7 +59,7 @@ function world(opts: { status?: string; raci: Row[] }) {
       findMany:   async ({ where }: Row) => users.filter(u => where.id.in.includes(u.id)),
     },
     crmMeeting: { findFirst: async () => null },
-    comment: { findMany: async () => [], create: async ({ data }: Row) => data },
+    comment: { findMany: async () => [], create: async ({ data }: Row) => data, count: async () => 0 },
     documentVersion: { findFirst: async () => ({ id: 'v-final' }) },
     $executeRawUnsafe: async () => 0,
     $queryRawUnsafe:   async () => [{ id: 'SIG-0006-B1' }],

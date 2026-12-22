@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useResizablePanel } from '../../hooks/useResizablePanel'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -32,6 +32,14 @@ import { CommentsPanel }   from '../../panels/CommentsPanel'
 import { ChecklistHub, type ChecklistTab } from '../../panels/ChecklistHub'
 import { AuditTrailPanel } from '../../panels/AuditTrailPanel'
 import { useSignatureAccess } from '../output/useSignatureAccess'
+import { useSourceAccess } from '../../hooks/useSourceAccess'
+import { useEditorStore } from '../../store/editorStore'
+import { DocumentSourcesPanel } from './DocumentSourcesPanel'
+import { useCitationTargets } from './useCitationTargets'
+import { applyCitationHighlights, citationTargetOf } from './citationLinks'
+import { applySectionLinkHighlights, documentItems } from './sectionLinkHighlights'
+import { isReferenceList } from './referenceEntries'
+import { referenceAtPoint, type LinkedRange } from './referenceHighlights'
 
 // Avatar colours for known people; anyone else gets the neutral blue. The person
 // shown as "you" is whoever the API says is signed in (useCurrentUser) — the
@@ -72,6 +80,7 @@ const PANEL_TITLE_KEY: Record<string, string> = {
   comments:  'panel_comments',
   checklist: 'panel_checklist',
   audit:     'panel_audit',
+  sources:   'panel_sources',
 }
 
 export function ReviewerView() {
@@ -306,6 +315,57 @@ export function ReviewerView() {
   // as the editor, so only known formatting is rendered).
   const sectionViewer = useRichTextEditor({ content: activeSectionData?.contentHtml ?? '', editable: false })
   const sectionIsBlank = !activeSectionData?.contentHtml || activeSectionData.contentHtml === '<p></p>'
+
+  // Citations ("[4]", References entries) and cross-references ("see Section 6.1") are links here too, as in the
+  // editor: a citation opens its source in the Sources panel, a cross-reference opens that section. Marked without
+  // touching the text (CSS highlights), in the plain view and in the changes view alike.
+  const canViewSources = useSourceAccess(projectId)?.canView
+  const { data: linkedSources } = useQuery({
+    queryKey: ['document-sources', documentId],
+    queryFn:  () => documentsApi.listDocumentSources(documentId!),
+    enabled:  !!documentId && canViewSources === true,
+    retry:    false,
+  })
+  const { references, citationMap } = useCitationTargets(documentId, document?.sections, linkedSources, canViewSources)
+  const linkSections = useMemo(() => (document?.sections ?? []).map(s => ({ id: s.id, number: s.number, title: s.title })), [document?.sections])
+  const linkItems = useMemo(() => documentItems(document?.sections ?? []), [document?.sections])
+  const sectionTextRef = useRef<HTMLDivElement>(null)
+  const citationRangesRef = useRef<LinkedRange[]>([])
+  const sectionLinkRangesRef = useRef<LinkedRange[]>([])
+  useEffect(() => {
+    const root = sectionTextRef.current
+    if (!root) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const apply = () => {
+      citationRangesRef.current = applyCitationHighlights(root, citationMap, references,
+        { referenceList: isReferenceList(activeSectionData?.title ?? ''), sources: canViewSources === true ? linkedSources?.items : [] })
+      sectionLinkRangesRef.current = applySectionLinkHighlights(root, linkSections, linkItems, activeSection ?? null)
+    }
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(apply, 80) }
+    schedule()
+    const observer = new MutationObserver(schedule)
+    observer.observe(root, { childList: true, subtree: true, characterData: true })
+    return () => {
+      clearTimeout(timer); observer.disconnect()
+      applyCitationHighlights(root, new Map()); applySectionLinkHighlights(root, [], [], null)
+      citationRangesRef.current = []; sectionLinkRangesRef.current = []
+    }
+  }, [citationMap, references, linkedSources, canViewSources, linkSections, linkItems, activeSection, activeSectionData?.contentHtml, activeSectionData?.title, highlightChanges])
+  const setCitedSource = useEditorStore(s => s.setCitedSource)
+  const contentScrollRef = useRef<HTMLDivElement>(null)
+  const onSectionTextClick = (e: React.MouseEvent) => {
+    if (!window.getSelection()?.isCollapsed) return
+    const linked = referenceAtPoint(sectionLinkRangesRef.current, e.clientX, e.clientY)
+    if (linked && document?.sections.some(s => s.id === linked)) {
+      setActiveSection(linked)
+      contentScrollRef.current?.scrollTo({ top: 0 })
+      return
+    }
+    const cited = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY)
+    const target = cited ? citationTargetOf(cited, citationMap) : undefined
+    if (target?.uploadId) { setCitedSource({ uploadId: target.uploadId, page: target.page, quote: target.quote }); setActivePanel('sources') }
+    else if (target?.url) window.open(target.url, '_blank', 'noopener,noreferrer')
+  }
 
   // Reviewer verdict posts (Phase 2.2). Sections are referenced by the
   // active section's human-readable number — the server's audit event
@@ -615,7 +675,7 @@ export function ReviewerView() {
           <div className="flex min-w-0 flex-1 flex-col">
 
           {/* Content */}
-          <div className="flex-1 overflow-y-auto px-12 pt-6 pb-8">
+          <div ref={contentScrollRef} className="flex-1 overflow-y-auto px-12 pt-6 pb-8">
             <div className="flex max-w-[760px] flex-col">
               {/* Section under review — the document's real content, read-only */}
               {activeSectionData ? (
@@ -623,6 +683,7 @@ export function ReviewerView() {
                   <h2 className="text-[20px] font-bold tracking-tight">
                     {withSectionMark(activeSectionData.number)} {activeSectionData.title}
                   </h2>
+                  <div ref={sectionTextRef} onClick={onSectionTextClick} data-section-text>
                   {activeChanged && highlightChanges ? (
                     <HtmlDiff fromHtml={changes.before.get(activeSectionData.id) ?? ''} toHtml={activeSectionData.contentHtml ?? ''} />
                   ) : sectionIsBlank ? (
@@ -634,6 +695,7 @@ export function ReviewerView() {
                       <EditorContent editor={sectionViewer} />
                     </div>
                   )}
+                  </div>
                 </section>
               ) : (
                 <p className="rounded-md border border-dashed border-slate-300 p-4 text-center text-[13px] text-slate-500" data-state="no-sections">
@@ -732,6 +794,9 @@ export function ReviewerView() {
                   onTabChange={setChecklistTab}
                   showIch={document?.type === 'csr-full' || (document?.type as string) === 'csr_full'}
                 />
+              )}
+              {activePanel === 'sources' && canViewSources === true && documentId && projectId && (
+                <DocumentSourcesPanel documentId={documentId} projectId={projectId} />
               )}
               {activePanel === 'audit' && documentId && (
                 <AuditTrailPanel

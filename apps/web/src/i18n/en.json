@@ -1696,6 +1696,7 @@
       "panel_comments": "Comments",
       "panel_checklist": "Checklist",
       "panel_audit": "Audit Trail",
+      "panel_sources": "Sources",
       "panel_comments_with_count": "Comments ({{count}} open)",
       "loading_document": "Loading document…",
       "ai_span_count_one": "{{count}} AI-drafted span",

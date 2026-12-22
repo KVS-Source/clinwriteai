@@ -1893,6 +1893,7 @@
       "panel_comments": "コメント",
       "panel_checklist": "チェックリスト",
       "panel_audit": "監査証跡",
+      "panel_sources": "ソース",
       "panel_comments_with_count": "コメント (未解決 {{count}} 件)",
       "loading_document": "ドキュメントを読み込み中…",
       "ai_span_count_one": "AI 作成スパン {{count}} 件",

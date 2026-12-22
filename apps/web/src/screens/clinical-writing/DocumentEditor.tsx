@@ -28,9 +28,10 @@ import {
   clearFocusHighlight, findTextRangesAnyCase, showFocusHighlight,
 } from './referenceHighlights'
 import { applyCitationHighlights, citationTargetOf } from './citationLinks'
+import { useCitationTargets } from './useCitationTargets'
 import { citationNumber, citationSpot, isCitationText } from './citationNumber'
 import { applySectionLinkHighlights, documentItems } from './sectionLinkHighlights'
-import { citationTargets, isReferenceList, referenceEntries, type CitationTarget } from './referenceEntries'
+import { isReferenceList } from './referenceEntries'
 import { SectionNavigator } from './SectionNavigator'
 import { DocumentSourcesPanel } from './DocumentSourcesPanel'
 import { useAiDraftStatus } from '../../hooks/useAiDraftStatus'
@@ -758,26 +759,11 @@ function DocumentEditorInner() {
     enabled:  !!documentId && canViewSources === true,
     retry:    false,
   })
-  // Citation numbers in the text, and the References entries, open their source (see citationLinks.ts). Published works
-  // are looked up in the document's sources — again whenever the list or the sources change, so new entries link too.
-  const references = useMemo(() => referenceEntries(document?.sections ?? []), [document?.sections])
-  const linkedNames = useMemo(() => citationTargets(references, linkedSources?.items ?? [], []), [references, linkedSources])
-  const publishedWorks = useMemo(() => [...new Set(references.filter(r => !linkedNames.get(r.key)?.uploadId).map(r => r.text.slice(0, 2000)))].slice(0, 500), [references, linkedNames])
-  const { data: referenceLinks } = useQuery({
-    queryKey: ['reference-links', documentId, (linkedSources?.items ?? []).map(s => s.uploadId), publishedWorks],
-    queryFn:  () => documentsApi.findReferenceLinks(documentId!, publishedWorks),
-    enabled:  !!documentId && canViewSources === true && !!linkedSources?.items.length && publishedWorks.length > 0,
-    placeholderData: prev => prev,   // keep the links while an edited list is looked up again
-    staleTime: 5 * 60_000,
-    retry:    false,
-  })
+  // Citation numbers in the text, and the References entries, open their source (see citationLinks.ts).
+  const { references, citationMap } = useCitationTargets(documentId, document?.sections, linkedSources, canViewSources)
   const citationRangesRef = useRef<LinkedRange[]>([])
   const citableIds = useMemo(() => linkedSources ? new Set(linkedSources.items.filter(s => s.citable !== false).map(s => s.uploadId)) : undefined, [linkedSources])
   const setCitedSource = useEditorStore(s => s.setCitedSource)
-  const citationMap = useMemo(
-    () => canViewSources === true ? citationTargets(references, linkedSources?.items ?? [], referenceLinks?.items ?? []) : new Map<string, CitationTarget>(),
-    [canViewSources, references, linkedSources, referenceLinks],
-  )
   // "see Section 1.1" and "Table 2" (in another section) open that section (see sectionLinks.ts).
   const sectionLinkRangesRef = useRef<LinkedRange[]>([])
   const linkSections = useMemo(() => (document?.sections ?? []).map(s => ({ id: s.id, number: s.number, title: s.title })), [document?.sections])

@@ -1,4 +1,4 @@
-// The version list and a version's sections are for an auditor, a PM, or the document's R or Q.
+// The version list and a version's sections are for an auditor, QC, a PM, or the document's R, C, Q or A (read-only).
 // Through Fastify inject() with a stubbed Prisma. The full who-may matrix is in
 // platform/document-raci/comment-crm-access.test.ts; this checks the routes actually apply it.
 
@@ -34,7 +34,7 @@ async function build(letter: string | null) {
 }
 
 describe('document versions', () => {
-  it.each(['C', 'A', 'I', null])('are refused to %s, without reading any version', async (letter) => {
+  it.each(['I', null])('are refused to %s, without reading any version', async (letter) => {
     const { app, list, one } = await build(letter)
     for (const url of [`/documents/${DOC}/versions`, `/documents/${DOC}/versions/v1/sections`]) {
       const res = await app.inject({ method: 'GET', url })
@@ -47,7 +47,7 @@ describe('document versions', () => {
     await app.close()
   })
 
-  it.each(['R', 'Q'])('are open to %s', async (letter) => {
+  it.each(['R', 'C', 'Q', 'A'])('are open to %s', async (letter) => {
     const { app } = await build(letter)
     for (const url of [`/documents/${DOC}/versions`, `/documents/${DOC}/versions/v1/sections`]) {
       expect((await app.inject({ method: 'GET', url })).statusCode, url).toBe(200)

@@ -61,7 +61,7 @@ describe('viewing the checklist', () => {
 })
 
 describe('viewing versions', () => {
-  it.each(['R', 'Q'])('is open to a holder of %s', async (letter) => {
+  it.each(['R', 'C', 'Q', 'A'])('is open to a holder of %s', async (letter) => {
     expect(await actorCanViewVersions(prisma({ rows: holds(letter) }), user(), DOC)).toBe(true)
   })
 
@@ -69,7 +69,7 @@ describe('viewing versions', () => {
     expect(await actorCanViewVersions(prisma({ assignee: 'u-1' }), user(), DOC)).toBe(true)
   })
 
-  it.each(['C', 'A', 'I'])('is closed to a holder of %s alone', async (letter) => {
+  it.each(['I'])('is closed to a holder of %s alone', async (letter) => {
     expect(await actorCanViewVersions(prisma({ rows: holds(letter) }), user(), DOC)).toBe(false)
   })
 

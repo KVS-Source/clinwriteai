@@ -1487,6 +1487,8 @@
       "back_to_editor_tooltip": "DiffView is read-only — go back to Editor to make changes",
       "back_to_review": "Back to Reviewer View",
       "back_to_review_tooltip": "DiffView is read-only — go back to the Reviewer View",
+      "back_to_approver_view": "Back to Approver View",
+      "back_to_approver_view_tooltip": "DiffView is read-only — go back to the Approver View",
       "submit_for_review": "Submit for review",
       "submit_for_review_tooltip": "Opens the Submit-for-Review panel on the Editor",
       "diff_view_label": "Diff view",

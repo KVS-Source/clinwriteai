@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { documentsApi, projectsApi } from '../../api'
 import { useCanEditDocument } from '../../hooks/useCanEditDocument'
+import { diffBackSuffix, diffBackTarget } from './diffBack'
 import { useDocumentTabAccess } from '../../hooks/useDocumentTabAccess'
 import { MyRaciRole } from './MyRaciRole'
 import { useProjectPeople } from '../../hooks/useProjectPeople'
@@ -91,10 +92,12 @@ export function DiffView() {
 
   const diffVersions            = useDocumentStore(s => s.diffVersions)
   const canEditDocument         = useCanEditDocument(documentId)
-  // A QC (or anyone with no Editor tab) goes back to their Reviewer View, not the Editor.
+  // The back button names and opens the user's own view: Editor, Reviewer View or Approver View (diffBack.ts).
   const tabAccess               = useDocumentTabAccess(documentId)
-  const backToReview            = tabAccess?.editor === false
-  const backPath                = `/projects/${projectId}/clinical-writing/documents/${documentId}${backToReview ? '/review' : ''}`
+  const backTarget              = diffBackTarget(tabAccess)
+  const backPath                = `/projects/${projectId}/clinical-writing/documents/${documentId}${diffBackSuffix(backTarget)}`
+  const backLabel               = t(backTarget === 'editor' ? 'page.diff_view.back_to_editor' : backTarget === 'approver-view' ? 'page.diff_view.back_to_approver_view' : 'page.diff_view.back_to_review')
+  const backTooltip             = t(backTarget === 'editor' ? 'page.diff_view.back_to_editor_tooltip' : backTarget === 'approver-view' ? 'page.diff_view.back_to_approver_view_tooltip' : 'page.diff_view.back_to_review_tooltip')
   const selectedForRestore      = useDocumentStore(s => s.selectedForRestore)
   const toggleSectionForRestore = useDocumentStore(s => s.toggleSectionForRestore)
   const clearRestoreSelection   = useDocumentStore(s => s.clearRestoreSelection)
@@ -439,13 +442,13 @@ export function DiffView() {
             <button
               type="button"
               onClick={() => navigate(backPath)}
-              title={t(backToReview ? 'page.diff_view.back_to_review_tooltip' : 'page.diff_view.back_to_editor_tooltip')}
+              title={backTooltip}
               // Hidden (its space kept) until the person's tabs are known, so the label never changes under them.
               disabled={tabAccess === undefined}
               aria-hidden={tabAccess === undefined}
               className={`rounded-md border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-semibold text-slate-900 hover:bg-slate-50 transition-colors ${tabAccess === undefined ? 'invisible' : ''}`}
             >
-              {t(backToReview ? 'page.diff_view.back_to_review' : 'page.diff_view.back_to_editor')}
+              {backLabel}
             </button>
           </div>
         </div>

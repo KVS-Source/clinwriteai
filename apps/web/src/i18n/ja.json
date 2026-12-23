@@ -1613,6 +1613,8 @@
       "back_to_editor_tooltip": "差分ビューは読み取り専用です — 変更を行うにはエディターに戻ってください",
       "back_to_review": "レビュアービューへ戻る",
       "back_to_review_tooltip": "差分ビューは読み取り専用です — レビュアービューに戻ってください",
+      "back_to_approver_view": "承認者ビューへ戻る",
+      "back_to_approver_view_tooltip": "差分ビューは読み取り専用です — 承認者ビューに戻ってください",
       "submit_for_review": "レビューに提出",
       "submit_for_review_tooltip": "エディターで「レビューに提出」パネルを開きます",
       "diff_view_label": "差分ビュー",

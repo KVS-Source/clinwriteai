@@ -479,10 +479,11 @@ export const ASSIGNEE_NOT_ELIGIBLE = {
   message: 'An admin, auditor or guest cannot be assigned as the author of a document.',
 } as const
 
-// Viewing a document's versions and comparing them: an auditor, a PM who can see the project, or the
-// document's R (or assignee) or Q. Not its reviewers (C), approvers (A) or Informed, and not admins.
+// Viewing a document's versions and comparing them (read-only; restoring stays with the Author): an auditor, QC, a PM
+// who can see the project, or the document's R (or assignee), C, Q or A (2026-12-23: reviewers and approvers read
+// the Version Diff too). Not Informed, and not admins.
 export function actorCanViewVersions(prisma: PrismaClient, actor: AuthenticatedUser, documentId: string): Promise<boolean> {
-  return auditorPmOrLetters(prisma, actor, documentId, ['R', 'Q'])
+  return auditorPmOrLetters(prisma, actor, documentId, ['R', 'C', 'Q', 'A'])
 }
 
 // Viewing a document's checklist: the same, plus its reviewers and approvers. Not Informed or a guest.

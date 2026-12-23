@@ -1,4 +1,4 @@
-// QA regression — Version Diff and the version list are for a PM, auditor, or the document's R or Q.
+// QA regression — Version Diff and the version list are for a PM, auditor, QC, or the document's R, C, Q or A (not Informed).
 //
 //   E2E_BASE_URL=http://localhost:5173 E2E_DOC=PROJ-X/DOC-ID \
 //     npx playwright test playwright/smoke/25-version-access.spec.ts

@@ -2,7 +2,9 @@
 // exported PDF does (apps/api .../documents/strip-citations.ts, keep the two in step). The Editor keeps them. Only
 // the text between tags is touched, so links and attributes are never rewritten; the saved section is not changed.
 
-const CITATION = /[ \t\u00a0]*\[\s*\d+(?:\s*(?:[,;]|[-–—])\s*\d+)*\s*\]/g
+const ONE = String.raw`\[\s*\d+(?:\s*(?:[,;]|[-–—])\s*\d+)*\s*\]`
+// One citation, or a run of them: "[1][2]", "[2, 3] and [4–6]" go together, so no stray "and" is left behind.
+const CITATION = new RegExp(String.raw`[ \t\u00a0]*${ONE}(?:\s*(?:[,;]|and\b|&)?\s*${ONE})*`, 'g')
 
 /** The section's HTML without its bracketed numeric citations (and the space before each). */
 export function stripNumberedCitations(html: string): string {

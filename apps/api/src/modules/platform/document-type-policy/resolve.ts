@@ -193,6 +193,29 @@ export function renderPolicyPromptBlock(
   return parts.join('\n')
 }
 
+/** A template's format rules as the AI gets them: without fonts, sizes, colours, spacing and table styling. The AI
+ *  writes only the text, headings, lists and tables; how they look comes from the template's fonts (Template Library)
+ *  and the screens, and the editor drops any styling the AI writes anyway. So "Body text: Aptos 9 pt…" lines,
+ *  "(Aptos Display 13 pt, bold, colour …)" after a heading, "Format it with table style …" and the like are left
+ *  out; what to write, structure, markers and table columns stay. (2026-12-23)
+ *  Keep in lock-step with the worker copy in apps/worker/src/jobs/policy-prompt.ts (parity-tested). */
+export function withoutVisualFormatting(rules: string): string {
+  return rules
+    .split('\n')
+    .filter(line => !/^\s*Body text:/i.test(line))
+    .map(line => line
+      // "… Format it with table style "Light Shading Accent 1": centred, …" (to the end of the line)
+      .replace(/\s*(?:Table\b[^:\n]*:\s*)?format it with table style\b[^\n]*/i, '')
+      // "(Aptos Display 13 pt, bold, colour #14466E, 24 pt space before, …)"
+      .replace(/\s*\([^()\n]*\b\d+(?:\.\d+)?\s*pt\b[^()\n]*\)/gi, '')
+      // ", with a thin bottom border in #4F81BD"
+      .replace(/,?\s*with (?:a )?(?:thin )?(?:top |bottom )?border in #[0-9a-f]{6}/gi, '')
+      // "in Aptos 9 pt, "
+      .replace(/\bin [A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)* \d+(?:\.\d+)?\s*pt,?\s*/g, ''))
+    .filter(line => line.trim() !== '')
+    .join('\n')
+}
+
 /** Wrap admin-authored NL formatting rules with a recognisable header so
  *  the model knows the block is about formatting (vs. content rules or
  *  grounding). Returns '' for empty rules so the prompt stays clean.
@@ -202,7 +225,7 @@ export function renderSectionTemplateNL(
   rules:      string,
   sectionKey: string,
 ): string {
-  const trimmed = rules.trim()
+  const trimmed = withoutVisualFormatting(rules).trim()
   if (!trimmed) return ''
   return `SECTION TEMPLATE (${sectionKey}) — follow these formatting rules\n${trimmed}`
 }

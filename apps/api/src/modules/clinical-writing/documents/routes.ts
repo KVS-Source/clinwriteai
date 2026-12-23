@@ -285,6 +285,15 @@ function protocolMetadataShape(d: Record<string, unknown>): Record<string, strin
   return out
 }
 
+// A template's body and heading fonts (spec.format.fonts), as font names safe to put in CSS: letters, digits, spaces,
+// dot, hyphen and underscore only. Anything else, or no name, is null.
+const FONT_NAME = /^[A-Za-z0-9 ._-]{1,64}$/
+export function templateFontsOf(spec: unknown): { body: string | null; heading: string | null } {
+  const fonts = (spec as { format?: { fonts?: { body?: unknown; heading?: unknown } } } | null | undefined)?.format?.fonts
+  const clean = (v: unknown) => (typeof v === 'string' && FONT_NAME.test(v.trim()) ? v.trim() : null)
+  return { body: clean(fonts?.body), heading: clean(fonts?.heading) }
+}
+
 function documentShapeMeta(d: { version?: string; type?: string; status?: string; stage?: string } & Record<string, unknown>) {
   // Metadata-only shape for list views. version is already a column on
   // Document? No — version lives on DocumentVersion. For list view, we
@@ -929,6 +938,22 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       lifecycleStage: lifecycleStageOf(doc.status, approversSigned.get(doc.id) ?? 0),
     }
   }
+
+  // The fonts the document's template sets (spec.format.fonts: body text and headings), for the Editor, Reviewer View
+  // and Final Document to show the text in. The document's own template (templateId); an older document without one
+  // uses the current template of its type. null where the template names none (the screens keep their usual font).
+  // Read live, not snapshotted: changing the template's font changes it on every document made from it.
+  app.get('/:documentId/template-format', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
+    const { documentId } = request.params as { documentId: string }
+    const doc = await app.prisma.document.findUnique({ where: { id: documentId }, select: { type: true, templateId: true, deletedAt: true } })
+    if (!doc || doc.deletedAt) return reply.code(404).send({ error: 'not_found' })
+    if (!(await canSeeDocument(app.prisma, request.user!, documentId))) return reply.code(404).send({ error: 'not_found' })
+    const template = (doc.templateId
+      ? await app.prisma.documentTemplate.findUnique({ where: { id: doc.templateId }, select: { spec: true } })
+      : null)
+      ?? await app.prisma.documentTemplate.findFirst({ where: { type: doc.type, isCurrent: true, retiredAt: null }, select: { spec: true } })
+    return { fonts: templateFontsOf(template?.spec) }
+  })
 
   app.get('/:documentId', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
     const { documentId } = request.params as { documentId: string }

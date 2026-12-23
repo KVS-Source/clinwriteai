@@ -50,6 +50,7 @@ import { VoiceNotePanel }         from '../../panels/VoiceNotePanel'
 import { ChecklistHub }           from '../../panels/ChecklistHub'
 import { RaciEditor }             from '../../components/raci/RaciEditor'
 import { QcStepActions, isLeadAuthor } from './QcStepActions'
+import { useTemplateFont } from './useTemplateFont'
 import { AuditTrailPanel }        from '../../panels/AuditTrailPanel'
 import { ReviewAssignmentPanel }  from '../../panels/ReviewAssignmentPanel'
 import { MedDRAPanel }            from '../../panels/MedDRAPanel'
@@ -574,6 +575,8 @@ function DocumentEditorInner() {
   // truth (an AI accept sets it before it is saved). The section-switch effect above resets it when the active
   // section changes, and the reload effect only when the server has a real outside change. The editor is not
   // rebuilt when editing turns on or off; useRichTextEditor calls setEditable on it.
+  // The document's text in its template's font.
+  const templateFont = useTemplateFont(documentId ?? undefined)
   const editor = useRichTextEditor({
     content:  draftContent,
     editable: canEditSection,
@@ -1518,11 +1521,12 @@ function DocumentEditorInner() {
           <div ref={sectionContentRef} onClick={onSectionContentClick}
             onMouseMove={e => { e.currentTarget.style.cursor = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY) || referenceAtPoint(sectionLinkRangesRef.current, e.clientX, e.clientY) ? 'pointer' : '' }}
             className="flex-1 overflow-y-auto px-12 pt-6 pb-8" data-section-content>
-            <div className="flex max-w-[760px] flex-col">
+            {/* The document's text in its template's font (useTemplateFont). */}
+            <div className={`flex max-w-[760px] flex-col ${templateFont.className ?? ''}`} style={templateFont.style}>
               {activeSectionData ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-[22px] font-bold tracking-tight">
+                    <h2 className="text-[22px] font-bold tracking-tight" data-doc-heading>
                       {activeSectionData.number} {activeSectionData.title}
                     </h2>
                     {/* sPM-autosave — status pill reflects the SectionLock

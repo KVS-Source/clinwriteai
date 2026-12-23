@@ -24,6 +24,7 @@ import { PLATFORM_USER_ROLE_LABEL, STATUS_META, type PlatformUserRole } from '@p
 import { EditorContent } from '@tiptap/react'
 import { useDocumentStore, useProjectStore } from '../../store'
 import { useRichTextEditor } from './RichTextEditor'
+import { useTemplateFont } from './useTemplateFont'
 import { SectionNavigator } from './SectionNavigator'
 import { PresenceStack } from './PresenceStack'
 import { ReviewerToolbar } from './ReviewerToolbar'
@@ -313,6 +314,8 @@ export function ReviewerView() {
 
   // Read-only render of the active section's real content (same TipTap schema
   // as the editor, so only known formatting is rendered).
+  // The document's text in its template's font.
+  const templateFont = useTemplateFont(documentId ?? undefined)
   const sectionViewer = useRichTextEditor({ content: activeSectionData?.contentHtml ?? '', editable: false })
   const sectionIsBlank = !activeSectionData?.contentHtml || activeSectionData.contentHtml === '<p></p>'
 
@@ -677,14 +680,15 @@ export function ReviewerView() {
 
           {/* Content */}
           <div ref={contentScrollRef} className="flex-1 overflow-y-auto px-12 pt-6 pb-8">
-            <div className="flex max-w-[760px] flex-col">
+            {/* The document's text in its template's font (useTemplateFont). */}
+            <div className={`flex max-w-[760px] flex-col ${templateFont.className ?? ''}`} style={templateFont.style}>
               {/* Section under review — the document's real content, read-only */}
               {activeSectionData ? (
                 <section data-section-content={activeSectionData.id}>
-                  <h2 className="text-[20px] font-bold tracking-tight">
+                  <h2 className="text-[20px] font-bold tracking-tight" data-doc-heading>
                     {withSectionMark(activeSectionData.number)} {activeSectionData.title}
                   </h2>
-                  <div ref={sectionTextRef} onClick={onSectionTextClick} data-section-text>
+                  <div ref={sectionTextRef} onClick={onSectionTextClick} data-section-text data-doc-text>
                   {activeChanged && highlightChanges ? (
                     <HtmlDiff fromHtml={changes.before.get(activeSectionData.id) ?? ''} toHtml={activeSectionData.contentHtml ?? ''} />
                   ) : sectionIsBlank ? (

@@ -130,3 +130,16 @@
 /* Tab bars that may scroll sideways on a narrow window, with no scrollbar shown */
 .scrollbar-hidden { scrollbar-width: none; -ms-overflow-style: none; }
 .scrollbar-hidden::-webkit-scrollbar { display: none; }
+
+/* The document's own font, from its template (spec.format.fonts; useTemplateFont). Set on the content column of the
+   Editor, Reviewer View and Final Document as --doc-font-body / --doc-font-heading, so only the document's text and
+   its headings change — not the app around it. Without a template font the class isn't set and nothing changes. */
+.doc-template-font .tiptap-editor,
+.doc-template-font [data-doc-text] {
+  font-family: var(--doc-font-body, ui-serif, Georgia, Cambria, "Times New Roman", Times, serif);
+}
+.doc-template-font .tiptap-editor :is(h1, h2, h3, h4, h5, h6),
+.doc-template-font [data-doc-text] :is(h1, h2, h3, h4, h5, h6),
+.doc-template-font [data-doc-heading] {
+  font-family: var(--doc-font-heading);
+}

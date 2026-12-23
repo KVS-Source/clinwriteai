@@ -285,6 +285,9 @@ export const documentsApi = {
   // read the Final Document (admin, guest, QC (Q) alone), as the screen does.
   getFinal: (documentId: string) =>
     api.get<Document>(`/documents/${documentId}/final`),
+  // The fonts the document's template sets for body text and headings (null: the template names none).
+  getTemplateFormat: (documentId: string) =>
+    api.get<{ fonts: { body: string | null; heading: string | null } }>(`/documents/${documentId}/template-format`),
   // The server-made PDF of the Final Document, as a Blob.
   downloadFinalPdf: (documentId: string) =>
     api.download(`/documents/${documentId}/final/pdf`),

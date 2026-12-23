@@ -237,6 +237,81 @@ export function cleanRedactionMarkers(html: string, evidence: DraftEvidence): st
   })
 }
 
+/** Strips scaffolding diagnostics the drafter sometimes emits as if they were legitimate inline flags —
+ *  "[TBD: reference for 'source' — source 5 is not attached]", "source N is not attached",
+ *  "source not loaded", "evidence missing" and sibling variants. These are internal
+ *  drafter conventions for "I can't cite anything here", NOT one of the 4 allowed §2D flag
+ *  codes ([Information Required:], [Reference Verification Required], [Conflict:], [TLF Required:]).
+ *
+ *  Template-agnostic: works on any doc type's body because the forbidden patterns are
+ *  literal strings the drafter emits regardless of section numbering.
+ *
+ *  Policy: when a leak is found inside a bracketed [TBD:] marker, remove the ENTIRE
+ *  marker (the sentence re-reads cleanly without it). When the leak appears as bare
+ *  text ("source 3 is not attached"), remove just the phrase + any surrounding
+ *  parentheses/brackets. Idempotent. */
+const SCAFFOLDING_MARKER_RE = new RegExp(
+  // Match any bracketed [TBD: ... <scaffolding phrase> ...] where the body mentions missing-source diagnostics
+  String.raw`\[\s*TBD\s*:\s*[^\]]*?(?:source\s+\d+\s+is\s+not\s+attached|source\s+not\s+loaded|evidence\s+missing|not\s+attached|not\s+loaded|not\s+in\s+(?:the\s+)?evidence|not\s+found\s+in\s+(?:the\s+)?evidence)[^\]]*\]`,
+  'gi',
+)
+const BARE_SCAFFOLDING_RE = new RegExp(
+  // Bare phrases outside brackets — strip the phrase + any leading punctuation/space
+  String.raw`\s*(?:[—–\-,;:(\[]?\s*)?(?:source\s+\d+\s+is\s+not\s+attached|source\s+not\s+loaded|evidence\s+missing)(?:\s*[\])])?`,
+  'gi',
+)
+export function stripScaffoldingLeaks(html: string): string {
+  if (typeof html !== 'string' || html.length === 0) return html
+  return html
+    .replace(SCAFFOLDING_MARKER_RE, '')
+    .replace(BARE_SCAFFOLDING_RE, '')
+    // Tidy double spaces + leading punctuation left by the removals
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.;,:])/g, '$1')
+    .replace(/[\s]+<\/(p|td|li|div)>/gi, '</$1>')
+}
+
+/** Collapse a drafted section to the two words "Not applicable." when the ONLY content
+ *  is a zero-event / N/A statement. Role-based classification by heading words + content
+ *  signals — no section-number lookup, no doc-type hardcoding.
+ *
+ *  Triggers (ALL must hold):
+ *    - Section heading contains one of: narratives of / listing of / analysis of / listings of
+ *      — these are roles whose content is a list of events; when there are no events, "Not
+ *      applicable." is the canonical response.
+ *    - The visible text (tags stripped) contains at least one zero-event phrase:
+ *      "no deaths", "no SAEs", "no adverse events", "no AEs", "no events", "none occurred",
+ *      "N/A", "not applicable", "not performed", "no significant AEs".
+ *    - The visible text contains NO digits that look like data (patient counts, p-values,
+ *      doses). This guards against collapsing a section that mixes zero-event prose with
+ *      real tabulated data.
+ *
+ *  When the triggers fire, replace the entire body with the single line "Not applicable."
+ *  (wrapped in a <p>).
+ *
+ *  Idempotent. Template- and document-type-agnostic. */
+const NA_HEADING_RE = /(?:^|\s|>)(?:narratives?\s+of|listings?\s+of|analysis\s+(?:and\s+discussion\s+)?of|discussion\s+of\s+(?:deaths?|SAEs?|serious\s+adverse\s+events?|adverse\s+events?|significant\s+adverse\s+events?))/i
+const ZERO_EVENT_RE = /\b(?:no\s+(?:deaths?|SAEs?|serious\s+adverse\s+events?|adverse\s+events?|AEs?|significant\s+adverse\s+events?|events?\s+were\s+(?:reported|observed)|events?\s+occurred|clinically[\s-]significant)|none\s+occurred|not\s+applicable|not\s+performed|n\/a|zero\s+(?:deaths?|events?|SAEs?|AEs?))/i
+// Data-signal patterns that mean the section is NOT a pure zero-event narrative
+// and should not be collapsed. Deliberately narrow: pure digits (study IDs,
+// section numbers, "No deaths occurred during Study 204663") must not trigger
+// this. Only actual data patterns do: percentages, p-values, "N of M" counts,
+// mean±SD, confidence intervals, "N subjects", "N patients".
+const DATA_DIGITS_RE = /\b\d+(?:\.\d+)?\s*%|\bp\s*[<=]\s*0?\.\d+|\b\d+\s+of\s+\d+\b|\b(?:95|90|99)\s*%\s*CI\b|\b\d+(?:\.\d+)?\s*(?:±|\+\/-)\s*\d+(?:\.\d+)?|\b\d+\s+(?:subjects?|patients?|events?|deaths?|SAEs?|AEs?)\b/i
+export function collapseZeroEventSection(html: string, sectionTitle: string | null | undefined): string {
+  if (typeof html !== 'string' || html.length === 0) return html
+  const title = (sectionTitle ?? '').trim()
+  if (title.length === 0) return html
+  if (!NA_HEADING_RE.test(title)) return html
+  const visibleText = html.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/gi, ' ').replace(/\s+/g, ' ').trim()
+  if (visibleText.length === 0) return html
+  // Don't collapse if visible text already exactly matches "Not applicable."
+  if (/^Not applicable\.?$/i.test(visibleText)) return html
+  if (!ZERO_EVENT_RE.test(visibleText)) return html
+  if (DATA_DIGITS_RE.test(visibleText)) return html
+  return '<p>Not applicable.</p>'
+}
+
 /** The time zone an administrator set (Settings → Localisation); UTC when none is set or it is not a real one. */
 export function draftingTimeZone(localisation: unknown): string {
   const zone = (localisation as { timezone?: unknown } | null | undefined)?.timezone

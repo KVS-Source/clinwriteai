@@ -31,9 +31,11 @@ import { buildCachedPdfBlocks } from './source-blocks.js'
 import {
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
+  collapseZeroEventSection,
   DATE_RULES,
   draftEvidence,
   NOT_APPLICABLE_RULES,
+  stripScaffoldingLeaks,
   TABLE_CELL_TBD_RULE,
 } from './draft-rules.js'
 import type { JobHandler } from './types.js'
@@ -397,6 +399,8 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
       // Deterministic post-draft cleanup pipeline — see draft-rules.ts.
       let contentHtml = cleanTbdPlaceholders(rawContentHtml)
       contentHtml = cleanRedactionMarkers(contentHtml, evidence)
+      contentHtml = stripScaffoldingLeaks(contentHtml)
+      contentHtml = collapseZeroEventSection(contentHtml, sec.sectionTitle)
       await prisma.medContentSection.update({
         where: { id: sec.id },
         data:  {

@@ -34,6 +34,8 @@ import { buildCachedPdfBlocks } from './source-blocks.js'
 import {
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
+  collapseZeroEventSection,
+  stripScaffoldingLeaks,
   DATE_RULES,
   draftEvidence,
   NOT_APPLICABLE_RULES,
@@ -627,6 +629,8 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
       // Deterministic post-draft cleanup pipeline — see draft-rules.ts.
       let contentHtml = cleanTbdPlaceholders(rawContentHtml)
       contentHtml = cleanRedactionMarkers(contentHtml, evidence)
+      contentHtml = stripScaffoldingLeaks(contentHtml)
+      contentHtml = collapseZeroEventSection(contentHtml, sec.sectionTitle)
       const spanText = contentHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
       await prisma.$transaction([
         prisma.publicationSectionContent.update({

@@ -74,11 +74,12 @@ export function ReviewCompletionBar({ documentId, projectId, status }: { documen
     enabled:  myOpen.length > 0,
   })
   const openComments = (Array.isArray(commentList) ? commentList : []).filter(c => c.status === 'open' && c.verdict !== 'approve').length
-  const someoneReturned = rows.some(r => r.letter === 'C' && r.removedAt === null && r.rejectedAt !== null)
+  // Someone in this step (a Reviewer in review, a QC in QC) returned the document: it is going back to the author.
+  const someoneReturned = cohort.some(r => r.removedAt === null && r.rejectedAt !== null)
   // QC releases only with every comment resolved (the API holds the same rule): a released document is locked, so an
   // open comment could no longer be acted on. If the text must change, QC sends it back to the author instead.
   const commentsBlock = (myOpen.some(r => r.letter === 'C') && !someoneReturned && openComments > 0)
-    || (isQc && myOpen.some(r => r.letter === 'Q') && openComments > 0)
+    || (isQc && myOpen.some(r => r.letter === 'Q') && !someoneReturned && openComments > 0)
   const commentsBlockText = t(isQc ? 'page.reviewer_view.qc_comments_unresolved' : 'page.reviewer_view.comments_unresolved', { count: openComments })
 
   // My part is in (every row of mine is done) while others are still reviewing: say so in the
@@ -123,13 +124,22 @@ export function ReviewCompletionBar({ documentId, projectId, status }: { documen
   if (cohort.length === 0) return null
 
   const doneCount = cohort.filter(r => r.reviewedAt !== null).length
+  // A Reviewer who returned the document has finished too (it goes back once every Reviewer has acted), so the review
+  // count includes them and says how many returned it.
+  const returnedCount = cohort.filter(r => r.reviewedAt === null && r.rejectedAt !== null).length
   const errorBody = complete.error instanceof ApiError ? complete.error.body as { message?: string; error?: string } | null : null
 
   return (
     <div className="flex flex-none flex-col gap-1.5 border-b border-slate-200 bg-white px-6 py-2.5" data-review-completion>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="whitespace-nowrap text-[12px] font-semibold text-slate-700" data-review-progress>
-          {t(inQc ? 'page.reviewer_view.qc_progress' : 'page.reviewer_view.review_progress', { done: doneCount, total: cohort.length })}
+          {inQc
+            ? (returnedCount > 0
+              ? t('page.reviewer_view.qc_progress_returned', { done: doneCount + returnedCount, total: cohort.length, returned: returnedCount })
+              : t('page.reviewer_view.qc_progress', { done: doneCount, total: cohort.length }))
+            : returnedCount > 0
+              ? t('page.reviewer_view.review_progress_returned', { done: doneCount + returnedCount, total: cohort.length, returned: returnedCount })
+              : t('page.reviewer_view.review_progress', { done: doneCount, total: cohort.length })}
         </span>
         {cohort.map(row => <PersonChip key={row.id} row={row} showPlace={sequential} />)}
         <div className="flex-1" />

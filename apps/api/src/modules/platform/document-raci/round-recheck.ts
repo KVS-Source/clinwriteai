@@ -18,7 +18,7 @@ import { startChainWhenReviewDone } from '../../clinical-writing/signatures/auto
 import { activeWorkflowChain, authorReviewerEsignEnabled, notifyApproversReady, openWorkflowChain, workflowSigningState } from '../../clinical-writing/signatures/workflow-chain.js'
 import { afterWorkflowSigned, completeWorkflowChain, publishWorkflowSigned } from '../../clinical-writing/signatures/finish-workflow.js'
 import { noteAuthoringStarted } from '../../projects/auto-status.js'
-import { approvalRoundState, bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
+import { approvalRoundState, bounceToAuthoring, qcRoundState, reviewRoundState } from './return-to-authoring.js'
 import { evaluateStageTransition, type RaciRowForEval } from './transition-engine.js'
 import { notifyQcReleased } from './qc-notify.js'
 
@@ -51,6 +51,22 @@ export async function advanceReviewStage(app: FastifyInstance, svc: DocumentServ
         documentId, from: doc.status as DocumentStatus, actorId: a.actorId, ip: a.ip,
         returnedBy: { raciId: trigger.id, userId: trigger.userId, letter: 'C', sectionId: trigger.sectionId },
         note: trigger.rejectionNote ?? 'Returned by a Reviewer',
+        doc: { title: doc.title, projectId: doc.projectId, assigneeId: doc.assigneeId },
+      })
+      return { kind: 'returned', snap }
+    }
+  }
+
+  // In QC: a QC's return is held like a Reviewer's. Once every QC has released it or returned it, and at least one
+  // returned it, the document goes back to authoring (the lead author gets every QC's comments in one round).
+  if (a.checkReturns && doc && doc.status === 'in_qc') {
+    const state = await qcRoundState(app.prisma, documentId)
+    if (state.allIn && state.rejected.length > 0) {
+      const trigger = state.rejected[state.rejected.length - 1]!
+      const { snap } = await bounceToAuthoring(app, svc, {
+        documentId, from: 'in_qc', actorId: a.actorId, ip: a.ip,
+        returnedBy: { raciId: trigger.id, userId: trigger.userId, letter: 'Q', sectionId: trigger.sectionId },
+        note: trigger.rejectionNote ?? 'Returned by QC',
         doc: { title: doc.title, projectId: doc.projectId, assigneeId: doc.assigneeId },
       })
       return { kind: 'returned', snap }

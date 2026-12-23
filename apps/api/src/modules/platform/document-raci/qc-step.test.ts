@@ -199,14 +199,66 @@ describe('QC releases (their row\'s complete)', () => {
 })
 
 describe('QC sends it back (their row\'s reject)', () => {
-  it('with an open comment of their own: back to authoring as a new version, a new round', async () => {
-    const t = await build('in_qc', { openComments: [{ reviewerId: 'u-qc1', status: 'open' }] })
+  it('the only QC, with an open comment of their own: back to authoring as a new version, a new round', async () => {
+    const t = await build('in_qc', { qc: 1, openComments: [{ reviewerId: 'u-qc1', status: 'open' }] })
     const res = await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Table 3 totals are off.' })
     expect(res.statusCode).toBe(200)
     expect(t.doc.status).toBe('in_authoring')
     expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ reason: 'qc_bounce' }))
     expect(t.rows.find(r => r.id === 'c-1')!.reviewedAt).toBeNull()   // Reviewers review the new version again
     expect(sentKinds(t.notify)).toContainEqual(['u-lead', 'document.returned_to_authoring'])
+  })
+
+  describe('with two QC (a return is held, like a Reviewer\'s)', () => {
+    const open = [{ reviewerId: 'u-qc1', status: 'open' }]
+
+    it('the first QC\'s return is recorded and the document stays in QC for the other', async () => {
+      const t = await build('in_qc', { openComments: open })
+      const res = await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Table 3 totals are off.' })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().deferred).toBe(true)
+      expect(res.json().waitingFor).toEqual([{ userId: 'u-qc2', name: expect.any(String) }])
+      expect(t.doc.status).toBe('in_qc')
+      expect(t.rows.find(r => r.id === 'q-1')!.rejectedAt).toBeTruthy()
+      expect(snapshot).not.toHaveBeenCalled()
+    })
+
+    it('the other QC then releases it: the document goes back to authoring with the first QC\'s return', async () => {
+      const t = await build('in_qc', { openComments: open })
+      await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Table 3 totals are off.' })
+      // A comment is still open, but the document is going back to the author, so it doesn't hold the other QC up.
+      const res = await t.post('/raci/q-2/complete', 'u-qc2')
+      expect(res.statusCode).toBe(200)
+      expect(res.json().returnedToAuthoring).toBe(true)
+      expect(t.doc.status).toBe('in_authoring')
+      expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ reason: 'qc_bounce' }))
+      expect(t.rows.find(r => r.id === 'c-1')!.reviewedAt).toBeNull()   // a new round
+    })
+
+    it('the other QC returns it too: back to authoring', async () => {
+      const t = await build('in_qc', { openComments: [{ reviewerId: 'u-qc1', status: 'open' }, { reviewerId: 'u-qc2', status: 'open' }] })
+      await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Table 3 totals are off.' })
+      const res = await t.post('/raci/q-2/reject', 'u-qc2', { note: 'Add the dose table.' })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().deferred).toBeUndefined()
+      expect(t.doc.status).toBe('in_authoring')
+    })
+
+    it('a QC who returned it cannot also release it', async () => {
+      const t = await build('in_qc', { openComments: open })
+      await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Table 3 totals are off.' })
+      expect((await t.post('/raci/q-1/complete', 'u-qc1')).json().error).toBe('row_rejected')
+    })
+
+    it('one QC releases it, the other returns it: back to authoring once both have acted', async () => {
+      const t = await build('in_qc')
+      expect((await t.post('/raci/q-1/complete', 'u-qc1')).statusCode).toBe(200)
+      expect(t.doc.status).toBe('in_qc')              // still waiting for the other QC
+      t.comments.push({ reviewerId: 'u-qc2', status: 'open' })
+      const res = await t.post('/raci/q-2/reject', 'u-qc2', { note: 'Add the dose table.' })
+      expect(res.statusCode).toBe(200)
+      expect(t.doc.status).toBe('in_authoring')
+    })
   })
 
   it('without a comment of their own: refused', async () => {

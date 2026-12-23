@@ -235,6 +235,13 @@ export function ReviewerView() {
   // Reject (with comments) for the whole document, no per-section approve and no CRM.
   const tabAccess = useDocumentTabAccess(documentId)
   const approverOnly = tabAccess?.approverOnly === true
+  // What the person is on THIS document (not their platform role): shown as "Reviewing as: Reviewer" / "QC", or
+  // "Approving as: Approver" on the Approver View.
+  const actingRole = approverOnly ? t('page.reviewer_toolbar.role_approver')
+    : myLetters?.has('Q') && !myLetters.has('C') ? t('page.reviewer_toolbar.role_qc')
+    : myLetters?.has('C') ? t('page.reviewer_toolbar.role_reviewer')
+    : myLetters?.has('A') ? t('page.reviewer_toolbar.role_approver')
+    : reviewer.role
   // Reviewers, QC and Approvers have no Editor tab: "submit it from the Editor" isn't for them.
   const cannotEdit = tabAccess?.editor === false
 
@@ -277,6 +284,8 @@ export function ReviewerView() {
   })
   const myApproverRows = raciRows.filter(r => r.letter === 'A' && r.userId === me?.id && !r.removedAt && !r.rejectedAt)
   const documentApprovedByMe = myApproverRows.length > 0 && myApproverRows.every(r => !!r.documentApprovedAt)
+  // I returned the document as an Approver: from the RACI rows, so it holds even when a chain fetched earlier is still cached.
+  const iReturnedAsApprover = raciRows.some(r => r.letter === 'A' && r.userId === me?.id && !r.removedAt && r.rejectedAt)
   // Approve & E-sign: once every Reviewer has finished the document awaits signature and its
   // chain asks every Approver first. My Approver record in that running chain, if any.
   const { data: chains = [] } = useQuery({
@@ -492,6 +501,7 @@ export function ReviewerView() {
                 documentId={documentId}
                 record={myApproveRecord}
                 workflow={myApproveRecord ? undefined : myWorkflowApproval}
+                returned={iReturnedAsApprover}
                 onSigned={returned => setApproveNote(t(returned ? 'page.reviewer_view.approve_sign_returned_toast' : myApproveRecord ? 'page.reviewer_view.approve_sign_done_toast' : 'page.reviewer_view.approve_sign_done_toast_workflow'))}
               />
             )}
@@ -667,7 +677,8 @@ export function ReviewerView() {
             onAddComment={canComment === true ? openComposer : undefined}
             onFlagSection={canGiveVerdict && !approverOnly && !commentsClosedAfterSigning && !takesPartNextRound ? handleFlagSection : undefined}
             canViewChecklist={canViewChecklist}
-            roleLabel={reviewer.role}
+            roleLabel={actingRole}
+            approving={approverOnly}
             openCommentCount={openCommentCount}
           />
 
@@ -724,7 +735,7 @@ export function ReviewerView() {
 
           {/* Provenance bar */}
           <div className="flex h-10 flex-none items-center overflow-hidden truncate whitespace-nowrap border-t border-slate-200 px-5 text-xs text-slate-500" style={{ backgroundColor: '#F8FAFC' }}>
-            Section {activeRef ?? t('page.reviewer_view.dash')}<span data-provenance-counts>{provenanceText}</span> · {t('page.reviewer_toolbar.reviewing_as', { role: `${reviewer.name}${reviewer.role ? ` · ${reviewer.role}` : ''}` })}
+            Section {activeRef ?? t('page.reviewer_view.dash')}<span data-provenance-counts>{provenanceText}</span> · {t(approverOnly ? 'page.reviewer_toolbar.approving_as' : 'page.reviewer_toolbar.reviewing_as', { role: `${reviewer.name}${actingRole ? ` · ${actingRole}` : ''}` })}
           </div>
 
           </div>{/* /Content column */}

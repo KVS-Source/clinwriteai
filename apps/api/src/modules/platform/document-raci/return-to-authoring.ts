@@ -30,6 +30,17 @@ export async function reviewRoundState(prisma: PrismaClient, documentId: string)
   return { waiting, rejected, allIn: cohort.length > 0 && waiting.length === 0 }
 }
 
+/** QC (Q): finished = released it (reviewedAt, shared with Reviewers), or returned the document. Same hold as Reviewers. */
+export async function qcRoundState(prisma: PrismaClient, documentId: string): Promise<RoundState> {
+  const cohort = await prisma.documentRaci.findMany({
+    where:  { documentId, letter: 'Q', removedAt: null },
+    select: { id: true, userId: true, sectionId: true, reviewedAt: true, rejectedAt: true, rejectionNote: true },
+  })
+  const waiting  = cohort.filter(r => !r.reviewedAt && !r.rejectedAt)
+  const rejected = cohort.filter(r => !!r.rejectedAt)
+  return { waiting, rejected, allIn: cohort.length > 0 && waiting.length === 0 }
+}
+
 /** Approvers (A): finished = approved and signed (documentApprovedAt), or returned the document. */
 export async function approvalRoundState(prisma: PrismaClient, documentId: string): Promise<RoundState> {
   const cohort = await prisma.documentRaci.findMany({
@@ -86,9 +97,9 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
   const snap = await svc.createVersionSnapshot({ documentId, createdBy: a.returnedBy.userId, reason, note })
   // Everyone who returned the document in this round, read before the round is reset (it clears their returns):
   // each of them is told to the authors, not only the one whose return moved the document.
-  const [reviewers, approvers] = await Promise.all([reviewRoundState(app.prisma, documentId), approvalRoundState(app.prisma, documentId)])
+  const [reviewers, approvers, qcs] = await Promise.all([reviewRoundState(app.prisma, documentId), approvalRoundState(app.prisma, documentId), qcRoundState(app.prisma, documentId)])
   const voices = new Map<string, { userId: string; letter: string; note: string }>()
-  for (const [letter, list] of [['C', reviewers.rejected], ['A', approvers.rejected]] as const) {
+  for (const [letter, list] of [['C', reviewers.rejected], ['Q', qcs.rejected], ['A', approvers.rejected]] as const) {
     for (const r of list) if (!voices.has(r.userId)) voices.set(r.userId, { userId: r.userId, letter, note: r.rejectionNote?.trim() || 'Returned without a note' })
   }
   voices.set(a.returnedBy.userId, { userId: a.returnedBy.userId, letter: a.returnedBy.letter, note })   // the one that sent it back, as they gave it

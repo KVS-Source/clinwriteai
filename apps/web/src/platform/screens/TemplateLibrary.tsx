@@ -590,8 +590,21 @@ function TemplateEditor({
   const savedFonts = fontsOf(template.spec)
   const [bodyFont,     setBodyFont]     = useState(savedFonts.body)
   const [headingFont,  setHeadingFont]  = useState(savedFonts.heading)
+  // The fonts the fields started from. When the saved fonts change while this panel is open (a Word upload filled
+  // them in), a field the admin has not touched follows them, and Save compares against them, so it never clears a
+  // font it did not show.
+  const [baseFonts,    setBaseFonts]    = useState(savedFonts)
+  useEffect(() => {
+    if (savedFonts.body === baseFonts.body && savedFonts.heading === baseFonts.heading) return
+    if (bodyFont.trim() === baseFonts.body) setBodyFont(savedFonts.body)
+    if (headingFont.trim() === baseFonts.heading) setHeadingFont(savedFonts.heading)
+    setBaseFonts(savedFonts)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedFonts.body, savedFonts.heading])
   const fontError = [bodyFont, headingFont].some(f => f.trim() !== '' && !FONT_NAME.test(f.trim()))
-  const fontsChanged = bodyFont.trim() !== savedFonts.body || headingFont.trim() !== savedFonts.heading
+  const fontsChanged = bodyFont.trim() !== baseFonts.body || headingFont.trim() !== baseFonts.heading
+  // The fonts the uploaded file uses, offered under the fields.
+  const fileFonts = useMemo(() => fileFontsOf(template.spec, template.sections), [template.spec, template.sections])
   // The sections are edited as a readable list (number, title, instructions). The raw JSON stays available under
   // "Advanced" for fields the list does not show (tables, cross references…), which the list never strips.
   const [sections, setSections] = useState<DocumentTemplateSection[]>(() => template.sections ?? [])
@@ -801,9 +814,11 @@ function TemplateEditor({
       <div className="grid grid-cols-2 items-start gap-3" data-template-fonts>
         <Field helpBelow label="Body font" help="The font of the document's text in the Editor, Reviewer View and Final Document (not the PDF yet). Empty: the usual font.">
           <FontPicker value={bodyFont} onChange={setBodyFont} emptyLabel="The usual font" placeholder="Choose or type a font" field="body-font" />
+          <FileFontHint templateId={template.id} which="body" current={bodyFont.trim()} file={fileFonts} onUse={setBodyFont} />
         </Field>
         <Field helpBelow label="Heading font" help="The font of section headings. Empty: the body font.">
           <FontPicker value={headingFont} onChange={setHeadingFont} emptyLabel="Same as the body font" placeholder="Same as the body font" field="heading-font" />
+          <FileFontHint templateId={template.id} which="heading" current={headingFont.trim()} file={fileFonts} onUse={setHeadingFont} />
         </Field>
         {fontError && (
           <p className="col-span-2 text-[11px] text-rose-700" role="alert" data-font-error>
@@ -971,6 +986,74 @@ function fontsOf(spec: Record<string, unknown> | null | undefined): { body: stri
     body:    typeof fonts?.body    === 'string' ? fonts.body.trim()    : '',
     heading: typeof fonts?.heading === 'string' ? fonts.heading.trim() : '',
   }
+}
+
+// ---- the uploaded file's fonts ------------------------------------------------------------------------------------
+
+interface FileFonts { body?: string; heading?: string; origin: 'word' | 'pdf' | 'rules' }
+
+const FONT_IN_RULE = String.raw`([A-Za-z][A-Za-z0-9 ._-]*?)\s+\d+(?:\.\d+)?\s*pt\b`
+
+/**
+ * The fonts the template's file uses: what the parser recorded on the last upload (spec.format.detectedFonts), or,
+ * for a template read from a Word file before that, the fonts its "Body text:" and "Heading:" rules name.
+ */
+function fileFontsOf(spec: Record<string, unknown> | null | undefined, sections: DocumentTemplateSection[] | null | undefined): FileFonts | null {
+  const name = (v: unknown) => (typeof v === 'string' && FONT_NAME.test(v.trim()) ? v.trim() : undefined)
+  const d = (spec as { format?: { detectedFonts?: { body?: unknown; heading?: unknown; source?: unknown } } } | null | undefined)?.format?.detectedFonts
+  if (d && (d.source === 'word' || d.source === 'pdf')) {
+    const body = name(d.body), heading = name(d.heading)
+    return body || heading ? { body, heading, origin: d.source } : null
+  }
+  const rules = (sections ?? []).map(s => (typeof s.formatRules === 'string' ? s.formatRules : '')).join('\n')
+  const body = name(new RegExp(`^Body text:\\s*${FONT_IN_RULE}`, 'm').exec(rules)?.[1])
+  const heading = name(
+    new RegExp(`^Heading: ".*?" in Heading 1 \\(${FONT_IN_RULE}`, 'm').exec(rules)?.[1]
+    ?? new RegExp(`^Heading: ".*?" in [^(\\n]*\\(${FONT_IN_RULE}`, 'm').exec(rules)?.[1],
+  )
+  if (!body && !heading) return null
+  return { body, ...(heading && heading !== body ? { heading } : {}), origin: 'rules' }
+}
+
+const FILE_FONT_FROM: Record<FileFonts['origin'], { body: string; heading: string }> = {
+  word:  { body: "From the Word file's Normal style.", heading: "From the Word file's Heading 1 style." },
+  pdf:   { body: 'Matches the uploaded PDF.',          heading: 'Matches the uploaded PDF.' },
+  rules: { body: "Matches the template's Word styles.", heading: "Matches the template's Word styles." },
+}
+
+/**
+ * Under a font field: where the font came from when it is the file's, otherwise the file's font offered with a
+ * one-click "Use it" (the admin still saves). "Not now" hides the offer for that font in this browser.
+ */
+function FileFontHint({ templateId, which, current, file, onUse }: {
+  templateId: string
+  which: 'body' | 'heading'
+  current: string
+  file: FileFonts | null
+  onUse: (font: string) => void
+}) {
+  const font = file?.[which]
+  const key = `clinwrite.template-font-hint.${templateId}.${which}`
+  const [dismissed, setDismissed] = useState<string | null>(() => { try { return localStorage.getItem(key) } catch { return null } })
+  if (!file || !font) return null
+  if (current.toLowerCase() === font.toLowerCase()) {
+    return <p className="mt-1 text-[11px] text-slate-500" data-font-from={file.origin}>{FILE_FONT_FROM[file.origin][which]}</p>
+  }
+  if (dismissed === font) return null
+  const dismiss = () => { try { localStorage.setItem(key, font) } catch { /* private mode */ } setDismissed(font) }
+  const where = file.origin === 'word' ? 'The uploaded Word file uses' : file.origin === 'pdf' ? 'The uploaded PDF seems to use' : "This template's Word styles use"
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900" data-font-suggestion={which}>
+      <span>
+        {where} <strong style={{ fontFamily: `"${font}", sans-serif` }}>{font}</strong>{which === 'heading' ? ' for headings' : ''}.
+        {file.origin === 'pdf' && <span className="text-amber-800/80"> Read from the PDF, so check it.</span>}
+      </span>
+      <span className="ml-auto flex gap-1.5">
+        <button type="button" onClick={() => onUse(font)} className="rounded border border-amber-300 bg-white px-2 py-0.5 font-semibold hover:bg-amber-100" data-action={`use-file-font-${which}`}>Use it</button>
+        <button type="button" onClick={dismiss} className="rounded px-1.5 py-0.5 text-amber-800 hover:bg-amber-100" data-action={`dismiss-file-font-${which}`}>Not now</button>
+      </span>
+    </div>
+  )
 }
 
 /** The spec with its fonts set (an empty name removes that font), everything else unchanged. */

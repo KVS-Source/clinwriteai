@@ -359,6 +359,24 @@ export class DocxTemplateError extends Error {
   constructor(readonly code: 'not_a_docx' | 'no_headings') { super(code) }
 }
 
+/** The fonts a Word file's styles resolve to: the Normal style (body) and Heading 1, else Title (heading). The Template
+ *  Library offers them as the template's Body font / Heading font (see template-fonts.ts). */
+export async function readDocxFonts(bytes: Buffer): Promise<{ body?: string; heading?: string }> {
+  let zip: JSZip
+  try { zip = await JSZip.loadAsync(bytes) } catch { return {} }
+  const read = async (p: string) => (zip.file(p) ? zip.file(p)!.async('string') : null)
+  const stylesXml = await read('word/styles.xml')
+  if (!stylesXml) return {}
+  const styles = loadStyles(stylesXml, await read('word/theme/theme1.xml'))
+  const byName = (name: string) => [...styles.byId.values()].find(s => s.type === 'paragraph' && s.name.toLowerCase() === name)?.id
+  const normal = byName('normal') ?? (styles.byId.has('Normal') ? 'Normal' : undefined)
+  const headingId = byName('heading 1') ?? byName('title')
+  return {
+    body:    resolveRun(styles, normal ?? null).font,
+    heading: headingId ? resolveRun(styles, headingId).font : undefined,
+  }
+}
+
 export async function parseDocxTemplate(bytes: Buffer): Promise<DocxSection[]> {
   let zip: JSZip
   try { zip = await JSZip.loadAsync(bytes) } catch { throw new DocxTemplateError('not_a_docx') }

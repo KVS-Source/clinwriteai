@@ -572,6 +572,10 @@ export const platformApi = {
   /** How a template fits its document type's AI build plan (warnings only). */
   getTemplatePlanCheck: (templateId: string) =>
     api.get<{ docType: string; plan: { label: string; policyVersion: number } | null; warnings: string[] }>(`/document-templates/${encodeURIComponent(templateId)}/plan-check`),
+  // Whether the parse started by parseTemplateFile has finished (jobId from its response).
+  getTemplateParseStatus: (templateId: string, jobId: string) =>
+    api.get<{ state: 'waiting' | 'running' | 'done' | 'failed' | 'unknown'; reason?: string }>(
+      `/document-templates/${encodeURIComponent(templateId)}/parse-status?jobId=${encodeURIComponent(jobId)}`),
   previewPolicyPackage: (pkg: string) =>
     api.post<PolicyPackagePreview>(`/policy-packages/preview`, { package: pkg }),
   importPolicyPackage: (pkg: string) =>

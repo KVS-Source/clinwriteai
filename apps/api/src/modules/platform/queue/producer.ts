@@ -110,8 +110,17 @@ export interface QueueJobOptions {
   cron?: string
 }
 
+/** Where a job is: waiting (queued, delayed or between retries), running, completed (with what the handler
+ *  returned), failed for good, or unknown (no such job, or it was already cleaned up). */
+export interface QueueJobState {
+  state:   'waiting' | 'running' | 'completed' | 'failed' | 'unknown'
+  result?: unknown
+}
+
 export interface QueueProducer {
   enqueue<P>(name: QueueJobName, payload: P, opts?: QueueJobOptions): Promise<{ jobId: string }>
+  /** Looks a job up by the jobId it was enqueued with. Optional: a producer that cannot answer leaves it out. */
+  jobState?(name: QueueJobName, jobId: string): Promise<QueueJobState>
   /** Register a repeating job (idempotent). Called once at boot. */
   schedule<P>(name: QueueJobName, payload: P, cron: string): Promise<void>
   /** Teardown — called from onClose. */

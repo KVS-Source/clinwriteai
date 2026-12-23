@@ -7,7 +7,7 @@
 
 import { Queue, type JobsOptions } from 'bullmq'
 import { Redis } from 'ioredis'
-import type { QueueJobName, QueueJobOptions, QueueProducer } from './producer.js'
+import type { QueueJobName, QueueJobOptions, QueueJobState, QueueProducer } from './producer.js'
 
 export class BullMqProducer implements QueueProducer {
   private readonly queues = new Map<QueueJobName, Queue>()
@@ -44,6 +44,16 @@ export class BullMqProducer implements QueueProducer {
     }
     const job = await q.add(name, payload as object, jobOpts)
     return { jobId: String(job.id) }
+  }
+
+  async jobState(name: QueueJobName, jobId: string): Promise<QueueJobState> {
+    const job = await this.getQueue(name).getJob(jobId)
+    if (!job) return { state: 'unknown' }
+    const s = await job.getState()
+    if (s === 'completed') return { state: 'completed', result: job.returnvalue }
+    if (s === 'failed')    return { state: 'failed' }
+    if (s === 'active')    return { state: 'running' }
+    return { state: s === 'unknown' ? 'unknown' : 'waiting' }
   }
 
   async schedule<P>(name: QueueJobName, payload: P, cron: string): Promise<void> {

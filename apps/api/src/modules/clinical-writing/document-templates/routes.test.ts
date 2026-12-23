@@ -141,3 +141,43 @@ describe('document templates: catalogue auto-derive on create', () => {
     expect(res.json()).toMatchObject({ error: 'validation', missing: ['label', 'description', 'framework'] })
   })
 })
+
+describe('GET /:id/parse-status — the Template Library waits for an upload to finish (2026-12-23)', () => {
+  const states: Record<string, { state: string; result?: unknown }> = {
+    'template-parse-t1-u1': { state: 'running' },
+    'template-parse-t1-u2': { state: 'completed', result: { status: 'ok', sectionsIn: 12 } },
+    'template-parse-t1-u3': { state: 'completed', result: { status: 'failed', reason: 'no_headings' } },
+    'template-parse-t1-u4': { state: 'failed' },
+  }
+  async function withQueue(queue: unknown) {
+    const t = build()
+    t.app.decorate('queue', queue as never)
+    await t.ready
+    return t
+  }
+  const q = { enqueue: async () => ({ jobId: 'x' }), jobState: async (_n: string, id: string) => states[id] ?? { state: 'unknown' } }
+
+  it('says whether the parse is still going, done or failed (with the parser\'s reason)', async () => {
+    const t = await withQueue(q)
+    const get = async (jobId: string) => (await t.app.inject({ method: 'GET', url: `/t1/parse-status?jobId=${jobId}` })).json()
+    expect(await get('template-parse-t1-u1')).toEqual({ state: 'running' })
+    expect(await get('template-parse-t1-u2')).toEqual({ state: 'done' })
+    expect(await get('template-parse-t1-u3')).toEqual({ state: 'failed', reason: 'no_headings' })
+    expect(await get('template-parse-t1-u4')).toEqual({ state: 'failed', reason: 'parse_failed' })
+    expect(await get('template-parse-t1-gone')).toEqual({ state: 'unknown' })
+  })
+
+  it('only looks up this template\'s own parse jobs', async () => {
+    const t = await withQueue(q)
+    const res = await t.app.inject({ method: 'GET', url: '/t1/parse-status?jobId=template-parse-t2-u1' })
+    expect(res.statusCode).toBe(400)
+    expect((await t.app.inject({ method: 'GET', url: '/t1/parse-status' })).statusCode).toBe(400)
+  })
+
+  it('a queue that cannot look jobs up, or is down, answers unknown', async () => {
+    const t1 = await withQueue({ enqueue: q.enqueue })
+    expect((await t1.app.inject({ method: 'GET', url: '/t1/parse-status?jobId=template-parse-t1-u1' })).json()).toEqual({ state: 'unknown' })
+    const t2 = await withQueue({ enqueue: q.enqueue, jobState: async () => { throw new Error('redis down') } })
+    expect((await t2.app.inject({ method: 'GET', url: '/t1/parse-status?jobId=template-parse-t1-u1' })).json()).toEqual({ state: 'unknown' })
+  })
+})

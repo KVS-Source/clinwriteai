@@ -238,6 +238,33 @@ export const documentTemplatesRoutes: FastifyPluginAsync = async (app) => {
     }
   })
 
+  // GET /:id/parse-status?jobId= — whether the parse started by POST /parse-file has finished, so the Template
+  // Library can load the new sections once it has (and not save the old ones over them meanwhile). Read only.
+  //   waiting | running — still going;  done — the sections are written;  failed — with the parser's reason;
+  //   unknown — the job can no longer be looked up (cleaned up after a day) or the queue cannot say.
+  app.get('/:id/parse-status', { preHandler: writeGate }, async (request, reply) => {
+    const { id } = request.params as { id: string }
+    const jobId = String((request.query as { jobId?: unknown }).jobId ?? '')
+    // Only this template's own parse jobs (POST /parse-file names them template-parse-<templateId>-<uploadId>).
+    if (!jobId.startsWith(`template-parse-${id}-`) || jobId.length > 200) return reply.code(400).send({ error: 'validation', message: 'jobId is not a parse job of this template' })
+    if (!app.queue?.jobState) return { state: 'unknown' }
+    let job
+    try {
+      job = await app.queue.jobState('platform.distill_template', jobId)
+    } catch (err) {
+      app.log.warn({ err, templateId: id }, 'template parse status: queue lookup failed')
+      return { state: 'unknown' }
+    }
+    if (job.state === 'completed') {
+      // The parser returns { status: 'failed', reason } for a file it could not read, without failing the job.
+      const r = job.result as { status?: unknown; reason?: unknown } | null | undefined
+      if (r && r.status === 'failed') return { state: 'failed', reason: typeof r.reason === 'string' ? r.reason.slice(0, 80) : 'parse_failed' }
+      return { state: 'done' }
+    }
+    if (job.state === 'failed') return { state: 'failed', reason: 'parse_failed' }
+    return { state: job.state }
+  })
+
   // POST / — create a brand-new template row. Fails 409 if a current
   // template already exists for `type` (admin should PATCH it instead).
   app.post('/', { preHandler: writeGate }, async (request, reply) => {

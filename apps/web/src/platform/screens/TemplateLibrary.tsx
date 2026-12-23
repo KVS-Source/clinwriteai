@@ -89,6 +89,8 @@ export function TemplateLibrary() {
   // because it owns the full editor + framework column. B/C/D/E read
   // from the unified /templates endpoint (migration 124) for a
   // read-only parsed-section list until their editors land.
+  // A parse started from "Create + parse": the editor that opens on the new template waits for it to finish.
+  const [startedParse, setStartedParse] = useState<StartedParse | null>(null)
   const { data: templates = [], isLoading: loadingA, error: errorA } = useQuery({
     queryKey: ['document-templates-admin'],
     queryFn:  () => platformApi.listDocumentTemplatesAdmin(),
@@ -118,6 +120,11 @@ export function TemplateLibrary() {
   const selected = templates.find(t => t.id === openId) ?? null
   const selectedUnified = unifiedRows.find(t => t.id === openId) ?? null
   const closePanel = () => { setOpenId(null); setCreating(false) }
+  // A started parse belongs to the editor it was opened with: once another template (or none) is open, a later
+  // visit to this one simply shows its sections as saved.
+  useEffect(() => {
+    if (startedParse && openId !== startedParse.templateId) setStartedParse(null)
+  }, [openId, startedParse])
 
   // Counts per module — Clinical from the legacy endpoint, B/C/D/E from
   // the unified endpoint.
@@ -403,11 +410,12 @@ export function TemplateLibrary() {
             <NewTemplateForm
               aiReady={aiReady}
               existingTypes={templates.map(t => t.type)}
-              onCreated={(id) => { invalidate(); setCreating(false); setOpenId(id) }}
+              onCreated={(id, parse) => { invalidate(); setCreating(false); setOpenId(id); setStartedParse(parse ?? null) }}
             />
           )}
           {!creating && selected && (
-            <TemplateEditor key={selected.id} template={selected} aiReady={aiReady} onChanged={invalidate} onRetired={closePanel} />
+            <TemplateEditor key={selected.id} template={selected} aiReady={aiReady} onChanged={invalidate} onRetired={closePanel}
+              startedParse={startedParse?.templateId === selected.id ? startedParse : null} />
           )}
           {!creating && !selected && selectedUnified && (
             <UnifiedTemplatePreview template={selectedUnified} />
@@ -576,13 +584,16 @@ function SectionsOutline({ sections, onChange }: { sections: DocumentTemplateSec
 // ---- editor -------------------------------------------------------------
 
 function TemplateEditor({
-  template, aiReady, onChanged, onRetired,
+  template, aiReady, onChanged, onRetired, startedParse,
 }: {
   template:  DocumentTemplateAdmin
   aiReady:   boolean
   onChanged: () => void
   onRetired: () => void
+  /** A parse already started for this template (Create + parse), to wait for like an upload made here. */
+  startedParse?: StartedParse | null
 }) {
+  const qc = useQueryClient()
   const [label,        setLabel]        = useState(template.label)
   const [description,  setDescription]  = useState(template.description)
   const [framework,    setFramework]    = useState(template.framework)
@@ -627,6 +638,44 @@ function TemplateEditor({
 
   const [confirmRetire, setConfirmRetire] = useState(false)
 
+  // An uploaded file is parsed in the background. Until it finishes, the sections shown here are the old ones, so
+  // Save is held (it would put them back over the new ones) and the job is checked every few seconds. When it ends
+  // the sections are reloaded from the server, whether it worked or not.
+  const [parseJob, setParseJob] = useState<{ jobId: string; fileName: string; since: number } | null>(
+    () => (startedParse ? { jobId: startedParse.jobId, fileName: startedParse.fileName, since: Date.now() } : null))
+  const parseStatus = useQuery({
+    queryKey: ['template-parse-status', template.id, parseJob?.jobId],
+    queryFn:  () => platformApi.getTemplateParseStatus(template.id, parseJob!.jobId),
+    enabled:  !!parseJob,
+    refetchInterval: PARSE_POLL_MS,
+    gcTime:   0,
+  })
+  useEffect(() => {
+    if (!parseJob) return
+    const state = parseStatus.data?.state
+    const stillGoing = !parseStatus.isError && (state === undefined || state === 'waiting' || state === 'running')
+    const gaveUp = Date.now() - parseJob.since > PARSE_GIVE_UP_MS
+    if (stillGoing && !gaveUp) return
+    const job = parseJob
+    setParseJob(null)
+    void (async () => {
+      await qc.refetchQueries({ queryKey: ['document-templates-admin'] })
+      const fresh = qc.getQueryData<DocumentTemplateAdmin[]>(['document-templates-admin'])?.find(t => t.id === template.id)
+      if (fresh) { setSections(fresh.sections ?? []); setAdvancedText(''); setAdvancedErr(null) }
+      onChanged()
+      const n = fresh?.sections?.length ?? 0
+      if (stillGoing) {
+        setActionError(`${job.fileName} is still being read. Close and open this template again later to see its sections.`); setActionInfo(null)
+      } else if (state === 'failed') {
+        setActionError(`${job.fileName} could not be read: ${parseFailureText(parseStatus.data?.reason)}`); setActionInfo(null)
+      } else {
+        setActionInfo(`${job.fileName} has been read: ${n} section${n === 1 ? '' : 's'} loaded.`); setActionError(null)
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parseJob, parseStatus.data, parseStatus.dataUpdatedAt, parseStatus.isError])
+  const parsing = !!parseJob
+
   const parse = useMemo(() => parseSections(JSON.stringify(sections)), [sections])
   const sectionsOk = 'ok' in parse
 
@@ -655,7 +704,8 @@ function TemplateEditor({
       return platformApi.parseTemplateFile(pdfFile, { templateId: template.id })
     },
     onSuccess: (res) => {
-      setActionInfo(`Parser enqueued for ${res.fileName} — the sections will populate in a few moments. (job ${res.jobId})`)
+      setParseJob({ jobId: res.jobId, fileName: res.fileName, since: Date.now() })
+      setActionInfo(null)
       setActionError(null)
       clearFile()
     },
@@ -670,8 +720,8 @@ function TemplateEditor({
           <button
             type="button"
             onClick={() => save.mutate()}
-            disabled={save.isPending || !sectionsOk || !aiReady || fontError}
-            title={!aiReady ? 'AI is not set up — configure an AI engine first.' : undefined}
+            disabled={save.isPending || !sectionsOk || !aiReady || fontError || parsing}
+            title={!aiReady ? 'AI is not set up — configure an AI engine first.' : parsing ? 'Wait for the uploaded file to be read. Saving now would put the old sections back.' : undefined}
             className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             data-action="save"
           >
@@ -707,7 +757,7 @@ function TemplateEditor({
             <button
               type="button"
               onClick={() => parseFile.mutate()}
-              disabled={parseFile.isPending || !pdfFile || (!aiReady && !isWordFile(pdfFile))}
+              disabled={parseFile.isPending || parsing || !pdfFile || (!aiReady && !isWordFile(pdfFile))}
               title={!aiReady && !isWordFile(pdfFile) ? 'AI is not set up — reading a PDF needs an AI engine. A Word file does not.' : undefined}
               className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               data-action="parse-file"
@@ -725,6 +775,15 @@ function TemplateEditor({
             PDF or Word (.docx), up to 50 MB. A Word file is read directly: its headings, tables and the fonts and
             formatting of its styles are used as they are. A PDF is read by the AI engine.
           </p>
+          {parseJob && (
+            <p className="flex items-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-[12px] text-blue-800" role="status" data-parse-progress>
+              <span className="h-3 w-3 flex-none animate-spin rounded-full border-2 border-blue-300 border-t-blue-700" aria-hidden />
+              <span>
+                Reading <span className="font-mono">{parseJob.fileName}</span>{parseStatus.data?.state === 'running' ? '' : ' (waiting to start)'}…
+                The sections below are replaced when it finishes{/\.docx$/i.test(parseJob.fileName) ? '' : ' (a PDF can take a few minutes)'}. Saving is paused until then.
+              </span>
+            </p>
+          )}
         </div>
       </Field>
 
@@ -988,6 +1047,28 @@ function fontsOf(spec: Record<string, unknown> | null | undefined): { body: stri
   }
 }
 
+// ---- waiting for an uploaded file to be read ---------------------------------------------------------------------
+
+interface StartedParse { templateId: string; jobId: string; fileName: string }
+
+const PARSE_POLL_MS = 3_000
+const PARSE_GIVE_UP_MS = 15 * 60_000
+
+/** The parser's reason (distill-template.ts) in words. */
+function parseFailureText(reason: string | undefined): string {
+  switch (reason) {
+    case 'not_a_docx':         return 'it is not a Word file that can be opened.'
+    case 'no_headings':        return 'no headings were found in it. Use Word heading styles (Heading 1, Heading 2…) for the sections.'
+    case 'docx_parse_failed':  return 'the Word file could not be read.'
+    case 'not_pdf':            return 'it is not a PDF or Word file.'
+    case 'blob_read_failed':   return 'the uploaded file could not be opened. Try uploading it again.'
+    case 'ai_not_configured':  return 'reading a PDF needs an AI engine, and none is set up.'
+    case 'ai_call_failed':     return 'the AI engine could not read the PDF. Try again, or upload a Word file.'
+    case 'template_not_found': return 'the template no longer exists.'
+    default:                   return 'something went wrong while reading it. Try uploading it again.'
+  }
+}
+
 // ---- the uploaded file's fonts ------------------------------------------------------------------------------------
 
 interface FileFonts { body?: string; heading?: string; origin: 'word' | 'pdf' | 'rules' }
@@ -1144,7 +1225,7 @@ function NewTemplateForm({
 }: {
   aiReady:        boolean
   existingTypes:  string[]
-  onCreated:      (templateId: string) => void
+  onCreated:      (templateId: string, parse?: StartedParse) => void
 }) {
   // Two modes: parse a PDF to populate sections automatically, or create
   // a bare template with no sections. Only the doc type is asked for —
@@ -1183,7 +1264,7 @@ function NewTemplateForm({
       if (!pdfFile) throw new Error('Pick a PDF or Word file first')
       return platformApi.parseTemplateFile(pdfFile, { type: docType })
     },
-    onSuccess: (res) => { setError(null); onCreated(res.templateId) },
+    onSuccess: (res) => { setError(null); onCreated(res.templateId, { templateId: res.templateId, jobId: res.jobId, fileName: res.fileName }) },
     onError:   (err: unknown) => setError(errMessage(err, 'Parse failed')),
   })
 

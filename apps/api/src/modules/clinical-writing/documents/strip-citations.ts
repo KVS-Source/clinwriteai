@@ -8,12 +8,21 @@ const CITATION = new RegExp(String.raw`[ \t\u00a0]*${ONE}(?:\s*(?:[,;]|and\b|&)?
 /** True for the References section, whose entries keep their numbers. */
 export const isReferenceListTitle = (title: string): boolean => /^(list of )?references$/i.test(title.trim())
 
+/** Plain text without its bracketed numeric citations (and the space before each). */
+export function stripNumberedCitationsFromText(text: string): string {
+  return text
+    .replace(CITATION, '')
+    // A citation that sat before the full stop leaves "word ." behind.
+    .replace(/[ \t\u00a0]+([.,;:])/g, '$1')
+}
+
 /** The section's HTML without its bracketed numeric citations (and the space before each). */
 export function stripNumberedCitations(html: string | null | undefined): string | null {
   if (html == null) return null
-  return html.replace(/(^|>)([^<]+)/g, (_m, lead: string, text: string) =>
-    lead + text
-      .replace(CITATION, '')
-      // A citation that sat before the full stop leaves "word ." behind.
-      .replace(/[ \t\u00a0]+([.,;:])/g, '$1'))
+  return html.replace(/(^|>)([^<]+)/g, (_m, lead: string, text: string) => lead + stripNumberedCitationsFromText(text))
+}
+
+/** The sections of an exported document without citations; the References section keeps its numbers. */
+export function withoutCitations<T extends { title: string; contentHtml: string | null }>(sections: readonly T[]): T[] {
+  return sections.map(s => (isReferenceListTitle(s.title) ? s : { ...s, contentHtml: stripNumberedCitations(s.contentHtml) }))
 }

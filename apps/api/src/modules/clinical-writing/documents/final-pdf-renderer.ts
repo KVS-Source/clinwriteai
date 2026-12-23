@@ -20,7 +20,7 @@ import { htmlToBlocks, type Block, type InlineRun, type TableCell } from './fina
 import { isListOfTablesTitle, numberedItems } from './list-of-tables.js'
 import { findSectionLinks, type LinkItem, type LinkSection, type SectionLink } from './section-links.js'
 import { fillSignatureBlock, hasSignatureBlock } from './signature-block.js'
-import { isReferenceListTitle, stripNumberedCitations } from './strip-citations.js'
+import { withoutCitations } from './strip-citations.js'
 
 export const DRAFT_WATERMARK = 'DRAFT — NOT SIGNED'
 
@@ -819,7 +819,7 @@ function renderOnce(input: FinalPdfInput, labels: PageLabels): Promise<FinalPdfR
 /** Drawn twice: the first pass finds which page each section lands on, for the contents page. */
 export async function renderFinalDocumentPdf(raw: FinalPdfInput): Promise<FinalPdfResult> {
   // The exported document carries no bracketed citations ("[1]") in any section except References, whose entries keep their numbers.
-  const input = { ...raw, sections: raw.sections.map(s => isReferenceListTitle(s.title) ? s : { ...s, contentHtml: stripNumberedCitations(s.contentHtml) }) }
+  const input = { ...raw, sections: withoutCitations(raw.sections) }
   const first = await renderOnce(input, new Map())
   const { pdf, pageCount, undrawableCharacters } = await renderOnce(input, first.labels)
   return { pdf, pageCount, undrawableCharacters }
@@ -832,7 +832,8 @@ export async function renderLibraryDocumentPdf(input: { title: string; sections:
   const { pdf, pageCount, undrawableCharacters } = await renderOnce({
     layout: 'library', exportId: 'library', generatedAt: new Date(), generatedBy: '', mode: 'signed',
     document: { id: '', title: input.title, version: '', statusLabel: '', signedAt: null },
-    project: null, sections: input.sections,
+    // The same as the Final Document: no bracketed citations in the text (References keeps its numbers).
+    project: null, sections: withoutCitations(input.sections),
   }, new Map())
   return { pdf, pageCount, undrawableCharacters }
 }

@@ -12,6 +12,7 @@
 
 import type { FastifyInstance } from 'fastify'
 import { renderLibraryDocumentPdf } from '../../clinical-writing/documents/final-pdf-renderer.js'
+import { stripNumberedCitationsFromText } from '../../clinical-writing/documents/strip-citations.js'
 import { pdfFileName, renderLibraryItemPdf } from './pdf-renderer.js'
 import { htmlToPlainText } from './plain-text.js'
 import { watermarkPdf, type Watermark } from './watermark.js'
@@ -84,7 +85,10 @@ export async function libraryItemPdf(
   } catch (err) {
     app.log.warn({ err, id: row.id }, 'library PDF could not be drawn from the source document — drawing the flattened text instead')
   }
-  pdf ??= await renderLibraryItemPdf({ title: row.title, body: row.body })
+  // An entry pushed from a document is shown without bracketed citations, as the Final Document is, also when it is
+  // drawn from the flattened text. Uploaded files are shown as they were uploaded.
+  const fromDocument = row.tags.some(t => t.startsWith('fromdoc:'))
+  pdf ??= await renderLibraryItemPdf({ title: row.title, body: fromDocument ? stripNumberedCitationsFromText(row.body) : row.body })
   if (!opts.watermark) return { ok: true, body: pdf, fileName: name, originalName: name, watermarked: false }
   return { ok: true, body: await watermarkPdf(pdf, opts.watermark), fileName: name, originalName: name, watermarked: true }
 }

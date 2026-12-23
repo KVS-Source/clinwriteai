@@ -51,6 +51,13 @@ export interface EntityPage {
   total: number
 }
 
+/**
+ * Entities, other than the document itself, whose entries belong to a document's trail: RACI changes and
+ * decisions (assigned, review done, QC released, returns) and the library push of the document.
+ * Their details carry the document id. Kept as a short fixed list, because the SQL matches it literally.
+ */
+export const DOCUMENT_LINKED_ENTITY_TYPES = ['document_raci', 'library_section'] as const
+
 export interface AuditRepository {
   /** Append a new audit event. Computes prev_hash + row_hash atomically. */
   append(event: AuditEventShape): Promise<{ id: string; rowHash: string }>
@@ -64,6 +71,12 @@ export interface AuditRepository {
    * is `{ limit: 1, action }`).
    */
   pageForEntity(entityType: string, entityId: string, opts?: EntityPageOptions): Promise<EntityPage>
+
+  /**
+   * One page of a document's whole trail, NEWEST first, with the true total: the entries filed under the
+   * document plus those of DOCUMENT_LINKED_ENTITY_TYPES whose details name this document.
+   */
+  pageForDocument(documentId: string, opts?: EntityPageOptions): Promise<EntityPage>
 
   /** Verify the hash chain for a slice of the table. */
   verifyChain(fromId?: string, toId?: string): Promise<VerifyChainResult>
@@ -95,11 +108,22 @@ export class InMemoryAuditRepository implements AuditRepository {
   }
 
   async pageForEntity(entityType: string, entityId: string, opts: EntityPageOptions = {}): Promise<EntityPage> {
+    return this.pageWhere(r => r.entityType === entityType && r.entityId === entityId, opts)
+  }
+
+  async pageForDocument(documentId: string, opts: EntityPageOptions = {}): Promise<EntityPage> {
+    const linked: readonly string[] = DOCUMENT_LINKED_ENTITY_TYPES
+    return this.pageWhere(r =>
+      (r.entityType === 'document' && r.entityId === documentId) ||
+      (linked.includes(r.entityType) && (r.details as Record<string, unknown> | null)?.documentId === documentId), opts)
+  }
+
+  private pageWhere(inScope: (r: AuditEventShape) => boolean, opts: EntityPageOptions): EntityPage {
     const { limit = 100, offset = 0, action, actions, excludeActions, from, to } = opts
     const fromMs = from ? Date.parse(from) : -Infinity
     const toMs = to ? Date.parse(to) : Infinity
     const matching = this.rows
-      .filter(r => r.entityType === entityType && r.entityId === entityId && (!action || r.action === action))
+      .filter(r => inScope(r) && (!action || r.action === action))
       .filter(r => !actions || actions.includes(r.action))
       .filter(r => !excludeActions || !excludeActions.includes(r.action))
       .filter(r => { const t = Date.parse(r.timestamp); return t >= fromMs && t <= toMs })

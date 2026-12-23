@@ -65,6 +65,31 @@ function fakePrisma(rows: StoredRow[]) {
   return { prisma: { $queryRawUnsafe } as unknown as PrismaClient, $queryRawUnsafe }
 }
 
+describe('PostgresAuditRepository.pageForDocument', () => {
+  it("matches the document's entries and the linked entity types by the document id, on the page and the count", async () => {
+    const sqls: Array<{ sql: string; args: unknown[] }> = []
+    const $queryRawUnsafe = vi.fn(async (sql: string, ...args: unknown[]) => {
+      sqls.push({ sql, args })
+      return /COUNT\(\*\)/.test(sql) ? [{ n: 99n }] : []
+    })
+    const repo = new PostgresAuditRepository({ $queryRawUnsafe } as unknown as PrismaClient, SECRET)
+
+    const page = await repo.pageForDocument('DOC-1', { limit: 50, offset: 100, actions: ['document_raci.completed'], excludeActions: ['phi_document_accessed'] })
+
+    expect(page).toEqual({ rows: [], total: 99 })
+    for (const q of sqls) {
+      // A literal entity-type list, so the partial index can serve it.
+      expect(q.sql).toContain("entity_type IN ('document_raci', 'library_section') AND details->>'documentId' = $1")
+      expect(q.sql).toContain("entity_type = 'document' AND entity_id = $1")
+      expect(q.sql).toContain('action = ANY($5::text[])')
+      expect(q.sql).toContain('NOT (action = ANY($6::text[]))')
+    }
+    // $1 document, $2 action, $3 from, $4 to, $5 any-of, $6 left-out, then limit and offset.
+    expect(sqls.find(q => /ORDER BY id DESC/.test(q.sql))!.args).toEqual(['DOC-1', null, null, null, ['document_raci.completed'], ['phi_document_accessed'], 50, 100])
+    expect(sqls.find(q => /COUNT\(\*\)/.test(q.sql))!.args).toEqual(['DOC-1', null, null, null, ['document_raci.completed'], ['phi_document_accessed']])
+  })
+})
+
 describe('PostgresAuditRepository.pageForEntity', () => {
   it('asks for newest first, with the page window and action filter, and returns the true total', async () => {
     const sqls: Array<{ sql: string; args: unknown[] }> = []

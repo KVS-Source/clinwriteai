@@ -623,7 +623,7 @@ export const documentsApi = {
   // Newest first. Without `page` the server returns up to its default page.
   // `from` / `to` (ISO instants) narrow it to a date-time range; `sectionId` /
   // `sectionNumber` to one section's entries (total and paging count only those).
-  getAuditTrail: (documentId: string, page?: { limit: number; offset: number; from?: string; to?: string; sectionId?: string; sectionNumber?: string; filter?: 'edits' | 'ai' | 'comments' | 'signatures' | 'access' }) => {
+  getAuditTrail: (documentId: string, page?: { limit: number; offset: number; from?: string; to?: string; sectionId?: string; sectionNumber?: string; filter?: 'edits' | 'ai' | 'comments' | 'signatures' | 'access' | 'review' | 'status' | 'crm' | 'locks' | 'export' | 'setup' }) => {
     const qs = page
       ? new URLSearchParams(Object.entries({ limit: page.limit, offset: page.offset, from: page.from, to: page.to, sectionId: page.sectionId, sectionNumber: page.sectionNumber, filter: page.filter })
           .filter(([, v]) => v !== undefined && v !== '')

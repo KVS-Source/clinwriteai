@@ -95,10 +95,10 @@ export function QcStepActions({ documentId, projectId, document, rows, userId, o
   const blockedReason = step === 'send-to-qc'
     ? reviewerReturned ? t('page.document_editor.send_to_qc_reviewer_returned')
       : reviewersWaiting ? t('page.document_editor.send_to_qc_waiting_reviewers')
-      : openCommentCount > 0 ? t('page.document_editor.send_to_qc_comments_open')
+      : openCommentCount > 0 ? t('page.document_editor.send_to_qc_comments_open', { count: openCommentCount })
       : noQc ? t('page.document_editor.send_to_qc_no_qc')
       : null
-    : openCommentCount > 0 ? t('page.document_editor.send_to_approval_comments_open') : null
+    : openCommentCount > 0 ? t('page.document_editor.send_to_approval_comments_open', { count: openCommentCount }) : null
   const showRaciLink = step === 'send-to-qc' && ((noQc && !reviewersWaiting && !reviewerReturned) || serverSaysNoQc)
 
   return (

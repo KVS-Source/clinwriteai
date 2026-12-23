@@ -44,9 +44,14 @@ const completeSchema = z.object({
   deviceInfo: z.string().max(500).optional(),
 })
 
+// The note may be empty here: it is required for everyone but QC, and for QC when they have no comment of their own
+// (checked below, once the row's letter is known).
 const rejectSchema = z.object({
-  note: z.string().trim().min(1).max(2000),
+  note: z.string().trim().max(2000),
 })
+
+/** What a QC's return says when they gave no note: their own comments already say what to fix. */
+const QC_COMMENTS_NOTE = 'Returned by QC. See the QC comments for what to fix.'
 
 // A document can be returned to authoring from any review stage (QC only while it is in QC).
 const REJECTABLE_STATUSES: ReadonlySet<string> = new Set(['in_review', 'in_qc', 'crm_in_progress', 'pending_signature'])
@@ -787,7 +792,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     if (!parsed.success) {
       return reply.code(400).send({ error: 'validation', message: 'A note explaining why the document is returned is required.', issues: parsed.error.issues })
     }
-    const note = parsed.data.note
+    let note = parsed.data.note
 
     const row = await app.prisma.documentRaci.findUnique({ where: { id: raciId } })
     if (!row || row.documentId !== documentId) return reply.code(404).send({ error: 'not_found' })
@@ -801,6 +806,10 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
 
     if (row.letter !== 'C' && row.letter !== 'A' && row.letter !== 'Q') {
       return reply.code(422).send({ error: 'only_reviewer_or_approver_or_qc_can_reject' })
+    }
+    // Reviewers and Approvers always give a note. (QC: below, a note or a comment of their own.)
+    if (row.letter !== 'Q' && note.length === 0) {
+      return reply.code(400).send({ error: 'validation', message: 'A note explaining why the document is returned is required.', issues: [] })
     }
 
     const doc = await app.prisma.document.findUnique({ where: { id: documentId }, select: { status: true, title: true, projectId: true, assigneeId: true } })
@@ -834,13 +843,15 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
           message: 'You marked QC as passed, so you can no longer send it back in this round.',
         })
       }
+      // A QC says what to fix with comments (the note is then optional) or, with none, in the note (2026-12-23).
       const ownComments = await app.prisma.comment.count({ where: { documentId, reviewerId: actor.id, status: 'open' } })
-      if (ownComments === 0) {
+      if (ownComments === 0 && note.length === 0) {
         return reply.code(409).send({
-          error:   'qc_comment_required',
-          message: 'Add at least one comment saying what the author should fix before sending the document back.',
+          error:   'qc_note_required',
+          message: 'Add a note saying what the author should fix, or add a comment first, before sending the document back.',
         })
       }
+      if (note.length === 0) note = QC_COMMENTS_NOTE
     }
 
     // A Reviewer who has marked their review done has given (and signed) their verdict for this round: they can't also

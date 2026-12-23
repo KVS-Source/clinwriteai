@@ -261,12 +261,34 @@ describe('QC sends it back (their row\'s reject)', () => {
     })
   })
 
-  it('without a comment of their own: refused', async () => {
+  it('no comment of their own and no note: refused', async () => {
     const t = await build('in_qc', { openComments: [{ reviewerId: 'u-rev', status: 'open' }] })
-    const res = await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Fix it.' })
+    const res = await t.post('/raci/q-1/reject', 'u-qc1', { note: '' })
     expect(res.statusCode).toBe(409)
-    expect(res.json().error).toBe('qc_comment_required')
+    expect(res.json().error).toBe('qc_note_required')
     expect(t.doc.status).toBe('in_qc')
+  })
+
+  it('no comment of their own but a note: allowed (the note says what to fix)', async () => {
+    const t = await build('in_qc', { qc: 1, openComments: [] })
+    const res = await t.post('/raci/q-1/reject', 'u-qc1', { note: 'Table 3 totals are off.' })
+    expect(res.statusCode).toBe(200)
+    expect(t.doc.status).toBe('in_authoring')
+  })
+
+  it('a comment of their own and no note: allowed, the note defaults to "see the QC comments"', async () => {
+    const t = await build('in_qc', { qc: 1, openComments: [{ reviewerId: 'u-qc1', status: 'open' }] })
+    const res = await t.post('/raci/q-1/reject', 'u-qc1', { note: '' })
+    expect(res.statusCode).toBe(200)
+    expect(t.doc.status).toBe('in_authoring')
+    expect(t.rows.find(r => r.id === 'q-1')!.rejectionNote).toBe('Returned by QC. See the QC comments for what to fix.')
+  })
+
+  it('other roles still need a note: a Reviewer\'s return without one is refused', async () => {
+    const t = await build('in_review', { qc: 1 })
+    const res = await t.post('/raci/c-1/reject', 'u-rev', { note: '' })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error).toBe('validation')
   })
 
   it('not during review', async () => {

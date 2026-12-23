@@ -586,6 +586,12 @@ function TemplateEditor({
   const [label,        setLabel]        = useState(template.label)
   const [description,  setDescription]  = useState(template.description)
   const [framework,    setFramework]    = useState(template.framework)
+  // The document's fonts (spec.format.fonts): the Editor, Reviewer View and Final Document show the text in them.
+  const savedFonts = fontsOf(template.spec)
+  const [bodyFont,     setBodyFont]     = useState(savedFonts.body)
+  const [headingFont,  setHeadingFont]  = useState(savedFonts.heading)
+  const fontError = [bodyFont, headingFont].some(f => f.trim() !== '' && !FONT_NAME.test(f.trim()))
+  const fontsChanged = bodyFont.trim() !== savedFonts.body || headingFont.trim() !== savedFonts.heading
   // The sections are edited as a readable list (number, title, instructions). The raw JSON stays available under
   // "Advanced" for fields the list does not show (tables, cross references…), which the list never strips.
   const [sections, setSections] = useState<DocumentTemplateSection[]>(() => template.sections ?? [])
@@ -617,6 +623,8 @@ function TemplateEditor({
       description,
       framework,
       sections: sectionsOk ? (parse as { ok: DocumentTemplateSection[] }).ok : undefined,
+      // Only when a font changed, and keeping everything else in the spec (page, styles, standards…) as it is.
+      ...(fontsChanged ? { spec: withFonts(template.spec, bodyFont.trim(), headingFont.trim()) } : {}),
     }),
     onSuccess: () => { setActionInfo('Template saved.'); setActionError(null); onChanged() },
     onError:   (err: unknown) => { setActionError(errMessage(err, 'Save failed')); setActionInfo(null) },
@@ -649,7 +657,7 @@ function TemplateEditor({
           <button
             type="button"
             onClick={() => save.mutate()}
-            disabled={save.isPending || !sectionsOk || !aiReady}
+            disabled={save.isPending || !sectionsOk || !aiReady || fontError}
             title={!aiReady ? 'AI is not set up — configure an AI engine first.' : undefined}
             className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             data-action="save"
@@ -789,8 +797,64 @@ function TemplateEditor({
           />
         </Field>
       </div>
+
+      <div className="grid grid-cols-2 items-start gap-3" data-template-fonts>
+        <Field helpBelow label="Body font" help="The font of the document's text in the Editor, Reviewer View and Final Document (not the PDF yet). Empty: the usual font.">
+          <input
+            type="text"
+            list="template-font-names"
+            value={bodyFont}
+            onChange={e => setBodyFont(e.currentTarget.value)}
+            placeholder="e.g. Times New Roman"
+            className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-[13px]"
+            data-field="body-font"
+          />
+        </Field>
+        <Field helpBelow label="Heading font" help="The font of section headings. Empty: the body font.">
+          <input
+            type="text"
+            list="template-font-names"
+            value={headingFont}
+            onChange={e => setHeadingFont(e.currentTarget.value)}
+            placeholder="Same as the body font"
+            className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-[13px]"
+            data-field="heading-font"
+          />
+        </Field>
+        <datalist id="template-font-names">
+          {COMMON_FONTS.map(f => <option key={f} value={f} />)}
+        </datalist>
+        {fontError && (
+          <p className="col-span-2 text-[11px] text-rose-700" role="alert" data-font-error>
+            A font name may only use letters, numbers, spaces, dots, hyphens and underscores (at most 64 characters).
+          </p>
+        )}
+      </div>
     </div>
   )
+}
+
+// A template's fonts live in its spec (spec.format.fonts: body and heading). The API reads them with the same rule
+// for a name (documents/routes.ts templateFontsOf), and refuses a template saved with anything else.
+const FONT_NAME = /^[A-Za-z0-9 ._-]{1,64}$/
+const COMMON_FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Georgia', 'Garamond', 'Aptos', 'Aptos Display', 'Verdana', 'Tahoma']
+
+function fontsOf(spec: Record<string, unknown> | null | undefined): { body: string; heading: string } {
+  const fonts = (spec as { format?: { fonts?: { body?: unknown; heading?: unknown } } } | null | undefined)?.format?.fonts
+  return {
+    body:    typeof fonts?.body    === 'string' ? fonts.body.trim()    : '',
+    heading: typeof fonts?.heading === 'string' ? fonts.heading.trim() : '',
+  }
+}
+
+/** The spec with its fonts set (an empty name removes that font), everything else unchanged. */
+function withFonts(spec: Record<string, unknown> | null | undefined, body: string, heading: string): Record<string, unknown> {
+  const base = spec ?? {}
+  const format = (base.format && typeof base.format === 'object' ? base.format : {}) as Record<string, unknown>
+  const restFormat = { ...format }
+  delete restFormat.fonts
+  const fonts = { ...(body ? { body } : {}), ...(heading ? { heading } : {}) }
+  return { ...base, format: { ...restFormat, ...(Object.keys(fonts).length > 0 ? { fonts } : {}) } }
 }
 
 // The × next to a chosen file: removes it so another can be picked (or none). The browser's own file box keeps showing the

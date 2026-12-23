@@ -95,6 +95,17 @@ describe('document templates: sections with hierarchy and a spec', () => {
     expect((await t.app.inject({ method: 'POST', url: '/', payload: { ...base, type: 'big', spec: big } })).statusCode).toBe(400)
     expect((await t.app.inject({ method: 'POST', url: '/', payload: { ...base, type: 'bad', sections: [{ id: 's1', number: '1', title: 'T', level: 0 }] } })).statusCode).toBe(400)
   })
+
+  it('the Template Library sets the fonts (2026-12-23); only a plain font name is accepted', async () => {
+    const id = (await t.app.inject({ method: 'POST', url: '/', payload: { ...base, sections: richSections, spec } })).json().id
+    const withFonts = { ...spec, format: { ...spec.format, fonts: { body: 'Times New Roman', heading: 'Arial' } } }
+    const ok = await t.app.inject({ method: 'PATCH', url: `/${id}`, payload: { spec: withFonts } })
+    expect(ok.statusCode).toBe(200)
+    expect(ok.json().spec.format.fonts).toEqual({ body: 'Times New Roman', heading: 'Arial' })
+    expect(ok.json().spec.writingStandards).toEqual(spec.writingStandards)   // the rest of the spec is kept
+    const bad = { ...spec, format: { ...spec.format, fonts: { body: 'Arial"; background: url(x)' } } }
+    expect((await t.app.inject({ method: 'PATCH', url: `/${id}`, payload: { spec: bad } })).statusCode).toBe(400)
+  })
 })
 
 describe('document templates: catalogue auto-derive on create', () => {

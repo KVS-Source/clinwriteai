@@ -298,6 +298,8 @@
       "ai_stub_body": "ここにはAIプロバイダーが接続されていないため、AIの下書きと返信はプレースホルダーのテキストです。実際の文書には使用しないでください。",
       "submitted_for_review_heading":  "レビューに提出しました。",
       "submitted_for_review_body":     "レビュアーが対応している間、ドキュメントは編集ロックされています。",
+      "review_done_ready_qc":          "レビューが完了し、ドキュメントはQCに送る準備ができました。",
+      "review_done_open_comments_other": "レビューが完了しました。未解決のコメントが {{count}} 件あります。QCに送るには解決してください。",
 
       "lock_short_in_review":           "レビュー中",
       "lock_note_in_review":            "レビュアーが対応している間、ドキュメントは編集ロックされています。",

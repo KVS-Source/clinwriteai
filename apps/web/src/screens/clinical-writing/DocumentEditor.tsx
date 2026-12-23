@@ -689,6 +689,9 @@ function DocumentEditorInner() {
     retry:    false,
   })
   const openCommentCount = commentList.filter(c => c.status === 'open' && c.verdict !== 'approve').length
+  // In review with every Reviewer finished (none returned it): the banner says the review is done (same check as Send to QC).
+  const activeReviewers = (raciRows ?? []).filter(r => r.letter === 'C' && !r.removedAt)
+  const reviewFinished = activeReviewers.length > 0 && activeReviewers.every(r => r.reviewedAt !== null && r.rejectedAt === null)
 
   const handleSubmitForReview = () => {
     if (openCommentCount > 0) return
@@ -1482,8 +1485,16 @@ function DocumentEditorInner() {
           data-submitted-banner
         >
           <span aria-hidden="true" className="font-bold">✓</span>
-          <span className="font-semibold">{t('page.document_editor.submitted_for_review_heading')}</span>
-          <span>{t('page.document_editor.submitted_for_review_body')}</span>
+          {reviewFinished ? (
+            <span className="font-semibold">
+              {openCommentCount > 0
+                ? t('page.document_editor.review_done_open_comments', { count: openCommentCount })
+                : t('page.document_editor.review_done_ready_qc')}
+            </span>
+          ) : (<>
+            <span className="font-semibold">{t('page.document_editor.submitted_for_review_heading')}</span>
+            <span>{t('page.document_editor.submitted_for_review_body')}</span>
+          </>)}
         </div>
       )}
 

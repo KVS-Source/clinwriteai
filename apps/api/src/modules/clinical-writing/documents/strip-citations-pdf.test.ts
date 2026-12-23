@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { extractTextFromBlob } from './extract-text.js'
-import { renderFinalDocumentPdf, type FinalPdfInput } from './final-pdf-renderer.js'
+import { renderFinalDocumentPdf, renderLibraryDocumentPdf, type FinalPdfInput } from './final-pdf-renderer.js'
 
 const textOf = async (pdf: Buffer) => (await extractTextFromBlob(pdf, 'application/pdf', { maxChars: 2_000_000 })).text
 
@@ -23,7 +23,11 @@ const input = (layout: 'final' | 'library'): FinalPdfInput => ({
 
 describe.each(['final', 'library'] as const)('the %s PDF', layout => {
   it('has no bracketed citations in the text, and keeps the References numbering', async () => {
-    const text = await textOf((await renderFinalDocumentPdf(input(layout))).pdf)
+    const i = input(layout)
+    const pdf = layout === 'library'
+      ? (await renderLibraryDocumentPdf({ title: i.document.title, sections: i.sections })).pdf   // what the library View draws
+      : (await renderFinalDocumentPdf(i)).pdf
+    const text = await textOf(pdf)
     expect(text).toContain('A single-centre study.')
     expect(text).toContain('Technique')
     for (const n of [1, 2, 3, 4, 7]) expect(text).not.toContain(`[${n}`)

@@ -67,3 +67,37 @@ describe('libraryItemPdf — an entry pushed from a document', () => {
     expect(log.warn).toHaveBeenCalled()
   })
 })
+
+// A Master Library copy shows no bracketed citations, as the Final Document does (the entries pushed before this was
+// fixed too: the PDF is drawn on every view, nothing is stored). References keep their numbers; uploads are untouched.
+describe('libraryItemPdf — citations', () => {
+  const cited = [
+    { sectionNumber: '1', sectionTitle: 'Introduction', contentHtml: '<p>A single-centre study.[1] Shown here [2, 3] and [4–6].</p><table><tr><td>Technique[7]</td></tr></table>' },
+    { sectionNumber: '2', sectionTitle: 'References', contentHtml: '<p>[8] Doe A. BMJ 2019.</p>' },
+  ]
+  const citedRow = { ...row, body: 'Introduction\nA single-centre study.[1] Shown here [2, 3].\nTechnique[7]' }
+
+  it('draws the document without citations, References numbered', async () => {
+    const res = await libraryItemPdf(appWith(vi.fn(async () => ({ sections: cited }))), citedRow)
+    if (!res.ok) throw new Error('expected a PDF')
+    const text = await textOf(res.body)
+    expect(text).toContain('A single-centre study.')
+    expect(text).toContain('Technique')
+    for (const n of [1, 2, 3, 4, 7]) expect(text).not.toContain(`[${n}`)
+    expect(text).toContain('[8] Doe A. BMJ 2019.')
+  })
+
+  it('also when it is drawn from the flattened text (source version gone)', async () => {
+    const res = await libraryItemPdf(appWith(vi.fn(async () => null)), citedRow)
+    if (!res.ok) throw new Error('expected a PDF')
+    const text = await textOf(res.body)
+    expect(text).toContain('A single-centre study.')
+    expect(text).not.toContain('[1]')
+  })
+
+  it('leaves an uploaded document as it was uploaded', async () => {
+    const res = await libraryItemPdf(appWith(vi.fn()), { ...citedRow, tags: ['type:document', 'origin:upload'] })
+    if (!res.ok) throw new Error('expected a PDF')
+    expect(await textOf(res.body)).toContain('[1]')
+  })
+})

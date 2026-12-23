@@ -65,12 +65,14 @@ async function build(opts: Opts) {
   const pageCalls: Row[] = []
   const app = Fastify({ logger: false })
   app.decorate('prisma', fakePrisma(opts, writes) as never)
+  const page = async (page: Row) => {
+    pageCalls.push(page)
+    return { rows: opts.auditRows ?? [], total: opts.auditRows?.length ?? 0 }
+  }
   app.decorate('audit', {
     append,
-    pageForEntity: async (_type: string, _id: string, page: Row) => {
-      pageCalls.push(page)
-      return { rows: opts.auditRows ?? [], total: opts.auditRows?.length ?? 0 }
-    },
+    pageForEntity: async (_type: string, _id: string, p: Row) => page(p),
+    pageForDocument: async (_id: string, p: Row) => page(p),   // the document trail reads the whole document's entries
   } as never)
   app.decorateRequest('user', null)
   app.addHook('onRequest', async (req) => {
@@ -179,7 +181,7 @@ describe('signing events and the Signatures chip in the document audit trail', (
     ])
   })
 
-  it('a section\'s trail still lists signing, which covers the whole document, but not another section\'s edits', async () => {
+  it('a section\'s trail still lists signing and other whole-document entries (a status change), but not another section\'s edits', async () => {
     const rows = [
       { ...row('signature_recorded', { meaning: 'authored', step: 1 }), id: '3' },
       { ...row('section_edited', { sectionId: 's-other' }), id: '2' },
@@ -191,18 +193,19 @@ describe('signing events and the Signatures chip in the document audit trail', (
     // an empty filter is not a chip: refused; without it the section scope applies
     expect(res.statusCode).toBe(400)
     const ok = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit?sectionId=s-1` })
-    expect(ok.json().entries.map((e: Row) => e.action)).toEqual(['signature_recorded', 'section_edited'])
-    expect(ok.json().total).toBe(2)
+    // The status change names no section, so it is about the whole document and shows in every section's trail.
+    expect(ok.json().entries.map((e: Row) => e.action)).toEqual(['signature_recorded', 'section_edited', 'document_status_changed'])
+    expect(ok.json().total).toBe(3)
   })
 
   it('the default list leaves out routine access and presence logging; the Access chip is where it is', async () => {
     const { app, pageCalls } = await build({ letters: ['I'], auditRows: [row('phi_document_accessed', { view: 'document' }), row('document_presence_session', {})] })
     await app.inject({ method: 'GET', url: `/documents/${DOC}/audit` })
     expect(pageCalls[0]!.actions).toBeUndefined()
-    expect([...pageCalls[0]!.excludeActions].sort()).toEqual(['document_presence_session', 'phi_document_accessed'])
+    expect([...pageCalls[0]!.excludeActions].sort()).toEqual(['document_presence_session', 'phi_document_accessed', 'source_document_viewed'])
 
     const res = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit?filter=access` })
-    expect([...pageCalls[1]!.actions].sort()).toEqual(['document_presence_session', 'phi_document_accessed'])
+    expect([...pageCalls[1]!.actions].sort()).toEqual(['document_presence_session', 'phi_document_accessed', 'source_document_viewed'])
     expect(pageCalls[1]!.excludeActions).toBeUndefined()
     expect(res.json().entries.map((e: Row) => [e.eventType, e.detail])).toEqual([
       ['document-accessed', 'Viewed: document'],

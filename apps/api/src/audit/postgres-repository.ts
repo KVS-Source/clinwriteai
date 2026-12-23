@@ -9,7 +9,7 @@
 
 import type { PrismaClient } from '@prisma/client'
 import type { AuditEventShape } from './hash.js'
-import type { AuditRepository, EntityPage, EntityPageOptions, VerifyChainResult } from './repository.js'
+import { DOCUMENT_LINKED_ENTITY_TYPES, type AuditRepository, type EntityPage, type EntityPageOptions, type VerifyChainResult } from './repository.js'
 import { computeRowHash, plainShape } from './hash.js'
 import { isKnownAuditException, knownExceptionsInRange } from './known-exceptions.js'
 
@@ -93,13 +93,29 @@ export class PostgresAuditRepository implements AuditRepository {
   }
 
   async pageForEntity(entityType: string, entityId: string, opts: EntityPageOptions = {}): Promise<EntityPage> {
+    return this.pageWhere('entity_type = $1 AND entity_id = $2', [entityType, entityId], opts)
+  }
+
+  async pageForDocument(documentId: string, opts: EntityPageOptions = {}): Promise<EntityPage> {
+    // The linked entity types are matched as a literal list, so the partial index
+    // (audit_events_document_link_idx, migration 138) can serve the lookup.
+    const linked = DOCUMENT_LINKED_ENTITY_TYPES.map(t => `'${t}'`).join(', ')
+    return this.pageWhere(
+      `((entity_type = 'document' AND entity_id = $1) OR (entity_type IN (${linked}) AND details->>'documentId' = $1))`,
+      [documentId],
+      opts,
+    )
+  }
+
+  // `head` picks the entries and uses $1..$n for headArgs; the filters then take the next placeholders.
+  private async pageWhere(head: string, headArgs: readonly string[], opts: EntityPageOptions): Promise<EntityPage> {
     const { limit = 100, offset = 0, action, actions, excludeActions, from, to } = opts
-    // $1 type, $2 id, $3 action, $4 from, $5 to, $6 any-of actions, $7 left-out actions — shared by the page and the count.
-    const filter = `entity_type = $1 AND entity_id = $2 AND ($3::text IS NULL OR action = $3::text)
-           AND ($4::timestamptz IS NULL OR "timestamp" >= $4::timestamptz)
-           AND ($5::timestamptz IS NULL OR "timestamp" <= $5::timestamptz)
-           AND ($6::text[] IS NULL OR action = ANY($6::text[]))
-           AND ($7::text[] IS NULL OR NOT (action = ANY($7::text[])))`
+    const n = headArgs.length
+    const filter = `${head} AND ($${n + 1}::text IS NULL OR action = $${n + 1}::text)
+           AND ($${n + 2}::timestamptz IS NULL OR "timestamp" >= $${n + 2}::timestamptz)
+           AND ($${n + 3}::timestamptz IS NULL OR "timestamp" <= $${n + 3}::timestamptz)
+           AND ($${n + 4}::text[] IS NULL OR action = ANY($${n + 4}::text[]))
+           AND ($${n + 5}::text[] IS NULL OR NOT (action = ANY($${n + 5}::text[])))`
     const filterArgs = [action ?? null, from ?? null, to ?? null, actions ? [...actions] : null, excludeActions ? [...excludeActions] : null]
     const [rows, counts] = await Promise.all([
       this.prisma.$queryRawUnsafe<AuditRow[]>(
@@ -107,9 +123,8 @@ export class PostgresAuditRepository implements AuditRepository {
          FROM audit_events
          WHERE ${filter}
          ORDER BY id DESC
-         LIMIT $8 OFFSET $9`,
-        entityType,
-        entityId,
+         LIMIT $${n + 6} OFFSET $${n + 7}`,
+        ...headArgs,
         ...filterArgs,
         limit,
         offset,
@@ -117,8 +132,7 @@ export class PostgresAuditRepository implements AuditRepository {
       this.prisma.$queryRawUnsafe<Array<{ n: bigint }>>(
         `SELECT COUNT(*) AS n FROM audit_events
          WHERE ${filter}`,
-        entityType,
-        entityId,
+        ...headArgs,
         ...filterArgs,
       ),
     ])

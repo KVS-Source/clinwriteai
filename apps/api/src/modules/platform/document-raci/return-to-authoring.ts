@@ -88,7 +88,7 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
         action: 'signature_chain_cancelled',
         entityType: 'document',
         entityId: documentId,
-        details: { chainId: chain.id, cancelReason, trigger: 'return_to_authoring' },
+        details: { chainId: chain.id, cancelReason, trigger: 'return_to_authoring', returnedByUserId: a.returnedBy.userId },
         ipAddress: a.ip,
       })
     }
@@ -112,7 +112,7 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
     action: 'document_raci.rejected',
     entityType: 'document_raci',
     entityId: a.returnedBy.raciId,
-    details: { documentId, letter: a.returnedBy.letter, sectionId: a.returnedBy.sectionId, note },
+    details: { documentId, letter: a.returnedBy.letter, sectionId: a.returnedBy.sectionId, note, returnedByUserId: a.returnedBy.userId },
     ipAddress: a.ip,
   })
   await app.audit.append({
@@ -122,7 +122,7 @@ export async function bounceToAuthoring(app: FastifyInstance, svc: DocumentServi
     entityType: 'document',
     entityId: documentId,
     details: {
-      from, to: 'in_authoring', trigger: 'raci_reject', raciId: a.returnedBy.raciId, letter: a.returnedBy.letter, note,
+      from, to: 'in_authoring', trigger: 'raci_reject', raciId: a.returnedBy.raciId, letter: a.returnedBy.letter, note, returnedByUserId: a.returnedBy.userId,
       snapshotVersionId: snap.version.id, snapshotVersionNumber: snap.version.versionNumber,
       cancelledSignatureChains: cancelledChains.count,
     },

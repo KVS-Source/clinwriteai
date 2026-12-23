@@ -357,6 +357,9 @@ const DEADLINE_LOCKED = {
 } as const
 const DEADLINE_IN_PAST = { error: 'deadline_in_past', message: 'Choose today or a later date.' } as const
 
+// Same limit as the Create wizard's field (createSchema.smePrompt). Empty clears them.
+const aiInstructionsSchema = z.object({ instructions: z.string().max(2000) })
+
 const restoreSchema = z.object({
   sections: z.array(z.object({
     sectionId: z.string(),
@@ -4599,6 +4602,62 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     }
     return out
   }
+
+  // Instructions for the AI drafter (document.smePrompt). The Create wizard sets them; this lets them be
+  // added or changed later, so a document created without them is no longer stuck on the "Document
+  // purpose is missing" drafting blocker. Who may edit: an admin, the assignee, the creator, an R/A/Q on
+  // the document, or a PM who can see it (PMs start drafts for their writers). Locked like content once
+  // authoring ends or the project closes, and refused while a draft is running.
+  app.patch('/:documentId/ai-instructions', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
+    const { documentId } = request.params as { documentId: string }
+    const parsed = aiInstructionsSchema.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
+
+    const doc = await app.prisma.document.findUnique({
+      where:  { id: documentId },
+      select: { id: true, projectId: true, status: true, assigneeId: true, createdBy: true, smePrompt: true, aiDraftState: true, deletedAt: true },
+    })
+    if (!doc || doc.deletedAt) return reply.code(404).send({ error: 'not_found' })
+    if (!(await canSeeDocument(app.prisma, request.user!, documentId))) return reply.code(404).send({ error: 'not_found' })
+    if (await actorIsOnlyInformed(app.prisma, request.user!, documentId)) return reply.code(403).send(INFORMED_READ_ONLY)
+
+    const project = await app.prisma.project.findUnique({ where: { id: doc.projectId }, select: { status: true } })
+    const locked = authoringLockReason(doc.status, project?.status)
+    if (locked) return reply.code(409).send(locked)
+
+    const user = request.user!
+    let canEdit = hasAnyRole(user, 'tenant-admin', 'admin', 'pm') || doc.assigneeId === user.id || doc.createdBy === user.id
+    if (!canEdit) {
+      const raci = await app.prisma.documentRaci.findFirst({
+        where:  { documentId, userId: user.id, letter: { in: ['R', 'A', 'Q'] }, removedAt: null },
+        select: { id: true },
+      })
+      canEdit = !!raci
+    }
+    if (!canEdit) {
+      return reply.code(403).send({ error: 'forbidden', message: 'Only an admin, a PM, the document assignee or an R/A/Q on the document can change its instructions for the AI.' })
+    }
+
+    if (doc.aiDraftState === 'pending' || doc.aiDraftState === 'drafting' || doc.aiDraftState === 'validating') {
+      return reply.code(409).send({ error: 'draft_in_flight', state: doc.aiDraftState, message: 'Wait for the AI draft to finish, or stop it, before changing its instructions.' })
+    }
+
+    const from = doc.smePrompt?.trim() ? doc.smePrompt : null
+    const to   = parsed.data.instructions.trim() || null
+    if (from === to) return { smePrompt: from }
+
+    await app.prisma.document.update({ where: { id: documentId }, data: { smePrompt: to } })
+    await app.audit.append({
+      timestamp:  new Date().toISOString(),
+      actorId:    user.id,
+      action:     'document_ai_instructions_changed',
+      entityType: 'document',
+      entityId:   documentId,
+      details:    { from, to },
+      ipAddress:  request.ip ?? null,
+    })
+    return { smePrompt: to }
+  })
 
   app.patch('/:documentId/protocol-metadata', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
     const { documentId } = request.params as { documentId: string }

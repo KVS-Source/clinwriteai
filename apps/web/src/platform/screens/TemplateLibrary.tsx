@@ -800,30 +800,11 @@ function TemplateEditor({
 
       <div className="grid grid-cols-2 items-start gap-3" data-template-fonts>
         <Field helpBelow label="Body font" help="The font of the document's text in the Editor, Reviewer View and Final Document (not the PDF yet). Empty: the usual font.">
-          <input
-            type="text"
-            list="template-font-names"
-            value={bodyFont}
-            onChange={e => setBodyFont(e.currentTarget.value)}
-            placeholder="e.g. Times New Roman"
-            className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-[13px]"
-            data-field="body-font"
-          />
+          <FontPicker value={bodyFont} onChange={setBodyFont} emptyLabel="The usual font" placeholder="Choose or type a font" field="body-font" />
         </Field>
         <Field helpBelow label="Heading font" help="The font of section headings. Empty: the body font.">
-          <input
-            type="text"
-            list="template-font-names"
-            value={headingFont}
-            onChange={e => setHeadingFont(e.currentTarget.value)}
-            placeholder="Same as the body font"
-            className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-[13px]"
-            data-field="heading-font"
-          />
+          <FontPicker value={headingFont} onChange={setHeadingFont} emptyLabel="Same as the body font" placeholder="Same as the body font" field="heading-font" />
         </Field>
-        <datalist id="template-font-names">
-          {COMMON_FONTS.map(f => <option key={f} value={f} />)}
-        </datalist>
         {fontError && (
           <p className="col-span-2 text-[11px] text-rose-700" role="alert" data-font-error>
             A font name may only use letters, numbers, spaces, dots, hyphens and underscores (at most 64 characters).
@@ -837,7 +818,152 @@ function TemplateEditor({
 // A template's fonts live in its spec (spec.format.fonts: body and heading). The API reads them with the same rule
 // for a name (documents/routes.ts templateFontsOf), and refuses a template saved with anything else.
 const FONT_NAME = /^[A-Za-z0-9 ._-]{1,64}$/
-const COMMON_FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Georgia', 'Garamond', 'Aptos', 'Aptos Display', 'Verdana', 'Tahoma']
+// Suggested in the font picker, each shown in its own typeface. Any other font name can be typed.
+const FONT_GROUPS: Array<{ label: string; generic: string; fonts: string[] }> = [
+  { label: 'Serif',      generic: 'serif',      fonts: ['Times New Roman', 'Cambria', 'Georgia', 'Garamond', 'Book Antiqua', 'Palatino Linotype'] },
+  { label: 'Sans-serif', generic: 'sans-serif', fonts: ['Arial', 'Calibri', 'Aptos', 'Aptos Display', 'Helvetica', 'Segoe UI', 'Verdana', 'Tahoma'] },
+]
+
+/**
+ * The font fields' picker: a text box that opens a list of suggested fonts, each shown in its own typeface, narrowed
+ * as you type. Pick one with the mouse or the arrow keys and Enter; a name not in the list can be used as typed. The
+ * first entry empties the field (the usual font / the body font).
+ */
+function FontPicker({ value, onChange, emptyLabel, placeholder, field }: {
+  value: string
+  onChange: (font: string) => void
+  emptyLabel: string
+  placeholder: string
+  field: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [active, setActive] = useState(0)
+  const [upward, setUpward] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const listId = `font-options-${field}`
+
+  // Closes when the click lands anywhere outside the picker.
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => { if (!boxRef.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+
+  const q = query.trim().toLowerCase()
+  const groups = FONT_GROUPS
+    .map(g => ({ ...g, fonts: g.fonts.filter(f => !q || f.toLowerCase().includes(q)) }))
+    .filter(g => g.fonts.length > 0)
+  const typed = query.trim()
+  const known = FONT_GROUPS.some(g => g.fonts.some(f => f.toLowerCase() === typed.toLowerCase()))
+  // Every choice in order, for the arrow keys: the empty choice, the typed name (when new), then the fonts.
+  const choices: string[] = ['', ...(typed && !known ? [typed] : []), ...groups.flatMap(g => g.fonts)]
+
+  const openList = () => {
+    // Opens upwards when there's no room below (the field sits near the bottom of the panel).
+    const rect = boxRef.current?.getBoundingClientRect()
+    setUpward(!!rect && window.innerHeight - rect.bottom < 300 && rect.top > 300)
+    setQuery('')
+    setActive(Math.max(0, choices.indexOf(value)))
+    setOpen(true)
+  }
+  const choose = (font: string) => { onChange(font); setOpen(false); setQuery('') }
+
+  useEffect(() => {
+    if (open) listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [open, active])
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!open) { openList(); return }
+      setActive(i => (i + (e.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length)
+    } else if (e.key === 'Enter' && open) {
+      e.preventDefault()
+      choose(choices[active] ?? '')
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault()
+      setOpen(false); setQuery('')
+    }
+  }
+
+  const option = (font: string, index: number, label: React.ReactNode, style?: React.CSSProperties) => (
+    <li
+      key={`${index}-${font}`}
+      role="option"
+      aria-selected={value === font}
+      data-index={index}
+      data-font-option={font || 'none'}
+      onMouseDown={e => { e.preventDefault(); choose(font) }}
+      onMouseEnter={() => setActive(index)}
+      className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-[14px] ${index === active ? 'bg-blue-50 text-blue-900' : 'text-slate-800'}`}
+      style={style}
+    >
+      <span className="truncate">{label}</span>
+      {value === font && <span aria-hidden="true" className="flex-none text-[12px] text-blue-600">✓</span>}
+    </li>
+  )
+
+  let index = 0
+  return (
+    <div ref={boxRef} className="relative">
+      <div className="relative">
+        <input
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          value={open ? query : value}
+          placeholder={open ? (value || placeholder) : placeholder}
+          onFocus={() => { if (!open) openList() }}
+          onClick={() => { if (!open) openList() }}
+          onChange={e => { setQuery(e.currentTarget.value); setActive(e.currentTarget.value.trim() ? 1 : 0); if (!open) setOpen(true) }}
+          onKeyDown={onKeyDown}
+          // Tabbing away closes the list without changing the font (a click outside does the same).
+          onBlur={e => { if (!boxRef.current?.contains(e.relatedTarget as Node | null)) { setOpen(false); setQuery('') } }}
+          className="w-full rounded-md border border-slate-300 py-1.5 pl-3 pr-8 text-[13px] focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+          style={!open && value ? { fontFamily: `"${value}"` } : undefined}
+          data-field={field}
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={open ? 'Close the font list' : 'Open the font list'}
+          onMouseDown={e => { e.preventDefault(); if (open) setOpen(false); else openList() }}
+          className="absolute inset-y-0 right-0 flex w-8 items-center justify-center text-slate-500 hover:text-slate-800"
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className={open ? 'rotate-180' : ''}>
+            <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>
+      {open && (
+        <ul
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          className={`absolute left-0 right-0 z-30 max-h-72 overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-lg ${upward ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          data-font-list={field}
+        >
+          {option('', index++, <span className="italic text-slate-500">{emptyLabel}</span>)}
+          {typed && !known && option(typed, index++, <>Use “<span style={{ fontFamily: `"${typed}"` }}>{typed}</span>”</>)}
+          {groups.map(g => (
+            <li key={g.label} role="presentation">
+              <p className="px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{g.label}</p>
+              <ul role="group" aria-label={g.label}>
+                {g.fonts.map(f => option(f, index++, f, { fontFamily: `"${f}", ${g.generic}` }))}
+              </ul>
+            </li>
+          ))}
+          {groups.length === 0 && !typed && <li className="px-3 py-2 text-[12px] text-slate-500">No matching fonts</li>}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 function fontsOf(spec: Record<string, unknown> | null | undefined): { body: string; heading: string } {
   const fonts = (spec as { format?: { fonts?: { body?: unknown; heading?: unknown } } } | null | undefined)?.format?.fonts

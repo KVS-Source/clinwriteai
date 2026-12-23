@@ -284,6 +284,8 @@ export function ReviewerView() {
   })
   const myApproverRows = raciRows.filter(r => r.letter === 'A' && r.userId === me?.id && !r.removedAt && !r.rejectedAt)
   const documentApprovedByMe = myApproverRows.length > 0 && myApproverRows.every(r => !!r.documentApprovedAt)
+  // I returned the document as an Approver: from the RACI rows, so it holds even when a chain fetched earlier is still cached.
+  const iReturnedAsApprover = raciRows.some(r => r.letter === 'A' && r.userId === me?.id && !r.removedAt && r.rejectedAt)
   // Approve & E-sign: once every Reviewer has finished the document awaits signature and its
   // chain asks every Approver first. My Approver record in that running chain, if any.
   const { data: chains = [] } = useQuery({
@@ -499,6 +501,7 @@ export function ReviewerView() {
                 documentId={documentId}
                 record={myApproveRecord}
                 workflow={myApproveRecord ? undefined : myWorkflowApproval}
+                returned={iReturnedAsApprover}
                 onSigned={returned => setApproveNote(t(returned ? 'page.reviewer_view.approve_sign_returned_toast' : myApproveRecord ? 'page.reviewer_view.approve_sign_done_toast' : 'page.reviewer_view.approve_sign_done_toast_workflow'))}
               />
             )}

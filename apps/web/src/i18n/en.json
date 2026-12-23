@@ -1783,6 +1783,7 @@
       "return_doc_explainer_approver": "Your return is recorded now. The document goes back to In Authoring once every approver has finished, by approving and signing or by returning it, even if the others approve. Until then it stays awaiting signature, and you can no longer sign it.",
       "return_doc_explainer_approver_workflow": "The document goes back to In Authoring at once, as a new version. The signature chain is cancelled, and everyone signs again once the new version has been reviewed.",
       "you_returned_approver_waiting": "Your return is recorded. The document goes back to authoring once the other approvers have finished.",
+      "approve_sign_returned_disabled": "You returned this document, so you can't approve and sign it. It goes back to authoring once the other approvers have finished.",
       "approve_sign_returned_toast": "Your approval is signed. Another approver had returned the document, so it went back to authoring.",
       "return_doc_recorded_toast": "Your return is recorded. The document goes back to authoring when the others have finished: {{names}}.",
       "return_doc_recorded_toast_all": "Your return is recorded.",

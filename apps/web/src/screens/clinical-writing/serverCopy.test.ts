@@ -1,8 +1,8 @@
-// What the editor does with a section reloaded from the server (web serverCopy.ts): a reload must never put an
+// What the editor does with a section reloaded from the server (serverCopy.ts): a reload must never put an
 // older copy over what the writer is typing — that sent the cursor to the end of the section and lost typing.
 
 import { describe, expect, it } from 'vitest'
-import { isOwnOrOlderCopy, savedSectionOf, serverCopyAction } from '../../../../../web/src/screens/clinical-writing/serverCopy.js'
+import { isOwnOrOlderCopy, savedSectionOf, serverCopyAction } from './serverCopy'
 
 const SAVED = { htmls: ['<p>Hello wor</p>'], editedAt: '2026-12-21T10:00:05.000Z' }
 

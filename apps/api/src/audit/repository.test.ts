@@ -70,6 +70,28 @@ describe('InMemoryAuditRepository', () => {
     expect(await repo.pageForEntity('doc', 'NONE')).toEqual({ rows: [], total: 0 })
   })
 
+  it("pageForDocument reads the document's own entries plus the RACI and library ones that name it", async () => {
+    const repo = new InMemoryAuditRepository(SECRET)
+    const add = (action: string, entityType: string, entityId: string, details: Record<string, unknown>) =>
+      repo.append({ timestamp: new Date().toISOString(), actorId: 'u', action, entityType, entityId, details, ipAddress: null })
+    await add('section_edited', 'document', 'D1', {})
+    await add('document_raci.completed', 'document_raci', 'r1', { documentId: 'D1' })
+    await add('library_pushed', 'library_section', 'l1', { documentId: 'D1' })
+    await add('library_document_viewed', 'library_section', 'l1', { libraryVersion: 1 })      // names no document
+    await add('document_raci.completed', 'document_raci', 'r2', { documentId: 'D2' })          // another document
+    await add('section_edited', 'document', 'D2', {})
+    await add('project.state_changed', 'project', 'P1', { documentId: 'D1' })                  // not a linked entity type
+
+    const page = await repo.pageForDocument('D1')
+    expect(page.total).toBe(3)
+    expect(page.rows.map(r => r.action)).toEqual(['library_pushed', 'document_raci.completed', 'section_edited'])   // newest first
+
+    const filtered = await repo.pageForDocument('D1', { actions: ['document_raci.completed'], limit: 5 })
+    expect(filtered.rows.map(r => r.entityId)).toEqual(['r1'])
+    expect((await repo.pageForDocument('D1', { excludeActions: ['section_edited'] })).total).toBe(2)
+    expect(await repo.pageForDocument('NONE')).toEqual({ rows: [], total: 0 })
+  })
+
   it('pageForEntity narrows to any of several actions, counting only those', async () => {
     const repo = new InMemoryAuditRepository(SECRET)
     const actions = ['read', 'sign', 'read', 'cancel', 'read', 'sign']

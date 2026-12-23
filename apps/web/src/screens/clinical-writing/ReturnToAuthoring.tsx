@@ -34,14 +34,12 @@ function pickRow(rows: DocumentRaciRow[], userId: string | undefined, status: st
   return undefined
 }
 
-export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded, onAddComment }: {
+export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded }: {
   documentId: string
   status: string
   onReturned: (versionNumber: string) => void
   // A Reviewer's return during review is recorded and the document waits for the other Reviewers.
   onRecorded?: (waitingFor: string[]) => void
-  // Opens the comment box: QC without a comment of their own is offered it instead of the send-back form.
-  onAddComment?: () => void
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -102,16 +100,17 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded, 
   // A Reviewer who marked their review done can't also return it in this round, in review or once it awaits
   // signature, where the Approvers decide (the API refuses too).
   const reviewDone = row.letter === 'C' && row.reviewedAt !== null && (status === 'in-review' || status === 'crm-in-progress' || status === 'pending-signature')
-  // QC who passed it can't send it back. QC with no open comment of their own can still click: the dialog says why
-  // and offers Add comment, instead of a disabled button nobody hovers over (2026-12-22).
+  // QC who passed it can't send it back.
   const qcReleased = row.letter === 'Q' && row.reviewedAt !== null
-  const qcNeedsComment = row.letter === 'Q' && !qcReleased && comments.isSuccess && myOpenComments === 0
+  // QC with an open comment of their own: the note is optional (the comments say what to fix). With none, a note is required.
+  // Until the comments have loaded the note stays required, so nothing is sent without one by mistake.
+  const noteOptional = row.letter === 'Q' && comments.isSuccess && myOpenComments > 0
   const blockedTitle = reviewDone ? t('page.reviewer_view.return_doc_after_review_done')
     : qcReleased ? t('page.reviewer_view.return_doc_qc_released')
     : undefined
 
   const errorCode = returnMut.error instanceof ApiError ? (returnMut.error.body as { error?: string } | null)?.error : undefined
-  const errorMessage = errorCode === 'qc_comment_required' ? t('page.reviewer_view.return_doc_qc_needs_comment')
+  const errorMessage = errorCode === 'qc_note_required' ? t('page.reviewer_view.return_doc_qc_needs_comment')
     : errorCode === 'qc_already_released' ? t('page.reviewer_view.return_doc_qc_released')
     : returnMut.error instanceof ApiError && returnMut.error.status === 409
     ? t('page.reviewer_view.return_doc_not_returnable')
@@ -131,38 +130,7 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded, 
         {t(row.letter === 'Q' ? 'page.reviewer_view.return_doc_button_q' : row.letter === 'A' ? 'page.reviewer_view.return_doc_button_a' : 'page.reviewer_view.return_doc_button')}
       </button>
 
-      {open && qcNeedsComment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="return-doc-comment-first"
-          data-return-comment-first onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}>
-          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
-            <h2 id="return-doc-comment-first" className="text-[15px] font-bold text-slate-900">{t('page.reviewer_view.return_doc_qc_comment_first_title')}</h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-slate-600">{t('page.reviewer_view.return_doc_qc_comment_first_body')}</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                autoFocus={!onAddComment}
-                className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                {t('button.cancel')}
-              </button>
-              {onAddComment && (
-                <button
-                  type="button"
-                  onClick={() => { setOpen(false); onAddComment() }}
-                  autoFocus
-                  className="rounded-md bg-blue-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-blue-700"
-                  data-action="return-add-comment"
-                >
-                  {t('page.reviewer_view.return_doc_qc_add_comment')}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {open && !qcNeedsComment && (
+      {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="return-doc-title" data-return-dialog>
           <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
             <h2 id="return-doc-title" className="text-[15px] font-bold text-slate-900">{t(row.letter === 'A' ? 'page.reviewer_view.return_doc_title_a' : 'page.reviewer_view.return_doc_title')}</h2>
@@ -176,7 +144,7 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded, 
                   : t('page.reviewer_view.return_doc_explainer')}
             </p>
             <label htmlFor="return-doc-note" className="mt-4 block text-[12px] font-semibold text-slate-700">
-              {t(row.letter === 'A' ? 'page.reviewer_view.return_doc_note_label_a' : 'page.reviewer_view.return_doc_note_label')}<span className="ml-0.5 text-red-600" aria-hidden="true">*</span>
+              {t(row.letter === 'A' ? 'page.reviewer_view.return_doc_note_label_a' : noteOptional ? 'page.reviewer_view.return_doc_note_label_optional' : 'page.reviewer_view.return_doc_note_label')}{!noteOptional && <span className="ml-0.5 text-red-600" aria-hidden="true">*</span>}
             </label>
             <textarea
               id="return-doc-note"
@@ -184,7 +152,7 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded, 
               onChange={e => setNote(e.currentTarget.value)}
               rows={4}
               maxLength={2000}
-              required
+              required={!noteOptional}
               autoFocus
               placeholder={t('page.reviewer_view.return_doc_note_placeholder')}
               className="mt-1 w-full resize-none rounded-md border border-slate-300 px-2.5 py-2 text-[13px] text-slate-900 outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
@@ -203,7 +171,7 @@ export function ReturnToAuthoring({ documentId, status, onReturned, onRecorded, 
               <button
                 type="button"
                 onClick={() => returnMut.mutate()}
-                disabled={!note.trim() || returnMut.isPending}
+                disabled={(!noteOptional && !note.trim()) || returnMut.isPending}
                 className="rounded-md bg-red-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                 data-action="confirm-return"
               >

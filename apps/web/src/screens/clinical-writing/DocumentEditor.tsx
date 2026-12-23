@@ -50,6 +50,7 @@ import { VoiceNotePanel }         from '../../panels/VoiceNotePanel'
 import { ChecklistHub }           from '../../panels/ChecklistHub'
 import { RaciEditor }             from '../../components/raci/RaciEditor'
 import { QcStepActions, isLeadAuthor } from './QcStepActions'
+import { useTemplateFont } from './useTemplateFont'
 import { AuditTrailPanel }        from '../../panels/AuditTrailPanel'
 import { ReviewAssignmentPanel }  from '../../panels/ReviewAssignmentPanel'
 import { MedDRAPanel }            from '../../panels/MedDRAPanel'
@@ -574,6 +575,8 @@ function DocumentEditorInner() {
   // truth (an AI accept sets it before it is saved). The section-switch effect above resets it when the active
   // section changes, and the reload effect only when the server has a real outside change. The editor is not
   // rebuilt when editing turns on or off; useRichTextEditor calls setEditable on it.
+  // The document's text in its template's font.
+  const templateFont = useTemplateFont(documentId ?? undefined)
   const editor = useRichTextEditor({
     content:  draftContent,
     editable: canEditSection,
@@ -686,6 +689,9 @@ function DocumentEditorInner() {
     retry:    false,
   })
   const openCommentCount = commentList.filter(c => c.status === 'open' && c.verdict !== 'approve').length
+  // In review with every Reviewer finished (none returned it): the banner says the review is done (same check as Send to QC).
+  const activeReviewers = (raciRows ?? []).filter(r => r.letter === 'C' && !r.removedAt)
+  const reviewFinished = activeReviewers.length > 0 && activeReviewers.every(r => r.reviewedAt !== null && r.rejectedAt === null)
 
   const handleSubmitForReview = () => {
     if (openCommentCount > 0) return
@@ -1479,8 +1485,16 @@ function DocumentEditorInner() {
           data-submitted-banner
         >
           <span aria-hidden="true" className="font-bold">✓</span>
-          <span className="font-semibold">{t('page.document_editor.submitted_for_review_heading')}</span>
-          <span>{t('page.document_editor.submitted_for_review_body')}</span>
+          {reviewFinished ? (
+            <span className="font-semibold">
+              {openCommentCount > 0
+                ? t('page.document_editor.review_done_open_comments', { count: openCommentCount })
+                : t('page.document_editor.review_done_ready_qc')}
+            </span>
+          ) : (<>
+            <span className="font-semibold">{t('page.document_editor.submitted_for_review_heading')}</span>
+            <span>{t('page.document_editor.submitted_for_review_body')}</span>
+          </>)}
         </div>
       )}
 
@@ -1518,11 +1532,12 @@ function DocumentEditorInner() {
           <div ref={sectionContentRef} onClick={onSectionContentClick}
             onMouseMove={e => { e.currentTarget.style.cursor = referenceAtPoint(citationRangesRef.current, e.clientX, e.clientY) || referenceAtPoint(sectionLinkRangesRef.current, e.clientX, e.clientY) ? 'pointer' : '' }}
             className="flex-1 overflow-y-auto px-12 pt-6 pb-8" data-section-content>
-            <div className="flex max-w-[760px] flex-col">
+            {/* The document's text in its template's font (useTemplateFont). */}
+            <div className={`flex max-w-[760px] flex-col ${templateFont.className ?? ''}`} style={templateFont.style}>
               {activeSectionData ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-[22px] font-bold tracking-tight">
+                    <h2 className="text-[22px] font-bold tracking-tight" data-doc-heading>
                       {activeSectionData.number} {activeSectionData.title}
                     </h2>
                     {/* sPM-autosave — status pill reflects the SectionLock

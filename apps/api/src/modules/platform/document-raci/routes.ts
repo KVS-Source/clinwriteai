@@ -18,7 +18,7 @@ import { notifyRaciAssigned } from './notify-assigned.js'
 import { startChainWhenReviewDone } from '../../clinical-writing/signatures/auto-start.js'
 import { activeWorkflowChain, authorReviewerEsignEnabled, checkSignerCredential, hasSigned, notifyApproversReady, openWorkflowChain, recordWorkflowSignature, signatureAuditEntry } from '../../clinical-writing/signatures/workflow-chain.js'
 import { PASSWORD_MAX_LENGTH } from '../../../auth/password.js'
-import { approvalRoundState,bounceToAuthoring, reviewRoundState } from './return-to-authoring.js'
+import { approvalRoundState, bounceToAuthoring, qcRoundState, reviewRoundState } from './return-to-authoring.js'
 import { advanceReviewStage, recheckRoundAfterRaciChange } from './round-recheck.js'
 import { canTransitionDocument, type DocumentStatus } from '../../clinical-writing/document-status.js'
 import { actorCanAddAuthors, actorCanEditRaciAssignments, actorIsDocumentAuthor, commentsUnresolved, countUnresolvedComments, NUDGE_FORBIDDEN, RACI_LOCKED_ROLES, RACI_CHAIN_ACTIVE, signatureChainActive, actorTakesPartNextRound, TAKES_PART_NEXT_ROUND, documentIsSigned, RACI_DOCUMENT_SIGNED } from './access.js'
@@ -44,9 +44,14 @@ const completeSchema = z.object({
   deviceInfo: z.string().max(500).optional(),
 })
 
+// The note may be empty here: it is required for everyone but QC, and for QC when they have no comment of their own
+// (checked below, once the row's letter is known).
 const rejectSchema = z.object({
-  note: z.string().trim().min(1).max(2000),
+  note: z.string().trim().max(2000),
 })
+
+/** What a QC's return says when they gave no note: their own comments already say what to fix. */
+const QC_COMMENTS_NOTE = 'Returned by QC. See the QC comments for what to fix.'
 
 // A document can be returned to authoring from any review stage (QC only while it is in QC).
 const REJECTABLE_STATUSES: ReadonlySet<string> = new Set(['in_review', 'in_qc', 'crm_in_progress', 'pending_signature'])
@@ -687,7 +692,9 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     }
     // QC releases only with every comment resolved (2026-12-21): once released the document is locked, so a comment
     // still open could no longer be acted on. When the author must change the text, QC sends it back instead.
-    if (row.letter === 'Q') {
+    // Once a QC has returned the document it is going back to the author, who resolves the comments there, so
+    // the other QC aren't held up (as with Reviewers).
+    if (row.letter === 'Q' && (await qcRoundState(app.prisma, documentId)).rejected.length === 0) {
       const unresolved = await countUnresolvedComments(app.prisma, documentId)
       if (unresolved > 0) {
         return reply.code(409).send({
@@ -752,7 +759,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     // with a RACI change). Every Reviewer done in review: the document waits for the lead author's Send to QC, and
     // they are told. In QC: on to qc_released once every QC has released it.
     const result = await advanceReviewStage(app, svc, {
-      documentId, doc: doc ?? null, actorId: actor.id, ip: request.ip ?? null, checkReturns: row.letter === 'C', raciId,
+      documentId, doc: doc ?? null, actorId: actor.id, ip: request.ip ?? null, checkReturns: row.letter === 'C' || row.letter === 'Q', raciId,
       ...(row.letter === 'Q' ? { trigger: 'qc_released' } : {}),
     })
     if (result.kind === 'evaluated' && row.letter === 'C' && doc?.status === 'in_review' && result.evaluation.cohortComplete) {
@@ -785,7 +792,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     if (!parsed.success) {
       return reply.code(400).send({ error: 'validation', message: 'A note explaining why the document is returned is required.', issues: parsed.error.issues })
     }
-    const note = parsed.data.note
+    let note = parsed.data.note
 
     const row = await app.prisma.documentRaci.findUnique({ where: { id: raciId } })
     if (!row || row.documentId !== documentId) return reply.code(404).send({ error: 'not_found' })
@@ -799,6 +806,10 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
 
     if (row.letter !== 'C' && row.letter !== 'A' && row.letter !== 'Q') {
       return reply.code(422).send({ error: 'only_reviewer_or_approver_or_qc_can_reject' })
+    }
+    // Reviewers and Approvers always give a note. (QC: below, a note or a comment of their own.)
+    if (row.letter !== 'Q' && note.length === 0) {
+      return reply.code(400).send({ error: 'validation', message: 'A note explaining why the document is returned is required.', issues: [] })
     }
 
     const doc = await app.prisma.document.findUnique({ where: { id: documentId }, select: { status: true, title: true, projectId: true, assigneeId: true } })
@@ -832,13 +843,15 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
           message: 'You marked QC as passed, so you can no longer send it back in this round.',
         })
       }
+      // A QC says what to fix with comments (the note is then optional) or, with none, in the note (2026-12-23).
       const ownComments = await app.prisma.comment.count({ where: { documentId, reviewerId: actor.id, status: 'open' } })
-      if (ownComments === 0) {
+      if (ownComments === 0 && note.length === 0) {
         return reply.code(409).send({
-          error:   'qc_comment_required',
-          message: 'Add at least one comment saying what the author should fix before sending the document back.',
+          error:   'qc_note_required',
+          message: 'Add a note saying what the author should fix, or add a comment first, before sending the document back.',
         })
       }
+      if (note.length === 0) note = QC_COMMENTS_NOTE
     }
 
     // A Reviewer who has marked their review done has given (and signed) their verdict for this round: they can't also
@@ -872,7 +885,10 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
     // The same whether the document signs Approvers first or as work finishes (decision, 2026-12-03): an Approver's
     // return waits for every other Approver to sign or return it; then the document goes back and the chain is cancelled.
     const approverHold = row.letter === 'A' && from === 'pending_signature'
-    if (reviewerHold || approverHold) {
+    // QC (2026-12-23): held like a Reviewer. The return is recorded; the document goes back once every QC has released
+    // it or returned it (round-recheck.ts), so the other QC still get their say.
+    const qcHold = row.letter === 'Q' && from === 'in_qc'
+    if (reviewerHold || approverHold || qcHold) {
       const recorded = await app.prisma.documentRaci.update({ where: { id: raciId }, data: { rejectedAt: new Date(), rejectionNote: note } })
       await app.audit.append({
         timestamp: new Date().toISOString(),
@@ -883,7 +899,7 @@ export const documentRaciRoutes: FastifyPluginAsync = async (app) => {
         details: { documentId, letter: row.letter, sectionId: row.sectionId, note },
         ipAddress: request.ip ?? null,
       })
-      const state = reviewerHold ? await reviewRoundState(app.prisma, documentId) : await approvalRoundState(app.prisma, documentId)
+      const state = reviewerHold ? await reviewRoundState(app.prisma, documentId) : qcHold ? await qcRoundState(app.prisma, documentId) : await approvalRoundState(app.prisma, documentId)
       if (!state.allIn) {
         const names = await userNamesById([...new Set(state.waiting.map(r => r.userId))])
         return reply.send({

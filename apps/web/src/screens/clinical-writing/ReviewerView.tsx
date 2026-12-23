@@ -24,6 +24,7 @@ import { PLATFORM_USER_ROLE_LABEL, STATUS_META, type PlatformUserRole } from '@p
 import { EditorContent } from '@tiptap/react'
 import { useDocumentStore, useProjectStore } from '../../store'
 import { useRichTextEditor } from './RichTextEditor'
+import { useTemplateFont } from './useTemplateFont'
 import { SectionNavigator } from './SectionNavigator'
 import { PresenceStack } from './PresenceStack'
 import { ReviewerToolbar } from './ReviewerToolbar'
@@ -234,6 +235,13 @@ export function ReviewerView() {
   // Reject (with comments) for the whole document, no per-section approve and no CRM.
   const tabAccess = useDocumentTabAccess(documentId)
   const approverOnly = tabAccess?.approverOnly === true
+  // What the person is on THIS document (not their platform role): shown as "Reviewing as: Reviewer" / "QC", or
+  // "Approving as: Approver" on the Approver View.
+  const actingRole = approverOnly ? t('page.reviewer_toolbar.role_approver')
+    : myLetters?.has('Q') && !myLetters.has('C') ? t('page.reviewer_toolbar.role_qc')
+    : myLetters?.has('C') ? t('page.reviewer_toolbar.role_reviewer')
+    : myLetters?.has('A') ? t('page.reviewer_toolbar.role_approver')
+    : reviewer.role
   // Reviewers, QC and Approvers have no Editor tab: "submit it from the Editor" isn't for them.
   const cannotEdit = tabAccess?.editor === false
 
@@ -276,6 +284,8 @@ export function ReviewerView() {
   })
   const myApproverRows = raciRows.filter(r => r.letter === 'A' && r.userId === me?.id && !r.removedAt && !r.rejectedAt)
   const documentApprovedByMe = myApproverRows.length > 0 && myApproverRows.every(r => !!r.documentApprovedAt)
+  // I returned the document as an Approver: from the RACI rows, so it holds even when a chain fetched earlier is still cached.
+  const iReturnedAsApprover = raciRows.some(r => r.letter === 'A' && r.userId === me?.id && !r.removedAt && r.rejectedAt)
   // Approve & E-sign: once every Reviewer has finished the document awaits signature and its
   // chain asks every Approver first. My Approver record in that running chain, if any.
   const { data: chains = [] } = useQuery({
@@ -313,6 +323,8 @@ export function ReviewerView() {
 
   // Read-only render of the active section's real content (same TipTap schema
   // as the editor, so only known formatting is rendered).
+  // The document's text in its template's font.
+  const templateFont = useTemplateFont(documentId ?? undefined)
   const sectionViewer = useRichTextEditor({ content: activeSectionData?.contentHtml ?? '', editable: false })
   const sectionIsBlank = !activeSectionData?.contentHtml || activeSectionData.contentHtml === '<p></p>'
 
@@ -489,6 +501,7 @@ export function ReviewerView() {
                 documentId={documentId}
                 record={myApproveRecord}
                 workflow={myApproveRecord ? undefined : myWorkflowApproval}
+                returned={iReturnedAsApprover}
                 onSigned={returned => setApproveNote(t(returned ? 'page.reviewer_view.approve_sign_returned_toast' : myApproveRecord ? 'page.reviewer_view.approve_sign_done_toast' : 'page.reviewer_view.approve_sign_done_toast_workflow'))}
               />
             )}
@@ -531,7 +544,6 @@ export function ReviewerView() {
                 onRecorded={names => setApproveNote(names.length > 0
                   ? t('page.reviewer_view.return_doc_recorded_toast', { names: names.join(', ') })
                   : t('page.reviewer_view.return_doc_recorded_toast_all'))}
-                onAddComment={canComment === true ? openComposer : undefined}
               />
             )}
             </>)}
@@ -664,7 +676,8 @@ export function ReviewerView() {
             onAddComment={canComment === true ? openComposer : undefined}
             onFlagSection={canGiveVerdict && !approverOnly && !commentsClosedAfterSigning && !takesPartNextRound ? handleFlagSection : undefined}
             canViewChecklist={canViewChecklist}
-            roleLabel={reviewer.role}
+            roleLabel={actingRole}
+            approving={approverOnly}
             openCommentCount={openCommentCount}
           />
 
@@ -677,14 +690,15 @@ export function ReviewerView() {
 
           {/* Content */}
           <div ref={contentScrollRef} className="flex-1 overflow-y-auto px-12 pt-6 pb-8">
-            <div className="flex max-w-[760px] flex-col">
+            {/* The document's text in its template's font (useTemplateFont). */}
+            <div className={`flex max-w-[760px] flex-col ${templateFont.className ?? ''}`} style={templateFont.style}>
               {/* Section under review — the document's real content, read-only */}
               {activeSectionData ? (
                 <section data-section-content={activeSectionData.id}>
-                  <h2 className="text-[20px] font-bold tracking-tight">
+                  <h2 className="text-[20px] font-bold tracking-tight" data-doc-heading>
                     {withSectionMark(activeSectionData.number)} {activeSectionData.title}
                   </h2>
-                  <div ref={sectionTextRef} onClick={onSectionTextClick} data-section-text>
+                  <div ref={sectionTextRef} onClick={onSectionTextClick} data-section-text data-doc-text>
                   {activeChanged && highlightChanges ? (
                     <HtmlDiff fromHtml={changes.before.get(activeSectionData.id) ?? ''} toHtml={activeSectionData.contentHtml ?? ''} />
                   ) : sectionIsBlank ? (
@@ -720,7 +734,7 @@ export function ReviewerView() {
 
           {/* Provenance bar */}
           <div className="flex h-10 flex-none items-center overflow-hidden truncate whitespace-nowrap border-t border-slate-200 px-5 text-xs text-slate-500" style={{ backgroundColor: '#F8FAFC' }}>
-            Section {activeRef ?? t('page.reviewer_view.dash')}<span data-provenance-counts>{provenanceText}</span> · {t('page.reviewer_toolbar.reviewing_as', { role: `${reviewer.name}${reviewer.role ? ` · ${reviewer.role}` : ''}` })}
+            Section {activeRef ?? t('page.reviewer_view.dash')}<span data-provenance-counts>{provenanceText}</span> · {t(approverOnly ? 'page.reviewer_toolbar.approving_as' : 'page.reviewer_toolbar.reviewing_as', { role: `${reviewer.name}${actingRole ? ` · ${actingRole}` : ''}` })}
           </div>
 
           </div>{/* /Content column */}

@@ -81,6 +81,17 @@ const specSchema = z.record(z.string(), z.unknown()).refine(
   v => JSON.stringify(v).length <= MAX_SPEC_BYTES,
   { message: `spec must be at most ${MAX_SPEC_BYTES} bytes of JSON` },
 )
+  // The fonts (format.fonts.body / .heading) are shown on the document screens, so only a plain font name is
+  // accepted (the same rule documents/routes.ts templateFontsOf reads them with).
+  .refine(
+    v => {
+      const fonts = (v as { format?: { fonts?: Record<string, unknown> } }).format?.fonts
+      if (fonts === undefined) return true
+      if (!fonts || typeof fonts !== 'object') return false
+      return (['body', 'heading'] as const).every(k => fonts[k] === undefined || (typeof fonts[k] === 'string' && /^[A-Za-z0-9 ._-]{1,64}$/.test((fonts[k] as string).trim())))
+    },
+    { message: 'spec.format.fonts: body and heading must be font names (letters, numbers, spaces, dots, hyphens, underscores; at most 64 characters)' },
+  )
 
 // label / description / framework are optional on create + parse-file: the Template Library's
 // New Template form only asks for a doc type picked from the dropdown, and the server derives

@@ -37,7 +37,7 @@ const auditPageQuery = z.object({
   sectionId:     z.string().min(1).optional(),
   sectionNumber: z.string().min(1).optional(),
   // Optional filter chip; omitted = every event.
-  filter:        z.enum(['edits', 'ai', 'comments', 'signatures', 'access']).optional(),
+  filter:        z.enum(['edits', 'ai', 'comments', 'signatures', 'access', 'review', 'status', 'crm', 'locks', 'export', 'setup']).optional(),
 })
 
 // '§1' / '1' / '§ 1' → '1', so comment sectionRefs match the section number either way.
@@ -82,6 +82,87 @@ const ACTION_TO_EVENT: Record<string, string> = {
   version_restore_initiated: 'version-restore',
   voice_note_added:          'voice-note-added',
   qa_review_logged:          'qa-review-completed',
+
+  // Other edits and AI work on the document.
+  section_reverted:             'version-restore',
+  section_tbd_replaced:         'content-edited',
+  section_tbd_replace_undone:   'content-edited',
+  list_of_tables_refreshed:     'content-edited',
+  'guest_comment.added':        'comment-added',
+  ai_initial_draft_enqueued:    'ai-requested',
+  ai_initial_draft_paused:      'ai-requested',
+  ai_initial_draft_resumed:     'ai-requested',
+  ai_initial_draft_cancelled:   'ai-requested',
+  ai_initial_draft_blocked:     'ai-requested',
+  ai_prompt_undone:             'ai-requested',
+  ai_tbd_autofill_run:          'ai-requested',
+  'document.heading_intro_drafted': 'ai-draft',
+  'document.heading_intro_kept':    'ai-draft',
+  // Opening a source document is access logging, like opening the document itself.
+  source_document_viewed:       'document-accessed',
+
+  // RACI: who was assigned or removed, who finished their part, who returned the document. These are
+  // filed under the RACI row, not the document; the document trail reads them by the document id they carry.
+  'document_raci.assigned':            'review-decision',
+  'document_raci.removed':             'review-decision',
+  'document_raci.completed':           'review-decision',
+  'document_raci.rejection_recorded':  'review-decision',
+  'document_raci.rejected':            'review-decision',
+  'document_raci.signature_changed':   'review-decision',
+  'document_raci.nudged':              'review-decision',
+  'admin.self_grant':                  'review-decision',
+
+  // The document's status, stage and review rounds.
+  document_status_changed:        'status-change',
+  'document_status.auto_transition': 'status-change',
+  document_status_corrected:      'status-change',
+  document_stage_advanced:        'status-change',
+  document_submitted_for_review:  'status-change',
+  document_part_submitted:        'status-change',
+  signature_auto_start_blocked:   'status-change',
+
+  // CRM meetings.
+  crm_meeting_scheduled:  'crm-event',
+  crm_meeting_started:    'crm-event',
+  crm_meeting_completed:  'crm-event',
+  crm_meeting_cancelled:  'crm-event',
+
+  // Section locks.
+  section_lock_acquired:        'lock-event',
+  section_lock_stolen:          'lock-event',
+  section_lock_force_released:  'lock-event',
+
+  // Exports of the final document and of the audit trail itself.
+  final_document_exported:        'export-event',
+  final_document_export_refused:  'export-event',
+  audit_trail_exported:           'export-event',
+
+  // Document setup: creation, versions, template, ownership, dates, classification, checklist, sources, library.
+  document_created:                       'setup-change',
+  document_version_created:               'setup-change',
+  final_version_created_late:             'setup-change',
+  document_template_applied:              'setup-change',
+  'document.assignee_changed':            'setup-change',
+  document_target_date_changed:           'setup-change',
+  document_review_due_changed:            'setup-change',
+  document_therapeutic_area_changed:      'setup-change',
+  'document.ai_cost_limit_changed':       'setup-change',
+  'document.updated':                     'setup-change',
+  document_classification_confirmed:      'setup-change',
+  document_classification_overridden:     'setup-change',
+  checklist_template_adopted:             'setup-change',
+  checklist_reordered:                    'setup-change',
+  checklist_item_removed:                 'setup-change',
+  checklist_item_reopened:                'setup-change',
+  checklist_item_auto_completed:          'setup-change',
+  'checklist_ai_pass.ran':                'setup-change',
+  ich_section_waiver_cleared:             'setup-change',
+  source_reference_created:               'setup-change',
+  source_reference_removed:               'setup-change',
+  'guest_invitation.created':             'setup-change',
+  library_pushed:                         'setup-change',
+  library_auto_pushed:                    'setup-change',
+  library_document_shared:                'setup-change',
 }
 
 // The panel's filter chips, as the event types each one shows. The server turns a chip into
@@ -92,6 +173,12 @@ const FILTER_EVENT_TYPES = {
   comments:   ['comment-added', 'comment-resolved'],
   signatures: ['document-signed', 'signature-started', 'signature-cancelled', 'signature-failed'],
   access:     ['document-accessed', 'presence-session'],
+  review:     ['review-decision'],
+  status:     ['status-change'],
+  crm:        ['crm-event'],
+  locks:      ['lock-event'],
+  export:     ['export-event'],
+  setup:      ['setup-change', 'checklist-waived', 'checklist-completed'],
 } as const
 type AuditFilter = keyof typeof FILTER_EVENT_TYPES
 
@@ -108,6 +195,16 @@ const ACCESS_LOG_ACTIONS = actionsForFilter('access')
 // (access only under its own chip, as in the full list).
 const WHOLE_DOCUMENT_ACTIONS = new Set([...actionsForFilter('signatures'), ...ACCESS_LOG_ACTIONS])
 
+// Entries about the document as a whole (a return, a status change, a CRM meeting, an export, a setup change) record
+// no section, so the section view lists them too, tagged "Whole document". One that names a section stays with it.
+const DOC_LEVEL_EVENT_TYPES = new Set(['review-decision', 'status-change', 'crm-event', 'export-event', 'setup-change', 'checklist-waived', 'checklist-completed'])
+function recordsNoSection(details: unknown): boolean {
+  const d = (details ?? {}) as Record<string, unknown>
+  return typeof d.sectionId !== 'string' && typeof d.sectionRef !== 'string'
+}
+const isWholeDocumentRow = (r: { action: string; details: unknown }) =>
+  WHOLE_DOCUMENT_ACTIONS.has(r.action) || (DOC_LEVEL_EVENT_TYPES.has(ACTION_TO_EVENT[r.action] ?? '') && recordsNoSection(r.details))
+
 type AuditRow = { id: string; timestamp: string; actorId: string; action: string; details: unknown }
 
 const humanise = (action: string) => action.replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -115,9 +212,46 @@ const humanise = (action: string) => action.replace(/[._]/g, ' ').replace(/\s+/g
 const initialsOf = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]!.toUpperCase()).join('') || '?'
 
-function auditDetail(row: AuditRow): string {
+const RACI_ROLE_WORD: Record<string, string> = { R: 'Author', C: 'Reviewer', A: 'Approver', I: 'Informed', Q: 'QC' }
+
+// Readable text for the RACI entries: who was assigned or removed, who finished their part, who returned the document.
+function raciDetail(row: AuditRow, d: Record<string, unknown>, names?: ReadonlyMap<string, string>): string | null {
+  const role = typeof d.letter === 'string' ? (RACI_ROLE_WORD[d.letter] ?? d.letter) : 'Team member'
+  const who = (typeof d.userId === 'string' && names?.get(d.userId)) || 'a team member'
+  const scope = typeof d.sectionId === 'string' ? ' · one section' : ' · whole document'
+  const note = typeof d.note === 'string' && d.note ? `: ${d.note}` : ''
+  switch (row.action) {
+    case 'document_raci.assigned': return `${who} assigned as ${role}${scope}`
+    case 'document_raci.removed':  return `${who} removed as ${role}${scope}${typeof d.reason === 'string' && d.reason ? ` · Reason: ${d.reason}` : ''}`
+    case 'document_raci.completed': {
+      const text = d.letter === 'C' ? 'Reviewer marked their review done'
+        : d.letter === 'Q' ? 'QC released the document'
+        : d.letter === 'R' ? 'Author submitted their part'
+        : `${role} marked their part done`
+      return text
+    }
+    case 'document_raci.rejection_recorded': return `${role} returned the document (held until the others have finished)${note}`
+    case 'document_raci.rejected': {
+      const by = typeof d.returnedByUserId === 'string' ? names?.get(d.returnedByUserId) : undefined
+      return `Document returned to authoring${by ? ` by ${by}` : ''} (${role})${note}`
+    }
+    case 'document_raci.signature_changed': {
+      const after = (d.after ?? {}) as Record<string, unknown>
+      return `Signature ${after.signatureRequired === false ? 'not required' : 'required'} for ${who}`
+    }
+    case 'document_raci.nudged': return 'Reminder sent'
+    case 'admin.self_grant': return typeof d.letter === 'string' ? `Admin granted themselves ${role}${typeof d.reason === 'string' && d.reason ? ` · Reason: ${d.reason}` : ''}` : null
+    default: return null
+  }
+}
+
+function auditDetail(row: AuditRow, names?: ReadonlyMap<string, string>): string {
   const d = (row.details ?? {}) as Record<string, unknown>
+  const raci = raciDetail(row, d, names)
+  if (raci) return raci
   const parts: string[] = []
+  // A return sends the document back by one person's decision, though the move itself is credited to whoever acted last.
+  if (typeof d.returnedByUserId === 'string' && names?.get(d.returnedByUserId)) parts.push(`Returned by ${names.get(d.returnedByUserId)}`)
   if (typeof d.sectionId === 'string') parts.push(`Section ${d.sectionId}`)
   if (typeof d.versionNumber === 'string') parts.push(d.versionNumber)
   if (typeof d.aiModel === 'string' && d.aiModel) parts.push(`Model ${d.aiModel}`)
@@ -215,7 +349,7 @@ function renderAuditPdf(title: string, documentId: string, entries: ShapedAuditE
 }
 
 // Exported: the Master Library details panel shows the same readable entries (library/audit-trail.ts).
-export function auditEntryShape(row: AuditRow, actorName: string | undefined) {
+export function auditEntryShape(row: AuditRow, actorName: string | undefined, names?: ReadonlyMap<string, string>) {
   const actor = actorName ?? (row.actorId.startsWith('system') ? 'System' : row.actorId)
   const isAi = row.action === 'ai_draft_accepted'
   return {
@@ -226,7 +360,7 @@ export function auditEntryShape(row: AuditRow, actorName: string | undefined) {
     // null for actions the panel has no badge for — it falls back to a
     // neutral badge labelled from `action` instead of crashing.
     eventType: ACTION_TO_EVENT[row.action] ?? null,
-    detail: auditDetail(row),
+    detail: auditDetail(row, names),
   }
 }
 
@@ -568,11 +702,11 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
       const matched: StoredAuditEvent[] = []
       let scanned = 0
       while (scanned < EXPORT_ENTRY_CAP) {
-        const batch = await app.audit.pageForEntity('document', documentId, {
+        const batch = await app.audit.pageForDocument(documentId, {
           limit: Math.min(EXPORT_PAGE_SIZE, EXPORT_ENTRY_CAP - scanned), offset: scanned, from, to, actions, excludeActions,
         })
         scanned += batch.rows.length
-        matched.push(...batch.rows.filter(r => WHOLE_DOCUMENT_ACTIONS.has(r.action) || rowInSection(r.details, sectionId, sectionNumber)))
+        matched.push(...batch.rows.filter(r => isWholeDocumentRow(r) || rowInSection(r.details, sectionId, sectionNumber)))
         if (batch.rows.length === 0 || scanned >= batch.total) break
       }
       return { entries: await shapeAuditRows(matched.slice(offset, offset + limit)), total: matched.length, limit, offset }
@@ -582,7 +716,7 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
     // UI (documentsApi.getAuditTrail) expects a paginated envelope rather
     // than a bare array — a bare array causes `(auditData?.entries ?? []).map`
     // in AuditReviewAlert.tsx to throw "d.map is not a function".
-    const page = await app.audit.pageForEntity('document', documentId, { limit, offset, from, to, actions, excludeActions })
+    const page = await app.audit.pageForDocument(documentId, { limit, offset, from, to, actions, excludeActions })
     return { entries: await shapeAuditRows(page.rows), total: page.total, limit, offset }
   })
 
@@ -637,7 +771,7 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
   async function loadAuditEntries(documentId: string) {
     const rows: StoredAuditEvent[] = []
     while (rows.length < EXPORT_ENTRY_CAP) {
-      const page = await app.audit.pageForEntity('document', documentId, {
+      const page = await app.audit.pageForDocument(documentId, {
         limit: Math.min(EXPORT_PAGE_SIZE, EXPORT_ENTRY_CAP - rows.length),
         offset: rows.length,
       })
@@ -649,11 +783,16 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
 
   // Shape audit rows for the UI, with actor names resolved in one batched query.
   async function shapeAuditRows(rows: ReadonlyArray<StoredAuditEvent>) {
-    const actorIds = [...new Set(rows.map(r => r.actorId))]
-    const users = await app.prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } })
+    // The actors, plus the people an entry names (the RACI member, the person who returned the document).
+    const personIds = new Set(rows.map(r => r.actorId))
+    for (const r of rows) {
+      const d = (r.details ?? {}) as Record<string, unknown>
+      for (const key of ['userId', 'returnedByUserId']) if (typeof d[key] === 'string') personIds.add(d[key] as string)
+    }
+    const users = await app.prisma.user.findMany({ where: { id: { in: [...personIds] } }, select: { id: true, name: true } })
     const nameById = new Map(users.map(u => [u.id, u.name]))
     return rows.map(r => ({
-      ...auditEntryShape(r as unknown as AuditRow, nameById.get(r.actorId)),
+      ...auditEntryShape(r as unknown as AuditRow, nameById.get(r.actorId), nameById),
       ipAddress: (r as { ipAddress?: string | null }).ipAddress ?? null,
       prevHash: (r as { prevHash?: string }).prevHash ?? null,
       rowHash: (r as { rowHash?: string }).rowHash ?? null,

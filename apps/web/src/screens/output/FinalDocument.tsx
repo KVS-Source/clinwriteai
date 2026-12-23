@@ -16,6 +16,7 @@ import { SlidePanel } from '../../components/ui/SlidePanel'
 import { LibraryPushWarning, LibraryStatusLine, useLibraryAutoPush } from '../../components/library/LibraryAutoPushStatus'
 import { AuditTrailPanel } from '../../panels/AuditTrailPanel'
 import { useSignatureAccess } from './useSignatureAccess'
+import { useTemplateFont } from '../clinical-writing/useTemplateFont'
 import { fillSignatureBlockHtml } from './signatureBlock'
 import { stripNumberedCitations } from './stripCitations'
 import { isReferenceList } from '../clinical-writing/referenceEntries'
@@ -113,6 +114,7 @@ export function FinalDocument() {
   const { projectId, documentId } = useParams()
   // Who may see the Final Document (the e-signature action table): not an admin, a guest, or QC on its own.
   const access = useSignatureAccess(documentId)
+  const templateFont = useTemplateFont(documentId)
   const [auditOpen, setAuditOpen] = useState(false)
   const [toast, setToast]         = useState<string | null>(null)
   const [pdfBusy, setPdfBusy]     = useState(false)
@@ -484,7 +486,8 @@ export function FinalDocument() {
           {/* Content scroll */}
           <div ref={scrollRef} className="flex-1 overflow-y-auto px-12 pt-6 pb-8" data-final-scroll onClick={onContentClick}
             onMouseMove={e => { e.currentTarget.style.cursor = referenceAtPoint(sectionLinksRef.current, e.clientX, e.clientY) ? 'pointer' : '' }}>
-            <div className="flex max-w-[760px] flex-col">
+            {/* The document's text in its template's font (useTemplateFont). */}
+            <div className={`flex max-w-[760px] flex-col ${templateFont.className ?? ''}`} style={templateFont.style}>
 
               {/* "Signed" with no signature on record: say so instead of presenting it as signed */}
               {signatureGap && (
@@ -556,7 +559,7 @@ export function FinalDocument() {
                     className="mb-8 scroll-mt-4"
                     style={{ breakInside: 'auto' }}
                   >
-                    <h2 className="text-[20px] font-bold tracking-tight" style={{ breakAfter: 'avoid' }}>
+                    <h2 className="text-[20px] font-bold tracking-tight" style={{ breakAfter: 'avoid' }} data-doc-heading>
                       {section.number}. {section.title}
                     </h2>
                     {isBlankHtml(html)

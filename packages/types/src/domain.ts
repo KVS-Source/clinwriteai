@@ -264,6 +264,7 @@ export interface AuditEntry {
     | 'version-restore' | 'voice-note-added' | 'qa-review-completed' | 'ai-requested'
     | 'signature-started' | 'signature-cancelled' | 'signature-failed'
     | 'document-accessed' | 'presence-session'
+    | 'review-decision' | 'status-change' | 'crm-event' | 'lock-event' | 'export-event' | 'setup-change'
   detail: string
   // Raw audit details (sectionId / sectionRef, before / after for section edits, …).
   details?: Record<string, unknown> | null

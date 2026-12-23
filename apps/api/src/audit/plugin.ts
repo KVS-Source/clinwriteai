@@ -125,6 +125,7 @@ const auditPlugin: FastifyPluginAsync = async (app) => {
     },
     listForEntity: (entityType, entityId, limit) => underlying.listForEntity(entityType, entityId, limit),
     pageForEntity: (entityType, entityId, opts) => underlying.pageForEntity(entityType, entityId, opts),
+    pageForDocument: (documentId, opts) => underlying.pageForDocument(documentId, opts),
     verifyChain: (fromId, toId) => underlying.verifyChain(fromId, toId),
   }
   app.decorate('audit', repo)

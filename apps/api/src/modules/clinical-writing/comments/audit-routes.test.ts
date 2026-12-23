@@ -19,6 +19,8 @@ interface AppOpts {
   hasLetter?: boolean
   /** Whether the caller is a member of the document's project (what lets a PM see it). */
   projectMember?: boolean
+  /** The action of the filler events. Default: a status change. */
+  fillerAction?: string
 }
 
 async function buildApp(opts: AppOpts) {
@@ -27,7 +29,7 @@ async function buildApp(opts: AppOpts) {
     await audit.append({
       timestamp: new Date(Date.UTC(2026, 9, 1, 0, 0, i)).toISOString(),
       actorId: 'user-a',
-      action: opts.reviewsAt?.includes(i) ? 'qa_review_logged' : 'document_status_changed',
+      action: opts.reviewsAt?.includes(i) ? 'qa_review_logged' : (opts.fillerAction ?? 'document_status_changed'),
       entityType: 'document',
       entityId: DOC,
       details: { seq: i },
@@ -191,7 +193,7 @@ describe('GET /documents/:id/audit — date range', () => {
 describe('GET /documents/:id/audit — section scope', () => {
   // 1,200 document-level entries (opens, presence) with a few §2 entries spread through them.
   async function withSectionEntries() {
-    const app = await buildApp({ events: 1_200 })
+    const app = await buildApp({ events: 1_200, fillerAction: 'document_note_logged' })
     const audit = (app as unknown as { audit: InMemoryAuditRepository }).audit
     const add = (action: string, details: Record<string, unknown>) => audit.append({
       timestamp: new Date().toISOString(), actorId: 'user-a', action, entityType: 'document', entityId: DOC, details, ipAddress: null,
@@ -221,6 +223,97 @@ describe('GET /documents/:id/audit — section scope', () => {
     const app = await withSectionEntries()
     const body = (await app.inject({ method: 'GET', url: `/documents/${DOC}/audit?sectionId=toc&sectionNumber=TOC` })).json()
     expect(body).toMatchObject({ entries: [], total: 0 })
+  })
+})
+
+describe('GET /documents/:id/audit — RACI, status and other document activity', () => {
+  async function withActivity() {
+    const app = await buildApp({ events: 0 })
+    const audit = (app as unknown as { audit: InMemoryAuditRepository }).audit
+    const add = (action: string, entityType: string, entityId: string, details: Record<string, unknown>, actorId = 'user-a') => audit.append({
+      timestamp: new Date().toISOString(), actorId, action, entityType, entityId, details, ipAddress: null,
+    })
+    await add('document_raci.completed', 'document_raci', 'raci-1', { documentId: DOC, letter: 'C', sectionId: null })
+    await add('document_raci.completed', 'document_raci', 'raci-2', { documentId: DOC, letter: 'Q', sectionId: 'sec-2' })
+    await add('document_raci.rejection_recorded', 'document_raci', 'raci-3', { documentId: DOC, letter: 'A', sectionId: null, note: 'needs work' })
+    await add('document_raci.completed', 'document_raci', 'raci-9', { documentId: 'DOC-2', letter: 'C', sectionId: null })   // another document
+    await add('document_raci.rejected', 'document_raci', 'raci-3', { documentId: DOC, letter: 'A', sectionId: null, note: 'needs work', returnedByUserId: 'user-a' })
+    await add('signature_chain_cancelled', 'document', DOC, { chainId: 'c1', cancelReason: 'Returned to authoring: needs work', returnedByUserId: 'user-a' })
+    await add('document_status_changed', 'document', DOC, { from: 'pending_signature', to: 'in_authoring' })
+    await add('crm_meeting_scheduled', 'document', DOC, { meetingId: 'm1' })
+    await add('section_lock_acquired', 'document', DOC, { sectionId: 'sec-2' })
+    await add('final_document_exported', 'document', DOC, { mode: 'signed' })
+    await add('document_template_applied', 'document', DOC, {})
+    await add('source_document_viewed', 'document', DOC, {})
+    await add('section_edited', 'document', DOC, { sectionId: 'sec-3', before: 'a', after: 'b' })
+    return app
+  }
+  const get = async (app: Awaited<ReturnType<typeof withActivity>>, query = '') =>
+    (await app.inject({ method: 'GET', url: `/documents/${DOC}/audit${query}` })).json() as { total: number; entries: Array<{ action: string; eventType: string | null; detail: string }> }
+
+  it("lists the document's RACI entries with readable text, and no other document's", async () => {
+    const body = await get(await withActivity())
+    const raci = body.entries.filter(e => e.action.startsWith('document_raci.'))
+    expect(raci).toHaveLength(4)
+    expect(raci.every(e => e.eventType === 'review-decision')).toBe(true)
+    const details = raci.map(e => e.detail)
+    expect(details).toContain('Reviewer marked their review done')
+    expect(details).toContain('QC released the document')
+    expect(details).toContain('Approver returned the document (held until the others have finished): needs work')
+    expect(details).toContain('Document returned to authoring by Alex (Approver): needs work')
+  })
+
+  it('says who returned the document on the cancelled signing and the status change', async () => {
+    const body = await get(await withActivity())
+    expect(body.entries.find(e => e.action === 'signature_chain_cancelled')!.detail).toBe('Returned by Alex · Reason: Returned to authoring: needs work')
+  })
+
+  it('has a chip for each kind of activity', async () => {
+    const app = await withActivity()
+    expect((await get(app, '?filter=review')).entries.map(e => e.action).every(a => a.startsWith('document_raci.'))).toBe(true)
+    expect((await get(app, '?filter=review')).total).toBe(4)
+    expect((await get(app, '?filter=status')).entries.map(e => e.action)).toEqual(['document_status_changed'])
+    expect((await get(app, '?filter=crm')).entries.map(e => e.action)).toEqual(['crm_meeting_scheduled'])
+    expect((await get(app, '?filter=locks')).entries.map(e => e.action)).toEqual(['section_lock_acquired'])
+    expect((await get(app, '?filter=export')).entries.map(e => e.action)).toEqual(['final_document_exported'])
+    expect((await get(app, '?filter=setup')).entries.map(e => e.action)).toEqual(['document_template_applied'])
+  })
+
+  it('keeps opening a source document out of "All", and in the Access chip', async () => {
+    const app = await withActivity()
+    expect((await get(app)).entries.map(e => e.action)).not.toContain('source_document_viewed')
+    expect((await get(app, '?filter=access')).entries.map(e => e.action)).toEqual(['source_document_viewed'])
+  })
+
+  it('section view: whole-document entries show, and other sections\' entries do not', async () => {
+    const body = await get(await withActivity(), '?sectionId=sec-2&sectionNumber=2')
+    const actions = body.entries.map(e => e.action)
+    // Whole document (no section recorded): returns, the cancelled signing, the status change, CRM, export, setup.
+    expect(actions).toEqual(expect.arrayContaining([
+      'document_raci.completed', 'document_raci.rejection_recorded', 'document_raci.rejected', 'signature_chain_cancelled',
+      'document_status_changed', 'crm_meeting_scheduled', 'final_document_exported', 'document_template_applied',
+    ]))
+    // This section's own entries show; another section's do not.
+    expect(actions).toContain('section_lock_acquired')
+    expect(actions).not.toContain('section_edited')
+    // The QC release of THIS section shows, the Reviewer's whole-document one shows too: two document_raci.completed.
+    expect(actions.filter(a => a === 'document_raci.completed')).toHaveLength(2)
+    expect(body.total).toBe(body.entries.length)
+  })
+
+  it('section view of a section a RACI entry does not name leaves that entry out', async () => {
+    const body = await get(await withActivity(), '?sectionId=sec-3&sectionNumber=3')
+    expect(body.entries.filter(e => e.action === 'document_raci.completed')).toHaveLength(1)   // only the whole-document Reviewer one
+  })
+
+  it('the CSV export includes the RACI entries', async () => {
+    const app = await buildApp({ events: 0, role: 'auditor' })
+    await (app as unknown as { audit: InMemoryAuditRepository }).audit.append({
+      timestamp: new Date().toISOString(), actorId: 'user-a', action: 'document_raci.completed', entityType: 'document_raci',
+      entityId: 'raci-1', details: { documentId: DOC, letter: 'C', sectionId: null }, ipAddress: null,
+    })
+    const res = await app.inject({ method: 'GET', url: `/documents/${DOC}/audit/export` })
+    expect(res.body).toContain('document_raci.completed')
   })
 })
 

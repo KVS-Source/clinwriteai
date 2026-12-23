@@ -337,6 +337,14 @@ describe('returning a document to authoring', () => {
     expect(t.audit.find(e => e.action === 'document_status_changed')!.details).toMatchObject({ cancelledSignatureChains: 1 })
   })
 
+  it('records who returned the document on the cancelled signing, the return and the status change', async () => {
+    const t = await build('pending_signature', 'u-app')
+    await t.reject('a-1', { note: 'Wrong signatory order.' })
+    for (const action of ['signature_chain_cancelled', 'document_raci.rejected', 'document_status_changed']) {
+      expect(t.audit.find(e => e.action === action)!.details).toMatchObject({ returnedByUserId: 'u-app' })
+    }
+  })
+
   it('a return with no signing round open records no cancellation', async () => {
     const t = await build('in_review', 'u-rev')
     t.chains.length = 0

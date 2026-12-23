@@ -26,10 +26,19 @@ const WHOLE_DOCUMENT_EVENTS: ReadonlyArray<AuditEntry['eventType']> = [
 ]
 const isSigningEvent = (e: AuditEntry) => WHOLE_DOCUMENT_EVENTS.includes(e.eventType)
 
+// Returns, status changes, CRM meetings, exports and setup changes are about the document as a whole;
+// one that names a section stays with that section.
+const DOC_LEVEL_EVENTS: ReadonlyArray<AuditEntry['eventType']> = [
+  'review-decision', 'status-change', 'crm-event', 'export-event', 'setup-change', 'checklist-waived', 'checklist-completed',
+]
+const isWholeDocumentEntry = (e: AuditEntry) =>
+  isSigningEvent(e) ||
+  (DOC_LEVEL_EVENTS.includes(e.eventType) && typeof e.details?.sectionId !== 'string' && typeof e.details?.sectionRef !== 'string')
+
 // Does this audit entry belong to the given section? Edits, AI drafts, reverts and
 // source references record the section key; comments record a "§n" reference.
 function entryInSection(e: AuditEntry, s: ScopeSection): boolean {
-  if (isSigningEvent(e)) return true   // signing covers every section
+  if (isWholeDocumentEntry(e)) return true   // signing, returns, status and the like cover every section
   const d = e.details ?? {}
   if (typeof d.sectionId === 'string') return d.sectionId === s.id
   if (typeof d.sectionRef === 'string') {
@@ -41,7 +50,7 @@ function entryInSection(e: AuditEntry, s: ScopeSection): boolean {
 
 const PAGE_SIZE = 100
 
-type FilterKey = 'all' | 'edits' | 'ai' | 'comments' | 'signatures' | 'access'
+type FilterKey = 'all' | 'edits' | 'ai' | 'comments' | 'signatures' | 'access' | 'review' | 'status' | 'crm' | 'locks' | 'export' | 'setup'
 type EventType = AuditEntry['eventType']
 
 // Which event types belong to each filter chip
@@ -52,6 +61,12 @@ const FILTER_MAP: Record<FilterKey, EventType[] | 'all'> = {
   comments:   ['comment-added', 'comment-resolved'],
   signatures: ['document-signed', 'signature-started', 'signature-cancelled', 'signature-failed'],
   access:     ['document-accessed', 'presence-session'],
+  review:     ['review-decision'],
+  status:     ['status-change'],
+  crm:        ['crm-event'],
+  locks:      ['lock-event'],
+  export:     ['export-event'],
+  setup:      ['setup-change', 'checklist-waived', 'checklist-completed'],
 }
 
 const FILTER_CHIP_KEYS: { key: FilterKey; labelKey: string }[] = [
@@ -61,6 +76,12 @@ const FILTER_CHIP_KEYS: { key: FilterKey; labelKey: string }[] = [
   { key: 'comments',   labelKey: 'page.audit_trail_panel.filter_comments' },
   { key: 'signatures', labelKey: 'page.audit_trail_panel.filter_signatures' },
   { key: 'access',     labelKey: 'page.audit_trail_panel.filter_access' },
+  { key: 'review',     labelKey: 'page.audit_trail_panel.filter_review' },
+  { key: 'status',     labelKey: 'page.audit_trail_panel.filter_status' },
+  { key: 'crm',        labelKey: 'page.audit_trail_panel.filter_crm' },
+  { key: 'locks',      labelKey: 'page.audit_trail_panel.filter_locks' },
+  { key: 'export',     labelKey: 'page.audit_trail_panel.filter_export' },
+  { key: 'setup',      labelKey: 'page.audit_trail_panel.filter_setup' },
 ]
 
 // Event badge palette. Translate the display label via AUDIT_ACTION_LABEL_KEYS;
@@ -82,6 +103,12 @@ export const EVENT_BADGE_PALETTE: Record<EventType, { bg: string; fg: string }> 
   'signature-failed':    { bg: '#FFFBEB', fg: '#B45309' },
   'document-accessed':   { bg: '#F1F5F9', fg: '#475569' },
   'presence-session':    { bg: '#F1F5F9', fg: '#475569' },
+  'review-decision':     { bg: '#ECFEFF', fg: '#0E7490' },
+  'status-change':       { bg: '#EEF2FF', fg: '#4338CA' },
+  'crm-event':           { bg: '#FDF4FF', fg: '#A21CAF' },
+  'lock-event':          { bg: '#F1F5F9', fg: '#475569' },
+  'export-event':        { bg: '#FFF7ED', fg: '#C2410C' },
+  'setup-change':        { bg: '#F8FAFC', fg: '#334155' },
 }
 
 export const AUDIT_ACTION_LABEL_KEYS: Record<EventType, string> = {
@@ -101,6 +128,12 @@ export const AUDIT_ACTION_LABEL_KEYS: Record<EventType, string> = {
   'signature-failed':    'page.audit_trail_panel.badge_signature_failed',
   'document-accessed':   'page.audit_trail_panel.badge_document_accessed',
   'presence-session':    'page.audit_trail_panel.badge_presence_session',
+  'review-decision':     'page.audit_trail_panel.badge_review_decision',
+  'status-change':       'page.audit_trail_panel.badge_status_change',
+  'crm-event':           'page.audit_trail_panel.badge_crm_event',
+  'lock-event':          'page.audit_trail_panel.badge_lock_event',
+  'export-event':        'page.audit_trail_panel.badge_export_event',
+  'setup-change':        'page.audit_trail_panel.badge_setup_change',
 }
 
 export const ACTION_PHRASE_KEYS: Record<EventType, string> = {
@@ -120,6 +153,12 @@ export const ACTION_PHRASE_KEYS: Record<EventType, string> = {
   'signature-failed':    'page.audit_trail_panel.phrase_signature_failed',
   'document-accessed':   'page.audit_trail_panel.phrase_document_accessed',
   'presence-session':    'page.audit_trail_panel.phrase_presence_session',
+  'review-decision':     'page.audit_trail_panel.phrase_review_decision',
+  'status-change':       'page.audit_trail_panel.phrase_status_change',
+  'crm-event':           'page.audit_trail_panel.phrase_crm_event',
+  'lock-event':          'page.audit_trail_panel.phrase_lock_event',
+  'export-event':        'page.audit_trail_panel.phrase_export_event',
+  'setup-change':        'page.audit_trail_panel.phrase_setup_change',
 }
 
 // Actor avatar colours (matches design-system Pattern 7)
@@ -493,7 +532,7 @@ export function AuditTrailPanel({ documentId, section = null }: Props) {
                 </span>
               </div>
               {/* Shown in a section's trail, but it covers the whole document. */}
-              {scopeSection && isSigningEvent(entry) && (
+              {scopeSection && isWholeDocumentEntry(entry) && (
                 <p className="font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-400" data-whole-document-event>{t('page.audit_trail_panel.whole_document')}</p>
               )}
 

@@ -56,7 +56,8 @@ import {
   FORMAT_MAX_ITERATIONS,
 } from './template-distill-common.js'
 import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
-import { parseDocxTemplate, reuseSectionIds, keepExtraRules, DocxTemplateError, type DocxSection } from './docx-template.js'
+import { parseDocxTemplate, readDocxFonts, reuseSectionIds, keepExtraRules, DocxTemplateError, type DocxSection } from './docx-template.js'
+import { detectedFromWord, readPdfFonts, specWithDetectedFonts } from './template-fonts.js'
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 import type { JobHandler } from './types.js'
@@ -652,8 +653,17 @@ export const handleDistillTemplate: JobHandler<DistillTemplatePayload, Report> =
       log.warn({ err, templateId }, 'template parse: Word file could not be read')
       return { status: 'failed', reason: err instanceof DocxTemplateError ? err.code : 'docx_parse_failed' }
     }
-    await prisma.documentTemplate.update({ where: { id: templateId }, data: { sections: parsed as unknown as object } })
-    log.info({ templateId, sectionCount: parsed.length, actorId, source: 'docx' }, 'template parse: sections written from Word file')
+    // The file's fonts (Normal / Heading 1 styles): kept so the Template Library can show them, and used as the
+    // template's fonts when none is set yet. Never fails the upload.
+    let spec: Record<string, unknown> | null = null
+    try {
+      const f = await readDocxFonts(pdfBytes)
+      spec = specWithDetectedFonts(template.spec, detectedFromWord(f.body, f.heading), 'word')
+    } catch (err) {
+      log.warn({ err, templateId }, 'template parse: Word fonts could not be read (non-fatal)')
+    }
+    await prisma.documentTemplate.update({ where: { id: templateId }, data: { sections: parsed as unknown as object, ...(spec ? { spec: spec as object } : {}) } })
+    log.info({ templateId, sectionCount: parsed.length, actorId, source: 'docx', fontsRecorded: !!spec }, 'template parse: sections written from Word file')
     return { status: 'ok', sectionsIn: parsed.length }
   }
 
@@ -706,6 +716,15 @@ export const handleDistillTemplate: JobHandler<DistillTemplatePayload, Report> =
     },
   })
   log.info({ templateId, sectionCount: sections.length, model, actorId }, 'template parse: sections written')
+
+  // 5b. The fonts the PDF's text is set in, read locally (no AI). Only offered in the Template Library as a
+  // suggestion, since a PDF's font names are not always reliable; the template's fonts are not changed here.
+  try {
+    const spec = specWithDetectedFonts(template.spec, await readPdfFonts(pdfBytes), 'pdf')
+    if (spec) await prisma.documentTemplate.update({ where: { id: templateId }, data: { spec: spec as object } })
+  } catch (err) {
+    log.warn({ err, templateId }, 'template parse: PDF fonts could not be read (non-fatal)')
+  }
 
   // 6. Format-rule extraction. Runs the 85% confidence loop over the
   // same PDF, section-by-section, then merges each refined rule block

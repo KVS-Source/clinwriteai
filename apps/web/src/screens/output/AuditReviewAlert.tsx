@@ -36,6 +36,12 @@ const EVENT_META: Record<AuditEntry['eventType'], { labelKey: string; bg: string
   'signature-failed':     { labelKey: 'page.audit_review_alert.event_signature_failed',    bg: '#FFFBEB', fg: '#B45309', verbKey: 'page.audit_review_alert.verb_wrong_password' },
   'document-accessed':    { labelKey: 'page.audit_review_alert.event_document_accessed',   bg: '#F1F5F9', fg: '#475569', verbKey: 'page.audit_review_alert.verb_opened_document' },
   'presence-session':     { labelKey: 'page.audit_review_alert.event_presence_session',    bg: '#F1F5F9', fg: '#475569', verbKey: 'page.audit_review_alert.verb_had_document_open' },
+  'review-decision':      { labelKey: 'page.audit_review_alert.event_review_decision',     bg: '#ECFEFF', fg: '#0E7490', verbKey: 'page.audit_review_alert.verb_review_decision' },
+  'status-change':        { labelKey: 'page.audit_review_alert.event_status_change',       bg: '#EEF2FF', fg: '#4338CA', verbKey: 'page.audit_review_alert.verb_status_change' },
+  'crm-event':            { labelKey: 'page.audit_review_alert.event_crm_event',           bg: '#FDF4FF', fg: '#A21CAF', verbKey: 'page.audit_review_alert.verb_crm_event' },
+  'lock-event':           { labelKey: 'page.audit_review_alert.event_lock_event',          bg: '#F1F5F9', fg: '#475569', verbKey: 'page.audit_review_alert.verb_lock_event' },
+  'export-event':         { labelKey: 'page.audit_review_alert.event_export_event',        bg: '#FFF7ED', fg: '#C2410C', verbKey: 'page.audit_review_alert.verb_export_event' },
+  'setup-change':         { labelKey: 'page.audit_review_alert.event_setup_change',        bg: '#F8FAFC', fg: '#334155', verbKey: 'page.audit_review_alert.verb_setup_change' },
 }
 
 // QA review checklist rows — matches prototype exactly

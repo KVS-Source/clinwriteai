@@ -20,8 +20,10 @@ import { SigningPasswordInput } from '../../components/ui/SigningPasswordInput'
 
 type Step = 'closed' | 'approve' | 'identity'
 
-export function ApproveAndSign({ documentId, record, workflow, onSigned }: {
+export function ApproveAndSign({ documentId, record, workflow, returned, onSigned }: {
   documentId: string
+  /** This Approver returned the document: they can't sign it (the API refuses too). The button stays, disabled, with the reason. */
+  returned?: boolean
   /** This Approver's record in the running Approvers-first chain: awaiting (can sign) or signed (already done). */
   record?: SignatureRecord
   /** Signed as work finishes: whether this Approver has signed, and who must sign before them. */
@@ -84,8 +86,8 @@ export function ApproveAndSign({ documentId, record, workflow, onSigned }: {
       <button
         type="button"
         onClick={() => { signMut.reset(); setStep('approve') }}
-        disabled={signed || !canSign || commentsBlock}
-        title={commentsBlock ? commentsBlockText : !signed && waitingFor.length > 0 ? t('page.reviewer_view.approve_sign_waiting', { names: waitingFor.join(', ') }) : undefined}
+        disabled={signed || !canSign || commentsBlock || returned}
+        title={returned ? t('page.reviewer_view.approve_sign_returned_disabled') : commentsBlock ? commentsBlockText : !signed && waitingFor.length > 0 ? t('page.reviewer_view.approve_sign_waiting', { names: waitingFor.join(', ') }) : undefined}
         data-action="approve-and-sign"
         data-comments-open={commentsBlock || undefined}
         className="whitespace-nowrap rounded-md border px-3.5 py-2 text-[13px] font-semibold transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"

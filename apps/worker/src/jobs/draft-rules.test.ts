@@ -3,6 +3,7 @@ import {
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
   cleanTemplateNotApplicable,
+  collapseZeroEventSection,
   DATE_RULES,
   draftEvidence,
   draftingDateLine,
@@ -10,6 +11,7 @@ import {
   findImpossibleDates,
   NO_EVIDENCE,
   NOT_APPLICABLE_RULES,
+  stripScaffoldingLeaks,
   TBD_RULES,
 } from './draft-rules.js'
 
@@ -270,5 +272,93 @@ describe('cleanRedactionMarkers', () => {
   it('is idempotent', () => {
     const once = cleanRedactionMarkers('[TBD: email (PPD)]', redacted)
     expect(cleanRedactionMarkers(once, redacted)).toBe(once)
+  })
+})
+
+describe('stripScaffoldingLeaks', () => {
+  it('strips the full "[TBD: reference for \"source\" — source N is not attached]" marker', () => {
+    const input = '<p>The study was compliant with GCP. [TBD: reference for "source" — source 5 is not attached]</p>'
+    expect(stripScaffoldingLeaks(input)).toBe('<p>The study was compliant with GCP.</p>')
+  })
+
+  it('strips "[TBD: source N not attached]" variants (any digit)', () => {
+    expect(stripScaffoldingLeaks('<p>X [TBD: source 1 is not attached].</p>')).toBe('<p>X.</p>')
+    expect(stripScaffoldingLeaks('<p>X [TBD: source 12 is not attached].</p>')).toBe('<p>X.</p>')
+    expect(stripScaffoldingLeaks('<p>X [TBD: source not loaded].</p>')).toBe('<p>X.</p>')
+  })
+
+  it('strips bare "source N is not attached" phrases outside brackets', () => {
+    const input = '<p>GCP compliance (source 3 is not attached) was maintained.</p>'
+    const out = stripScaffoldingLeaks(input)
+    expect(out).not.toMatch(/source 3 is not attached/)
+  })
+
+  it('leaves legitimate §2D flags alone', () => {
+    const input = '<p>Enrolment began [TBD: date]. [Information Required: PI name].</p>'
+    expect(stripScaffoldingLeaks(input)).toBe(input)
+  })
+
+  it('is idempotent', () => {
+    const input = '<p>X [TBD: source 5 is not attached].</p>'
+    const once = stripScaffoldingLeaks(input)
+    expect(stripScaffoldingLeaks(once)).toBe(once)
+  })
+
+  it('tidies double spaces + leading punctuation left by the removal', () => {
+    const out = stripScaffoldingLeaks('<p>GCP compliance  [TBD: source 1 is not attached]  .</p>')
+    expect(out).toBe('<p>GCP compliance.</p>')
+  })
+
+  it('no-ops on empty / missing input', () => {
+    expect(stripScaffoldingLeaks('')).toBe('')
+    expect(stripScaffoldingLeaks(null as unknown as string)).toBe(null as unknown as string)
+  })
+})
+
+describe('collapseZeroEventSection', () => {
+  const ZERO_DEATHS = '<p>No deaths occurred during Study 204663. No SAEs were reported during the study. Accordingly, no listings of deaths are presented.</p>'
+
+  it('collapses "Narratives of Deaths..." to "Not applicable." when content is zero-event prose', () => {
+    expect(collapseZeroEventSection(ZERO_DEATHS, 'Narratives of Deaths, Other Serious Adverse Events, and Certain Other Significant Adverse Events'))
+      .toBe('<p>Not applicable.</p>')
+  })
+
+  it('collapses "Listing of Deaths" when content says "no deaths"', () => {
+    expect(collapseZeroEventSection('<p>No deaths occurred during the study.</p>', 'Listing of Deaths'))
+      .toBe('<p>Not applicable.</p>')
+  })
+
+  it('collapses "Analysis and Discussion of Deaths, SAEs..." when zero-event', () => {
+    expect(collapseZeroEventSection('<p>No SAEs were reported. No deaths occurred. Not applicable methodology.</p>',
+      'Analysis and Discussion of Deaths, Other Serious Adverse Events, and Other Significant Adverse Events'))
+      .toBe('<p>Not applicable.</p>')
+  })
+
+  it('does NOT collapse when the content has actual tabulated data (patient counts, p-values)', () => {
+    const withData = '<p>No deaths occurred. 2 subjects (14.3%) experienced minor protocol deviations. p = 0.04.</p>'
+    expect(collapseZeroEventSection(withData, 'Analysis of Deaths and Adverse Events')).toBe(withData)
+  })
+
+  it('does NOT collapse non-N/A role headings (Demographics, Discussion, Methods)', () => {
+    const input = '<p>No adverse events occurred in this cohort of 14 patients.</p>'
+    expect(collapseZeroEventSection(input, 'Demographic and Other Baseline Characteristics')).toBe(input)
+    expect(collapseZeroEventSection(input, 'Discussion and Overall Conclusions')).toBe(input)
+    expect(collapseZeroEventSection(input, 'Overall Study Design')).toBe(input)
+  })
+
+  it('does NOT collapse when there is no zero-event signal', () => {
+    const input = '<p>Three patient narratives are provided below, covering the moderate AE cases.</p>'
+    expect(collapseZeroEventSection(input, 'Narratives of Deaths and SAEs')).toBe(input)
+  })
+
+  it('is idempotent on an already-collapsed section', () => {
+    const once = collapseZeroEventSection(ZERO_DEATHS, 'Narratives of Deaths')
+    expect(collapseZeroEventSection(once, 'Narratives of Deaths')).toBe(once)
+  })
+
+  it('no-ops on empty / missing input', () => {
+    expect(collapseZeroEventSection('', 'Narratives of Deaths')).toBe('')
+    expect(collapseZeroEventSection('<p>X</p>', null)).toBe('<p>X</p>')
+    expect(collapseZeroEventSection('<p>X</p>', '')).toBe('<p>X</p>')
   })
 })

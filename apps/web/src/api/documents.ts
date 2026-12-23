@@ -285,6 +285,9 @@ export const documentsApi = {
   // read the Final Document (admin, guest, QC (Q) alone), as the screen does.
   getFinal: (documentId: string) =>
     api.get<Document>(`/documents/${documentId}/final`),
+  // The fonts the document's template sets for body text and headings (null: the template names none).
+  getTemplateFormat: (documentId: string) =>
+    api.get<{ fonts: { body: string | null; heading: string | null } }>(`/documents/${documentId}/template-format`),
   // The server-made PDF of the Final Document, as a Blob.
   downloadFinalPdf: (documentId: string) =>
     api.download(`/documents/${documentId}/final/pdf`),
@@ -620,7 +623,7 @@ export const documentsApi = {
   // Newest first. Without `page` the server returns up to its default page.
   // `from` / `to` (ISO instants) narrow it to a date-time range; `sectionId` /
   // `sectionNumber` to one section's entries (total and paging count only those).
-  getAuditTrail: (documentId: string, page?: { limit: number; offset: number; from?: string; to?: string; sectionId?: string; sectionNumber?: string; filter?: 'edits' | 'ai' | 'comments' | 'signatures' | 'access' }) => {
+  getAuditTrail: (documentId: string, page?: { limit: number; offset: number; from?: string; to?: string; sectionId?: string; sectionNumber?: string; filter?: 'edits' | 'ai' | 'comments' | 'signatures' | 'access' | 'review' | 'status' | 'crm' | 'locks' | 'export' | 'setup' }) => {
     const qs = page
       ? new URLSearchParams(Object.entries({ limit: page.limit, offset: page.offset, from: page.from, to: page.to, sectionId: page.sectionId, sectionNumber: page.sectionNumber, filter: page.filter })
           .filter(([, v]) => v !== undefined && v !== '')

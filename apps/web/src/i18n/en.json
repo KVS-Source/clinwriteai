@@ -1686,7 +1686,11 @@
       "comments_aria": "Comments",
       "view_checklist_tooltip": "View checklist",
       "audit_trail_tooltip": "Audit trail",
-      "reviewing_as": "Reviewing as: {{role}}"
+      "reviewing_as": "Reviewing as: {{role}}",
+      "approving_as": "Approving as: {{role}}",
+      "role_reviewer": "Reviewer",
+      "role_qc": "QC",
+      "role_approver": "Approver"
     },
     "reviewer_view": {
       "changes_heading": "Since {{version}} was sent back: {{count}} section(s) changed",

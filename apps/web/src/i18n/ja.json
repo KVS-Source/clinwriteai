@@ -1822,7 +1822,11 @@
       "comments_aria": "コメント",
       "view_checklist_tooltip": "チェックリストを表示",
       "audit_trail_tooltip": "監査証跡",
-      "reviewing_as": "レビュー担当: {{role}}"
+      "reviewing_as": "レビュー担当: {{role}}",
+      "approving_as": "承認担当: {{role}}",
+      "role_reviewer": "レビュアー",
+      "role_qc": "QC",
+      "role_approver": "承認者"
     },
 
     "reviewer_view": {

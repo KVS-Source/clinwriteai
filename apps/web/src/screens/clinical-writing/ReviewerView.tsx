@@ -235,6 +235,13 @@ export function ReviewerView() {
   // Reject (with comments) for the whole document, no per-section approve and no CRM.
   const tabAccess = useDocumentTabAccess(documentId)
   const approverOnly = tabAccess?.approverOnly === true
+  // What the person is on THIS document (not their platform role): shown as "Reviewing as: Reviewer" / "QC", or
+  // "Approving as: Approver" on the Approver View.
+  const actingRole = approverOnly ? t('page.reviewer_toolbar.role_approver')
+    : myLetters?.has('Q') && !myLetters.has('C') ? t('page.reviewer_toolbar.role_qc')
+    : myLetters?.has('C') ? t('page.reviewer_toolbar.role_reviewer')
+    : myLetters?.has('A') ? t('page.reviewer_toolbar.role_approver')
+    : reviewer.role
   // Reviewers, QC and Approvers have no Editor tab: "submit it from the Editor" isn't for them.
   const cannotEdit = tabAccess?.editor === false
 
@@ -667,7 +674,8 @@ export function ReviewerView() {
             onAddComment={canComment === true ? openComposer : undefined}
             onFlagSection={canGiveVerdict && !approverOnly && !commentsClosedAfterSigning && !takesPartNextRound ? handleFlagSection : undefined}
             canViewChecklist={canViewChecklist}
-            roleLabel={reviewer.role}
+            roleLabel={actingRole}
+            approving={approverOnly}
             openCommentCount={openCommentCount}
           />
 
@@ -724,7 +732,7 @@ export function ReviewerView() {
 
           {/* Provenance bar */}
           <div className="flex h-10 flex-none items-center overflow-hidden truncate whitespace-nowrap border-t border-slate-200 px-5 text-xs text-slate-500" style={{ backgroundColor: '#F8FAFC' }}>
-            Section {activeRef ?? t('page.reviewer_view.dash')}<span data-provenance-counts>{provenanceText}</span> · {t('page.reviewer_toolbar.reviewing_as', { role: `${reviewer.name}${reviewer.role ? ` · ${reviewer.role}` : ''}` })}
+            Section {activeRef ?? t('page.reviewer_view.dash')}<span data-provenance-counts>{provenanceText}</span> · {t(approverOnly ? 'page.reviewer_toolbar.approving_as' : 'page.reviewer_toolbar.reviewing_as', { role: `${reviewer.name}${actingRole ? ` · ${actingRole}` : ''}` })}
           </div>
 
           </div>{/* /Content column */}

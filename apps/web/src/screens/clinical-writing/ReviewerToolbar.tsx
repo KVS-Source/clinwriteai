@@ -10,6 +10,8 @@ interface Props {
   // The signed-in reviewer's role, shown on the right. (RACI is per activity,
   // so it isn't a single letter for the whole document.)
   roleLabel?: string
+  /** On the Approver View the label reads "Approving as", not "Reviewing as". */
+  approving?: boolean
   // Shown as a count on the Comments button.
   openCommentCount?: number
 }
@@ -83,7 +85,7 @@ function Divider() {
   return <span className="h-[18px] w-px flex-none" style={{ backgroundColor: '#E2E8F0' }} />
 }
 
-export function ReviewerToolbar({ onAddComment, onFlagSection, canViewChecklist, roleLabel, openCommentCount }: Props) {
+export function ReviewerToolbar({ onAddComment, onFlagSection, canViewChecklist, roleLabel, approving, openCommentCount }: Props) {
   const { t } = useTranslation()
   const activePanel    = useDocumentStore(s => s.activePanel)
   const setActivePanel = useDocumentStore(s => s.setActivePanel)
@@ -185,7 +187,7 @@ export function ReviewerToolbar({ onAddComment, onFlagSection, canViewChecklist,
       {/* Role label — right */}
       {roleLabel && (
         <span className="whitespace-nowrap font-mono text-[10px] font-medium tracking-wider text-slate-500">
-          {t('page.reviewer_toolbar.reviewing_as', { role: roleLabel })}
+          {t(approving ? 'page.reviewer_toolbar.approving_as' : 'page.reviewer_toolbar.reviewing_as', { role: roleLabel })}
         </span>
       )}
     </div>

@@ -89,7 +89,8 @@ export function tabAccessForLetters(letters: ReadonlySet<string>, opts: { pm?: b
     editor: (author && !authorApproving) || !reviewSide || !!opts.pm,
     review: !author || !!opts.pm || (reviewSide && (letters.has('C') || letters.has('Q') || authorApproving)),
     // Reviewers, QC and Approvers have no CRM tab (the Author and PM run the meetings), except while invited to an open meeting.
-    crm: author || !reviewSide || !!opts.pm,
+    // An Author who is also an Approver loses it too once the document awaits signature: they act as Approver then.
+    crm: (author && !authorApproving) || !reviewSide || !!opts.pm,
     // Not for a PM: no "Approver View" tab or approve panel while working as PM.
     approverOnly: approverOnly && !opts.pm,
     // (An Author who is also an Approver counts once the document awaits signature: their Approver View stays open.)

@@ -1800,6 +1800,7 @@
       "crm_summary_reject": "Rejected",
       "crm_summary_by": "Recorded by {{name}}",
       "review_progress": "Review: {{done}} of {{total}} done",
+      "review_progress_returned": "Review: {{done}} of {{total}} finished · {{returned}} returned",
       "mark_review_done": "Mark review done",
       "qc_progress": "QC: {{done}} of {{total}} passed",
       "qc_release": "QC passed",

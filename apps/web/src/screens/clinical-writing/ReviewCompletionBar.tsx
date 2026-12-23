@@ -123,13 +123,20 @@ export function ReviewCompletionBar({ documentId, projectId, status }: { documen
   if (cohort.length === 0) return null
 
   const doneCount = cohort.filter(r => r.reviewedAt !== null).length
+  // A Reviewer who returned the document has finished too (it goes back once every Reviewer has acted), so the review
+  // count includes them and says how many returned it.
+  const returnedCount = cohort.filter(r => r.reviewedAt === null && r.rejectedAt !== null).length
   const errorBody = complete.error instanceof ApiError ? complete.error.body as { message?: string; error?: string } | null : null
 
   return (
     <div className="flex flex-none flex-col gap-1.5 border-b border-slate-200 bg-white px-6 py-2.5" data-review-completion>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="whitespace-nowrap text-[12px] font-semibold text-slate-700" data-review-progress>
-          {t(inQc ? 'page.reviewer_view.qc_progress' : 'page.reviewer_view.review_progress', { done: doneCount, total: cohort.length })}
+          {inQc
+            ? t('page.reviewer_view.qc_progress', { done: doneCount, total: cohort.length })
+            : returnedCount > 0
+              ? t('page.reviewer_view.review_progress_returned', { done: doneCount + returnedCount, total: cohort.length, returned: returnedCount })
+              : t('page.reviewer_view.review_progress', { done: doneCount, total: cohort.length })}
         </span>
         {cohort.map(row => <PersonChip key={row.id} row={row} showPlace={sequential} />)}
         <div className="flex-1" />

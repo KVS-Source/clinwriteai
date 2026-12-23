@@ -1936,6 +1936,7 @@
       "crm_summary_reject": "却下",
       "crm_summary_by": "記録者: {{name}}",
       "review_progress": "レビュー: {{total}} 名中 {{done}} 名完了",
+      "review_progress_returned": "レビュー: {{total}} 名中 {{done}} 名完了 · 差し戻し {{returned}} 名",
       "mark_review_done": "レビュー完了にする",
       "qc_progress": "QC: {{total}} 名中 {{done}} 名合格",
       "qc_release": "QC 合格",

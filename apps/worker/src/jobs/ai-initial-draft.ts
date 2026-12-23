@@ -67,6 +67,8 @@ import {
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
   cleanTemplateNotApplicable,
+  collapseZeroEventSection,
+  stripScaffoldingLeaks,
   DATE_RULES,
   draftEvidence,
   draftingDateLine,
@@ -1435,6 +1437,17 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       let cleaned = cleanTbdPlaceholders(intro.html)
       cleaned = cleanTemplateNotApplicable(cleaned, evidence)
       cleaned = cleanRedactionMarkers(cleaned, evidence)
+      // 3b (2026-12-23) — Template- + doc-type-agnostic scaffolding strip. The drafter
+      // sometimes emits internal diagnostics like "[TBD: reference for 'source' —
+      // source 5 is not attached]" as inline markers. These are NOT one of the 4
+      // allowed §2D flag codes and must never ship to the author.
+      cleaned = stripScaffoldingLeaks(cleaned)
+      // 3c (2026-12-23) — Role-based NOT-APPLICABLE collapse. Narratives / Listings /
+      // Analyses of events that didn't occur get collapsed to the single line
+      // "Not applicable." Classification is by heading words (not section number) so
+      // the same rule fires on CSR §12.3.2, a Protocol safety annex, or a DSUR
+      // narrative — no doc-type branching.
+      cleaned = collapseZeroEventSection(cleaned, sec.title)
       cleaned = moveTableFootnotesBelow(cleaned)
       cleaned = markSignatureCells(cleaned)
       // A draft that stopped at the length limit, or whose HTML stops part-way: what was left open is closed, and the AI

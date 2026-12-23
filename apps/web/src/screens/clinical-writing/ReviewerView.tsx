@@ -544,7 +544,6 @@ export function ReviewerView() {
                 onRecorded={names => setApproveNote(names.length > 0
                   ? t('page.reviewer_view.return_doc_recorded_toast', { names: names.join(', ') })
                   : t('page.reviewer_view.return_doc_recorded_toast_all'))}
-                onAddComment={canComment === true ? openComposer : undefined}
               />
             )}
             </>)}

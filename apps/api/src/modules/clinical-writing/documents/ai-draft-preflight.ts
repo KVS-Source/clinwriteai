@@ -87,7 +87,8 @@ export async function computeDraftPreflight(
       code:     'ai_not_configured',
       severity: 'block',
       message:  'No AI engine is configured for this deployment. Set up an engine in Admin before drafting.',
-      fixPath:  '/admin/ai-engines',
+      // The Admin panel's AI engine tab (there is no /admin/ai-engines page in the app).
+      fixPath:  '/admin?tab=ai-engine',
     })
   }
 

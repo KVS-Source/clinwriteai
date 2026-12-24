@@ -49,6 +49,8 @@ export type AiDraftStepKind =
   // cap in the validation pass and were excluded from the next re-draft enqueue.
   // Carries cappedSectionIds + the cap value.
   | 'redraft_cap_reached'
+  // A "Draft the empty sections" run (fillEmptyOnly) ends without the checking pass.
+  | 'checks_skipped'
 
 export interface StepEmitOptions {
   sectionId?: string | null

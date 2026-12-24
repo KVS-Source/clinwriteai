@@ -308,7 +308,7 @@ export const documentsHeadingIntroRoutes: FastifyPluginAsync = async (app) => {
     }
     const limit = asCostLimit(doc.aiCostLimit)
     if (limit && limitReached(await documentSpend(app.prisma, documentId), limit)) {
-      return reply.code(409).send({ error: 'cost_limit_reached', message: 'This document has reached its AI cost limit. A project manager can raise it in AI Debug.' })
+      return reply.code(409).send({ error: 'cost_limit_reached', message: 'This document has reached its AI cost limit. A project manager or admin can raise it in AI Debug.' })
     }
     const model = await chooseModelFor(app.prisma, request.user?.tenantId)
     if (!app.aiGateway.isConfigured(model)) {

@@ -45,7 +45,7 @@ async function stub(page: Page, startState: 'paused' | 'validating' = 'paused') 
       }
       if (sub === '/ai-draft/resume' && method === 'POST') {
         log.resumes++
-        if (reached) return json({ error: 'cost_limit_reached', message: 'This draft has spent 1449.63 INR of its 1500.00 INR AI cost limit, and its next AI call would pass it. A project manager can raise the limit in AI Debug, then Continue.' }, 409)
+        if (reached) return json({ error: 'cost_limit_reached', message: 'This draft has spent 1449.63 INR of its 1500.00 INR AI cost limit, and its next AI call would pass it. A project manager or admin can raise the limit in AI Debug, then Continue.' }, 409)
         state = 'validating'
         return json({ state, resumed: true })
       }

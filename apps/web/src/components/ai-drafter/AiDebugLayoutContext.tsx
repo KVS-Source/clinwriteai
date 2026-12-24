@@ -12,7 +12,7 @@
 //   - The user's chosen width + collapsed state persist to localStorage
 //     so reopening the editor restores their preference.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 const WIDTH_KEY     = 'ai-debug-panel-width'
@@ -49,27 +49,30 @@ function readInt(key: string, fallback: number): number {
   const n = parseInt(raw, 10)
   return Number.isFinite(n) ? n : fallback
 }
-function readBool(key: string, fallback: boolean): boolean {
-  if (typeof window === 'undefined') return fallback
-  const raw = window.localStorage.getItem(key)
-  return raw === null ? fallback : raw === '1'
-}
 
 export function AiDebugLayoutProvider({ children }: { children: ReactNode }) {
   const [isOpen, setOpenState]       = useState(false)
   const [width, setWidthState]       = useState(() => clampWidth(readInt(WIDTH_KEY, AI_DEBUG_DEFAULT_WIDTH)))
-  const [collapsed, setCollapsedSt]  = useState(() => readBool(COLLAPSED_KEY, false))
+  // Not remembered between openings: a panel shrunk to its strip (e.g. by opening a section from it) used to come
+  // back as the strip next time, on any document, and looked as if it hadn't opened.
+  const [collapsed, setCollapsedSt]  = useState(false)
 
   const setWidth = useCallback((px: number) => {
     const clamped = clampWidth(px)
     setWidthState(clamped)
     try { window.localStorage.setItem(WIDTH_KEY, String(clamped)) } catch { /* localStorage disabled */ }
   }, [])
-  const setCollapsed = useCallback((next: boolean) => {
-    setCollapsedSt(next)
-    try { window.localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0') } catch { /* localStorage disabled */ }
+  const setCollapsed = useCallback((next: boolean) => setCollapsedSt(next), [])
+  // Opening always shows the full panel. Only on closed → open: the panel reports open again whenever the layout
+  // changes, and resetting then undid every collapse.
+  const openRef = useRef(false)
+  const setOpen = useCallback((next: boolean) => {
+    if (next && !openRef.current) setCollapsedSt(false)
+    openRef.current = next
+    setOpenState(next)
   }, [])
-  const setOpen = useCallback((next: boolean) => setOpenState(next), [])
+  // An earlier build saved the shrunk state; drop it so it can't come back.
+  useEffect(() => { try { window.localStorage.removeItem(COLLAPSED_KEY) } catch { /* localStorage disabled */ } }, [])
 
   const effectivePx = !isOpen ? 0 : collapsed ? AI_DEBUG_COLLAPSED_PX : width
 

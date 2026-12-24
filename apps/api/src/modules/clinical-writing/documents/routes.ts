@@ -45,8 +45,10 @@ import { DocumentTypePolicyService } from '../../platform/document-type-policy/s
 import { resolveForDocument as resolvePolicyForDocument, renderPolicyPromptBlock, SECTION_GROUNDING_RULES } from '../../platform/document-type-policy/resolve.js'
 import { resolvePolicyAssets } from '../../platform/document-type-policy/resolve-assets.js'
 import { computeDraftPreflight } from './ai-draft-preflight.js'
+import { readsFromStoredText } from './stored-source-text.js'
+import { sectionHasContent } from './section-has-content.js'
 import { numbersBuiltByCode, numbersNotDraftedByAi } from '../../platform/policy-packages/build-plan.js'
-import { asCostLimit, costLimitAllowed, documentSpend, documentSpendUsd, estimateDraftCost, limitReached, localCurrency, toLocal, toUsd, type AiCostLimit } from './ai-cost.js'
+import { asCostLimit, costLimitAllowed, documentSpend, documentSpendUsd, spendFromSteps, estimateDraftCost, limitReached, localCurrency, toLocal, toUsd, type AiCostLimit } from './ai-cost.js'
 import { runSourceCheck, SOURCE_ROLES, type SourceRole } from './source-check.js'
 import {
   alreadyAsked,
@@ -116,7 +118,7 @@ import { providerAccountProblem } from './provider-account-problem.js'
 import { draftActivity, draftProgressWithCode } from './ai-draft-progress.js'
 import { failStalledDraft } from './ai-draft-stalled.js'
 import { markSignatureCells } from './gap-markers.js'
-import { draftRollup } from './ai-draft-rollup.js'
+import { draftRollup, stepFacts } from './ai-draft-rollup.js'
 import { findResumePoint } from './ai-draft-resume-point.js'
 
 const createSchema = z.object({
@@ -1908,6 +1910,13 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
   // return 409 so the caller can show "a draft is already running".
   app.post('/:documentId/ai-draft/start', { preHandler: requireAuth({ modules: ['A'] }) }, async (request, reply) => {
     const { documentId } = request.params as { documentId: string }
+    // mode 'fill_empty' ("Draft the empty sections"): draft only sections with no text and skip the checking pass,
+    // so no section that already has text is rewritten. Anything else is the normal run.
+    const rawMode = (request.body && typeof request.body === 'object') ? (request.body as { mode?: unknown }).mode : undefined
+    if (rawMode !== undefined && rawMode !== 'fill_empty') {
+      return reply.code(400).send({ error: 'invalid_mode', message: "mode must be 'fill_empty' or left out." })
+    }
+    const fillEmptyOnly = rawMode === 'fill_empty'
     const doc = await app.prisma.document.findUnique({
       where:  { id: documentId },
       select: {
@@ -1975,6 +1984,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         sourceUploadIds,
         assigneeId:      doc.assigneeId,
         actorId:         request.user!.id,
+        ...(fillEmptyOnly ? { fillEmptyOnly: true } : {}),
       }, { jobId: `ai-initial-draft-${documentId}-${Date.now()}` })
     } catch (err) {
       app.log.warn({ err, documentId }, 'ai_initial_draft enqueue failed on manual start')
@@ -1991,7 +2001,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       action:     'ai_initial_draft_enqueued',
       entityType: 'document',
       entityId:   documentId,
-      details:    { trigger: 'manual_continue', sourcesTarget: sourceUploadIds.length },
+      details:    { trigger: fillEmptyOnly ? 'manual_fill_empty' : 'manual_continue', sourcesTarget: sourceUploadIds.length, ...(fillEmptyOnly ? { mode: 'fill_empty' } : {}) },
       ipAddress:  request.ip ?? null,
     })
     return { state: 'pending', enqueued: true }
@@ -2059,7 +2069,8 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
   // is set at New Document (when the policy allows one); the worker pauses a draft when its next AI call would pass
   // it and notifies the project managers, who raise it here (AI Debug) and press Continue.
   const costLimitSchema = z.object({ amount: z.number().positive().max(1_000_000_000) })
-  app.put('/:documentId/ai-cost-limit', { preHandler: requireAuth({ roles: ['pm'], modules: ['A'] }) }, async (request, reply) => {
+  // A PM or an admin (tenant admins included) may raise it.
+  app.put('/:documentId/ai-cost-limit', { preHandler: requireAuth({ roles: ['pm', 'admin'], modules: ['A'] }) }, async (request, reply) => {
     const { documentId } = request.params as { documentId: string }
     const parsed = costLimitSchema.safeParse(request.body)
     if (!parsed.success) return reply.code(400).send({ error: 'validation', issues: parsed.error.issues })
@@ -2182,7 +2193,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         const cur = await localCurrency(app.prisma)
         return reply.code(409).send({
           error: 'cost_limit_reached',
-          message: `This draft has spent ${toLocal(spend.totalUsd, cur)} ${cur.currency} of its ${toLocal(limit.usd, cur)} ${cur.currency} AI cost limit, and its next AI call would pass it. A project manager can raise the limit in AI Debug, then Continue.`,
+          message: `This draft has spent ${toLocal(spend.totalUsd, cur)} ${cur.currency} of its ${toLocal(limit.usd, cur)} ${cur.currency} AI cost limit, and its next AI call would pass it. A project manager or admin can raise the limit in AI Debug, then Continue.`,
         })
       }
     }
@@ -2240,13 +2251,17 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         }
         const queueName: 'clinical.ai_validation_pass' | 'clinical.ai_validation_pass_batch' =
           envOn || useBatch ? 'clinical.ai_validation_pass_batch' : 'clinical.ai_validation_pass'
-        await app.queue.enqueue(queueName, { ...base, iteration: point.iteration },
+        await app.queue.enqueue(queueName, {
+          ...base, iteration: point.iteration,
+          // A "Draft the empty sections" check stays a check: flags only, the same sections.
+          ...(point.checkOnly && { checkOnly: true, ...(point.sectionIds && point.sectionIds.length > 0 && { priorRedraftSectionIds: point.sectionIds }) }),
+        },
           { jobId: `ai-validation-${documentId}-${run}-${point.iteration}` })
       } else if (point.kind === 'redraft') {
         await app.queue.enqueue('clinical.ai_initial_draft', { ...base, targetSectionIds: point.targetSectionIds, nextIteration: point.nextIteration },
           { jobId: `ai-redraft-${documentId}-${run}-${point.nextIteration - 1}` })
       } else {
-        await app.queue.enqueue('clinical.ai_initial_draft', base, { jobId: `ai-initial-draft-${documentId}-resume-${run}` })
+        await app.queue.enqueue('clinical.ai_initial_draft', point.fillEmptyOnly ? { ...base, fillEmptyOnly: true } : base, { jobId: `ai-initial-draft-${documentId}-resume-${run}` })
       }
     } catch (err) {
       app.log.warn({ err, documentId }, 'ai_initial_draft enqueue failed on resume')
@@ -2329,7 +2344,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     // can see exactly why a source was ignored.
     const sourceLinks = await app.prisma.documentSource.findMany({
       where: { documentId },
-      select: { uploadId: true, linkedBy: true, createdAt: true },
+      select: { uploadId: true, createdAt: true, role: true },
     })
     const uploadRows = sourceLinks.length > 0
       ? await app.prisma.documentUpload.findMany({
@@ -2337,7 +2352,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
           select: {
             id: true, fileName: true, contentType: true, fileSizeBytes: true,
             sourceCategory: true, status: true, virusScanStatus: true,
-            title: true, blobKey: true, createdAt: true,
+            title: true, blobKey: true, createdAt: true, parsedContent: true,
           },
         })
       : []
@@ -2347,6 +2362,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       if (!u) {
         return {
           uploadId:    link.uploadId,
+          role:        link.role ?? 'evidence',
           linkedAt:    link.createdAt.toISOString(),
           droppedBy:   'worker' as const,
           dropReason:  'upload_not_found' as const,
@@ -2354,7 +2370,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         }
       }
       const unsupported = sourceKind(u.fileName, u.contentType) === 'other'
-      const exceedsCap  = u.fileSizeBytes > MAX_SOURCE_BYTES_DEBUG
+      // The drafter reads a source's stored parse when it has a usable one, and only then skips the file's size
+      // limit: a large protocol read from its parse is not dropped (it used to be reported as never seen).
+      const exceedsCap  = u.fileSizeBytes > MAX_SOURCE_BYTES_DEBUG && !readsFromStoredText(u.parsedContent)
       const notConfirmed = u.status !== 'confirmed'
       const virusFailed  = u.virusScanStatus === 'failed'
 
@@ -2382,9 +2400,11 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         sourceCategory:  u.sourceCategory,
         status:          u.status,
         virusScanStatus: u.virusScanStatus,
-        blobKey:         u.blobKey,
-        linkedBy:        link.linkedBy,
+        // Not the storage key or who linked it: the snapshot is shown to anyone who can open the document and
+        // copied into bug reports (Copy JSON), and the panel uses neither.
         linkedAt:        link.createdAt.toISOString(),
+        // evidence: facts are drawn from it; example: used for style and layout only.
+        role:            link.role ?? 'evidence',
         willDrop:        dropReason !== null,
         dropReason,
         dropDetail,
@@ -2409,6 +2429,15 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         })
       : []
     sectionRows.sort((a, b) => a.sectionId.localeCompare(b.sectionId, undefined, { numeric: true }))
+    // Empty sections for "Draft the empty sections", by the drafter's own rule (section-has-content.ts: a section
+    // cleared in the editor is empty; images and tables are content). Only sections with no words are read.
+    const blankSectionIds = doc.currentVersionId
+      ? (await app.prisma.sectionContent.findMany({
+          where:  { documentVersionId: doc.currentVersionId, wordCount: 0 },
+          select: { sectionId: true, contentHtml: true },
+        }).catch(() => [] as Array<{ sectionId: string; contentHtml: string | null }>))
+          .filter(r => !sectionHasContent(r.contentHtml)).map(r => r.sectionId)
+      : []
 
     // Drafting passes (full log for the chain).
     const passRows = await app.prisma.aiDraftingPass.findMany({
@@ -2426,14 +2455,18 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
 
     // Fine-grained worker steps (migration 103) — oldest first so the
     // AI Debug panel reads as a story ("source loaded → prompt
-    // assembled → §1 drafted → …"). Capped at the last 500 so a
-    // runaway validation loop can't blow the response size.
-    const draftStepRows = await app.prisma.aiDraftStep.findMany({
+    // assembled → §1 drafted → …"). The list sent is capped at the last 500 so a
+    // runaway validation loop can't blow the response size; the build summary below
+    // counts every step (allStepRows), or a long document's older runs dropped out of
+    // its section counts, tokens and cost (seen: 672 steps, 4 of 6 runs counted).
+    // Read once: the AI cost box below totals the same steps (spendFromSteps), which
+    // used to read them all a second time.
+    const allStepRows = await app.prisma.aiDraftStep.findMany({
       where:   { documentId },
-      orderBy: { id: 'desc' },
-      take:    500,
+      orderBy: { id: 'asc' },
     })
-    const draftSteps = draftStepRows.reverse().map(s => ({
+    const draftStepRows = allStepRows.slice(-500)
+    const draftSteps = draftStepRows.map(s => ({
       id:        String(s.id),
       kind:      s.kind,
       message:   s.message,
@@ -2456,7 +2489,9 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     let validationCalls = 0
     let autofillCalls = 0
     let lastStepAt:   Date | null = null
-    const rollup = draftRollup(draftStepRows)   // oldest first: reversed in place above
+    const rollup = draftRollup(allStepRows)   // oldest first
+    const facts = stepFacts(allStepRows)
+    const byDesignSkipped = new Set(facts.byDesignSkippedSectionIds)
 
     // Source document read stats — fed from source_loaded / source_skipped
     // steps. One row per source (loaded or skipped) with its reason,
@@ -2477,7 +2512,7 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
     }
     const sourcesSeen = new Map<string, SourceRead>()
 
-    for (const s of draftStepRows) {
+    for (const s of allStepRows) {
       const d = (s.details ?? {}) as Record<string, unknown>
       const model  = typeof d.model         === 'string' ? d.model : null
       const inTok  = typeof d.inputTokens   === 'number' ? d.inputTokens  : 0
@@ -2550,10 +2585,14 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       }),
     }))
     const totalCostUsd = perModel.reduce((n, m) => n + m.costUsd, 0)
+    // The install's currency, so the summary's cost matches the AI cost box (it was always in US dollars).
+    const cur = await localCurrency(app.prisma)
     const buildSummary = {
       totalInputTokens,
       totalOutputTokens,
       totalCostUsd:  Math.round(totalCostUsd * 1_000_000) / 1_000_000,
+      totalCostLocal: toLocal(totalCostUsd, cur),
+      currency:       cur.currency,
       aiCallCount:   draftingCalls + validationCalls + autofillCalls,
       draftingCalls,
       validationCalls,
@@ -2633,8 +2672,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         title:                doc.title,
         status:               doc.status,
         projectId:            doc.projectId,
-        assigneeId:           doc.assigneeId,
-        createdBy:            doc.createdBy,
         templateId:           doc.templateId,
         currentVersionId:     doc.currentVersionId,
         aiDraftState:         doc.aiDraftState,
@@ -2651,15 +2688,14 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
 
       // The AI cost limit and what has been spent, in the install's currency (ai-cost.ts).
       cost: await (async () => {
-        const cur = await localCurrency(app.prisma)
         const limit = asCostLimit(doc.aiCostLimit)
-        const spend = await documentSpend(app.prisma, documentId)
+        const spend = spendFromSteps(allStepRows, activeRateCard.rates)
         return {
           currency: cur.currency, rateMissing: cur.rateMissing, spent: toLocal(spend.totalUsd, cur), spentUsd: spend.totalUsd,
           limit: limit ? { amount: toLocal(limit.usd, cur), usd: limit.usd } : null,
           reached: !!limit && limitReached(spend, limit),
-          // Only a PM, and only to raise a limit the document already has (it is set at New Document).
-          canSetLimit: !!limit && hasAnyRole(request.user!, 'pm'),
+          // Only a PM or an admin, and only to raise a limit the document already has (set at New Document).
+          canSetLimit: !!limit && hasAnyRole(request.user!, 'pm', 'admin', 'tenant-admin'),
         }
       })(),
 
@@ -2779,6 +2815,10 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
       // Fine-grained worker activity (migration 103). Oldest first.
       // Rendered as the "Worker activity" play-by-play in AI Debug.
       draftSteps,
+      // Over every step, not just the 500 listed (ai-draft-rollup.ts stepFacts).
+      stepFacts: facts,
+      // Empty sections a "Draft the empty sections" run would draft: blank, and not empty on purpose.
+      emptySectionIds: blankSectionIds.filter(id => !byDesignSkipped.has(id)),
       // Rolled-up build summary — token totals, cost estimate, call
       // counts, elapsed — computed from draftSteps + the active rate
       // card. Powers the "Build summary" header card.
@@ -2788,7 +2828,6 @@ export const documentsRoutes: FastifyPluginAsync = async (app) => {
         auditId:   String(a.id),
         timestamp: a.timestamp.toISOString(),
         action:    a.action,
-        actorId:   a.actor_id,
         details:   a.details,
       })),
     }

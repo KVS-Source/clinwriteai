@@ -38,6 +38,7 @@ import { useAiDraftStatus } from '../../hooks/useAiDraftStatus'
 import { AiConfidenceChip } from '../../components/ai-drafter/AiConfidenceChip'
 import { AiDraftingProgressToast } from '../../components/ai-drafter/AiDraftingProgressToast'
 import { AiDebugPanel } from '../../components/ai-drafter/AiDebugPanel'
+import { forgetAutoOpen, shouldAutoOpen } from '../../components/ai-drafter/aiDebugAutoOpen'
 import { AiDebugLayoutProvider, useAiDebugLayout } from '../../components/ai-drafter/AiDebugLayoutContext'
 import { PresenceStack, avatarColor } from './PresenceStack'
 import { MyRaciRole, documentRaciKey } from './MyRaciRole'
@@ -153,7 +154,7 @@ function DocumentEditorInner() {
   // editor shell can shift its main content left (the panel docks on
   // the right) and the drafting toast can hide itself (the panel
   // renders its own status footer when open).
-  const { isOpen: aiDebugOpen, setOpen: setAiDebugOpen } = useAiDebugLayout()
+  const { isOpen: aiDebugOpen, setOpen: setAiDebugOpen, collapsed: aiDebugCollapsed } = useAiDebugLayout()
   const aiState = aiDraft.data?.state ?? null
 
   // Auto-open the AI Debug panel the first time we see a 'blocked' state
@@ -162,16 +163,21 @@ function DocumentEditorInner() {
   // policy / checklist / sources / AI config. We only trigger on the
   // first blocked observation (tracked by a ref-like flag in state) so
   // the writer can close the panel mid-fix without us re-opening it.
-  const [autoOpenedForBlocked, setAutoOpenedForBlocked] = useState(false)
+  // Remembered in the browser per document: kept only in component state, it reset on every visit, so a blocked
+  // document opened AI Debug each time anyone opened it. Cleared once the document is no longer blocked, so a
+  // later block opens it again. One saved list for all documents, capped (aiDebugAutoOpen.ts).
   useEffect(() => {
-    if (aiState === 'blocked' && !autoOpenedForBlocked) {
-      setAiDebugOpen(true)
-      setAutoOpenedForBlocked(true)
+    if (!documentId || !aiState) return
+    try {
+      if (aiState === 'blocked') {
+        if (shouldAutoOpen(window.localStorage, documentId)) setAiDebugOpen(true)
+      } else {
+        forgetAutoOpen(window.localStorage, documentId)
+      }
+    } catch {
+      if (aiState === 'blocked') setAiDebugOpen(true)   // localStorage disabled: the old behaviour
     }
-    if (aiState && aiState !== 'blocked' && autoOpenedForBlocked) {
-      setAutoOpenedForBlocked(false)
-    }
-  }, [aiState, autoOpenedForBlocked])
+  }, [aiState, documentId, setAiDebugOpen])
   // Main headings whose introduction is missing or older than their sub-sections (API documents/heading-intro.ts).
   // Re-read after every save and whenever the AI draft changes state; nothing is flagged while it runs.
   const headingFlagsQuery = useQuery({
@@ -1005,14 +1011,18 @@ function DocumentEditorInner() {
 
   // AI Debug closes on a click outside it, like the panels above. Clicks in
   // the AI Drafting Report (when open), on a button that opens a panel, or in
-  // a dialog / menu opened from the panel keep it open.
+  // a dialog / menu opened from the panel keep it open. So do clicks in the
+  // document itself (the section text and the section list): the panel is
+  // docked beside the editor so writers can work while reading it, and a
+  // section opened from the panel closed it on the first click. Shrunk to its
+  // strip it stays too; the strip is there to keep it within reach.
   useEffect(() => {
-    if (!aiDebugOpen) return
+    if (!aiDebugOpen || aiDebugCollapsed) return
     // Only clicks whose mousedown we saw count (the opening click is still dispatching).
     let pressed = false
     let pressedExempt = false
     const exempt = (t: Element | null) => !t
-      || !!t.closest('[data-ai-debug-panel], [data-panel-trigger], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+      || !!t.closest('[data-ai-debug-panel], [data-panel-trigger], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-section-editor], [data-section-content], [data-section-nav]')
       || (activePanel === 'ai-drafting-report' && !!rightPanelRef.current?.contains(t))
     const onDown = (e: MouseEvent) => {
       pressed = true
@@ -1031,7 +1041,7 @@ function DocumentEditorInner() {
       window.document.removeEventListener('mousedown', onDown, true)
       window.document.removeEventListener('click', onClick)
     }
-  }, [aiDebugOpen, activePanel, setAiDebugOpen])
+  }, [aiDebugOpen, aiDebugCollapsed, activePanel, setAiDebugOpen])
 
   const onSectionContentClick = (e: React.MouseEvent) => {
     // Don't hijack text selection. A plain click on referenced text opens the

@@ -44,7 +44,7 @@ export class CostGuard {
   }
 
   describe(): string {
-    return `Paused: the AI cost limit of ${this.money(this.limitUsd)} would be passed by the next AI call (${this.money(this.spentUsd)} spent so far). A project manager can raise the limit in AI Debug, then press Continue.`
+    return `Paused: the AI cost limit of ${this.money(this.limitUsd)} would be passed by the next AI call (${this.money(this.spentUsd)} spent so far). A project manager or admin can raise the limit in AI Debug, then press Continue.`
   }
 }
 

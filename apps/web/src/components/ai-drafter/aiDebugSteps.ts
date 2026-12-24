@@ -60,9 +60,11 @@ export function validationCutOff(steps: ReadonlyArray<DebugStepLike>): boolean {
 export function keptSectionNotes(
   steps:    ReadonlyArray<DebugStepLike>,
   sections: ReadonlyArray<{ sectionId: string; lastEditedAt?: string | null }>,
+  /** Sections the AI drafted in any run, from the server (its steps reach further back than the ones listed). */
+  aiDrafted: Iterable<string> = [],
 ): Map<string, string> {
   const lastEdited = new Map(sections.map(s => [s.sectionId, s.lastEditedAt ?? null]))
-  const aiWrote = new Set<string>()
+  const aiWrote = new Set<string>(aiDrafted)
   const notes = new Map<string, string>()
   for (const s of steps) {
     if (!s.sectionId) continue

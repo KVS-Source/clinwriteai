@@ -94,6 +94,7 @@ import { createClaudeTracker, type ClaudeTracker } from './claude-tracked.js'
 // install-wide override so operators can force batch mode without flipping
 // every document. See validation-queue.ts.
 import { resolveValidationQueue } from './validation-queue.js'
+import { sectionHasContent } from './section-has-content.js'
 
 /** Feature flag — read from process.env on every draft so a tenant can flip
  *  it on without a worker restart (the Env schema caches at first load). */
@@ -136,6 +137,10 @@ interface AiInitialDraftPayload {
   // keeps finished jobs for a day and silently drops a job whose id it already has, so a resumed draft reusing
   // "ai-validation-<doc>-1" was never run and the document sat in "Validating" for good.
   run?: string
+  // "Draft the empty sections" in AI Debug: draft the sections that have no text, let code finish the document
+  // (contents, list of tables, cross-references, references), and stop. No checking pass, so no section that has
+  // text is rewritten (the pass re-drafts the sections it flags, whoever edited them). Kept across a pause.
+  fillEmptyOnly?: boolean
 }
 
 interface SectionTemplate {
@@ -571,7 +576,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   await steps.emit('job_started', targetSectionIds?.length
     ? `Initial draft worker picked up job — targeted retry of ${targetSectionIds.length} section${targetSectionIds.length === 1 ? '' : 's'}.`
     : 'Initial draft worker picked up job.', {
-    details: { sourceUploadCount: sourceUploadIds.length, targetSectionCount: targetSectionIds?.length ?? 0, type },
+    details: { sourceUploadCount: sourceUploadIds.length, targetSectionCount: targetSectionIds?.length ?? 0, type, ...(job.data.fillEmptyOnly && { fillEmptyOnly: true }) },
   })
 
   // A re-draft from the validation loop queues the loop's next pass itself, once its sections are written. Queued
@@ -1121,7 +1126,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
   let accountProblem: string | null = null
   const resumeAt = () => targetSectionIds?.length && job.data.nextIteration
     ? { targetSectionIds: targetSectionIds.filter(id => !redraftedIds.has(id)), nextIteration: job.data.nextIteration }
-    : null
+    : job.data.fillEmptyOnly ? { fillEmptyOnly: true } : null
   const pauseForCost = async (drafted: number) => {
     await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'paused' } }).catch(() => undefined)
     log.info({ documentId, spentUsd: costGuard!.spentUsd, limitUsd: costGuard!.limitUsd }, 'ai_initial_draft: cost limit reached — paused')
@@ -1362,8 +1367,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
     // existing content failed a check and should be rewritten).
     // With a build plan, the template's own starting text is not a writer's edit: the section is drafted, keeping
     // that text's layout (title page, approval table, list of tables).
-    const seeded = !!buildPlan && holdsTemplateSeed(sec, row.contentHtml)
-    if (!targetSet && !seeded && row.contentHtml && row.contentHtml.trim().length > 0) {
+    // A "Draft the empty sections" run promises to change no section with text, so it leaves template text alone too.
+    const seeded = !!buildPlan && !job.data.fillEmptyOnly && holdsTemplateSeed(sec, row.contentHtml)
+    // A section cleared in the editor ("<p></p>") is empty, not "already has text" (section-has-content.ts).
+    if (!targetSet && !seeded && sectionHasContent(row.contentHtml)) {
       await steps.emit('section_skipped',
         `Kept §${sec.number} ${sec.title} as it is — it already has text (drafted earlier or written by the writer).`, {
           sectionId: sec.id,
@@ -1745,6 +1752,41 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       // A first list of tables now, so the section isn't left on the template's note while the checking passes run;
       // finishing builds it again at the very end, from the final captions.
       await buildListOfTables({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, steps })
+    }
+    // "Draft the empty sections": no re-drafting loop, so no section with text is rewritten. The sections it wrote
+    // are still checked, by one check-only pass that scores and flags them (ai-validation-pass.ts checkOnly) and then
+    // runs finishing. A document never checked before (e.g. a stopped draft) has all its AI sections checked.
+    if (job.data.fillEmptyOnly && endState !== 'cancelled' && endState !== 'paused' && !abortController.signal.aborted) {
+      const finishWithoutCheck = async (why: string) => {
+        await finishSafely({ prisma, log }, { documentId, versionId, docType: type, actorId: job.data.actorId, sourceUploadIds, steps })
+        await steps.emit('checks_skipped', why, { details: { fillEmptyOnly: true, drafted: report.drafted } })
+        await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'complete' } }).catch(() => undefined)
+      }
+      if (redraftedIds.size === 0) {
+        await finishWithoutCheck('No section was drafted in this run, so there was nothing new to check.')
+      } else {
+        const docRow = await prisma.document.findUnique({ where: { id: documentId }, select: { aiLastPassNumber: true, useBatchValidation: true } }).catch(() => null)
+        const lastPass = docRow?.aiLastPassNumber ?? 0
+        const iteration = lastPass + 1
+        await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'validating' } }).catch(() => undefined)
+        try {
+          const queueName = await resolveValidationQueue(prisma, { useBatchValidation: docRow?.useBatchValidation ?? null })
+          await enqueue(queueName, {
+            documentId, versionId, projectId: job.data.projectId, type, sourceUploadIds,
+            assigneeId: job.data.assigneeId, actorId: job.data.actorId, iteration, run, checkOnly: true,
+            // Only the new sections when an earlier pass scored the rest; otherwise every AI section.
+            ...(lastPass > 0 && { priorRedraftSectionIds: [...redraftedIds] }),
+          }, { delayMs: 2_000, jobId: `ai-validation-${documentId}-${run}-check-${iteration}` })
+        } catch (err) {
+          log.warn({ err, documentId }, 'ai_initial_draft: failed to enqueue the check of the newly drafted sections')
+          await finishWithoutCheck('The check of the newly drafted sections could not be queued; they are not scored yet.')
+        }
+      }
+      return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
+    }
+    if (job.data.fillEmptyOnly) {
+      // Stopped or paused during the run: keep that state; Resume runs the fill-only draft again.
+      return { documentId, sectionsTotal: sections.length, drafted: report.drafted, skipped: report.skipped, errored: report.errored }
     }
     // Flip state → 'validating' before enqueueing so the SPA's progress
     // toast moves off "Drafting…" the moment the drafter commits.

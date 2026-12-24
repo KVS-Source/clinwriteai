@@ -76,6 +76,11 @@ interface AiValidationPassPayload {
    *  Omit or leave empty on the initial validation pass (iteration=1) where
    *  every drafted section must be reviewed. */
   priorRedraftSectionIds?: string[]
+  /** A "Draft the empty sections" run's check (ai-initial-draft.ts): score and flag sections, never re-draft.
+   *  With priorRedraftSectionIds, only those (the newly drafted sections) are checked and the rest keep their last
+   *  verdict; without, every AI-drafted section is checked (the document had no earlier pass). One pass, then
+   *  finishing and complete: not counted against the loop's pass cap. */
+  checkOnly?:      boolean
 }
 
 // ────────────────────────────────────────────────────────────────────────
@@ -142,24 +147,37 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   const run = job.data.run ?? String((job as { timestamp?: number }).timestamp ?? Date.now())
   const passStartedAt = new Date()
   const steps = createStepLogger(prisma, log, { documentId, versionId })
+  const checkOnly = job.data.checkOnly === true
   await steps.emit('validation_pass_start',
-    `Validation pass ${iteration} starting.`, {
-      details: { iteration, cap: MAX_ITERATIONS },
+    checkOnly
+      ? `Validation pass ${iteration} starting: checking the newly drafted sections (flags only, nothing is rewritten).`
+      : `Validation pass ${iteration} starting.`, {
+      details: { iteration, cap: MAX_ITERATIONS, ...(checkOnly && { checkOnly: true }) },
     })
 
   // Stopped or paused after this pass was queued: don't run it, and don't move the state on (a pass that ran after
   // Stop set 'validating' again and queued re-drafts, so the draft looked as if Stop did nothing).
   const heldBefore = (await prisma.document.findUnique({ where: { id: documentId }, select: { aiDraftState: true } }).catch(() => null))?.aiDraftState
-  // (A pause already recorded where Resume picks up; a new step here would replace that point.)
   // 'failed': the API's stalled-draft check gave the draft up while this pass waited in the queue.
   if (heldBefore === 'cancelled' || heldBefore === 'paused' || heldBefore === 'failed') {
     if (heldBefore === 'cancelled') {
-      await steps.emit('job_cancelled', `Validation pass ${iteration} not run — the draft was stopped.`, { details: { iteration } })
+      // The drafting is done; finishing is code only (no AI): run it, so the references, abbreviations and section
+      // cross-references aren't left half-made (raw "[XREF: …]" text) after a Stop just before this pass.
+      await finishSafely({ prisma, log }, { documentId, versionId, docType: job.data.type, actorId: job.data.actorId, sourceUploadIds: job.data.sourceUploadIds, steps })
+      await steps.emit('job_cancelled', `Validation pass ${iteration} not run — the draft was stopped. Code finishing (references, abbreviations, cross-references) still ran.`, { details: { iteration } })
+    }
+    if (heldBefore === 'paused') {
+      // Paused while this pass waited in the queue: record it as where Resume picks up. The start step above makes
+      // any earlier pause point out of date, so without this Resume ran a whole new draft, and for a "Draft the empty
+      // sections" check, a normal run whose loop can rewrite sections.
+      await steps.emit('job_paused', `Paused before validation pass ${iteration} started. Resume runs this pass.`, {
+        details: { iteration, resume: { iteration, ...(checkOnly && { checkOnly: true, sectionIds: job.data.priorRedraftSectionIds ?? [] }) } },
+      })
     }
     return { documentId, iteration, skipped: heldBefore }
   }
 
-  if (iteration > MAX_ITERATIONS) {
+  if (!checkOnly && iteration > MAX_ITERATIONS) {
     log.warn({ documentId, iteration }, 'ai_validation_pass: iteration cap reached — stopping chain')
     await steps.emit('warning',
       `Validation hit iteration cap (${MAX_ITERATIONS}) — stopping chain.`, { details: { iteration } })
@@ -175,7 +193,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
     // Diff-only validation (2026-12-10): aiFlags pulled too so unchanged
     // sections can carry forward their prior-pass verdict when we skip
     // the LLM critique on them.
-    select: { id: true, sectionId: true, sectionNumber: true, contentHtml: true, aiSpanCount: true, aiFlags: true },
+    select: { id: true, sectionId: true, sectionNumber: true, contentHtml: true, aiSpanCount: true, aiFlags: true, aiConfidence: true },
   })
   // With a build plan, main headings and code-built sections are left empty on purpose: never flag or re-draft them.
   const notDrafted = await sectionsNotDraftedByAi(prisma, documentId, job.data.type, allRows.map(r => r.sectionNumber))
@@ -190,9 +208,15 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   // sections keep their prior aiFlags — the document-wide confidence is
   // still computed over EVERY row so overall confidence is unaffected.
   // Template/document-type agnostic: just a section-id set filter.
-  const priorRedraft = iteration > 1 && job.data.priorRedraftSectionIds && job.data.priorRedraftSectionIds.length > 0
+  const priorRedraft = (iteration > 1 || checkOnly) && job.data.priorRedraftSectionIds && job.data.priorRedraftSectionIds.length > 0
     ? new Set(job.data.priorRedraftSectionIds)
     : null
+  // A check-only pass also checks every AI section never scored yet (no confidence): after a paused and resumed
+  // "Draft the empty sections" run, the sections drafted before the pause aren't in the list, and without a score
+  // of their own they counted as flawless.
+  if (checkOnly && priorRedraft) {
+    for (const r of rows) if (r.aiConfidence === null || r.aiConfidence === undefined) priorRedraft.add(r.sectionId)
+  }
   const rowsForCritique = priorRedraft === null ? rows : rows.filter(r => priorRedraft.has(r.sectionId))
   if (rows.length === 0) {
     log.warn({ documentId, versionId }, 'ai_validation_pass: no section_content rows — nothing to validate')
@@ -264,7 +288,7 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   const costGuard = apiKey && hasDraftedContent ? await loadCostGuard(prisma, documentId) : null
   if (costGuard?.reached) {
     await prisma.document.update({ where: { id: documentId }, data: { aiDraftState: 'paused' } }).catch(() => undefined)
-    await steps.emit('job_paused', costGuard.describe(), { details: { reason: 'cost_limit', spentUsd: costGuard.spentUsd, limitUsd: costGuard.limitUsd, iteration, resume: { iteration } } })
+    await steps.emit('job_paused', costGuard.describe(), { details: { reason: 'cost_limit', spentUsd: costGuard.spentUsd, limitUsd: costGuard.limitUsd, iteration, resume: { iteration, ...(checkOnly && { checkOnly: true, sectionIds: job.data.priorRedraftSectionIds ?? [] }) } } })
     await notifyCostLimitReached(prisma, documentId, costGuard).catch((err: unknown) => {
       log.warn({ documentId, err: err instanceof Error ? err.message : String(err) }, 'ai_validation_pass: cost-limit notification failed')
     })
@@ -435,7 +459,8 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
 
   const confidenceOverall = overallConfidence(perSectionScores)
   const belowTargetCount = perSectionScores.filter(score => score < CONFIDENCE_TARGET).length
-  const stop = shouldStopLoop({ iteration, confidenceOverall, failingCount: failingIds.length, belowTargetCount })
+  // A check-only pass never re-drafts: it stops after this pass whatever it finds.
+  const stop = checkOnly || shouldStopLoop({ iteration, confidenceOverall, failingCount: failingIds.length, belowTargetCount })
 
   log.info({
     documentId,
@@ -447,10 +472,10 @@ export const handleAiValidationPass: JobHandler<AiValidationPassPayload> = async
   }, 'ai_validation_pass: evaluated')
 
   await steps.emit('validation_pass_end',
-    `Pass ${iteration} complete — ${confidenceOverall}% overall · ${failingIds.length} flagged · ${stop ? 'loop stops' : 'will re-draft flagged sections'}.`, {
+    `Pass ${iteration} complete — ${confidenceOverall}% overall · ${failingIds.length} flagged · ${checkOnly ? 'flags only, nothing rewritten' : stop ? 'loop stops' : 'will re-draft flagged sections'}.`, {
       details: {
         iteration, sectionsTotal: rows.length, sectionsFailing: failingIds.length,
-        confidenceOverall, modelUsed, willStop: stop,
+        confidenceOverall, modelUsed, willStop: stop, ...(checkOnly && { checkOnly: true }),
       },
     })
 

@@ -109,9 +109,10 @@ export const aiDrafterApi = {
   // Manual "Continue drafting" from the AI Debug panel. Runs preflight
   // server-side; 422 { issues } when still blocked, 200 { state: 'pending' }
   // once the job is enqueued, 409 when a draft is already in flight.
-  startDraft: (documentId: string) =>
+  // mode 'fill_empty': draft only the sections with no text, with no checking pass afterwards.
+  startDraft: (documentId: string, mode?: 'fill_empty') =>
     api.post<{ state: AiDraftState; enqueued: boolean }>(
-      `/documents/${encodeURIComponent(documentId)}/ai-draft/start`, {},
+      `/documents/${encodeURIComponent(documentId)}/ai-draft/start`, mode ? { mode } : {},
     ),
 }
 
@@ -123,6 +124,13 @@ export type PreflightIssueCode =
   | 'no_sources'
   | 'all_sources_dropped'
   | 'no_purpose'
+  | 'no_evidence_sources'
+  | 'source_parse_pending'
+  | 'source_parse_failed'
+  | 'source_distillation_pending'
+  | 'source_distillation_awaiting_review'
+  | 'source_distillation_failed'
+  | 'source_distillation_rejected'
 
 export interface PreflightIssue {
   code:     PreflightIssueCode

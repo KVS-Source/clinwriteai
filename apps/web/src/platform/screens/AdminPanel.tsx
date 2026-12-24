@@ -639,7 +639,11 @@ export function AdminPanel() {
   const currentUser = usePlatformStore(s => s.currentUser)
   const setConfig   = usePlatformStore(s => s.setConfig)
 
-  const [activeTab, setActiveTab] = useState<TabKey>('branding')
+  // ?tab=<key> opens that tab (AI Debug's "Fix →" for a missing AI engine links to ?tab=ai-engine).
+  const [activeTab, setActiveTab] = useState<TabKey>(() => {
+    const asked = new URLSearchParams(window.location.search).get('tab')
+    return TABS.some(tab => tab.key === asked) ? asked as TabKey : 'branding'
+  })
   // The top bar reads "Administrative Panel / <this tab>".
   useTopNavSection('/admin', t(TABS.find(tab => tab.key === activeTab)?.labelKey ?? TABS[0]!.labelKey))
   const [aiDraft,   setAiDraft]   = useState<AiDraft | null>(null)

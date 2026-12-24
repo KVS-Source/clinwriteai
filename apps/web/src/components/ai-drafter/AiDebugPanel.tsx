@@ -38,6 +38,9 @@ import {
   sectionsAtLimit, validationCutOff, type FinishingGroup,
 } from './aiDebugSteps'
 import { useDocumentStore } from '../../store'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { usePlatformStore } from '../../platform/store'
+import { ADMIN_ROLES, holdsRole } from '../../config/roles'
 
 interface Props {
   documentId: string
@@ -72,6 +75,8 @@ interface DebugSource {
   contentType?: string | null
   willDrop?: boolean; dropReason?: string | null; dropDetail?: string | null
   linkedAt?: string
+  /** evidence: facts are drawn from it; example: style and layout only. Absent from an older API. */
+  role?: string
 }
 
 interface DebugPass {
@@ -86,7 +91,6 @@ interface DebugPass {
 interface DebugAudit {
   auditId?:  string
   action:    string
-  actorId?:  string
   timestamp: string
   details?:  Record<string, unknown>
 }
@@ -142,6 +146,14 @@ interface DebugData {
   /** AI spend so far and the document's cost limit, in the install's currency. */
   cost?: DebugCost
   draftSteps?:        DebugDraftStep[]
+  /** Worked out by the API over every step; draftSteps holds only the latest 500. Absent from older API builds. */
+  /** Sections a "Draft the empty sections" run would draft. Absent from an older API, which has no such run. */
+  emptySectionIds?: string[]
+  stepFacts?: {
+    aiDraftedSectionIds:  string[]
+    latestResponses:      DebugDraftStep[]
+    latestValidationCall: DebugDraftStep | null
+  }
   buildSummary?:      DebugBuildSummary
   auditTail?:         DebugAudit[]
 }
@@ -180,6 +192,9 @@ interface DebugBuildSummary {
   totalInputTokens:   number
   totalOutputTokens:  number
   totalCostUsd:       number
+  /** The same cost in the install's currency (as the AI cost box). Absent from an older API. */
+  totalCostLocal?:    number
+  currency?:          string
   aiCallCount:        number
   draftingCalls:      number
   validationCalls:    number
@@ -282,7 +297,20 @@ const STATE_META: Record<string, { label: string; chip: string; dot: string }> =
   validating:  { label: 'Validating in progress', chip: 'bg-amber-50 text-amber-900', dot: 'bg-amber-500' },
   complete:    { label: 'Draft complete',         chip: 'bg-emerald-50 text-emerald-900', dot: 'bg-emerald-500' },
   failed:      { label: 'Draft failed',           chip: 'bg-rose-50 text-rose-900',   dot: 'bg-rose-500' },
+  // Every other state the API sets (AiDraftState): without these a paused or queued draft read "No draft started yet".
+  pending:        { label: 'Draft queued, waiting for the worker', chip: 'bg-sky-50 text-sky-900',     dot: 'bg-sky-500' },
+  paused:         { label: 'Drafting paused',                      chip: 'bg-amber-50 text-amber-900', dot: 'bg-amber-500' },
+  cancelled:      { label: 'Draft stopped',                        chip: 'bg-slate-50 text-slate-700', dot: 'bg-slate-500' },
+  not_configured: { label: 'No AI engine configured',              chip: 'bg-rose-50 text-rose-900',   dot: 'bg-rose-500' },
 }
+
+/** The API sends at most this many per-section drafting traces (the newest). */
+const TRACE_LIMIT = 200
+
+/** States from which "Continue drafting" may start a run. Not a finished or paused draft (Resume serves a paused
+ *  one): pressing it on a complete draft started a new run and, when refused, marked the document "blocked". */
+const CAN_START_STATES = new Set<string | null>([null, 'not_started', 'blocked', 'failed', 'cancelled', 'not_configured'])
+const IN_FLIGHT_STATES = new Set<string | null>(['pending', 'drafting', 'validating'])
 
 const ISSUE_LABELS: Record<string, string> = {
   ai_not_configured:     'No AI engine is configured',
@@ -292,6 +320,14 @@ const ISSUE_LABELS: Record<string, string> = {
   no_sources:            'No source documents attached',
   all_sources_dropped:   'Every attached source would be dropped by the drafter',
   no_purpose:            'Document purpose is missing',
+  // Every code the API's preflight sends (ai-draft-preflight.ts); without a title these showed as raw codes.
+  no_evidence_sources:                 'No evidence sources, only examples',
+  source_parse_pending:                'A source is still being read',
+  source_parse_failed:                 'A source could not be read',
+  source_distillation_pending:         'A source is still being summarised',
+  source_distillation_awaiting_review: 'A source summary is waiting for review',
+  source_distillation_failed:          'A source summary failed',
+  source_distillation_rejected:        'A source summary was rejected',
 }
 
 // ---- Time helpers -------------------------------------------------------
@@ -482,31 +518,83 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
     },
     onError: () => {
       // On 422 draft_blocked, refetch preflight so the panel shows the
-      // fresh issue list (the write attempt also flipped state to blocked).
+      // fresh issue list, and the snapshot: the refused start flipped the
+      // state to blocked, and the panel kept showing the old one.
       qc.invalidateQueries({ queryKey: ['ai-draft-preflight', documentId] })
       qc.invalidateQueries({ queryKey: ['ai-draft-status', documentId] })
+      qc.invalidateQueries({ queryKey: ['ai-debug', documentId] })
     },
   })
-  const resumeMutation = useMutation({
-    mutationFn: () => aiDrafterApi.resumeDraft(documentId),
-    onSuccess:  () => {
+  // "Draft the empty sections": its own mutation, so Continue's state and errors are untouched by it.
+  const fillMutation = useMutation({
+    mutationFn: () => aiDrafterApi.startDraft(documentId, 'fill_empty'),
+    onSettled:  () => {
       qc.invalidateQueries({ queryKey: ['ai-debug', documentId] })
       qc.invalidateQueries({ queryKey: ['ai-draft-status', documentId] })
+      qc.invalidateQueries({ queryKey: ['ai-draft-preflight', documentId] })
     },
   })
+  // The draft state shown everywhere in the panel: the live status (refetched the moment Pause / Stop / Continue
+  // answer) before the snapshot, which only refreshes every 15 s while a draft runs and not at all once it stops.
+  const liveState: string | null = draftStatusData?.state ?? data?.document?.aiDraftState ?? null
+  // Blockers from the live check first: the snapshot's copy is only as new as the last Refresh.
+  const preflight = preflightQ.data ?? data?.preflight
+  // The snapshot refreshes every 15 s while a draft runs and stops once it ends, so its last copy can predate the
+  // end: the panel said "Draft complete" beside a partial build summary. Take a fresh one the moment the live
+  // state leaves running.
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    const running = IN_FLIGHT_STATES.has(liveState)
+    if (wasRunning.current && !running) void qc.invalidateQueries({ queryKey: ['ai-debug', documentId] })
+    wasRunning.current = running
+  }, [liveState, qc, documentId])
+  // Over every step when the API sends them (stepFacts), else over the 500 listed.
+  const emptyCount      = data?.emptySectionIds?.length ?? 0
+  const responseSteps   = data?.stepFacts?.latestResponses ?? data?.draftSteps ?? []
+  const validationSteps = data?.stepFacts ? (data.stepFacts.latestValidationCall ? [data.stepFacts.latestValidationCall] : []) : data?.draftSteps ?? []
+  const [confirmRedraft, setConfirmRedraft] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
   const [copied, setCopied]   = useState(false)
   const [showRaw, setShowRaw] = useState(false)
 
-  const prettyJson = data ? JSON.stringify(data, null, 2) : ''
+  // Built only while the raw JSON section is open: it was rebuilt on every update (every few seconds while a draft
+  // runs), even closed. Copy JSON builds its own copy.
+  const prettyJson = useMemo(() => (data && showRaw ? JSON.stringify(data, null, 2) : ''), [data, showRaw])
+  // "... ago" labels: re-render every 30 s while the panel is open, so they don't stay at "just now".
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (!open) return
+    const id = window.setInterval(() => setTick(n => n + 1), 30_000)
+    return () => window.clearInterval(id)
+  }, [open])
 
+  // The clipboard API needs permission and a secure page; when it's refused, copy through a hidden text box, and if
+  // that fails too, select the JSON and say so. The old fallback called select() on a <pre>, which threw, so
+  // nothing was copied and nothing was said.
   const onCopy = async () => {
-    if (!prettyJson) return
+    if (!data) return
+    const json = JSON.stringify(data, null, 2)
+    setCopyFailed(false)
+    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 1800) }
     try {
-      await navigator.clipboard.writeText(prettyJson)
-      setCopied(true); setTimeout(() => setCopied(false), 1800)
-    } catch {
-      const el = document.querySelector<HTMLTextAreaElement>('[data-ai-debug-json]')
-      el?.focus(); el?.select()
+      await navigator.clipboard.writeText(json)
+      return done()
+    } catch { /* fall through */ }
+    const box = document.createElement('textarea')
+    box.value = json
+    box.setAttribute('readonly', '')
+    box.style.position = 'fixed'; box.style.opacity = '0'; box.style.left = '-9999px'
+    document.body.appendChild(box)
+    box.select()
+    let ok = false
+    try { ok = document.execCommand('copy') } catch { ok = false }
+    box.remove()
+    if (ok) return done()
+    setCopyFailed(true)
+    const pre = document.querySelector('[data-ai-debug-json]')
+    if (pre) {
+      const range = document.createRange(); range.selectNodeContents(pre)
+      const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(range)
     }
   }
 
@@ -664,8 +752,8 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
               {/* RESUME — a draft that failed picks up where it left off, keeping what was drafted. A draft the writer stopped
                   offers no resume: Stop is final (Pause is the one that resumes). */}
               {(() => {
-                const p = data.preflight ?? preflightQ.data
-                const state = draftStatusData?.state ?? data.document?.aiDraftState ?? null
+                const p = preflight
+                const state = liveState
                 if (p && !p.ok) return null
                 if (state !== 'failed') return null
                 return <ResumeDraftCard documentId={documentId} status={{ ...draftStatusData, state }} />
@@ -676,12 +764,14 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
                   the rest of the Setup card) and fall back to the dedicated
                   endpoint for older API builds that didn't inline it. */}
               {(() => {
-                const p = data.preflight ?? preflightQ.data
-                if (!p || p.ok) return null
+                const p = preflight
+                // Nothing to block while a draft runs; it already passed the check.
+                if (!p || p.ok || IN_FLIGHT_STATES.has(liveState)) return null
                 return (
                   <BlockersCard
                     issues={p.issues}
-                    state={data.document?.aiDraftState ?? null}
+                    state={liveState}
+                    canContinue={CAN_START_STATES.has(liveState)}
                     starting={startMutation.isPending}
                     startError={startMutation.error}
                     onContinue={() => startMutation.mutate()}
@@ -693,36 +783,21 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
                 )
               })()}
 
-              {/* PAUSED BANNER — persistent Resume affordance so a writer
-                  who dismissed the toast (or arrived here from the chip)
-                  can always get the draft going again. */}
-              {data.document?.aiDraftState === 'paused' && (
+              {/* PAUSED BANNER — says the draft is paused and where to go on. The Resume button itself is in the bottom
+                  bar only (it was also here, so a paused draft showed two or three Resume buttons). */}
+              {liveState === 'paused' && (
                 <section
                   className="rounded-lg border border-amber-200 bg-amber-50 p-4"
                   data-ai-debug-paused
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[14px] font-semibold text-amber-900">Drafting is paused</p>
-                      <p className="mt-0.5 text-[12px] text-amber-800">
-                        The worker exited at a section boundary. Resume re-runs preflight and picks up where it left off — already-written sections stay intact.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => resumeMutation.mutate()}
-                      disabled={resumeMutation.isPending}
-                      className="flex-none rounded-md border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                      data-action="resume-ai-draft"
-                    >
-                      {resumeMutation.isPending ? 'Resuming…' : 'Resume drafting'}
-                    </button>
-                  </div>
-                  {resumeMutation.error && (
-                    <p className="mt-2 rounded border border-rose-200 bg-white px-3 py-1.5 text-[12px] text-rose-800">
-                      {errMessage(resumeMutation.error, 'Resume failed')}
-                    </p>
-                  )}
+                  <p className="text-[14px] font-semibold text-amber-900">Drafting is paused</p>
+                  <p className="mt-0.5 text-[12px] text-amber-800">
+                    {data.cost?.reached
+                      ? (data.cost.canSetLimit
+                          ? 'The AI cost limit is reached. Raise it under AI cost below to continue. Sections already drafted are kept.'
+                          : 'The AI cost limit is reached. A project manager or admin can raise it in this panel to continue. Sections already drafted are kept.')
+                      : 'The worker stopped at a section boundary. Press Resume at the bottom of this panel to pick up where it left off. Sections already drafted are kept.'}
+                  </p>
                 </section>
               )}
 
@@ -732,12 +807,45 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
               )}
 
               {/* STATUS CARD */}
-              <StatusCard data={data} sectionsBelow={sectionsBelow.length} />
+              <StatusCard data={data} state={liveState} sectionsBelow={sectionsBelow.length} validationSteps={validationSteps} />
+
+              {/* DRAFT THE EMPTY SECTIONS — a finished or stopped draft, nothing blocking a run, and at least one section
+                  left empty (not a main heading or a code-built section). The run drafts only those and skips the
+                  checking pass, so no section with text is rewritten. Hidden against an older API, which would ignore
+                  the mode and run the checking pass. */}
+              {(liveState === 'complete' || liveState === 'cancelled') && preflight?.ok && emptyCount > 0 && (
+                <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3" data-ai-debug-redraft>
+                  <p className="min-w-0 flex-1 text-[12px] text-slate-700">
+                    {emptyCount === 1 ? '1 section is' : `${emptyCount} sections are`} still empty. The AI can draft {emptyCount === 1 ? 'it' : 'them'} without changing any section that has text.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRedraft(true)}
+                    disabled={fillMutation.isPending}
+                    className="flex-none rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    data-action="draft-empty-sections"
+                  >
+                    {fillMutation.isPending ? 'Starting…' : `Draft the ${emptyCount} empty section${emptyCount === 1 ? '' : 's'}`}
+                  </button>
+                  {fillMutation.error != null && (
+                    <p role="alert" className="w-full text-[12px] text-rose-700">{errMessage(fillMutation.error, 'Could not start drafting')}</p>
+                  )}
+                </section>
+              )}
+              <ConfirmDialog
+                open={confirmRedraft}
+                title={`Draft the ${emptyCount} empty section${emptyCount === 1 ? '' : 's'}?`}
+                message={`The AI drafts only the ${emptyCount === 1 ? 'section that is' : `${emptyCount} sections that are`} still empty. Sections that already have text, including template text, are not changed. The AI then checks the new ${emptyCount === 1 ? 'section' : 'sections'} and flags any problems, but rewrites nothing. Code then updates the contents, lists of tables, references and abbreviations, and fills in section cross-references. This uses AI credit.`}
+                confirmLabel="Draft them"
+                busy={fillMutation.isPending}
+                onConfirm={() => { setConfirmRedraft(false); fillMutation.mutate() }}
+                onCancel={() => setConfirmRedraft(false)}
+              />
 
               {/* COST — spent so far against the document's limit; a PM can change the limit */}
               {data.cost && (
                 <Section title="AI cost">
-                  <CostLimitBox documentId={documentId} cost={data.cost} paused={(draftStatusData?.state ?? data.document?.aiDraftState) === 'paused'} />
+                  <CostLimitBox documentId={documentId} cost={data.cost} paused={liveState === 'paused'} />
                 </Section>
               )}
 
@@ -750,7 +858,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* SETUP */}
               <Section title="Setup">
-                <SetupList data={data} droppedSources={droppedSources} />
+                <SetupList data={data} droppedSources={droppedSources} purposeRequired={!!preflight?.issues?.some(i => i.code === 'no_purpose')} />
               </Section>
 
               {/* WORKER ACTIVITY — fine-grained play-by-play (migration 103) */}
@@ -759,7 +867,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
                   <p className="mb-2 text-[11px] text-slate-500">
                     Every step the drafter took, oldest first — use this to see where a hung draft got stuck or why a section came out wrong.
                   </p>
-                  <WorkerActivityList steps={data.draftSteps!} sections={sections} onOpenSection={openSection} />
+                  <WorkerActivityList steps={data.draftSteps!} sections={sections} aiDrafted={data.stepFacts?.aiDraftedSectionIds} onOpenSection={openSection} />
                 </Section>
               )}
 
@@ -814,7 +922,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
 
               {/* PER-SECTION DRAFTING TRACE */}
               {(data.sectionDraftTraces?.length ?? 0) > 0 && (
-                <Section collapsible title={`Per-section drafting trace (${data.sectionDraftTraces!.length} commits)`}>
+                <Section collapsible title={`Per-section drafting trace (${data.sectionDraftTraces!.length >= TRACE_LIMIT ? `latest ${TRACE_LIMIT} commits` : `${data.sectionDraftTraces!.length} commits`})`}>
                   <p className="mb-1 text-[11px] text-slate-500">
                     What the drafter was looking at each time it committed a section. Expand a section to see every commit, which source documents that section used, and how big the prompt + output were.
                   </p>
@@ -834,8 +942,8 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
                 sectionsTotal={sections.length}
                 unreadSources={unreadSources}
                 sourcesTried={data.buildSummary?.sources?.attached ?? 0}
-                cutOffSections={sectionsAtLimit(data.draftSteps ?? [])}
-                validationCutOff={validationCutOff(data.draftSteps ?? [])}
+                cutOffSections={sectionsAtLimit(responseSteps)}
+                validationCutOff={validationCutOff(validationSteps)}
               />
 
               {/* ADVANCED — RAW JSON */}
@@ -857,6 +965,11 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
                   >
                     {copied ? 'Copied!' : 'Copy JSON'}
                   </button>
+                  {copyFailed && (
+                    <p role="alert" className="mb-2 text-[11px] text-amber-300" data-ai-debug-copy-failed>
+                      Couldn’t copy automatically. The JSON below is selected: press Ctrl+C (⌘C on a Mac) to copy it.
+                    </p>
+                  )}
                   <pre
                     className="whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed text-slate-100"
                     data-ai-debug-json
@@ -870,7 +983,7 @@ export function AiDebugPanel({ documentId, open, onClose }: Props) {
              "Drafting document" toast, rendered inside the panel so it
              never gets covered by the docked panel's own position. Only
              appears when there's something actionable (in-flight / paused). */}
-        <AiDebugDraftingFooter documentId={documentId} state={data?.document?.aiDraftState ?? null} />
+        <AiDebugDraftingFooter documentId={documentId} state={liveState} />
     </aside>
   )
 }
@@ -891,9 +1004,15 @@ function AiDebugDraftingFooter({
   const { summary } = useAiDraftStatus(documentId)
   const inFlight = state === 'pending' || state === 'drafting' || state === 'validating'
   const paused   = state === 'paused'
+  // Pause and Stop refresh the snapshot as well as the status: the footer kept offering Pause / Stop for up to
+  // 15 s after either, and a second Stop was refused.
+  const refreshAfterControl = () => {
+    qc.invalidateQueries({ queryKey: ['ai-draft-status', documentId] })
+    qc.invalidateQueries({ queryKey: ['ai-debug', documentId] })
+  }
   const pauseMut = useMutation({
     mutationFn: () => aiDrafterApi.pauseDraft(documentId),
-    onSuccess:  () => qc.invalidateQueries({ queryKey: ['ai-draft-status', documentId] }),
+    onSuccess:  refreshAfterControl,
   })
   const resumeMut = useMutation({
     mutationFn: () => aiDrafterApi.resumeDraft(documentId),
@@ -905,8 +1024,10 @@ function AiDebugDraftingFooter({
   })
   const stopMut = useMutation({
     mutationFn: () => aiDrafterApi.stopDraft(documentId),
-    onSuccess:  () => qc.invalidateQueries({ queryKey: ['ai-draft-status', documentId] }),
+    onSuccess:  refreshAfterControl,
   })
+  // Stop / Discard ask in the app's own Yes / No pop-up (was the browser's OK / Cancel box).
+  const [confirmStop, setConfirmStop] = useState<'stop' | 'discard' | null>(null)
 
   if (!inFlight && !paused) return null
 
@@ -967,7 +1088,7 @@ function AiDebugDraftingFooter({
             </button>
             <button
               type="button"
-              onClick={() => { if (confirm('Stop the AI draft? Already-written sections stay intact.')) stopMut.mutate() }}
+              onClick={() => setConfirmStop('stop')}
               disabled={stopMut.isPending}
               className="rounded border border-rose-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
               data-action="stop-ai-draft"
@@ -989,7 +1110,7 @@ function AiDebugDraftingFooter({
             </button>
             <button
               type="button"
-              onClick={() => { if (confirm('Discard the paused draft? Already-written sections stay, but the chain is cancelled.')) stopMut.mutate() }}
+              onClick={() => setConfirmStop('discard')}
               disabled={stopMut.isPending}
               className="rounded border border-rose-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
               data-action="stop-ai-draft"
@@ -1005,6 +1126,19 @@ function AiDebugDraftingFooter({
       <p className={`ml-4 text-[11px] ${paused ? 'text-amber-800' : 'text-sky-800'}`}>
         {subLine}
       </p>
+      <ConfirmDialog
+        open={confirmStop !== null}
+        title={confirmStop === 'discard' ? 'Discard the paused draft?' : 'Stop the AI draft?'}
+        message={confirmStop === 'discard'
+          ? 'The paused draft is cancelled and cannot be resumed. Sections already drafted are kept.'
+          : 'The AI stops after the section it is writing. Sections already drafted are kept.'}
+        confirmLabel="Yes"
+        cancelLabel="No"
+        tone="danger"
+        busy={stopMut.isPending}
+        onConfirm={() => { setConfirmStop(null); stopMut.mutate() }}
+        onCancel={() => setConfirmStop(null)}
+      />
       {/* A refused Resume says why (e.g. the AI cost limit is still reached): it used to fail silently here. */}
       {paused && resumeMut.error && (
         <p className="ml-4 text-[11px] leading-snug text-rose-700" role="alert" data-resume-error>
@@ -1105,7 +1239,7 @@ function CostLimitBox({ documentId, cost, paused }: { documentId: string; cost: 
               {resume.isError && <p className="mt-1 text-rose-700">{errorText(resume.error)}</p>}
             </>
           ) : (
-            <p className="mt-0.5 text-amber-900">A project manager can raise the limit here and continue the draft.</p>
+            <p className="mt-0.5 text-amber-900">A project manager or admin can raise the limit here and continue the draft.</p>
           )}
         </div>
       )}
@@ -1183,16 +1317,31 @@ function Section({ title, collapsible, children }: { title: string; collapsible?
   )
 }
 
+/** Who can act on a blocker's Fix page: the Admin panel is for admins, and Master Library policies, templates and
+ *  checklists are changed by project managers. Anything else (the document's own sources, instructions) is the
+ *  writer's to fix. */
+function fixOwner(path: string): 'admin' | 'pm' | null {
+  if (path === '/admin' || path.startsWith('/admin?') || path.startsWith('/admin/')) return 'admin'
+  if (/^\/master-library\/(policies|templates|checklists)(\/|\?|#|$)/.test(path)) return 'pm'
+  return null
+}
+
 function BlockersCard({
-  issues, state, starting, startError, onContinue, onRefresh,
+  issues, state, canContinue, starting, startError, onContinue, onRefresh,
 }: {
   issues:      PreflightIssue[]
   state:       string | null
+  /** False for a complete or paused draft: the items are shown as what would block the next run, without Continue. */
+  canContinue: boolean
   starting:    boolean
   startError:  unknown
   onContinue:  () => void
   onRefresh:   () => void
 }) {
+  const currentUser = usePlatformStore(s => s.currentUser)
+  const canFix = (owner: 'admin' | 'pm') => owner === 'admin'
+    ? holdsRole(currentUser, ...ADMIN_ROLES)
+    : holdsRole(currentUser, 'pm')
   const blockedMessage = startError instanceof ApiError && startError.status === 422
     ? 'Still blocked — fix the items below and press Continue again.'
     : startError
@@ -1206,7 +1355,7 @@ function BlockersCard({
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="font-mono text-[10px] font-semibold uppercase tracking-widest text-rose-800">
-          Drafting is blocked ({issues.length})
+          {canContinue ? 'Drafting is blocked' : 'The next AI run would be blocked'} ({issues.length})
         </h3>
         <button
           type="button"
@@ -1217,14 +1366,23 @@ function BlockersCard({
           Re-check
         </button>
       </div>
-      <p className="mb-2 text-[12px] text-rose-900">
-        The drafter needs every input below before it can run. Fix each
-        item in the linked tab, then press <strong>Continue drafting</strong>.
-      </p>
+      {canContinue ? (
+        <p className="mb-2 text-[12px] text-rose-900">
+          The drafter needs every input below before it can run. Fix each
+          item in the linked tab, then press <strong>Continue drafting</strong>.
+        </p>
+      ) : (
+        <p className="mb-2 text-[12px] text-rose-900" data-blockers-next-run>
+          {state === 'paused'
+            ? 'The draft is paused. Resume checks these inputs again, so fix each item below before resuming.'
+            : 'The current draft is finished and its sections are kept. Fix each item below before starting another AI run.'}
+        </p>
+      )}
       <ul className="mb-3 flex flex-col gap-1.5">
-        {issues.map(it => (
+        {/* One issue per source for the source_* codes, so the code alone doesn't tell them apart. */}
+        {issues.map((it, i) => (
           <li
-            key={it.code}
+            key={`${it.code}-${i}`}
             className="flex items-start gap-2 rounded border border-rose-200 bg-white px-3 py-1.5 text-[12px]"
             data-blocker={it.code}
           >
@@ -1233,15 +1391,22 @@ function BlockersCard({
               <p className="font-semibold text-rose-900">{ISSUE_LABELS[it.code] ?? it.code}</p>
               <p className="mt-0.5 text-rose-800">{it.message}</p>
             </div>
-            {it.fixPath && (
-              <Link
-                to={it.fixPath}
-                className="flex-none rounded border border-rose-300 bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-200"
-                data-action="fix-blocker"
-              >
-                Fix →
-              </Link>
-            )}
+            {it.fixPath && (() => {
+              const owner = fixOwner(it.fixPath)
+              return owner && !canFix(owner) ? (
+                <span className="flex-none text-[11px] font-semibold text-rose-800" data-blocker-owner={owner}>
+                  {owner === 'admin' ? 'An admin can fix this' : 'A project manager can fix this'}
+                </span>
+              ) : (
+                <Link
+                  to={it.fixPath}
+                  className="flex-none rounded border border-rose-300 bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-200"
+                  data-action="fix-blocker"
+                >
+                  Fix →
+                </Link>
+              )
+            })()}
           </li>
         ))}
       </ul>
@@ -1250,9 +1415,10 @@ function BlockersCard({
           {blockedMessage}
         </p>
       )}
+      {canContinue && (
       <div className="flex items-center justify-end gap-2">
         <span className="text-[11px] text-rose-700">
-          {state === 'blocked' ? 'Document is marked "blocked".' : state ? `Current state: ${state}.` : ''}
+          {state === 'blocked' ? 'Document is marked "blocked".' : state ? `Current state: ${STATE_META[state]?.label ?? state}.` : ''}
         </span>
         <button
           type="button"
@@ -1264,6 +1430,7 @@ function BlockersCard({
           {starting ? 'Starting…' : 'Continue drafting'}
         </button>
       </div>
+      )}
     </section>
   )
 }
@@ -1274,9 +1441,13 @@ function BlockersCard({
 // they stay in sync with the Worker activity list below.
 function BuildSummaryCard({ summary }: { summary: DebugBuildSummary }) {
   const totalTokens = summary.totalInputTokens + summary.totalOutputTokens
-  const costDisplay = summary.totalCostUsd < 0.01
-    ? `$${summary.totalCostUsd.toFixed(4)}`
-    : `$${summary.totalCostUsd.toFixed(3)}`
+  const costDisplay = typeof summary.totalCostLocal === 'number' && summary.currency
+    ? (summary.totalCostLocal < 0.01 && summary.totalCostUsd > 0
+        ? `< 0.01 ${summary.currency}`
+        : `${summary.totalCostLocal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${summary.currency}`)
+    : summary.totalCostUsd < 0.01
+      ? `$${summary.totalCostUsd.toFixed(4)}`
+      : `$${summary.totalCostUsd.toFixed(3)}`
   const elapsedDisplay = summary.elapsedMs === null
     ? '—'
     : summary.elapsedMs < 60_000
@@ -1401,8 +1572,8 @@ function SummaryRow({ label, value, sub }: { label: string; value: string; sub?:
   )
 }
 
-function StatusCard({ data, sectionsBelow }: { data: DebugData; sectionsBelow: number }) {
-  const state  = data.document?.aiDraftState ?? 'not_started'
+function StatusCard({ data, state: liveState, sectionsBelow, validationSteps }: { data: DebugData; state: string | null; sectionsBelow: number; validationSteps: DebugDraftStep[] }) {
+  const state  = liveState ?? 'not_started'
   const meta   = STATE_META[state] ?? STATE_META.not_started!
   const overall = data.document?.aiConfidenceOverall
   const lastPassNumber = data.document?.aiLastPassNumber
@@ -1417,10 +1588,10 @@ function StatusCard({ data, sectionsBelow }: { data: DebugData; sectionsBelow: n
         {typeof overall === 'number' ? <>Overall confidence <strong>{overall}%</strong></> : 'No confidence score yet'}
         {typeof lastPassNumber === 'number' && <> · last pass {lastPassNumber}</>}
         {sectionsTotal > 0 && <> · {sectionsTotal} section{sectionsTotal === 1 ? '' : 's'}</>}
-        {sectionsBelow > 0 && <> · <strong>{sectionsBelow}</strong> still below 85%</>}
+        {sectionsBelow > 0 && <> · <strong>{sectionsBelow}</strong> still below {CONFIDENCE_TARGET}%</>}
         {data.aiStubMode && <> · <span className="font-semibold">stub mode (no API key)</span></>}
       </p>
-      {typeof overall === 'number' && validationCutOff(data.draftSteps ?? []) && (
+      {typeof overall === 'number' && validationCutOff(validationSteps) && (
         <p className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[12px] font-semibold text-amber-900" data-ai-debug-validation-cut-off>
           Validation may be incomplete: its answer reached the length limit. Don’t rely on this score.
         </p>
@@ -1429,7 +1600,11 @@ function StatusCard({ data, sectionsBelow }: { data: DebugData; sectionsBelow: n
   )
 }
 
-function SetupList({ data, droppedSources }: { data: DebugData; droppedSources: DebugSource[] }) {
+function SetupList({ data, droppedSources, purposeRequired }: { data: DebugData; droppedSources: DebugSource[]; purposeRequired: boolean }) {
+  const instructions   = data.document?.smePrompt?.trim() ?? ''
+  const sourceItems    = data.sources?.items ?? []
+  const exampleCount   = sourceItems.filter(s => s.role === 'example').length
+  const hasRoles       = sourceItems.some(s => typeof s.role === 'string')
   const policyVersion  = data.policy?.pinnedVersionAtCreate ?? data.policy?.current?.version
   const policyPinned   = data.policy?.pinnedVersionAtCreate !== null && data.policy?.pinnedVersionAtCreate !== undefined
   const promptVersion  = data.aiPromptRecord?.version
@@ -1451,9 +1626,15 @@ function SetupList({ data, droppedSources }: { data: DebugData; droppedSources: 
           {policyPinned ? ' (pinned at document create)' : ' (current)'}
         </li>
       )}
+      <li data-ai-debug-instructions>
+        <span className="text-slate-500">Document's AI instructions:</span>{' '}
+        {instructions
+          ? <>{instructions.length.toLocaleString()} chars · <span className="italic text-slate-600">“{instructions.length > 140 ? `${instructions.slice(0, 140)}…` : instructions}”</span></>
+          : <span className={purposeRequired ? 'font-semibold text-rose-700' : 'text-slate-500'}>{purposeRequired ? 'none, and this document type requires them' : 'none'}</span>}
+      </li>
       {promptVersion !== undefined && (
         <li>
-          <span className="text-slate-500">SME prompt:</span> AiPromptRecord v{promptVersion}
+          <span className="text-slate-500">Policy prompt:</span> AiPromptRecord v{promptVersion}
           {typeof promptChars === 'number' && <> · {promptChars.toLocaleString()} chars</>}
         </li>
       )}
@@ -1472,6 +1653,7 @@ function SetupList({ data, droppedSources }: { data: DebugData; droppedSources: 
       )}
       <li>
         <span className="text-slate-500">Sources:</span> {totalSources} attached
+        {hasRoles && totalSources > 0 && <span data-ai-debug-source-roles> ({totalSources - exampleCount} evidence{exampleCount > 0 ? `, ${exampleCount} example${exampleCount === 1 ? '' : 's'} for style only` : ''})</span>}
         {readSources
           ? <> · <span className={readSources.loaded < readSources.attached ? 'text-amber-700' : undefined}>{readSources.loaded} of {readSources.attached} read by the drafter</span></>
           : usableSources > 0 && <> · {usableSources} usable</>}
@@ -1559,13 +1741,14 @@ const elapsedLabel = (ms: number | null | undefined) =>
 // warning, rose = error) so skimming the list highlights trouble.
 // Rows with a details object expand to a monospace JSON pane for
 // bug-report capture.
-function WorkerActivityList({ steps, sections, onOpenSection }: {
+function WorkerActivityList({ steps, sections, aiDrafted, onOpenSection }: {
   steps: DebugDraftStep[]
   sections: DebugSection[]
+  aiDrafted?: string[]
   onOpenSection?: (sectionId: string) => void
 }) {
   // Sections left alone because they already had text: nothing is wrong, so they aren't amber.
-  const kept = useMemo(() => keptSectionNotes(steps, sections), [steps, sections])
+  const kept = useMemo(() => keptSectionNotes(steps, sections, aiDrafted ?? []), [steps, sections, aiDrafted])
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const toneForKind = (kind: string): { bg: string; dot: string; fg: string } => {
     switch (kind) {
@@ -1850,14 +2033,39 @@ function SectionDraftTraceList({ traces }: { traces: DebugSectionTrace[] }) {
 }
 
 /** Numeric-aware section-number compare — "2.10" > "2.9". */
-function compareSectionNumbers(a: string, b: string): number {
-  const partsA = a.split('.').map(p => parseInt(p, 10))
-  const partsB = b.split('.').map(p => parseInt(p, 10))
-  const len = Math.max(partsA.length, partsB.length)
+/** Value of a lower-case roman numeral (front matter: i, ii … xx), or null. Upper-case letters are appendices. */
+function frontMatterValue(part: string): number | null {
+  if (!/^(x{0,3})(ix|iv|v?i{0,3})$/.test(part) || part === '') return null
+  const v: Record<string, number> = { i: 1, v: 5, x: 10 }
+  let n = 0
+  for (let i = 0; i < part.length; i++) {
+    const cur = v[part[i]!]!, next = v[part[i + 1] ?? ''] ?? 0
+    n += cur < next ? -cur : cur
+  }
+  return n
+}
+
+/** Orders front matter (i, ii … by value) first, then "2.9" before "2.10", then lettered parts ("A.1", appendices),
+ *  instead of treating anything not numeric as 0. A leading "§" is ignored. */
+export function compareSectionNumbers(a: string, b: string): number {
+  const parts = (s: string) => s.replace(/^\s*§\s*/, '').split('.').filter(p => p !== '')
+  const pa = parts(a), pb = parts(b)
+  const len = Math.max(pa.length, pb.length)
   for (let i = 0; i < len; i++) {
-    const ai = Number.isFinite(partsA[i]) ? partsA[i]! : 0
-    const bi = Number.isFinite(partsB[i]) ? partsB[i]! : 0
-    if (ai !== bi) return ai - bi
+    const x = pa[i], y = pb[i]
+    if (x === undefined) return -1          // "2" before "2.1"
+    if (y === undefined) return 1
+    const rx = frontMatterValue(x), ry = frontMatterValue(y)
+    if (rx !== null && ry !== null) { if (rx !== ry) return rx - ry; continue }
+    if (rx !== null) return -1               // front matter before everything else
+    if (ry !== null) return 1
+    const nx = /^\d+$/.test(x) ? Number(x) : null
+    const ny = /^\d+$/.test(y) ? Number(y) : null
+    if (nx !== null && ny !== null) { if (nx !== ny) return nx - ny; continue }
+    if (nx !== null) return -1               // numbered before lettered
+    if (ny !== null) return 1
+    const c = x.localeCompare(y, undefined, { sensitivity: 'base', numeric: true })
+    if (c !== 0) return c
   }
   return a.localeCompare(b)
 }

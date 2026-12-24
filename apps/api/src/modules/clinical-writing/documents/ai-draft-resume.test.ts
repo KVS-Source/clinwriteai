@@ -65,3 +65,27 @@ describe('a failed AI draft', () => {
     expect(enqueue).not.toHaveBeenCalled()
   })
 })
+
+describe('"Draft the empty sections" (mode fill_empty)', () => {
+  it('queues a fill-only run and records the mode in the audit trail', async () => {
+    const { app, enqueue } = await build('complete')
+    const res = await app.inject({ method: 'POST', url: '/documents/d/ai-draft/start', payload: { mode: 'fill_empty' } })
+    expect(res.statusCode).toBe(200)
+    expect(enqueue).toHaveBeenCalledWith('clinical.ai_initial_draft', expect.objectContaining({ documentId: 'd', fillEmptyOnly: true }), expect.anything())
+    const append = (app as unknown as { audit: { append: { mock: { calls: Array<[{ action: string; details: Record<string, unknown> }]> } } } }).audit.append
+    const entry = append.mock.calls.map(c => c[0]).find(e => e.action === 'ai_initial_draft_enqueued')
+    expect(entry?.details).toMatchObject({ trigger: 'manual_fill_empty', mode: 'fill_empty' })
+  })
+  it('a normal start is not fill-only', async () => {
+    const { app, enqueue } = await build('complete')
+    await app.inject({ method: 'POST', url: '/documents/d/ai-draft/start', payload: {} })
+    expect(enqueue).toHaveBeenCalledWith('clinical.ai_initial_draft', expect.not.objectContaining({ fillEmptyOnly: expect.anything() }), expect.anything())
+  })
+  it('an unknown mode is refused and nothing is queued', async () => {
+    const { app, enqueue, updates } = await build('complete')
+    const res = await app.inject({ method: 'POST', url: '/documents/d/ai-draft/start', payload: { mode: 'rewrite_all' } })
+    expect(res.statusCode).toBe(400)
+    expect(enqueue).not.toHaveBeenCalled()
+    expect(updates).toEqual([])
+  })
+})

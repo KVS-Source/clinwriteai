@@ -61,6 +61,15 @@ describe('PUT /documents/:id/ai-cost-limit', () => {
     const writer = await build('contributor', { aiCostLimit: LIMIT_420 })
     expect((await writer.app.inject({ method: 'PUT', url: '/documents/d/ai-cost-limit', payload: { amount: 840 } })).statusCode).toBe(403)
   })
+  it('an admin or tenant admin can raise it too; a reviewer cannot', async () => {
+    for (const role of ['admin', 'tenant-admin']) {
+      const { app, updates } = await build(role, { aiCostLimit: LIMIT_420 })
+      expect((await app.inject({ method: 'PUT', url: '/documents/d/ai-cost-limit', payload: { amount: 840 } })).statusCode).toBe(200)
+      expect(updates[0]!.aiCostLimit).toMatchObject({ amount: 840 })
+    }
+    const reviewer = await build('reviewer', { aiCostLimit: LIMIT_420 })
+    expect((await reviewer.app.inject({ method: 'PUT', url: '/documents/d/ai-cost-limit', payload: { amount: 840 } })).statusCode).toBe(403)
+  })
 })
 
 describe('Resume of a draft paused at its cost limit', () => {
@@ -69,7 +78,7 @@ describe('Resume of a draft paused at its cost limit', () => {
     const res = await app.inject({ method: 'POST', url: '/documents/d/ai-draft/resume', payload: {} })
     expect(res.statusCode).toBe(409)
     expect(res.json()).toMatchObject({ error: 'cost_limit_reached' })
-    expect(res.json().message).toMatch(/spent 378 INR of its 336 INR AI cost limit, and its next AI call would pass it\. A project manager can raise the limit in AI Debug, then Continue./)
+    expect(res.json().message).toMatch(/spent 378 INR of its 336 INR AI cost limit, and its next AI call would pass it\. A project manager or admin can raise the limit in AI Debug, then Continue./)
     expect(updates).toEqual([])
   })
   it('spent below the limit but the next call like the last would pass it: still refused (same rule as the drafter)', async () => {

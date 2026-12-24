@@ -66,6 +66,14 @@ export async function documentSpend(prisma: PrismaClient, documentId: string): P
     prisma.aiDraftStep.findMany({ where: { documentId }, select: { details: true }, orderBy: { id: 'asc' } }),
     getActiveRateCard(prisma),
   ])
+  return spendFromSteps(steps, card.rates)
+}
+
+/** documentSpend over steps already loaded (oldest first), so a caller that has them doesn't read them all again. */
+export function spendFromSteps(
+  steps: ReadonlyArray<{ details: unknown }>,
+  rates: Parameters<typeof computeCostUsdWithCard>[0],
+): { totalUsd: number; lastCallUsd: number } {
   let total = 0
   let last = 0
   for (const s of steps) {
@@ -73,7 +81,7 @@ export async function documentSpend(prisma: PrismaClient, documentId: string): P
     const inputTokens = typeof d.inputTokens === 'number' ? d.inputTokens : 0
     const outputTokens = typeof d.outputTokens === 'number' ? d.outputTokens : 0
     if (!inputTokens && !outputTokens) continue
-    last = computeCostUsdWithCard(card.rates, {
+    last = computeCostUsdWithCard(rates, {
       model: typeof d.model === 'string' ? d.model : 'unknown',
       inputTokens, outputTokens, cachedTokens: typeof d.cachedTokens === 'number' ? d.cachedTokens : 0,
     })

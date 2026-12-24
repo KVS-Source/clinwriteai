@@ -15,6 +15,9 @@ describe('resumePointFrom', () => {
     expect(resumePointFrom({ reason: 'cost_limit', resume: { iteration: 2 } })).toEqual({ kind: 'validation', iteration: 2 })
     expect(resumePointFrom({ resume: { targetSectionIds: ['a', 'b'], nextIteration: 3 } })).toEqual({ kind: 'redraft', targetSectionIds: ['a', 'b'], nextIteration: 3 })
     expect(resumePointFrom({ resume: { targetSectionIds: [], nextIteration: 3 } })).toEqual({ kind: 'validation', iteration: 3 })
+    expect(resumePointFrom({ resume: { fillEmptyOnly: true } })).toEqual({ kind: 'draft', fillEmptyOnly: true })
+    expect(resumePointFrom({ resume: { iteration: 4, checkOnly: true, sectionIds: ['s7', 9] } })).toEqual({ kind: 'validation', iteration: 4, checkOnly: true, sectionIds: ['s7'] })
+    expect(resumePointFrom({ resume: { fillEmptyOnly: 'yes' } })).toEqual({ kind: 'draft' })
   })
   it('a pause in the full draft, or one with no record, drafts again', () => {
     for (const d of [{ resume: null }, { drafted: 4 }, null, 'x', { resume: { iteration: 0 } }]) expect(resumePointFrom(d)).toEqual({ kind: 'draft' })
@@ -95,5 +98,25 @@ describe('POST /ai-draft/resume', () => {
       expect(updates).toContainEqual({ aiDraftState: 'pending' })
       expect(enqueue).toHaveBeenCalledWith('clinical.ai_initial_draft', expect.not.objectContaining({ targetSectionIds: expect.anything() }), { jobId: expect.stringMatching(/^ai-initial-draft-d-resume-\d+$/) })
     }
+  })
+
+  it('paused at the cost limit in the check after "Draft the empty sections": the same check again, never a re-draft loop', async () => {
+    const { resume, enqueue } = await build([
+      { id: 1n, kind: 'job_started', details: { fillEmptyOnly: true } },
+      { id: 2n, kind: 'job_paused', details: { reason: 'cost_limit', resume: { iteration: 4, checkOnly: true, sectionIds: ['s7', 's8'] } } },
+    ])
+    await resume()
+    const [name, data] = enqueue.mock.calls[0] as unknown as [string, Record<string, unknown>]
+    expect(name).toBe('clinical.ai_validation_pass')
+    expect(data).toMatchObject({ iteration: 4, checkOnly: true, priorRedraftSectionIds: ['s7', 's8'] })
+  })
+
+  it('paused in a "Draft the empty sections" run: resumes as fill-only, so the checking pass still does not run', async () => {
+    const { resume, enqueue } = await build([
+      { id: 1n, kind: 'job_started', details: { fillEmptyOnly: true } },
+      { id: 2n, kind: 'job_paused', details: { resume: { fillEmptyOnly: true } } },
+    ])
+    expect((await resume()).json()).toEqual({ state: 'pending', resumed: true })
+    expect(enqueue).toHaveBeenCalledWith('clinical.ai_initial_draft', expect.objectContaining({ fillEmptyOnly: true }), { jobId: expect.stringMatching(/^ai-initial-draft-d-resume-\d+$/) })
   })
 })

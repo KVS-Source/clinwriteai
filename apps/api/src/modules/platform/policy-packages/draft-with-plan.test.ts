@@ -57,7 +57,7 @@ vi.mock('../../../../../worker/src/jobs/ai-draft-step.js', () => ({ createStepLo
 /** The plan with main headings kept as headings only (plans before v4); most tests here are about the sub-sections. */
 const HEADING_ONLY = { ...PLAN, headings: 'template_only' }
 
-function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factSheet?: unknown; aiCostLimit?: unknown; existing?: Record<string, string>; data?: Record<string, unknown>; upload?: Record<string, unknown> } = {}) {
+function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factSheet?: unknown; aiCostLimit?: unknown; existing?: Record<string, string>; data?: Record<string, unknown>; upload?: Record<string, unknown>; lastPass?: number | null } = {}) {
   const written: string[] = []
   const saved: unknown[] = []
   const updates: Array<Record<string, unknown>> = []
@@ -66,7 +66,7 @@ function run(policyVersionAtCreate: number | null, opts: { plan?: unknown; factS
   const prisma = {
     document: {
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { updates.push(data); return {} }),
-      findUnique: vi.fn(async () => ({ aiDraftState: 'drafting', policyVersionAtCreate, aiInstructions: null, aiPromptRecordId: null, bestPracticeRecordId: null, factSheet: opts.factSheet ?? null, aiCostLimit: opts.aiCostLimit ?? null, title: 'Moon protocol', projectId: 'p', createdBy: 'pm-1', assigneeId: 'writer-1' })),
+      findUnique: vi.fn(async () => ({ aiDraftState: 'drafting', policyVersionAtCreate, aiInstructions: null, aiPromptRecordId: null, bestPracticeRecordId: null, factSheet: opts.factSheet ?? null, aiCostLimit: opts.aiCostLimit ?? null, title: 'Moon protocol', projectId: 'p', createdBy: 'pm-1', assigneeId: 'writer-1', aiLastPassNumber: opts.lastPass ?? null, useBatchValidation: false })),
     },
     project: { findUnique: async () => null },
     documentTypePolicy: { findUnique: vi.fn(async () => ({ buildPlan: opts.plan ?? HEADING_ONLY })) },
@@ -260,7 +260,7 @@ describe('drafting with the Protocol build plan', () => {
       kind: 'ai_draft_cost_limit', severity: 'warning', title: 'AI drafting paused: cost limit reached on "Moon protocol"',
       linkPath: '/projects/p/clinical-writing/documents/d', channels: ['in_app'],
     })
-    expect(String(notifications[0]!.body)).toContain('A project manager can raise the limit in AI Debug, then press Continue.')
+    expect(String(notifications[0]!.body)).toContain('A project manager or admin can raise the limit in AI Debug, then press Continue.')
   })
 
   it('without a limit nothing is paused for cost', async () => {
@@ -358,5 +358,82 @@ describe('drafting with the Protocol build plan', () => {
     expect(warning).toContain('“The IEC approved the protocol on 15 December 2099”')
     expect(warning).toContain('Nothing was changed')
     expect(warning).not.toContain('1 March 2099')
+  })
+})
+
+// "Draft the empty sections" in AI Debug (fillEmptyOnly, 2026-12-24): a full run ends in the checking pass, which
+// re-drafts the sections it flags whoever edited them. This run drafts the empty sections and stops.
+describe('a "Draft the empty sections" run', () => {
+  beforeEach(async () => {
+    state.calls.length = 0
+    state.steps.length = 0
+    state.factAnswer = '[]'
+    state.outOfCredit = false
+    state.pdf = await pdf([''])
+    __resetRateCardCache()
+  })
+
+  it('drafts only the empty sections, then queues one check that flags but never re-drafts', async () => {
+    const existing = { '5.1': '<p>Written by a writer.</p>', '10.1': '<p>Drafted earlier.</p>' }
+    const { written, updates, enqueue, done } = run(2, { existing, data: { fillEmptyOnly: true }, lastPass: 3 })
+    await done
+    expect(written).not.toContain('5.1')
+    expect(written).not.toContain('10.1')
+    expect(written.length).toBeGreaterThan(0)
+    const checks = enqueue.mock.calls.filter(c => String(c[0]).startsWith('clinical.ai_validation_pass'))
+    expect(checks).toHaveLength(1)
+    const data = checks[0]![1] as Record<string, unknown>
+    // The next pass number, check-only, and only the sections this run wrote (the rest keep pass 3's verdict).
+    expect(data).toMatchObject({ iteration: 4, checkOnly: true })
+    const checked = data.priorRedraftSectionIds as string[]
+    expect(checked.length).toBeGreaterThan(0)
+    for (const id of checked) expect(written).toContain(id.slice(1))       // only sections this run wrote …
+    expect(checked).not.toContain('s5.1')                                 // … never the writer's
+    expect(checked).not.toContain('s10.1')
+    expect(updates.filter(u => u.aiDraftState).at(-1)).toEqual({ aiDraftState: 'validating' })
+    expect(state.steps.map(st => st.kind)).not.toContain('checks_skipped')
+  })
+
+  it('a document never checked before has all its AI sections checked', async () => {
+    const { enqueue, done } = run(2, { data: { fillEmptyOnly: true }, lastPass: null })
+    await done
+    const data = enqueue.mock.calls.find(c => String(c[0]).startsWith('clinical.ai_validation_pass'))![1] as Record<string, unknown>
+    expect(data).toMatchObject({ iteration: 1, checkOnly: true })
+    expect(data.priorRedraftSectionIds).toBeUndefined()
+  })
+
+  it('a section cleared in the editor ("<p></p>") is drafted; one with text or an image is kept', async () => {
+    const existing = { '5.1': '<p></p>', '5.2': '<p>&nbsp;</p>', '10.1': '<p><img src="fig.png"></p>', '10.2': '<p>Kept.</p>' }
+    const { written, done } = run(2, { existing, data: { fillEmptyOnly: true } })
+    await done
+    expect(written).toContain('5.1')
+    expect(written).toContain('5.2')
+    expect(written).not.toContain('10.1')
+    expect(written).not.toContain('10.2')
+  })
+
+  it('leaves a section still holding the template\'s starting text alone, which a normal run fills in', async () => {
+    const seed = '<p>[Sponsor name] [Date]</p>'
+    const sec = TEMPLATE.find(t => t.number === '5.1')! as Record<string, unknown>
+    Object.assign(sec, { seedContent: true, defaultContentHtml: seed })
+    try {
+      const fill = run(2, { existing: { '5.1': seed }, data: { fillEmptyOnly: true } })
+      await fill.done
+      expect(fill.written).not.toContain('5.1')
+      state.steps.length = 0
+      const normal = run(2, { existing: { '5.1': seed } })
+      await normal.done
+      expect(normal.written).toContain('5.1')
+    } finally {
+      delete sec.seedContent; delete sec.defaultContentHtml
+    }
+  })
+
+  it('a normal run still goes on to the checking pass', async () => {
+    const { updates, enqueue, done } = run(2, { existing: { '5.1': '<p>Written by a writer.</p>' } })
+    await done
+    expect(enqueue.mock.calls.map(c => c[0])).toContain('clinical.ai_validation_pass')
+    expect(updates.map(u => u.aiDraftState)).toContain('validating')
+    expect(state.steps.map(st => st.kind)).not.toContain('checks_skipped')
   })
 })

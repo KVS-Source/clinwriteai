@@ -971,7 +971,11 @@ function FontPicker({ value, onChange, emptyLabel, placeholder, field }: {
       aria-selected={value === font}
       data-index={index}
       data-font-option={font || 'none'}
-      onMouseDown={e => { e.preventDefault(); choose(font) }}
+      // Picks on click, not on mouse-down: picking closes the list, and a list removed during mouse-down made
+      // the side panel think the click landed outside it, so the panel closed. preventDefault on mouse-down
+      // keeps focus in the field; on click it stops the wrapping <label> from re-opening the list.
+      onMouseDown={e => e.preventDefault()}
+      onClick={e => { e.preventDefault(); choose(font) }}
       onMouseEnter={() => setActive(index)}
       className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-[14px] ${index === active ? 'bg-blue-50 text-blue-900' : 'text-slate-800'}`}
       style={style}

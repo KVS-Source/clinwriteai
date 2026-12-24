@@ -8,6 +8,13 @@ import {
   NOT_CLEARLY_MARKETED, NOT_SETTLED, NOT_THIS_WHOLE_STUDY, PLANNED_WORDS, REDACTION_MARKS, STUDY_PRODUCT, THIS_DOCUMENT_WORDS,
 } from './draft-rules-config.js'
 
+/** Tables that list individual subjects, patients, samples or events (a "by-patient listing", a data listing, a
+ *  per-subject grid). The template names the columns; when a source does not give a value the AI must not put a
+ *  placeholder in every cell (one such table left 300+ of them in a single section). Keeps the template's columns. Its
+ *  deterministic backstop is collapsePlaceholderTables. Template- and document-type-agnostic. */
+export const LISTING_TABLE_RULE =
+  'In a table that lists individual subjects, patients, samples or events (a by-patient listing, a data listing, a per-subject grid), keep the template\'s columns and copy each row\'s values from the matching Listing or Table in an attached source (for example the TLF), in the source\'s row order. Where the sources do not give a value, write "—" in that cell, never a [TBD] or [TBD: ...] in each cell, and add ONE [TBD: ...] under the table saying which values are missing. Where a source masks the subject identifier, write "—" in that cell: never invent identifiers.'
+
 /** When a [TBD] marker is wanted, and when it is not. */
 export const TBD_RULES = [
   'TBD RULES (apply before writing any [TBD: ...] marker)',
@@ -20,6 +27,7 @@ export const TBD_RULES = [
   '- The template\'s list of what a section covers ("What to write", "Content requirements", "Writing guidance") names the topics to cover. It is not a checklist of markers: write a [TBD: ...] for a listed topic only when no source says anything that answers it, and never for a topic the sources answer in other words.',
   '- In a schedule, grid, or activity table, a cell for a row that does NOT occur at a given column (visit, timepoint, period, arm) must be an em-dash "—", never "[TBD: confirm]" or "[TBD]". The Schedule of Activities in an attached source is the authoritative answer — read it and write "X" or "—" accordingly.',
   '- When a source says the study itself did not define or specify an item (for example "no formal sample size calculation was performed", or a condition given only in words, without a value), that is the answer: write it as a fact of the study, in the source\'s terms. Never turn it into a [TBD] asking for the missing value. A source that says only "Not provided" or "not stated" is different: the information exists but is missing, and that is a [TBD].',
+  `- ${LISTING_TABLE_RULE}`,
   '- Never use a marker to ask for confirmation of something you have written, and never add catch-all markers such as "any additional criteria" or "confirm whether any other ... applies".',
   '- Mark a missing item once in a section, in the same words each time.',
 ].join('\n')
@@ -159,6 +167,37 @@ export function cleanTbdPlaceholders(html: string): string {
     (SCHEDULE_MARK.test(table) ? table.replace(ASKS_ONLY_IF_DONE, '$1—$2') : table))
 }
 
+/** A table cell that holds nothing but a placeholder: "[TBD]", "[TBD: age]", "[TBC]", "[Information Required]",
+ *  "[Pending]". Not a "[Redacted in source: ...]" cell: that one names whom to ask. */
+const PLACEHOLDER_CELL = /^\[(?:TBD|TBC|Information(?:\s|&nbsp;)+Required|Pending|INSERT)\b[^\]]*\]$/i
+/** How many placeholder cells, and what share of a table's cells, make it a table the sources did not fill. */
+const COLLAPSE_MIN_CELLS = 6
+const COLLAPSE_MIN_SHARE = 0.3
+/** The one marker left under a table whose cells were collapsed. Same words every time, so the TBD panel groups them. */
+export const COLLAPSED_TABLE_NOTE = '[TBD: values shown as "—" in the table above are not in the attached sources]'
+
+/** A table the drafter filled mostly with placeholders (a by-patient listing for which the sources give no values, one
+ *  "[TBD]" per cell) keeps its rows and columns, but each placeholder cell becomes "—" and ONE marker is added under
+ *  the table. The gap stays visible, and the signing check still sees it, without hundreds of cells to fill by hand.
+ *  A table with only a few placeholders, a schedule of activities (where "—" means "not done"), and every cell that
+ *  holds real text are left alone. Run after the signature-table step, so unsigned signature cells say SIGN.
+ *  Idempotent. Template- and document-type-agnostic. */
+export function collapsePlaceholderTables(html: string): string {
+  if (typeof html !== 'string' || html.length === 0) return html
+  const CELL = /(<td\b[^>]*>)([\s\S]*?)(<\/td>)/gi
+  const text = (cell: string) => cell.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
+  return html.replace(/<table\b[\s\S]*?<\/table>/gi, table => {
+    if (SCHEDULE_MARK.test(table)) return table
+    // A signature table (its first row names a signature) is filled when the document is signed, not here.
+    if (/signature/i.test(text(/<tr\b[\s\S]*?<\/tr>/i.exec(table)?.[0] ?? ''))) return table
+    const cells = [...table.matchAll(CELL)]
+    const placeholders = cells.filter(c => PLACEHOLDER_CELL.test(text(c[2]!)))
+    if (placeholders.length < COLLAPSE_MIN_CELLS || placeholders.length / cells.length < COLLAPSE_MIN_SHARE) return table
+    const emptied = table.replace(CELL, (whole, open: string, inner: string, close: string) => (PLACEHOLDER_CELL.test(text(inner)) ? `${open}—${close}` : whole))
+    return `${emptied}<p>${COLLAPSED_TABLE_NOTE}</p>`
+  })
+}
+
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December'
 const MONTH_LIST = MONTHS.toLowerCase().split('|')
 /** Full dates only: "15 April 2026", "15-Apr-2026", "April 15, 2026", "2026-04-15". A year or month alone is never enough to judge. */
@@ -220,6 +259,9 @@ export function cleanTemplateNotApplicable(html: string, evidence: DraftEvidence
     evidence.notApplicable.find(i => asksOnlyFor(body, i.term))?.reason ?? match)
 }
 
+/** A [TBD] that asks only for a subject, patient or participant identifier: "subject identifier", "Subject 03 ID", "patient number". */
+const SUBJECT_IDENTIFIER = /^(?:the\s+)?(?:subject|patient|participant)\s*\d*\s*(?:identifier|id|number)s?$/i
+
 /** Relabels a [TBD] for a value the sponsor removed from the source ("SAE fax number (PPD)") as "Redacted in source —
  *  request from sponsor", so a reviewer knows whom to ask. Only when the sources carry that mark, and the mark has
  *  no clinical meaning there (PPD skin test). A value that is simply not in the sources stays a [TBD]. Idempotent. */
@@ -233,7 +275,14 @@ export function cleanRedactionMarkers(html: string, evidence: DraftEvidence): st
       return new RegExp(String.raw`(?:\(${m.mark}\)|[—–:-]\s*${m.mark}\b|\b${m.mark}$)`).test(body) && !other.test(body) && !other.test(evidence.allText)
     })
     const byWord = redactedInSources && /(?:[(—–:-]\s*redacted\b|\bredacted(?:\s+in\s+(?:the\s+)?sources?)?\)?$)/i.test(body)
-    return byMark || byWord ? `[Redacted in source: ${body} — request from sponsor]` : match
+    // "masked as PPD in source", "PPD-masked", "masked in source": the writer says the source masks it, in a context that
+    // is about redaction (not "double-masked", which is blinding), and the sources do carry such a mark.
+    const byMasked = marks.length > 0 && (/\bmasked\s+in\s+(?:the\s+)?sources?\b/i.test(body)
+      || marks.some(m => new RegExp(String.raw`\bmasked\s+(?:as|by|with|\()\s*${m.mark}\b|\b${m.mark}[\s-]+masked\b`, 'i').test(body)))
+    // A subject / patient identifier (also "Subject 03 ID"): when the sources mask values with such a mark, an
+    // identifier the sources do not give is one they masked, not one nobody collected.
+    const byIdentifier = marks.length > 0 && SUBJECT_IDENTIFIER.test(body)
+    return byMark || byWord || byMasked || byIdentifier ? `[Redacted in source: ${body} — request from sponsor]` : match
   })
 }
 

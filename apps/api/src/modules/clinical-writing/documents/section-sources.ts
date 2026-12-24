@@ -66,7 +66,7 @@ export async function citedSourceIds(prisma: PrismaClient, args: { documentId: s
     const links = (await prisma.documentSource.findMany({ where: { documentId: args.documentId }, select: { uploadId: true, role: true } })).filter(l => l.role !== 'example')
     const entries = links.length && args.versionId
       ? referenceEntries(await prisma.sectionContent.findMany({
-          where: { documentVersionId: args.versionId, sectionTitle: { contains: 'references', mode: 'insensitive' } }, select: { sectionTitle: true, contentHtml: true },
+          where: { documentVersionId: args.versionId, OR: ['reference', 'bibliograph', 'literature cited', 'works cited'].map(w => ({ sectionTitle: { contains: w, mode: 'insensitive' as const } })) }, select: { sectionTitle: true, contentHtml: true },
         }))
       : []
     if (entries.length) {

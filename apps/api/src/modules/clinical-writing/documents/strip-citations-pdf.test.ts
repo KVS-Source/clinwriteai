@@ -17,7 +17,7 @@ const input = (layout: 'final' | 'library'): FinalPdfInput => ({
   project: null,
   sections: [
     { number: '1', title: 'Introduction', contentHtml: '<p>A single-centre study.[1] Shown here [2, 3] and [4–6].</p><table><tr><td>Technique[7]</td></tr></table>' },
-    { number: '2', title: 'References', contentHtml: '<p>[8] Doe A. BMJ 2019.</p>' },
+    { number: '2', title: 'Reference List', contentHtml: '<p>[8] Doe A. BMJ 2019.</p>' },
   ],
 })
 

@@ -66,6 +66,7 @@ import { describeSwap, swapExamplesForDistillations } from './source-distillatio
 import {
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
+  collapsePlaceholderTables,
   cleanTemplateNotApplicable,
   collapseZeroEventSection,
   stripScaffoldingLeaks,
@@ -1423,6 +1424,7 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
       const headings = sec.seedContent === true ? enforceSeedSignatoryHeadings(sec.defaultContentHtml, draftedHtml) : null
       // Deterministic post-draft cleanup pipeline (template/doc-type-agnostic):
       //   1. cleanTbdPlaceholders       — strip bare "[TBD: confirm]" cells of a schedule
+      //   1b. collapsePlaceholderTables — a table of mostly placeholders: "—" in the cells, one marker under it
       //   2. cleanTemplateNotApplicable — a TBD for an item the sources say this study does not have → "Not applicable"
       //   3. cleanRedactionMarkers      — relabel source-redacted TBDs as sponsor-release
       //   2-3 change nothing unless the sources state the evidence (draftEvidence).
@@ -1442,6 +1444,10 @@ export const handleAiInitialDraft: JobHandler<AiInitialDraftPayload> = async (jo
         })
       }
       let cleaned = cleanTbdPlaceholders(intro.html)
+      // 1b — a table the drafter filled mostly with placeholders (a by-patient listing the sources give no values for)
+      //      keeps its rows and columns: "—" in those cells and ONE marker under the table. Before the redaction
+      //      relabel, so masked identifiers in such a table collapse with the rest instead of becoming one marker each.
+      cleaned = collapsePlaceholderTables(cleaned)
       cleaned = cleanTemplateNotApplicable(cleaned, evidence)
       cleaned = cleanRedactionMarkers(cleaned, evidence)
       // 3b (2026-12-23) — Template- + doc-type-agnostic scaffolding strip. The drafter

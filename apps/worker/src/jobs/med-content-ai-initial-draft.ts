@@ -31,12 +31,14 @@ import { buildCachedPdfBlocks } from './source-blocks.js'
 import {
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
+  collapsePlaceholderTables,
   collapseZeroEventSection,
   DATE_RULES,
   draftEvidence,
   NOT_APPLICABLE_RULES,
   stripScaffoldingLeaks,
   TABLE_CELL_TBD_RULE,
+  LISTING_TABLE_RULE,
 } from './draft-rules.js'
 import type { JobHandler } from './types.js'
 
@@ -149,6 +151,7 @@ async function draftWithClaude(args: {
     `Where the sources do not contain a piece of information this section needs, insert [TBD: what is needed] markers — never fabricate numbers, patient counts, dates, trial identifiers, or citations.`,
     `NEVER write a sentence that explains sources are incomplete — the section must read as document text with [TBD: ...] placeholders in the gaps.`,
     TABLE_CELL_TBD_RULE,
+    LISTING_TABLE_RULE,
     DATE_RULES,
     NOT_APPLICABLE_RULES,
     complianceHint,
@@ -398,6 +401,8 @@ export const handleAiInitialDraftMedContent: JobHandler<MedAiInitialDraftPayload
       })
       // Deterministic post-draft cleanup pipeline — see draft-rules.ts.
       let contentHtml = cleanTbdPlaceholders(rawContentHtml)
+      // A table the drafter filled mostly with placeholders keeps its rows and columns: "—" in the cells, ONE marker under it.
+      contentHtml = collapsePlaceholderTables(contentHtml)
       contentHtml = cleanRedactionMarkers(contentHtml, evidence)
       contentHtml = stripScaffoldingLeaks(contentHtml)
       contentHtml = collapseZeroEventSection(contentHtml, sec.sectionTitle)

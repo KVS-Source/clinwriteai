@@ -10,7 +10,12 @@ export interface CitationTarget {
 export interface ReferenceEntry { /** its number in the section's numbered list */ n: number | null; text: string; key: string }
 
 export const entryKey = (s: string) => s.toLowerCase().replace(/\.(pdf|docx?|txt|csv)$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-export const isReferenceList = (title: string) => /^(list of )?references$/i.test(title.trim())
+/**
+ * The section that holds the document's numbered References: "References", "List of References", and the ICH E3 (CSR)
+ * name "Reference List", also "Bibliography" and "Literature cited", with or without a leading section number. One rule
+ * for every document type (the API has the same one: apps/api .../documents/ai-citations.ts, keep the two in step).
+ */
+export const isReferenceList = (title: string) => /^(?:§?\s*[\d.]+[.)]?\s+)?(?:(?:list of )?references|reference list|references list|bibliography|literature cited|works cited|cited literature)[\s:.]*$/i.test(title.trim())
 
 /** List items, and paragraphs an author typed outside the list. */
 export function entryElements(root: ParentNode): Element[] {

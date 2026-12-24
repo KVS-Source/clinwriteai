@@ -614,8 +614,9 @@ function TemplateEditor({
   }, [savedFonts.body, savedFonts.heading])
   const fontError = [bodyFont, headingFont].some(f => f.trim() !== '' && !FONT_NAME.test(f.trim()))
   const fontsChanged = bodyFont.trim() !== baseFonts.body || headingFont.trim() !== baseFonts.heading
-  // The fonts the uploaded file uses, offered under the fields.
-  const fileFonts = useMemo(() => fileFontsOf(template.spec, template.sections), [template.spec, template.sections])
+  // The fonts the template names (its file, its settings, its text), offered under the fields.
+  const fontSuggestions = useMemo(() => fontCandidates(template.spec, template.sections, template.description),
+    [template.spec, template.sections, template.description])
   // The sections are edited as a readable list (number, title, instructions). The raw JSON stays available under
   // "Advanced" for fields the list does not show (tables, cross references…), which the list never strips.
   const [sections, setSections] = useState<DocumentTemplateSection[]>(() => template.sections ?? [])
@@ -873,11 +874,11 @@ function TemplateEditor({
       <div className="grid grid-cols-2 items-start gap-3" data-template-fonts>
         <Field helpBelow label="Body font" help="The font of the document's text in the Editor, Reviewer View and Final Document (not the PDF yet). Empty: the usual font.">
           <FontPicker value={bodyFont} onChange={setBodyFont} emptyLabel="The usual font" placeholder="Choose or type a font" field="body-font" />
-          <FileFontHint templateId={template.id} which="body" current={bodyFont.trim()} file={fileFonts} onUse={setBodyFont} />
+          <FontHint templateId={template.id} which="body" current={bodyFont.trim()} candidates={fontSuggestions.body} onUse={setBodyFont} />
         </Field>
         <Field helpBelow label="Heading font" help="The font of section headings. Empty: the body font.">
           <FontPicker value={headingFont} onChange={setHeadingFont} emptyLabel="Same as the body font" placeholder="Same as the body font" field="heading-font" />
-          <FileFontHint templateId={template.id} which="heading" current={headingFont.trim()} file={fileFonts} onUse={setHeadingFont} />
+          <FontHint templateId={template.id} which="heading" current={headingFont.trim()} candidates={fontSuggestions.heading} onUse={setHeadingFont} />
         </Field>
         {fontError && (
           <p className="col-span-2 text-[11px] text-rose-700" role="alert" data-font-error>
@@ -1069,70 +1070,207 @@ function parseFailureText(reason: string | undefined): string {
   }
 }
 
-// ---- the uploaded file's fonts ------------------------------------------------------------------------------------
+// ---- fonts the template names, offered under the font fields --------------------------------------------------------
+//
+// Only the Word file's own styles ever fill the fields (the parser does that, when both are empty). Everything here is
+// a suggestion the admin accepts or not: the fonts the last uploaded file used, fonts stored in the template's
+// settings, the importer's "Body text:" / "Heading:" rule lines, and real font names mentioned anywhere in the
+// section rules, instructions, guidance or description, each shown with where it was found.
 
-interface FileFonts { body?: string; heading?: string; origin: 'word' | 'pdf' | 'rules' }
+type FontOrigin = 'word' | 'pdf' | 'settings' | 'rules' | 'mention'
+
+interface FontCandidate {
+  font:   string
+  origin: FontOrigin
+  /** For a mention: where it is ("section 5.1's rules") and a short quote around it. */
+  where?: string
+  quote?: string
+  count:  number
+}
+
+/** Most trusted first: a mention never outranks the file or the template's settings. */
+const ORIGIN_RANK: Record<FontOrigin, number> = { word: 0, pdf: 1, settings: 2, rules: 3, mention: 4 }
 
 const FONT_IN_RULE = String.raw`([A-Za-z][A-Za-z0-9 ._-]*?)\s+\d+(?:\.\d+)?\s*pt\b`
 
-/**
- * The fonts the template's file uses: what the parser recorded on the last upload (spec.format.detectedFonts), or,
- * for a template read from a Word file before that, the fonts its "Body text:" and "Heading:" rules name.
- */
-function fileFontsOf(spec: Record<string, unknown> | null | undefined, sections: DocumentTemplateSection[] | null | undefined): FileFonts | null {
+// The font names recognised in free text, longest first so "Aptos Display" wins over "Aptos".
+const KNOWN_FONT_NAMES = [...new Set([
+  ...FONT_GROUPS.flatMap(g => g.fonts),
+  'Arial Narrow', 'Calibri Light', 'Courier New', 'Century Gothic', 'Trebuchet MS', 'Franklin Gothic', 'Gill Sans',
+  'Lucida Sans', 'Open Sans', 'Roboto', 'Lato', 'Source Sans Pro', 'Liberation Sans', 'Liberation Serif', 'Noto Sans', 'Noto Serif',
+])].sort((a, b) => b.length - a.length)
+const KNOWN_FONT_RE = new RegExp(`\\b(${KNOWN_FONT_NAMES.map(f => f.replace(/ /g, '\\s+')).join('|')})\\b`, 'gi')
+// Also a place name: only counted when the sentence is plainly about type.
+const AMBIGUOUS_FONTS = new Set(['georgia', 'cambria'])
+const TYPE_WORDS = /\b(font|fonts|typeface|pt|point|bold|italic|style)\b/i
+// "Do not use Aptos", "avoid Arial", "instead of Calibri": not a font to use.
+const NEGATIVE_BEFORE = /\b(not|never|avoid|instead of|rather than|except|no longer)\b[^.;:]{0,30}$/i
+const HEADING_WORDS = /\b(heading|headings|title|titles)\b/i
+
+const canonicalFont = (name: string) =>
+  KNOWN_FONT_NAMES.find(f => f.toLowerCase() === name.replace(/\s+/g, ' ').toLowerCase()) ?? name
+
+function fontCandidates(
+  spec: Record<string, unknown> | null | undefined,
+  sections: DocumentTemplateSection[] | null | undefined,
+  description: string | null | undefined,
+): Record<'body' | 'heading', FontCandidate[]> {
+  const out: Record<'body' | 'heading', FontCandidate[]> = { body: [], heading: [] }
   const name = (v: unknown) => (typeof v === 'string' && FONT_NAME.test(v.trim()) ? v.trim() : undefined)
-  const d = (spec as { format?: { detectedFonts?: { body?: unknown; heading?: unknown; source?: unknown } } } | null | undefined)?.format?.detectedFonts
-  if (d && (d.source === 'word' || d.source === 'pdf')) {
-    const body = name(d.body), heading = name(d.heading)
-    return body || heading ? { body, heading, origin: d.source } : null
+  const add = (which: 'body' | 'heading', font: string | undefined, c: Omit<FontCandidate, 'font' | 'count'>) => {
+    if (!font) return
+    const list = out[which]
+    const same = list.find(x => x.font.toLowerCase() === font.toLowerCase())
+    if (!same) { list.push({ font, count: 1, ...c }); return }
+    same.count += 1
+    if (ORIGIN_RANK[c.origin] < ORIGIN_RANK[same.origin]) Object.assign(same, c)
   }
-  const rules = (sections ?? []).map(s => (typeof s.formatRules === 'string' ? s.formatRules : '')).join('\n')
-  const body = name(new RegExp(`^Body text:\\s*${FONT_IN_RULE}`, 'm').exec(rules)?.[1])
-  const heading = name(
+
+  // 1. What the last uploaded file used (recorded by the parser).
+  const at = (o: unknown, ...path: string[]): unknown =>
+    path.reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), o)
+  const format = at(spec, 'format')
+  const source = at(format, 'detectedFonts', 'source')
+  if (source === 'word' || source === 'pdf') {
+    add('body', name(at(format, 'detectedFonts', 'body')), { origin: source })
+    add('heading', name(at(format, 'detectedFonts', 'heading')), { origin: source })
+  }
+
+  // 2. Fonts stored in the template's settings (older templates keep them under other keys).
+  add('body', name(at(format, 'bodyFont', 'family')) ?? name(at(format, 'styles', 'normal', 'font')), { origin: 'settings' })
+  add('heading', name(at(format, 'headingFont', 'family')) ?? name(at(format, 'styles', 'heading1', 'font')) ?? name(at(format, 'styles', 'title', 'font')), { origin: 'settings' })
+
+  // 3. The lines the Word importer writes into the rules.
+  const list = sections ?? []
+  const rules = list.map(s => (typeof s.formatRules === 'string' ? s.formatRules : '')).join('\n')
+  const ruleBody = name(new RegExp(`^Body text:\\s*${FONT_IN_RULE}`, 'm').exec(rules)?.[1])
+  const ruleHeading = name(
     new RegExp(`^Heading: ".*?" in Heading 1 \\(${FONT_IN_RULE}`, 'm').exec(rules)?.[1]
     ?? new RegExp(`^Heading: ".*?" in [^(\\n]*\\(${FONT_IN_RULE}`, 'm').exec(rules)?.[1],
   )
-  if (!body && !heading) return null
-  return { body, ...(heading && heading !== body ? { heading } : {}), origin: 'rules' }
+  add('body', ruleBody, { origin: 'rules' })
+  if (ruleHeading && ruleHeading !== ruleBody) add('heading', ruleHeading, { origin: 'rules' })
+
+  // 4. Real font names mentioned anywhere else in the template.
+  const texts: Array<{ where: string; text: string }> = []
+  for (const s of list) {
+    const label = `section ${(s.number || s.title || '').toString().trim()}`.trim()
+    const pick = (v: unknown) => (typeof v === 'string' ? v : '')
+    // The importer's own lines are counted above, not again here.
+    const ownRules = pick(s.formatRules).split('\n').filter(l => !/^(Body text:|Heading:|Title page:)/.test(l.trim())).join('\n')
+    texts.push({ where: `${label}'s rules`, text: ownRules })
+    texts.push({ where: `${label}'s instructions`, text: pick(s.instructions) })
+    texts.push({ where: `${label}'s guidance`, text: pick(s.guidance) })
+  }
+  texts.push({ where: 'the description', text: description ?? '' })
+  for (const { where, text } of texts) {
+    if (!text) continue
+    for (const m of text.matchAll(KNOWN_FONT_RE)) {
+      const at = m.index ?? 0
+      const start = Math.max(text.lastIndexOf('.', at), text.lastIndexOf('\n', at)) + 1
+      const endDot = text.slice(at).search(/[.\n]/)
+      const sentence = text.slice(start, endDot < 0 ? text.length : at + endDot).trim()
+      if (NEGATIVE_BEFORE.test(text.slice(start, at))) continue
+      if (AMBIGUOUS_FONTS.has(m[1]!.toLowerCase()) && !TYPE_WORDS.test(sentence)) continue
+      const quote = sentence.length > 90 ? `${sentence.slice(0, 87)}…` : sentence
+      // Body or headings: decided by the part of the sentence the font is in ("Times New Roman for headings and Arial
+      // for text" names one of each).
+      const local = text.slice(start, endDot < 0 ? text.length : at + endDot)
+      const rel = at - start
+      const cuts = [...local.matchAll(/[,;]|\band\b|\bbut\b/gi)].map(c => c.index ?? 0)
+      const from = Math.max(0, ...cuts.filter(c => c < rel))
+      const to = Math.min(local.length, ...cuts.filter(c => c > rel))
+      add(HEADING_WORDS.test(local.slice(from, to)) ? 'heading' : 'body', canonicalFont(m[1]!), { origin: 'mention', where, quote })
+    }
+  }
+
+  for (const k of ['body', 'heading'] as const) out[k].sort((a, b) => ORIGIN_RANK[a.origin] - ORIGIN_RANK[b.origin] || b.count - a.count)
+  return out
 }
 
-const FILE_FONT_FROM: Record<FileFonts['origin'], { body: string; heading: string }> = {
-  word:  { body: "From the Word file's Normal style.", heading: "From the Word file's Heading 1 style." },
-  pdf:   { body: 'Matches the uploaded PDF.',          heading: 'Matches the uploaded PDF.' },
-  rules: { body: "Matches the template's Word styles.", heading: "Matches the template's Word styles." },
+const FONT_FROM: Record<FontOrigin, { body: string; heading: string }> = {
+  word:     { body: "From the Word file's Normal style.", heading: "From the Word file's Heading 1 style." },
+  pdf:      { body: 'Matches the uploaded PDF.',           heading: 'Matches the uploaded PDF.' },
+  settings: { body: "Matches the template's settings.",    heading: "Matches the template's settings." },
+  rules:    { body: "Matches the template's Word styles.", heading: "Matches the template's Word styles." },
+  mention:  { body: 'Mentioned in the template.',          heading: 'Mentioned in the template.' },
+}
+
+function candidateText(c: FontCandidate, which: 'body' | 'heading'): string {
+  const what = which === 'heading' ? ' for headings' : ''
+  switch (c.origin) {
+    case 'word':     return `The uploaded Word file uses ${c.font}${what}.`
+    case 'pdf':      return `The uploaded PDF seems to use ${c.font}${what}. Read from the PDF, so check it.`
+    case 'settings': return `This template's settings name ${c.font}${which === 'heading' ? ' for headings' : ' for body text'}.`
+    case 'rules':    return `This template's Word styles use ${c.font}${what}.`
+    case 'mention':  return `${c.font} is mentioned in ${c.where}${c.count > 1 ? ` (and ${c.count - 1} more place${c.count > 2 ? 's' : ''})` : ''}`
+  }
+}
+
+const readDismissed = (key: string): string[] => {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return []
+    const v: unknown = JSON.parse(raw)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [raw]
+  } catch { return [] }
 }
 
 /**
- * Under a font field: where the font came from when it is the file's, otherwise the file's font offered with a
- * one-click "Use it" (the admin still saves). "Not now" hides the offer for that font in this browser.
+ * Under a font field: where the chosen font came from when the template names it, otherwise the fonts it names,
+ * most trusted first, each with a one-click "Use it" (the admin still saves). "Not now" hides the ones shown, in this
+ * browser.
  */
-function FileFontHint({ templateId, which, current, file, onUse }: {
+function FontHint({ templateId, which, current, candidates, onUse }: {
   templateId: string
   which: 'body' | 'heading'
   current: string
-  file: FileFonts | null
+  candidates: FontCandidate[]
   onUse: (font: string) => void
 }) {
-  const font = file?.[which]
   const key = `clinwrite.template-font-hint.${templateId}.${which}`
-  const [dismissed, setDismissed] = useState<string | null>(() => { try { return localStorage.getItem(key) } catch { return null } })
-  if (!file || !font) return null
-  if (current.toLowerCase() === font.toLowerCase()) {
-    return <p className="mt-1 text-[11px] text-slate-500" data-font-from={file.origin}>{FILE_FONT_FROM[file.origin][which]}</p>
+  const [dismissed, setDismissed] = useState<string[]>(() => readDismissed(key))
+  if (candidates.length === 0) return null
+  const chosen = candidates.find(c => c.font.toLowerCase() === current.toLowerCase())
+  if (chosen) {
+    return (
+      <p className="mt-1 text-[11px] text-slate-500" data-font-from={chosen.origin}>
+        {chosen.origin === 'mention' ? `Mentioned in ${chosen.where}.` : FONT_FROM[chosen.origin][which]}
+      </p>
+    )
   }
-  if (dismissed === font) return null
-  const dismiss = () => { try { localStorage.setItem(key, font) } catch { /* private mode */ } setDismissed(font) }
-  const where = file.origin === 'word' ? 'The uploaded Word file uses' : file.origin === 'pdf' ? 'The uploaded PDF seems to use' : "This template's Word styles use"
+  const shown = candidates.filter(c => !dismissed.includes(c.font)).slice(0, 4)
+  if (shown.length === 0) return null
+  const [first, ...more] = shown as [FontCandidate, ...FontCandidate[]]
+  const dismiss = () => {
+    const next = [...new Set([...dismissed, ...shown.map(c => c.font)])]
+    try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* private mode */ }
+    setDismissed(next)
+  }
+  const useBtn = (c: FontCandidate) => (
+    <button type="button" onClick={() => onUse(c.font)} className="rounded border border-amber-300 bg-white px-2 py-0.5 font-semibold hover:bg-amber-100"
+      style={{ fontFamily: `"${c.font}", sans-serif` }} data-action={`use-font-${which}`} data-font={c.font}>
+      {c === first ? 'Use it' : c.font}
+    </button>
+  )
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900" data-font-suggestion={which}>
-      <span>
-        {where} <strong style={{ fontFamily: `"${font}", sans-serif` }}>{font}</strong>{which === 'heading' ? ' for headings' : ''}.
-        {file.origin === 'pdf' && <span className="text-amber-800/80"> Read from the PDF, so check it.</span>}
-      </span>
-      <span className="ml-auto flex gap-1.5">
-        <button type="button" onClick={() => onUse(font)} className="rounded border border-amber-300 bg-white px-2 py-0.5 font-semibold hover:bg-amber-100" data-action={`use-file-font-${which}`}>Use it</button>
-        <button type="button" onClick={dismiss} className="rounded px-1.5 py-0.5 text-amber-800 hover:bg-amber-100" data-action={`dismiss-file-font-${which}`}>Not now</button>
-      </span>
+    <div className="mt-1.5 flex flex-col gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900" data-font-suggestion={which}>
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+        <span className="min-w-0 flex-1">
+          {candidateText(first, which)}
+          {first.origin === 'mention' && first.quote && <span className="block italic text-amber-800/80">“{first.quote}”</span>}
+        </span>
+        <span className="flex flex-none gap-1.5">
+          {useBtn(first)}
+          <button type="button" onClick={dismiss} className="rounded px-1.5 py-0.5 text-amber-800 hover:bg-amber-100" data-action={`dismiss-font-${which}`}>Not now</button>
+        </span>
+      </div>
+      {more.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-amber-800/80">Also named:</span>
+          {more.map(c => <span key={c.font} title={c.origin === 'mention' ? `${candidateText(c, which)}${c.quote ? `: “${c.quote}”` : ''}` : candidateText(c, which)}>{useBtn(c)}</span>)}
+        </div>
+      )}
     </div>
   )
 }

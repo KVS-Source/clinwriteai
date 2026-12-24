@@ -34,12 +34,14 @@ import { buildCachedPdfBlocks } from './source-blocks.js'
 import {
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
+  collapsePlaceholderTables,
   collapseZeroEventSection,
   stripScaffoldingLeaks,
   DATE_RULES,
   draftEvidence,
   NOT_APPLICABLE_RULES,
   TABLE_CELL_TBD_RULE,
+  LISTING_TABLE_RULE,
 } from './draft-rules.js'
 import { renderDistilledAsText } from './source-distillation/render.js'
 import type { DistilledRecord } from './source-distillation/validators.js'
@@ -258,6 +260,7 @@ async function draftWithClaude(args: {
     `Where the sources do not contain a piece of information this section needs, insert a bracketed marker like [TBD: what is needed] — never fabricate numbers, patient counts, dates, trial identifiers, or citations.`,
     `NEVER write a sentence that explains the sources are incomplete or that information is missing — the section must read as document text with [TBD: ...] placeholders in the gaps.`,
     TABLE_CELL_TBD_RULE,
+    LISTING_TABLE_RULE,
     DATE_RULES,
     NOT_APPLICABLE_RULES,
     guidelineHint,
@@ -628,6 +631,8 @@ export const handleAiInitialDraftPublication: JobHandler<PubAiInitialDraftPayloa
       })
       // Deterministic post-draft cleanup pipeline — see draft-rules.ts.
       let contentHtml = cleanTbdPlaceholders(rawContentHtml)
+      // A table the drafter filled mostly with placeholders keeps its rows and columns: "—" in the cells, ONE marker under it.
+      contentHtml = collapsePlaceholderTables(contentHtml)
       contentHtml = cleanRedactionMarkers(contentHtml, evidence)
       contentHtml = stripScaffoldingLeaks(contentHtml)
       contentHtml = collapseZeroEventSection(contentHtml, sec.sectionTitle)

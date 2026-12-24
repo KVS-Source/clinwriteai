@@ -3,12 +3,15 @@ import {
   cleanRedactionMarkers,
   cleanTbdPlaceholders,
   cleanTemplateNotApplicable,
+  COLLAPSED_TABLE_NOTE,
+  collapsePlaceholderTables,
   collapseZeroEventSection,
   DATE_RULES,
   draftEvidence,
   draftingDateLine,
   draftingTimeZone,
   findImpossibleDates,
+  LISTING_TABLE_RULE,
   NO_EVIDENCE,
   NOT_APPLICABLE_RULES,
   stripScaffoldingLeaks,
@@ -269,6 +272,22 @@ describe('cleanRedactionMarkers', () => {
     expect(cleanRedactionMarkers('[TBD: baseline score (CCI)]', from('Charlson Comorbidity Index (CCI)'))).toBe('[TBD: baseline score (CCI)]')
   })
 
+  it('relabels a subject identifier the sources mask, also when the writer says "masked as PPD"', () => {
+    for (const body of ['subject identifier', 'Subject 03 ID', 'patient number', 'participant ID']) {
+      expect(cleanRedactionMarkers(`[TBD: ${body}]`, redacted)).toBe(`[Redacted in source: ${body} — request from sponsor]`)
+    }
+    expect(cleanRedactionMarkers('[TBD: subject identifier (masked as PPD in source)]', redacted)).toContain('[Redacted in source: subject identifier (masked as PPD in source)')
+  })
+
+  it('leaves an identifier alone when the sources carry no mask, and other identifiers and "masked" wording', () => {
+    const plain = from('Subjects were numbered 001 to 014 in the listings.')
+    expect(cleanRedactionMarkers('[TBD: subject identifier]', plain)).toBe('[TBD: subject identifier]')
+    for (const html of ['[TBD: protocol identifier]', '[TBD: subject identifier and age]', '[TBD: subject age]', '[TBD: masked in the report?]', '[TBD: whether the study was double-masked]', '[TBD: masking procedure for the placebo]']) {
+      expect(cleanRedactionMarkers(html, redacted)).toBe(html)
+    }
+    expect(cleanRedactionMarkers('[TBD: masked weight]', plain)).toBe('[TBD: masked weight]')
+  })
+
   it('is idempotent', () => {
     const once = cleanRedactionMarkers('[TBD: email (PPD)]', redacted)
     expect(cleanRedactionMarkers(once, redacted)).toBe(once)
@@ -360,5 +379,69 @@ describe('collapseZeroEventSection', () => {
     expect(collapseZeroEventSection('', 'Narratives of Deaths')).toBe('')
     expect(collapseZeroEventSection('<p>X</p>', null)).toBe('<p>X</p>')
     expect(collapseZeroEventSection('<p>X</p>', '')).toBe('<p>X</p>')
+  })
+})
+
+describe('LISTING_TABLE_RULE', () => {
+  it('is in the clinical drafter\'s rules and keeps the template\'s columns', () => {
+    expect(TBD_RULES).toContain(LISTING_TABLE_RULE)
+    expect(LISTING_TABLE_RULE).toContain('keep the template\'s columns')
+    expect(LISTING_TABLE_RULE).toContain('ONE [TBD: ...] under the table')
+    expect(LISTING_TABLE_RULE).toContain('never invent identifiers')
+  })
+})
+
+describe('collapsePlaceholderTables', () => {
+  const listing = (rows: number, cell: (r: number, c: number) => string, cols = 4) =>
+    `<table><thead><tr>${Array.from({ length: cols }, (_, c) => `<th>Col ${c}</th>`).join('')}</tr></thead><tbody>`
+    + Array.from({ length: rows }, (_, r) => `<tr>${Array.from({ length: cols }, (_, c) => `<td>${cell(r, c)}</td>`).join('')}</tr>`).join('')
+    + '</tbody></table>'
+  const markers = (h: string) => (h.match(/\[TBD[^\]]*\]/gi) ?? []).length
+
+  it('turns the placeholder cells of a mostly-empty listing into "—" and leaves ONE marker under it', () => {
+    const html = `<p>Listing.</p>${listing(10, (r, c) => (c === 0 ? `S${r + 1}` : c === 1 ? '[TBD: age]' : '[TBD]'))}<p>End.</p>`
+    expect(markers(html)).toBe(30)
+    const out = collapsePlaceholderTables(html)
+    expect(markers(out)).toBe(1)
+    expect(out).toContain(`</table><p>${COLLAPSED_TABLE_NOTE}</p><p>End.</p>`)
+    expect(out.match(/<tr>/g)?.length).toBe(11)                      // the heading row and all 10 rows are kept
+    expect(out).toContain('<td>S1</td><td>—</td><td>—</td><td>—</td>') // real values stay, placeholders become "—"
+  })
+
+  it('handles formatting and non-breaking spaces inside the marker, and the case of the word', () => {
+    const out = collapsePlaceholderTables(listing(6, () => '<strong>[tbd]</strong>&nbsp;'))
+    expect(markers(out)).toBe(1)
+  })
+
+  it('writes one marker per collapsed table, in the same words', () => {
+    const out = collapsePlaceholderTables(listing(6, () => '[TBD]') + listing(6, () => '[TBD: x]'))
+    expect(out.split(COLLAPSED_TABLE_NOTE).length - 1).toBe(2)
+  })
+
+  it('leaves a table with only a few placeholders, or a small share of them', () => {
+    const few = listing(3, (r, c) => (c === 3 ? '[TBD]' : 'x'))                 // 3 placeholders: under the minimum
+    expect(collapsePlaceholderTables(few)).toBe(few)
+    const share = listing(40, (r, c) => (r === 0 && c > 0 ? '[TBD]' : 'x'), 8)    // 7 of 320 cells
+    expect(collapsePlaceholderTables(share)).toBe(share)
+  })
+
+  it('leaves a schedule of activities alone ("—" there means not done), a signature table, and "Redacted in source" cells', () => {
+    const schedule = '<table><tr><td>X</td><td>[TBD]</td><td>[TBD]</td></tr>' + '<tr><td>X</td><td>[TBD]</td><td>[TBD]</td></tr>'.repeat(4) + '</table>'
+    expect(collapsePlaceholderTables(schedule)).toBe(schedule)
+    const signature = '<table><tr><th>Function</th><th>Name</th><th>Signature</th><th>Date</th></tr>' + '<tr><td>Author</td><td>[TBD]</td><td>[TBD]</td><td>[TBD]</td></tr>'.repeat(4) + '</table>'
+    expect(collapsePlaceholderTables(signature)).toBe(signature)
+    const redacted = listing(8, () => '[Redacted in source: name — request from sponsor]')
+    expect(collapsePlaceholderTables(redacted)).toBe(redacted)
+  })
+
+  it('leaves cells that hold real text, other markers inside a sentence, and text outside tables', () => {
+    const html = `<p>Dose [TBD: dose] and [TBD].</p>${listing(8, (r, c) => (c < 2 ? 'Value [TBD: unit]' : 'ok'))}`
+    expect(collapsePlaceholderTables(html)).toBe(html)
+  })
+
+  it('is idempotent, and passes empty input through', () => {
+    const once = collapsePlaceholderTables(listing(10, () => '[TBD]'))
+    expect(collapsePlaceholderTables(once)).toBe(once)
+    expect(collapsePlaceholderTables('')).toBe('')
   })
 })

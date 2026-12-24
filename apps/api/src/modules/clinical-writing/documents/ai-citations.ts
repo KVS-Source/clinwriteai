@@ -11,7 +11,9 @@ export interface CitableSource { uploadId: string; names: Array<string | null | 
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
 export const norm = (s: string) => s.toLowerCase().replace(/\.(pdf|docx?|txt|csv)$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-export const isReferenceList = (title: string) => /^(list of )?references$/i.test(title.trim())
+/** The section that holds the numbered References: "References", "List of References", the ICH E3 (CSR) "Reference List",
+ *  "Bibliography", "Literature cited", with or without a leading section number. Web: referenceEntries.ts has the same rule. */
+export const isReferenceList = (title: string) => /^(?:§?\s*[\d.]+[.)]?\s+)?(?:(?:list of )?references|reference list|references list|bibliography|literature cited|works cited|cited literature)[\s:.]*$/i.test(title.trim())
 
 const referenceList = <T extends Pick<CitingSection, 'sectionTitle' | 'contentHtml'>>(sections: T[]): T | undefined =>
   sections.find(s => isReferenceList(s.sectionTitle) && /<ol[\s>]/i.test(s.contentHtml ?? ''))

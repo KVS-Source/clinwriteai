@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import type { DocumentStatus, PanelMode } from '@platform/types'
@@ -62,6 +62,7 @@ import { AIPromptHelpPanel }      from '../../panels/AIPromptHelpPanel'
 import { TlfPanel }               from '../../panels/TlfPanel'
 import { AiDraftingReportPanel }  from '../../panels/AiDraftingReportPanel'
 import { ProtocolMetadataPanel }  from '../../panels/ProtocolMetadataPanel'
+import { AiInstructionsPanel }    from '../../panels/AiInstructionsPanel'
 import { HeadingRedraftPanel }    from '../../panels/HeadingRedraftPanel'
 
 // Panel title translation keys (page.document_editor.panel_title_*). Resolved
@@ -85,6 +86,7 @@ const PANEL_TITLE_KEYS: Record<NonNullable<PanelMode>, string> = {
   'ai-drafting-report': 'panel_title_ai_drafting_report',
   'protocol-metadata':  'panel_title_protocol_metadata',
   'heading-redraft':    'panel_title_heading_redraft',
+  'ai-instructions':    'panel_title_ai_instructions',
 }
 
 // Keys to the authoring-lock copy (short label + explanatory note). Mirrors
@@ -213,6 +215,19 @@ function DocumentEditorInner() {
   // AI Chat, the inline section AI prompt and voice notes are for this document's authors only.
   // Close the panel if it was left open (e.g. from another document or persona).
   const canEditDocument = useCanEditDocument(documentId)
+  // AI instructions: the authors can change them, and so can a PM or admin (PMs start drafts for their
+  // writers). Mirrors PATCH /documents/:id/ai-instructions, which has the final say.
+  const canEditAiInstructions = canEditDocument === true
+    || ['pm', 'admin', 'tenant-admin'].includes(currentUser?.role ?? '')
+  // Links into the editor from the AI drafting blockers (Fix →): #purpose opens the AI instructions,
+  // #sources the document's sources. The hash is then dropped, so the same link works again.
+  const location = useLocation()
+  useEffect(() => {
+    const target = location.hash === '#purpose' ? 'ai-instructions' : location.hash === '#sources' ? 'sources' : null
+    if (!target) return
+    setActivePanel(target)
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true })
+  }, [location.hash, location.pathname, location.search, navigate, setActivePanel])
   const aiChatAllowed = canEditDocument === true
 
   // With several authors the document stays In Authoring until every one has submitted, but each
@@ -1195,6 +1210,21 @@ function DocumentEditorInner() {
             >
               AI debug
             </button>
+            {/* Instructions for the AI drafter (document.smePrompt). Amber while none are set: a doc type that
+                requires them can't be drafted until they are. The blockers' Fix → link (#purpose) opens it too. */}
+            <button
+              type="button"
+              onClick={() => setActivePanel('ai-instructions')}
+              className={`flex-none rounded-md border px-2 py-1 text-[11px] font-semibold ${document?.smePrompt?.trim()
+                ? 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
+              data-action="open-ai-instructions"
+              data-ai-instructions-missing={document?.smePrompt?.trim() ? undefined : ''}
+              data-panel-trigger
+              title={t('page.ai_instructions_panel.button_title')}
+            >
+              {document?.smePrompt?.trim() ? t('page.ai_instructions_panel.button') : t('page.ai_instructions_panel.button_missing')}
+            </button>
             <div ref={versionMenuRef} className="relative flex-none" data-version-dropdown>
               <button
                 type="button"
@@ -1724,7 +1754,7 @@ function DocumentEditorInner() {
               style={{
                 width:           panel.width,
                 maxWidth:        '100%',
-                backgroundColor: (activePanel === 'traceability' || activePanel === 'sources' || activePanel === 'checklist' || activePanel === 'raci' || activePanel === 'audit' || activePanel === 'review-assignment' || activePanel === 'ich-e3' || activePanel === 'meddra' || activePanel === 'protocol-metadata' || activePanel === 'heading-redraft') ? '#FFFFFF' : '#F8FAFC',
+                backgroundColor: (activePanel === 'traceability' || activePanel === 'sources' || activePanel === 'checklist' || activePanel === 'raci' || activePanel === 'audit' || activePanel === 'review-assignment' || activePanel === 'ich-e3' || activePanel === 'meddra' || activePanel === 'protocol-metadata' || activePanel === 'heading-redraft' || activePanel === 'ai-instructions') ? '#FFFFFF' : '#F8FAFC',
               }}
             >
             {/* Drag handle on the left edge: drag to resize, double-click to expand/shrink */}
@@ -1969,6 +1999,12 @@ function DocumentEditorInner() {
             {activePanel === 'ai-drafting-report' && (
               <AiDraftingReportPanel status={aiDraft.data} loading={aiDraft.isLoading} documentId={documentId} sections={document?.sections} />
             )}
+            {activePanel === 'ai-instructions' && documentId && (
+              <AiInstructionsPanel
+                documentId={documentId}
+                canEdit={canEditAiInstructions && !(project?.status === 'closed' || (document && AUTHORING_LOCK_KEYS[document.status]))}
+              />
+            )}
             {activePanel === 'protocol-metadata' && documentId && (
               <ProtocolMetadataPanel
                 documentId={documentId}
@@ -2003,7 +2039,7 @@ function DocumentEditorInner() {
                 }}
               />
             )}
-            {activePanel !== 'traceability' && activePanel !== 'sources' && activePanel !== 'voice' && activePanel !== 'checklist' && activePanel !== 'raci' && activePanel !== 'audit' && activePanel !== 'review-assignment' && activePanel !== 'ich-e3' && activePanel !== 'meddra' && activePanel !== 'comments' && activePanel !== 'ai' && activePanel !== 'history' && activePanel !== 'ai-help' && activePanel !== 'tlf' && activePanel !== 'ai-drafting-report' && activePanel !== 'protocol-metadata' && activePanel !== 'heading-redraft' && (
+            {activePanel !== 'traceability' && activePanel !== 'sources' && activePanel !== 'voice' && activePanel !== 'checklist' && activePanel !== 'raci' && activePanel !== 'audit' && activePanel !== 'review-assignment' && activePanel !== 'ich-e3' && activePanel !== 'meddra' && activePanel !== 'comments' && activePanel !== 'ai' && activePanel !== 'history' && activePanel !== 'ai-help' && activePanel !== 'tlf' && activePanel !== 'ai-drafting-report' && activePanel !== 'protocol-metadata' && activePanel !== 'heading-redraft' && activePanel !== 'ai-instructions' && (
               <div className="flex-1 overflow-y-auto p-4">
                 <p className="font-mono text-xs uppercase tracking-widest text-slate-400">{t('page.document_editor.placeholder')}</p>
                 <p className="mt-2 text-sm text-slate-700">

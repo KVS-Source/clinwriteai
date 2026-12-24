@@ -210,7 +210,7 @@ export async function computeDraftPreflight(
     issues.push({
       code:     'no_purpose',
       severity: 'block',
-      message:  "The document's purpose is required for this doc type — fill in the Instructions for the AI field in the editor header.",
+      message:  "The document's purpose is required for this doc type — open AI instructions in the editor header and describe what this document is for.",
       fixPath:  `/projects/${doc.projectId}/clinical-writing/documents/${documentId}#purpose`,
     })
   }

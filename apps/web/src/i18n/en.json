@@ -348,7 +348,8 @@
       "cannot_edit_acquiring_lock": "Acquiring edit lock…",
       "section_changed": "Section changed — your last edit was not saved. The latest version is now shown.",
       "section_changed_by": "Section changed by {{name}} — your last edit was not saved. The latest version is now shown.",
-      "panel_title_heading_redraft": "Section introductions"
+      "panel_title_heading_redraft": "Section introductions",
+      "panel_title_ai_instructions": "AI instructions"
     },
     "comments_panel": {
       "time_just_now": "just now",
@@ -3056,6 +3057,22 @@
       "suspend_user": "Suspend user",
       "unsuspend_user": "Unsuspend user",
       "open_details_aria": "Open details for {{name}}"
+    },
+    "ai_instructions_panel": {
+      "intro": "Tell the AI drafter what this document is for: its purpose, audience and anything it must cover or avoid. They are used each time the AI drafts or re-drafts a section.",
+      "required": "This document type requires instructions before the AI can draft.",
+      "label": "Instructions for the AI drafter",
+      "placeholder": "e.g. Full clinical study report for GSK 204663. Summarise the IR thermography results for the regulator; keep the safety narrative factual.",
+      "chars": "{{count}} / {{max}} characters",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "read_only": "Only an admin, a PM, the document's assignee or an author (R), approver (A) or QC (Q) can change these while the document is in authoring.",
+      "empty": "No instructions have been added.",
+      "error": "Could not save the instructions. {{message}}",
+      "button": "AI instructions",
+      "button_missing": "AI instructions missing",
+      "button_title": "Instructions the AI drafter follows for this document"
     },
     "protocol_metadata_panel": {
       "section_identification": "Identification",

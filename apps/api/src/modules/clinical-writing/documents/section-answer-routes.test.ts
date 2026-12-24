@@ -47,7 +47,7 @@ async function build(replies: Reply[], html = HTML) {
     documentSource:  { findMany: vi.fn(async ({ where }: Where) => FILES.filter(f => inList(where.uploadId, f.id)).map(f => ({ uploadId: f.id, role: 'evidence' }))) },
     documentUpload:  { findMany: vi.fn(async ({ where }: Where) => FILES.filter(f => inList(where.id, f.id))) },
     sectionContent:  {
-      findMany: vi.fn(async ({ where }: { where: { sectionTitle?: unknown } }) => (where.sectionTitle ? [{ sectionTitle: 'References', contentHtml: REFERENCES }] : [])),
+      findMany: vi.fn(async ({ where }: { where: { sectionTitle?: unknown; OR?: unknown } }) => (where.sectionTitle || where.OR ? [{ sectionTitle: 'References', contentHtml: REFERENCES }] : [])),
       update: updateFlags,
     },
     aiCallRecord: {

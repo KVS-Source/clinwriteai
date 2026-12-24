@@ -356,6 +356,9 @@ export const documentsApi = {
       alreadyChecked:   number
       unreadable:       Array<{ title: string; reason: string }>
     }>(`/documents/${documentId}/tbd-autofill`, {}),
+  // Instructions for the AI drafter. Empty clears them; the server trims and audits.
+  updateAiInstructions: (documentId: string, instructions: string) =>
+    api.patch<{ smePrompt: string | null }>(`/documents/${documentId}/ai-instructions`, { instructions }),
   // Protocol metadata (migration 60). Partial, nullable; server validates.
   updateProtocolMetadata: (documentId: string, patch: ProtocolMetadataPatch) =>
     api.patch<Document>(`/documents/${documentId}/protocol-metadata`, patch),

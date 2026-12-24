@@ -28,6 +28,7 @@ export type PanelMode =
   | 'ai-drafting-report'
   | 'protocol-metadata'
   | 'heading-redraft'
+  | 'ai-instructions'
   | null
 
 export type SignatureStatus = 'signed' | 'awaiting' | 'queued'
@@ -147,6 +148,8 @@ export interface Document {
   // empty string the same way — the mapper writes null for a trimmed-empty
   // patch). Study phase + therapeutic area are read-only in the panel and
   // continue to come from Project.phase + Document.therapeuticArea.
+  /** Instructions for the AI drafter (the Create wizard's field, editable later in the editor's AI instructions panel). */
+  smePrompt?: string | null
   studyTitle?: string | null
   protocolNumber?: string | null
   protocolVersion?: string | null

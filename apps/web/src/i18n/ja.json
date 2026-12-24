@@ -377,7 +377,8 @@
       "cannot_edit_acquiring_lock":       "編集ロックを取得中…",
       "section_changed":                  "セクションが変更されました — 直前の編集は保存されていません。最新版を表示しています。",
       "section_changed_by":               "{{name}} がセクションを変更しました — 直前の編集は保存されていません。最新版を表示しています。",
-      "panel_title_heading_redraft": "セクションの導入文"
+      "panel_title_heading_redraft": "セクションの導入文",
+      "panel_title_ai_instructions": "AI への指示"
     },
 
     "comments_panel": {
@@ -3219,6 +3220,38 @@
       "suspend_user": "ユーザーを停止",
       "unsuspend_user": "停止を解除",
       "open_details_aria": "{{name}} の詳細を開く"
+    },
+
+    "ai_instructions_panel": {
+
+      "intro": "この文書の目的、読者、必ず含める内容や避ける内容を AI ドラフターに伝えます。AI がセクションを作成・再作成するたびに使われます。",
+
+      "required": "この文書タイプでは、AI が作成する前に指示が必要です。",
+
+      "label": "AI ドラフターへの指示",
+
+      "placeholder": "例: GSK 204663 の総括報告書。規制当局向けに IR サーモグラフィーの結果を要約し、安全性の記述は事実に基づいて記載する。",
+
+      "chars": "{{count}} / {{max}} 文字",
+
+      "save": "保存",
+
+      "saving": "保存中…",
+
+      "saved": "保存しました",
+
+      "read_only": "作成中の文書では、管理者、PM、担当者、または著者 (R)・承認者 (A)・QC (Q) のみが変更できます。",
+
+      "empty": "指示はまだ追加されていません。",
+
+      "error": "指示を保存できませんでした。{{message}}",
+
+      "button": "AI への指示",
+
+      "button_missing": "AI への指示がありません",
+
+      "button_title": "この文書で AI ドラフターが従う指示"
+
     },
 
     "protocol_metadata_panel": {
